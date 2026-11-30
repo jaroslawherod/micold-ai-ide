@@ -7,7 +7,7 @@
     "check": "node page-checks.mjs"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
-    "playwright": "^1.65.0"
+    "@axe-core/playwright": "^4.14.1",
+    "playwright": "^1.65.1"
   }
 }
