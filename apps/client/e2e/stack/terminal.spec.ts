@@ -214,7 +214,10 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
   await page.locator(".xterm-helper-textarea").evaluate((el) => {
     const data = new DataTransfer();
     data.setData("text/plain", "echo pasted-$((1+1))\necho pasted-$((2+1))\n");
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    // Firefox drops clipboardData given to a constructed ClipboardEvent: set it on the event instead.
+    const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    el.dispatchEvent(event);
   });
   // Bash turns on bracketed paste (mode 2004): the paste lands in the line as one block and waits
   // for Enter, as in a desktop terminal; Enter then runs both lines.
