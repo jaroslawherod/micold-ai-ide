@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
 - **Phase**: milestone M1
-- **Next step**: reviews A and B of M1 (orchestrator), then the M1 PR
+- **Next step**: CI and merge of #2077, then milestone M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
+| #2077 | M1 (+ #2074 fix) | open (draft) | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | state persists across stop and rerun | - | implemented, awaiting review |
+| M1 | T001–T015 | full | state persists across stop and rerun | #2077 | PR open (draft) |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | - | pending |
 | M3 | T020–T026 | full | down and reset commands | - | pending |
 
@@ -53,6 +54,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES: 3 MAJOR, 2 MINOR; all fixed (lock moved to fixed per-cluster path, plan+research updated) |
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES |
 | M1 snapshot | - | origin/main...22f3a18b8 (M1 diff + 4b4105e56) | 22f3a18b818f256c4acf7407f4847c02af2eae4b | tree 0465b5d57d1d81f20acede5ec2929ba2875d14fa | pending: reviews A and B (orchestrator) |
+| Diff A | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | MINOR-ONLY: 3 MINOR; F1 F2 fixed in 864a1617e, F3 left for M2 |
+| Diff B | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | CHANGES: 3 MAJOR, 2 MINOR; all fixed in 864a1617e (drift-M1.md, tdd/cycle-log.md) |
 
 ## Declined review findings
 
