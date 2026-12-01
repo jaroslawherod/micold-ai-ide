@@ -33,6 +33,10 @@ pub const KINDS: &[&str] = &[
     "send_prompt",
     "answer_permission",
     "set_effort",
+    "add_project",
+    "forget_project",
+    "list_branches",
+    "create_worktree",
 ];
 
 /// Whether `request` reads or changes.
@@ -43,7 +47,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
         | RequestBody::Subscribe { .. }
-        | RequestBody::ListProviders { .. } => Access::Read,
+        | RequestBody::ListProviders { .. }
+        | RequestBody::ListBranches { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
@@ -57,7 +62,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::CloseTranscript { .. }
         | RequestBody::SendPrompt { .. }
         | RequestBody::AnswerPermission { .. }
-        | RequestBody::SetEffort { .. } => Access::Write,
+        | RequestBody::SetEffort { .. }
+        | RequestBody::AddProject { .. }
+        | RequestBody::ForgetProject { .. }
+        | RequestBody::CreateWorktree { .. } => Access::Write,
     }
 }
 
@@ -111,6 +119,9 @@ mod tests {
             "close_terminal" | "close_transcript" => r#","session":"s""#,
             "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
             "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
+            "add_project" => r#","daemon":"d","path":"/r""#,
+            "forget_project" | "list_branches" => r#","daemon":"d","project":"p""#,
+            "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -132,6 +143,7 @@ mod tests {
             "read_session",
             "subscribe",
             "list_providers",
+            "list_branches",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {

@@ -65,7 +65,7 @@ session, and see it leave the session list. No other milestone is needed.
 
 ---
 
-### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M4)
+### User Story 2 - Manage projects and worktrees (Priority: P2, milestones M4a-M4c)
 
 The user adds and forgets projects, sees each project's worktrees with their state, PR/CI status and
 issue links, and creates a worktree from a new branch, an existing branch, a GitHub issue or a Jira
@@ -87,7 +87,8 @@ in the sidebar with its state icon, start a session in it, forget the project.
 3. **Given** a worktree with an open PR, **When** the user views the sidebar or overview, **Then** the
    PR number, CI status and issue reference are shown.
 4. **Given** a project, **When** the user forgets it and confirms, **Then** it leaves the list and no
-   files on disk are removed.
+   files on disk are removed; its running sessions stop, and the confirmation says so (desktop
+   behaviour, plan.md *M4 plan*).
 
 ---
 

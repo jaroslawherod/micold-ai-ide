@@ -101,7 +101,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
       off = next.onOutput((event) => {
         if (disposed || handle !== next) return;
         if (event.type === "refused") {
-          setRefusal(refusalMessage(event.reason));
+          // A closed terminal is not a busy daemon: say what happened and how to get it back.
+          setRefusal(event.reason === "busy" ? "terminal.busy" : refusalMessage(event.reason));
           // The orchestrator closed a terminal whose input it could not pass on (M3e): take no
           // more input, so none reaches the process past the lost one; showing it again reopens
           // it from where it was.

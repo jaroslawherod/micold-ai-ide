@@ -59,6 +59,12 @@ its control as `globalThis.__micoldMock` for Playwright (push a change, refuse a
 connection). Any other value (the default) selects the real client over `/api/ws` and leaves the mock out of the bundle; the bundle check proves it by the
 `__MICOLD_MOCK__` sentinel. The pseudo-locale is offered only in mock and dev builds.
 
+`EXPO_PUBLIC_E2E=1` keeps the terminal's `.xterm` test hook in the bundle; production builds leave
+it out. `mise run client-e2e-stack` sets it itself. To run the stack e2e by hand against a build of
+your own, export it with `pnpm --filter @micold/client web:export:e2e` (real mode, into
+`apps/client/dist-e2e`) and point `MICOLD_LOCAL_WEB_DIR` at that folder. `web:export` stays the
+production build.
+
 ## The protocol package stand-in
 
 `@micold/protocol` is hand-written for now: the types follow the orchestrator API contract

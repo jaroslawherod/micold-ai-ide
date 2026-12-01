@@ -188,8 +188,13 @@ struct Terminals {
     /// The structured transcripts this socket follows (#2061 M3a), each opened by an
     /// `open_transcript` that passed [`authz::may_drive`].
     transcripts: HashMap<String, TranscriptHandle>,
+    /// The `create_worktree` requests in flight (#2061 M4a), aborted when the socket ends.
+    creates: tokio::task::JoinSet<()>,
     sink: mpsc::Sender<ServerMessage>,
 }
+
+/// How many `create_worktree` requests one socket may have in flight.
+const CREATES_IN_FLIGHT: usize = 2;
 
 /// One socket's subscription: the feed's batches and the last seq it was sent.
 struct Feeding {
@@ -217,6 +222,7 @@ impl Connection {
         let mut terminals = Terminals {
             open: HashMap::new(),
             transcripts: HashMap::new(),
+            creates: tokio::task::JoinSet::new(),
             sink,
         };
         loop {
@@ -536,6 +542,62 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
+            }
+            RequestBody::AddProject { daemon, path } => {
+                self.directory
+                    .add_project(&daemon, &path)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ForgetProject { daemon, project } => {
+                self.directory
+                    .forget_project(&daemon, &project)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ListBranches { daemon, project } => {
+                let rows = self
+                    .directory
+                    .list_branches(&daemon, &project)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Branches { rows }
+            }
+            RequestBody::CreateWorktree {
+                daemon,
+                project,
+                branch,
+                from,
+            } => {
+                // A worktree's setup can run for minutes: answer from a task of its own, so this
+                // socket keeps reading, answering pings and relaying output meanwhile.
+                while terminals.creates.try_join_next().is_some() {}
+                if terminals.creates.len() >= CREATES_IN_FLIGHT {
+                    return Err(Box::new(ServerMessage::refused(
+                        id,
+                        "busy",
+                        "this connection already creates worktrees; wait for one to finish",
+                    )));
+                }
+                let directory = Arc::clone(&self.directory);
+                let sink = terminals.sink.clone();
+                terminals.creates.spawn(async move {
+                    let reply = match directory
+                        .create_worktree(&daemon, &project, &branch, &from)
+                        .await
+                    {
+                        Ok(location) => {
+                            ServerMessage::reply(id, ServerBody::WorktreeCreated { location })
+                        }
+                        Err(e) => e.to_message(id),
+                    };
+                    if sink.send(reply).await.is_err() {
+                        tracing::debug!(id, "create_worktree answered after its socket closed");
+                    }
+                });
+                return Ok(Ok(Vec::new()));
             }
         };
         Ok(Ok(vec![ServerMessage::reply(id, body)]))

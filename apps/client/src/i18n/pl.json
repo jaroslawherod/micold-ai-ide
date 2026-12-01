@@ -112,6 +112,7 @@
   "refusal.notRenamable": "Nie można zmienić nazwy sesji w katalogu głównym projektu.",
   "terminal.paste": "Wklej",
   "terminal.pasteRefused": "Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V.",
+  "terminal.busy": "Terminal nie nadążał i został zamknięty. Pokaż sesję ponownie, aby go otworzyć.",
   "terminal.inputRefused": "Brak połączenia: to, co piszesz, nie jest wysyłane.",
   "transcript.label": "Transkrypcja",
   "transcript.opening": "Otwieranie transkrypcji…",

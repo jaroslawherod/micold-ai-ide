@@ -228,6 +228,58 @@ export type ClientRequest1 =
        */
       session: string;
       type: "set_effort";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The repository's path on the daemon's host.
+       */
+      path: string;
+      type: "add_project";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "forget_project";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "list_branches";
+    }
+  | {
+      /**
+       * The branch.
+       */
+      branch: string;
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * Where the branch comes from.
+       */
+      from: BranchSource;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "create_worktree";
     };
 /**
  * What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
@@ -277,6 +329,15 @@ export type PermissionChoice =
     }
   | {
       kind: "decline_question";
+    };
+/**
+ * Where a new worktree's branch comes from (#2061 M4a).
+ */
+export type BranchSource =
+  | "new"
+  | "local"
+  | {
+      remote: string;
     };
 /**
  * A message from the orchestrator: a reply (its request's `id`) or unsolicited (no `id`).
@@ -522,6 +583,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Local branches first, as the daemon orders them.
+       */
+      rows: Branch[];
+      type: "branches";
+    }
+  | {
+      /**
+       * The location.
+       */
+      location: string;
+      type: "worktree_created";
+    }
+  | {
+      /**
        * What went wrong, for the client to map to its own copy.
        */
       code: ErrorCode;
@@ -555,6 +630,10 @@ export type EntryKind = "text" | "tool_call" | "tool_result" | "status";
  * Who wrote a [`ContentEntry`].
  */
 export type Role = "user" | "assistant" | "system";
+/**
+ * A worktree's state on disk (#2061 M4a).
+ */
+export type LocationStatus = "clean" | "missing" | "locked" | "prunable";
 /**
  * One change of the feed.
  */
@@ -929,6 +1008,10 @@ export interface Location {
    * Its project.
    */
   project_id: string;
+  /**
+   * The worktree's state on disk; absent when clean (#2061 M4a, FR-021).
+   */
+  status?: LocationStatus;
 }
 /**
  * A project on a daemon.
@@ -1013,4 +1096,21 @@ export interface PromptOption {
    * The label, sent back as the answer.
    */
   label: string;
+}
+/**
+ * One branch a worktree can be created on (#2061 M4a).
+ */
+export interface Branch {
+  /**
+   * Checked out somewhere, so no new worktree can take it.
+   */
+  blocked: boolean;
+  /**
+   * Its short name.
+   */
+  name: string;
+  /**
+   * The remote it is on; absent for a local branch.
+   */
+  remote?: string | null;
 }

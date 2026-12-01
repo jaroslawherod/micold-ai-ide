@@ -34,6 +34,59 @@
       ],
       "type": "object"
     },
+    "Branch": {
+      "description": "One branch a worktree can be created on (#2061 M4a).",
+      "properties": {
+        "blocked": {
+          "description": "Checked out somewhere, so no new worktree can take it.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its short name.",
+          "type": "string"
+        },
+        "remote": {
+          "description": "The remote it is on; absent for a local branch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "blocked"
+      ],
+      "type": "object"
+    },
+    "BranchSource": {
+      "description": "Where a new worktree's branch comes from (#2061 M4a).",
+      "oneOf": [
+        {
+          "const": "new",
+          "description": "A fresh branch at the project's HEAD.",
+          "type": "string"
+        },
+        {
+          "const": "local",
+          "description": "An existing local branch.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A local branch tracking the branch of this name on `remote`.",
+          "properties": {
+            "remote": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "remote"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Change": {
       "description": "One change of the feed.",
       "oneOf": [
@@ -627,6 +680,112 @@
             "session"
           ],
           "type": "object"
+        },
+        {
+          "description": "Add a git repository root on a daemon as a project; answered `ok`, or refused\n`not_a_repository` (#2061 M4a, contracts/projects-ws.md).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "path": {
+              "description": "The repository's path on the daemon's host.",
+              "type": "string"
+            },
+            "type": {
+              "const": "add_project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a project from its daemon's list; no file is touched, its sessions stop; answered\n`ok` (#2061 M4a).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "forget_project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A project's local and remote-tracking branches; answered `branches` (#2061 M4a).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_branches",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).",
+          "properties": {
+            "branch": {
+              "description": "The branch.",
+              "type": "string"
+            },
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "from": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/BranchSource"
+                }
+              ],
+              "description": "Where the branch comes from."
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "create_worktree",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "branch",
+            "from"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -993,6 +1152,14 @@
         "project_id": {
           "description": "Its project.",
           "type": "string"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LocationStatus"
+            }
+          ],
+          "description": "The worktree's state on disk; absent when clean (#2061 M4a, FR-021)."
         }
       },
       "required": [
@@ -1003,6 +1170,31 @@
         "is_default"
       ],
       "type": "object"
+    },
+    "LocationStatus": {
+      "description": "A worktree's state on disk (#2061 M4a).",
+      "oneOf": [
+        {
+          "const": "clean",
+          "description": "Present and healthy.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "Its directory is gone.",
+          "type": "string"
+        },
+        {
+          "const": "locked",
+          "description": "Locked by git.",
+          "type": "string"
+        },
+        {
+          "const": "prunable",
+          "description": "git would prune it.",
+          "type": "string"
+        }
+      ]
     },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
@@ -2030,6 +2222,45 @@
             "session",
             "prompt",
             "resolution"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_branches` (#2061 M4a).",
+          "properties": {
+            "rows": {
+              "description": "Local branches first, as the daemon orders them.",
+              "items": {
+                "$ref": "#/definitions/Branch"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "branches",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `create_worktree`: the new location's id (#2061 M4a).",
+          "properties": {
+            "location": {
+              "description": "The location.",
+              "type": "string"
+            },
+            "type": {
+              "const": "worktree_created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "location"
           ],
           "type": "object"
         },

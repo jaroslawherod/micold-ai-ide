@@ -74,7 +74,7 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ## Phase 4+: Later stories (provisional)
 
-- [ ] T043 [US2] Spec and plan pass for US2 (projects and worktrees, FR-020, FR-021); append its tasks here (milestone M4)
+- [x] T043 [US2] Spec and plan pass for US2 (projects and worktrees, FR-020, FR-021); tasks below (plan.md *M4 plan*, contracts/projects-ws.md)
 - [x] T044 [US3] Spec and plan pass for US3 (structured sessions, FR-030); tasks below (plan.md *M3 plan*, contracts/structured-ws.md)
 - [ ] T045 [US4] Spec and plan pass for US4 (review, navigation, settings, FR-040; SC-006 sign-offs); append its tasks here
 
@@ -111,9 +111,27 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T062 [US1] Red then green: M1b review-A items: a daemon error sets `ended`; `Terminals.open` keyed by a parsed session id; the relay control channel bounded
 - [x] T063 [US1] Red then green: LRU cap on hidden terminals in the client; the `.xterm` test hook only in e2e builds
 
+### M4a: projects and worktrees backend
+
+- [x] T064 [US2] Red then green: `client_api::messages` round-trips every example of contracts/projects-ws.md; `classify` marks `add_project`, `forget_project`, `create_worktree` Write and `list_branches` Read; `Location.status`; schema regenerated (`packages/protocol`)
+- [x] T065 [US2] Red: `crates/micold-daemon/tests/orchestrator/ws_projects.rs`: a repository is added and appears in the feed, a plain folder is refused `not_a_repository`; branches are listed with `blocked`; a worktree is created from a new and from an existing branch and its location appears; forgetting a project removes it from the feed and leaves its folder; a foreign daemon is refused
+- [x] T066 [US2] Green: implement in `orchestrator/directory.rs` (add, forget, branches, create worktree, location status) and `ws.rs`
+- [x] T067 [US1] Carry-overs: the terminal's `busy` note says the terminal was closed (en+pl); `web:export:e2e` script for a hand-run stack e2e
+
+### M4b: projects and worktrees in the web client
+
+- [ ] T068 [US2] Red then green: `OrchestratorApi` (real and mock) gains `addProject`, `forgetProject`, `listBranches`, `createWorktree` (waits up to 5 minutes for `worktree_created`, not the usual request timeout); refusal keys `not_a_repository`, `invalid_path`, `invalid_branch` (en+pl)
+- [ ] T069 [US2] Red then green: Add project dialog (daemon, path) and Forget project confirmation (says sessions stop, files stay); en+pl
+- [ ] T070 [US2] Red then green: New worktree dialog (new branch, or an existing one by typeahead over `list_branches`, blocked ones shown disabled), then New session in it; worktree state icon in the sidebar; en+pl
+- [ ] T071 [US2] Stack e2e `e2e/stack/projects.spec.ts`: add a repository, create a worktree, start a session in it, forget the project; pseudo-locale run; user guide section
+
+### M4c: issues, tickets, PR and CI status (provisional)
+
+- [ ] T072 [US2] Design pass: where `gh` and Jira run for the web (daemon-side), create a worktree from a GitHub issue or Jira ticket, PR/CI/issue status on locations (FR-021); append its tasks here
+
 ## Dependencies
 
-T001 gates T013. T002 to T003 to T008/T009. T004 to T005 to T009. T006 to T007 to T012-T015, T020-T021. T010 to T011 to T012. T009, T011 to T013-T015. M1b needs M1a; M1c needs M1b. T018 to T019; T020 to T021 to T025, T027; T022 to T023 to T024-T025; T026 to T027 to T028 to T029. M2 depends on M1c. T043-T045 depend on M2. M3a to M3d in order; M3e needs only M2; M4 needs M3e.
+T001 gates T013. T002 to T003 to T008/T009. T004 to T005 to T009. T006 to T007 to T012-T015, T020-T021. T010 to T011 to T012. T009, T011 to T013-T015. M1b needs M1a; M1c needs M1b. T018 to T019; T020 to T021 to T025, T027; T022 to T023 to T024-T025; T026 to T027 to T028 to T029. M2 depends on M1c. T043-T045 depend on M2. M3a to M3d in order; M3e needs only M2; M4a needs M3e; M4b needs M4a; M4c needs M4b.
 
 ## Implementation Strategy
 
@@ -207,13 +225,31 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M2
 - **Tier**: full
 
-### M4: projects and worktrees (provisional)
+### M4a: projects and worktrees backend
 
-- **Tasks**: T043 (expanded by its plan pass)
-- **Deliverable**: per US2 after its spec pass.
-- **Satisfies**: US2; FR-020, FR-021
-- **Verify**: set by its plan pass
+- **Tasks**: T043, T064-T067
+- **Deliverable**: over `/api/ws` a signed-in client adds a repository as a project, lists its branches, creates a worktree from a new or existing branch, and forgets the project; locations carry their state (contracts/projects-ws.md). Tests only, no UI (plus two M3e carry-overs).
+- **Satisfies**: US2 scenarios 1, 2 (branches), 4 (server side); FR-020 (projects, branches); FR-021 (state)
+- **Verify**: `orchestrator/ws_projects.rs`, `mise run test-core`
 - **Depends on**: M3e
+- **Tier**: full
+
+### M4b: projects and worktrees in the web client
+
+- **Tasks**: T068-T071
+- **Deliverable**: in the web client a user adds a project, creates a worktree on a new or existing branch, sees it with its state icon, starts a session in it and forgets the project, in en and pl.
+- **Satisfies**: US2 scenarios 1, 2 (branches), 4; FR-020, FR-010
+- **Verify**: `mise run client-e2e-stack` (`projects.spec.ts`)
+- **Depends on**: M4a
+- **Tier**: full
+
+### M4c: issues, tickets, PR and CI status (provisional)
+
+- **Tasks**: T072 (expanded by its design pass)
+- **Deliverable**: per its design pass: a worktree from a GitHub issue or Jira ticket; PR, CI and issue status on worktrees.
+- **Satisfies**: US2 scenarios 2 (issue, ticket), 3; FR-020, FR-021
+- **Verify**: set by its design pass
+- **Depends on**: M4b
 - **Tier**: full
 
 ### M5: review, navigation, settings (provisional)
@@ -222,5 +258,5 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Deliverable**: per US4 after its spec pass; SC-006 inventory closed.
 - **Satisfies**: US4; FR-040; SC-006
 - **Verify**: set by its plan pass
-- **Depends on**: M4
+- **Depends on**: M4c
 - **Tier**: full

@@ -41,6 +41,7 @@ fn location(id: &str, project_id: &str, is_default: bool) -> Location {
             format!("feature-{id}")
         },
         is_default,
+        status: Default::default(),
     }
 }
 
