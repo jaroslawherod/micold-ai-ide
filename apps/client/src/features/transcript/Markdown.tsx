@@ -10,7 +10,7 @@ import { spacing } from "../../theme/tokens.generated";
 export type Block =
   | { type: "heading"; level: number; text: string }
   | { type: "code"; text: string }
-  | { type: "item"; marker: string; text: string }
+  | { type: "item"; marker: string; indent: number; text: string }
   | { type: "paragraph"; text: string };
 
 /** Splits markdown into blocks; an unclosed fence runs to the end. */
@@ -32,18 +32,28 @@ export function parseBlocks(source: string): Block[] {
       continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
     if (heading) {
       flush();
       blocks.push({ type: "heading", level: heading[1]!.length, text: heading[2]! });
     } else if (item) {
       flush();
-      // A numbered list counts on from its first number (`1.` `1.` `1.` reads 1, 2, 3); a bullet of
-      // any kind shows as one.
-      const prev = blocks.at(-1);
-      const numbered = /^(\d+)([.)])$/.exec(item[1]!);
-      const marker = !numbered ? "•" : prev?.type === "item" && /^\d/.test(prev.marker) ? `${parseInt(prev.marker, 10) + 1}${numbered[2]}` : item[1]!;
-      blocks.push({ type: "item", marker, text: item[2]! });
+      // A numbered list counts on from its first number (`1.` `1.` `1.` reads 1, 2, 3), per indent
+      // level: a nested list or a bullet between items does not break its parent's count. A bullet
+      // of any kind shows as one.
+      const indent = item[1]!.length;
+      const numbered = /^(\d+)([.)])$/.exec(item[2]!);
+      let previous: string | undefined;
+      for (let j = blocks.length - 1; j >= 0; j--) {
+        const b = blocks[j]!;
+        if (b.type !== "item" || b.indent < indent) break;
+        if (b.indent === indent) {
+          previous = b.marker;
+          break;
+        }
+      }
+      const marker = !numbered ? "•" : previous && /^\d/.test(previous) ? `${parseInt(previous, 10) + 1}${numbered[2]}` : item[2]!;
+      blocks.push({ type: "item", marker, indent, text: item[3]! });
     } else if (line.trim() === "") flush();
     else para.push(line);
   }

@@ -54,7 +54,8 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
     case "opened":
       return step({ entries: withEarly(merge([], event.entries), state.early), connection: "live", refused: null, early: [] });
     case "entries":
-      if (state.connection === "opening") return step({ ...state, early: [...state.early, ...event.entries].slice(-MAX_EARLY) });
+      // Past the cap the oldest are kept: they are the ones that continue the history.
+      if (state.connection === "opening") return step({ ...state, early: [...state.early, ...event.entries].slice(0, MAX_EARLY) });
       if (state.connection !== "live") return step(state);
       return step({ ...state, entries: merge(state.entries, event.entries) });
     case "reset":

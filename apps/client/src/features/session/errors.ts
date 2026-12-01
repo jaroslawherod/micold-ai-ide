@@ -54,7 +54,9 @@ export function refusalMessage(reason: string): MessageId {
 
 /** The catalog key for a stream's refusal: its daemon reason when it has one, else its error code. */
 export function streamRefusalMessage(code: ApiErrorCode, reason?: string): MessageId {
-  return reason !== undefined ? refusalMessage(reason) : errorMessageId(code);
+  if (reason !== undefined) return refusalMessage(reason);
+  // The wire is not validated: a code this client does not know gets the generic refusal.
+  return Object.hasOwn(KEYS, code) ? KEYS[code] : "refusal.unknown";
 }
 
 /** The catalog key for whatever a request threw; anything that is not an `ApiError` is `unavailable`. */

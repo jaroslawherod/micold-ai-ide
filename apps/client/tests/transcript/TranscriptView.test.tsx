@@ -78,6 +78,14 @@ describe("TranscriptView", () => {
     ["1. run", "2. fix", "3. push"].forEach((text, i) => expect(items[i]).toHaveTextContent(text));
   });
 
+  it("numbers a nested list on its own", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "1. Build\n   1. fetch\n   2. compile\n   - note\n2. Test")] });
+    const items = screen.getAllByTestId("md-list-item");
+    ["1. Build", "1. fetch", "2. compile", "• note", "2. Test"].forEach((text, i) => expect(items[i]).toHaveTextContent(text));
+  });
+
   it("opens again after a refusal once the connection is back", async () => {
     const { mock, state, send } = scripted();
     await show(mock);
@@ -118,6 +126,8 @@ describe("TranscriptView", () => {
     expect(screen.getByText("The transcript could not be opened.")).toBeTruthy();
     await send({ type: "refused", code: "daemon_unreachable" });
     expect(screen.getByText("The daemon holding this session cannot be reached.")).toBeTruthy();
+    await send({ type: "refused", code: "from_a_newer_orchestrator" as never });
+    expect(screen.getByText("The request was refused.")).toBeTruthy();
     await send({ type: "closed" });
     expect(screen.getByText("This transcript has ended.")).toBeTruthy();
   });
