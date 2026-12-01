@@ -37,6 +37,7 @@ use super::authz;
 use super::directory::LinkDirectory;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, TerminalHandle};
+use super::transcript::TranscriptHandle;
 
 /// The only path served.
 pub const PATH: &str = "/api/ws";
@@ -181,6 +182,9 @@ const TERMINAL_QUEUE: usize = 64;
 /// these, each opened by an `open_terminal` that passed [`authz::may_drive`].
 struct Terminals {
     open: HashMap<String, TerminalHandle>,
+    /// The structured transcripts this socket follows (#2061 M3a), each opened by an
+    /// `open_transcript` that passed [`authz::may_drive`].
+    transcripts: HashMap<String, TranscriptHandle>,
     sink: mpsc::Sender<ServerMessage>,
 }
 
@@ -209,6 +213,7 @@ impl Connection {
         let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
         let mut terminals = Terminals {
             open: HashMap::new(),
+            transcripts: HashMap::new(),
             sink,
         };
         loop {
@@ -391,16 +396,18 @@ impl Connection {
                 project,
                 location,
                 kind,
+                structured,
             } => {
                 let session = self
                     .directory
-                    .create_session(&daemon, &project, &location, &kind)
+                    .create_session(&daemon, &project, &location, &kind, structured)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::SessionCreated { session }
             }
             RequestBody::EndSession { daemon, session } => {
                 terminals.open.remove(&session);
+                terminals.transcripts.remove(&session);
                 self.directory
                     .end_session(&daemon, &session)
                     .await
@@ -450,6 +457,41 @@ impl Connection {
                     Control::Resize { cols, rows },
                 );
             }
+            RequestBody::OpenTranscript {
+                daemon,
+                project,
+                session,
+            } => {
+                // The one it replaces keeps running until the new one opened.
+                let (opened, handle) = self
+                    .directory
+                    .open_transcript(&daemon, &project, &session, terminals.sink.clone())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                terminals.transcripts.insert(session, handle);
+                opened
+            }
+            RequestBody::CloseTranscript { session } => {
+                return match terminals.transcripts.remove(&session) {
+                    Some(_) => Ok(Ok(Vec::new())),
+                    None => Err(Box::new(ServerMessage::error(
+                        Some(id),
+                        ErrorCode::NotFound,
+                        "no transcript of this session is open on this socket",
+                    ))),
+                };
+            }
+            RequestBody::SendPrompt {
+                daemon,
+                session,
+                text,
+            } => {
+                self.directory
+                    .send_prompt(&daemon, &session, &text)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::RenameSession {
                 daemon,
                 session,
@@ -467,7 +509,7 @@ impl Connection {
 
     /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
     /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
-    /// (`terminal_input`, `terminal_resize`, `close_terminal`) addresses a stream this socket
+    /// (`terminal_input`, `terminal_resize`, `close_terminal`, `close_transcript`) addresses a stream this socket
     /// opened, and is served only for a session in its [`Terminals`], each checked here when
     /// opened.
     async fn refuse_drive(

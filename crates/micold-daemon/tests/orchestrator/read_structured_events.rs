@@ -25,10 +25,15 @@ fn line(n: usize) -> StructuredEvent {
 }
 
 async fn ask(client: &mut Client, project: &Path, session: SessionId) {
+    read(client, project, session, false).await;
+}
+
+async fn read(client: &mut Client, project: &Path, session: SessionId, follow: bool) {
     client
         .send(Frame::Control(ClientMsg::ReadStructuredEvents {
             project: project.to_path_buf(),
             session,
+            follow,
         }))
         .await
         .expect("the read is sent");
@@ -169,4 +174,76 @@ async fn a_session_that_never_ran_has_an_empty_history() {
         panic!("expected the history")
     };
     assert!(events.is_empty() && !live);
+}
+
+/// #2061 T046: `follow: true` serves the history, then each later event live on that connection,
+/// still without attaching (the web transcript, contracts/structured-ws.md).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_read_pushes_later_events_live() {
+    let project = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let session = structured_session(SessionLocation::Default);
+    let id = session.id;
+    let state = service(project.path(), vec![session]);
+    stream_script(project.path(), "");
+    state.start_session(id, LaunchMode::Fresh).expect("starts");
+    let stream = state.event_stream(id).expect("a stream");
+    stream.push(line(0));
+
+    let mut reader = connect(&state).await;
+    read(&mut reader, project.path(), id, true).await;
+    let DaemonMsg::StructuredEvents { events, live, .. } = answer(&mut reader).await else {
+        panic!("expected the history")
+    };
+    assert!(!live);
+    assert_eq!(events.len(), 1);
+
+    stream.push(line(1));
+    let DaemonMsg::StructuredEvents { events, live, .. } = answer(&mut reader).await else {
+        panic!("expected a live event")
+    };
+    assert!(live, "a later event is pushed live");
+    assert_eq!(
+        events.iter().map(|e| e.event.clone()).collect::<Vec<_>>(),
+        vec![line(1)]
+    );
+    state.stop_session(id);
+}
+
+/// #2061 review A: a follow opened before the session's first start sees the events it then makes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_before_the_first_start_sees_later_events() {
+    let project = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let session = structured_session(SessionLocation::Default);
+    let id = session.id;
+    let state = service(project.path(), vec![session]);
+    let mut reader = connect(&state).await;
+    read(&mut reader, project.path(), id, true).await;
+    let DaemonMsg::StructuredEvents { events, .. } = answer(&mut reader).await else {
+        panic!("expected the empty history")
+    };
+    assert!(events.is_empty());
+
+    stream_script(project.path(), "");
+    state.start_session(id, LaunchMode::Fresh).expect("starts");
+    state.event_stream(id).expect("a stream").push(line(7));
+    let pushed = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let DaemonMsg::StructuredEvents {
+                events, live: true, ..
+            } = answer(&mut reader).await
+            {
+                if events.iter().any(|e| e.event == line(7)) {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(
+        pushed.is_ok(),
+        "the follow never saw the started session's event"
+    );
+    state.stop_session(id);
 }

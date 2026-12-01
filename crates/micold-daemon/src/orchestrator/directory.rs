@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
+use super::transcript::{self, TranscriptHandle};
 use super::Shared;
 
 /// A request the directory could not answer, as the client sees it.
@@ -72,6 +73,9 @@ fn unsupported() -> ApiError {
 /// The answer to `open_terminal`: the `terminal_opened` body, and the stream it opened.
 pub type OpenedTerminal = (ServerBody, TerminalHandle);
 
+/// The answer to `open_transcript` and the handle that keeps its relay running.
+pub type OpenedTranscript = (ServerBody, TranscriptHandle);
+
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
     /// Every daemon, project, location and session, in the stable order (epoch and seq 0).
@@ -100,8 +104,9 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
         location: &'a str,
         kind: &'a NewSessionKind,
+        structured: bool,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        let _ = (daemon, project, location, kind);
+        let _ = (daemon, project, location, kind, structured);
         async { Err(unsupported()) }.boxed()
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
@@ -133,6 +138,28 @@ pub trait LinkDirectory: Send + Sync {
         sink: mpsc::Sender<ServerMessage>,
     ) -> BoxFuture<'a, Result<OpenedTerminal, ApiError>> {
         let _ = (daemon, session, from, sink);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Follow a structured session's transcript; its later entries go to `sink` until the handle
+    /// drops (#2061 M3a, contracts/structured-ws.md).
+    fn open_transcript<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        session: &'a str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedTranscript, ApiError>> {
+        let _ = (daemon, project, session, sink);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Deliver a prompt to a structured session (#2061 M3a).
+    fn send_prompt<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, text);
         async { Err(unsupported()) }.boxed()
     }
 }
@@ -287,7 +314,14 @@ impl InProcess {
         project: &str,
         location: &str,
         kind: &NewSessionKind,
+        structured: bool,
     ) -> Result<String, ApiError> {
+        if structured && *kind == NewSessionKind::Terminal {
+            return Err(ApiError::refused(
+                "not_structured",
+                "a terminal session cannot be structured",
+            ));
+        }
         let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let found = catalog
@@ -317,7 +351,11 @@ impl InProcess {
                 // The web client's "New session" is an explicit request (FR-015): it adds a session
                 // beside one already at the location instead of being refused as `occupied`.
                 allow_additional_session: true,
-                kind: micold_core::session::SessionKind::Terminal,
+                kind: if structured {
+                    micold_core::session::SessionKind::Structured
+                } else {
+                    micold_core::session::SessionKind::Terminal
+                },
                 permission_mode: micold_core::session::PermissionMode::default(),
             })
             .map_err(missing)?;
@@ -518,6 +556,95 @@ impl InProcess {
         Ok((opened, handle))
     }
 
+    async fn transcript(
+        &self,
+        daemon: &str,
+        project: &str,
+        session: &str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> Result<OpenedTranscript, ApiError> {
+        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no session {session}"));
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (found, summary) = find_session(&catalog, session)
+            .filter(|(p, _)| project_id(p) == project)
+            .ok_or_else(not_found)?;
+        if summary.kind.is_terminal() {
+            return Err(terminal());
+        }
+        let id = summary.id;
+        conversation
+            .send(&ClientMsg::ReadStructuredEvents {
+                project: found.path.clone(),
+                session: id,
+                follow: true,
+            })
+            .map_err(missing)?;
+        let history = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::StructuredEvents {
+                    session: s, events, ..
+                } if s == id => Some(Ok(events)),
+                DaemonMsg::StructuredEventsRefused { session: s, reason } if s == id => {
+                    Some(Err(match reason {
+                        StructuredReadRefusal::TerminalSession => terminal(),
+                        StructuredReadRefusal::NotFound => not_found(),
+                    }))
+                }
+                _ => None,
+            }),
+        )
+        .await??;
+        let mut cursor = transcript::Cursor::default();
+        let entries = cursor.next(&history).unwrap_or_default();
+        let handle = transcript::Relay {
+            conversation,
+            session: id,
+            cursor,
+            sink,
+        }
+        .spawn();
+        let opened = ServerBody::TranscriptOpened {
+            session: session.to_owned(),
+            entries,
+        };
+        Ok((opened, handle))
+    }
+
+    async fn prompt(&self, daemon: &str, session: &str, text: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = find_session(&catalog, session)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        if summary.kind.is_terminal() {
+            return Err(ApiError::refused(
+                "not_structured",
+                "a terminal session takes no prompt; open_terminal streams its input",
+            ));
+        }
+        conversation
+            .send(&ClientMsg::SessionUserMessage {
+                req: REQ,
+                session: summary.id,
+                text: text.to_owned(),
+                images: Vec::new(),
+            })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
     async fn read(
         &self,
         daemon: &str,
@@ -567,6 +694,7 @@ impl InProcess {
         let request = ClientMsg::ReadStructuredEvents {
             project: found.path.clone(),
             session: summary.id,
+            follow: false,
         };
         let answer = list::converse(&self.shared, &id, Some(request), |msg| match msg {
             DaemonMsg::StructuredEvents { events, .. } => Some(Ok(events)),
@@ -628,8 +756,10 @@ impl LinkDirectory for InProcess {
         project: &'a str,
         location: &'a str,
         kind: &'a NewSessionKind,
+        structured: bool,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.create(daemon, project, location, kind).boxed()
+        self.create(daemon, project, location, kind, structured)
+            .boxed()
     }
 
     fn end_session<'a>(
@@ -657,6 +787,25 @@ impl LinkDirectory for InProcess {
         sink: mpsc::Sender<ServerMessage>,
     ) -> BoxFuture<'a, Result<OpenedTerminal, ApiError>> {
         self.terminal(daemon, session, from, sink).boxed()
+    }
+
+    fn open_transcript<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        session: &'a str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedTranscript, ApiError>> {
+        self.transcript(daemon, project, session, sink).boxed()
+    }
+
+    fn send_prompt<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.prompt(daemon, session, text).boxed()
     }
 }
 

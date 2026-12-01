@@ -995,7 +995,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 86);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 87);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -3182,12 +3182,15 @@ fn a_project_row_carries_its_daemon_and_identity_and_its_ref_survives_both_wires
 fn the_structured_read_messages_round_trip_on_both_wires() {
     use micold_core::protocol::messages::StructuredReadRefusal;
     let session = SessionId::new();
-    let request = ClientMsg::ReadStructuredEvents {
-        project: PathBuf::from("/p"),
-        session,
-    };
-    json_roundtrip(&request);
-    postcard_roundtrip(&request);
+    for follow in [false, true] {
+        let request = ClientMsg::ReadStructuredEvents {
+            project: PathBuf::from("/p"),
+            session,
+            follow,
+        };
+        json_roundtrip(&request);
+        postcard_roundtrip(&request);
+    }
     for reason in [
         StructuredReadRefusal::NotFound,
         StructuredReadRefusal::TerminalSession,

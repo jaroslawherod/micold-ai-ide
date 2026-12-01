@@ -118,9 +118,42 @@ specs/1732-client-ws-api/contracts/ws-protocol.md                # amended (FR-0
 | M1b | Orchestrator session control (create/end/providers) and terminal stream over `/api/ws` (T012-T016); tests only | full (this plan) |
 | M1c | Web client: new-session and end dialogs, xterm terminal (type, resize, scrollback on attach, resume/gap), en+pl, e2e (T017-T030); FR-001-FR-008, FR-010-FR-012 | full (this plan) |
 | M2 | Rename, paste, switching sessions, lost connection, latency and resume proof (T031-T042); FR-009, FR-013 | full (this plan) |
-| M3 | US2: projects and worktrees (FR-020, FR-021) | own plan pass when M2 merges |
-| M4 | US3: structured sessions (FR-030) | own plan pass |
+| M3a-M3e | US3: structured sessions (FR-030); see *M3 plan* below | planned 2026-12-01 |
+| M4 | US2: projects and worktrees (FR-020, FR-021) | own plan pass when M3 merges |
 | M5 | US4: review, navigation, settings, daemon management, terminal extras (FR-040); SC-006 sign-off | own plan pass |
+
+## M3 plan (US3: structured agent sessions)
+
+Planned 2026-12-01 by the M3 unit (coordinator decision: structured sessions before projects, so
+US3 is M3 and US2 is M4). The daemon already runs structured Claude Code sessions for the retired
+desktop (features 938, 941, 942, 1554); the web gap is the orchestrator relay and the client UI.
+Too large for one ~800-line PR, so it ships in five milestones, each with its own deliverable:
+
+| ID | Scope | Scenario |
+|---|---|---|
+| M3a | Backend: create a structured session, follow its transcript live, send a prompt over `/api/ws` (contracts/structured-ws.md); tests only | US3-1 (server side) |
+| M3b | Client: transcript view (rich text, tool calls, status), composer, structured choice in New session, en+pl, stack e2e | US3-1 |
+| M3c | Permission prompts and the effort switch: relay `permission_requested`/`permission_resolved`, `answer_permission`, `set_effort`; client cards and picker | US3-2 |
+| M3d | Attention list and notifications, usage and subagents, composer attachments | US3-3; inventory |
+| M3e | Carry-overs: terminal re-open after a supervised restart (T042a, daemon `restarting` signal), M1b review-A items, LRU cap on hidden terminals, `.xterm` test hook out of production builds | Edge *Connection lost* |
+
+**Design (M3a).**
+
+- **Live transcript without displacing the desktop.** `ClientMsg::ReadStructuredEvents` gains
+  `follow: bool` (serde default `false`, so the one-shot read is unchanged). With `follow: true`
+  the daemon serves the history then each live event to that connection with the existing
+  `stream_events` task, held per session per connection and aborted when the connection ends or a
+  second follow replaces it. No attach, lock or view is taken (#1732 R9 holds). The schema hash
+  changes: an old daemon shows `needs_update` (Risks).
+- **Orchestrator.** `open_transcript` opens a dedicated conversation per socket per session (as
+  `open_terminal` does), answers `transcript_opened` with the history as entries, then pushes each
+  live event as `transcript_entries`, converted by the same `entries()` mapping `read_session`
+  uses. `close_transcript` and the socket's end drop it. The relay's outbox is bounded; a socket
+  that falls behind is sent `transcript_reset` and must re-open (no gap semantics for entries).
+- **Prompt.** `send_prompt {daemon, session, text}` sends `SessionUserMessage` (no images in M3a)
+  and answers `ok`, or `refused` with the daemon's refusal reason. Write access, D1 `may_drive`.
+- **Create.** `create_session` gains `structured: bool` (default `false`); `true` with a provider
+  creates `SessionKind::Structured`; with `kind: "terminal"` it is refused `not_structured`.
 
 ## Risks
 

@@ -449,6 +449,10 @@ this section is the summary.
   afterwards, or with `StructuredEventsRefused { session, reason }`: `NotFound` (no such session in
   that project) or `TerminalSession` (not a structured session). Orchestrator and daemons upgrade
   together; the handshake reports a mismatch as `NeedsUpdate`.
+- **Following a session's content (protocol 87, #2061).** The same request with `follow: true`
+  also pushes each later event to that connection as a `live: true` `StructuredEvents` message,
+  still without an attachment, until the connection ends or it follows the session again. The
+  orchestrator uses it for the web client's live transcript.
 - **"Same project".** `ProjectSnapshot.identity` is how daemons declare they serve one project, so
   the orchestrator never reads a daemon's filesystem. The daemon derives it: the `micold.projectId`
   git config value if set (`override:<value>`), else the normalised `origin` remote (first remote if

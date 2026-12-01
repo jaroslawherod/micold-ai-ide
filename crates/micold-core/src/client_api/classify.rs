@@ -28,6 +28,9 @@ pub const KINDS: &[&str] = &[
     "close_terminal",
     "terminal_input",
     "terminal_resize",
+    "open_transcript",
+    "close_transcript",
+    "send_prompt",
 ];
 
 /// Whether `request` reads or changes.
@@ -47,7 +50,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::OpenTerminal { .. }
         | RequestBody::CloseTerminal { .. }
         | RequestBody::TerminalInput { .. }
-        | RequestBody::TerminalResize { .. } => Access::Write,
+        | RequestBody::TerminalResize { .. }
+        | RequestBody::OpenTranscript { .. }
+        | RequestBody::CloseTranscript { .. }
+        | RequestBody::SendPrompt { .. } => Access::Write,
     }
 }
 
@@ -88,12 +94,13 @@ mod tests {
     /// One request of `kind`, read from its JSON as a client sends it.
     fn sample(kind: &str) -> ClientRequest {
         let fields = match kind {
-            "read_session" => r#","daemon":"d","project":"p","session":"s""#,
+            "read_session" | "open_transcript" => r#","daemon":"d","project":"p","session":"s""#,
+            "send_prompt" => r#","daemon":"d","session":"s","text":"t""#,
             "list_providers" => r#","daemon":"d""#,
             "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
             "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
             "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
-            "close_terminal" => r#","session":"s""#,
+            "close_terminal" | "close_transcript" => r#","session":"s""#,
             "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
             "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
             _ => "",

@@ -30,6 +30,7 @@ pub mod ops;
 pub mod query;
 mod save;
 pub mod terminal;
+pub mod transcript;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};

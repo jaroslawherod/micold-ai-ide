@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-m33amh
+- **Worktree branch**: claude/project-thread-cykwwh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M2 red CI fixed on #2066 (rename e2e filled `input` under the RNW TextInput testID, which is the input itself); T042a deferred to M3 (see Follow-ups); orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL, merge; then M3 plan pass
+- **Next step**: M3a PR #2067 open; orchestrator: run review B (conformance, sonnet; the unit had no Agent tool), wait for CI (local full gate not run: no cargo-nextest; workspace cargo test had 8 failures outside the diff, root-owned sandbox: permission, ssh-signing and concurrency tests), merge; then M3b
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2063 | M1a | merged | f22161c |
 | #2064 | M1b | merged | 1e70bce |
 | #2065 | M1c | merged | d375596 |
-| #2066 | M2 | open (draft) | — |
+| #2066 | M2 | merged | ea1c114 |
+| #2067 | M3a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -29,11 +30,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
-| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | merged 1e70bce |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
-| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | implemented, gate run, reviews pending |
-| M3 | T043 (provisional) | full | projects and worktrees | — | pending |
-| M4 | T044 (provisional) | full | structured agent sessions | — | pending |
+| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
+| M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | implemented, review A fixed, review B not run, local gate partial |
+| M3b | T051–T054 | full | client transcript and composer, e2e | — | pending |
+| M3c | T055–T057 | full | permission prompts and effort | — | pending |
+| M3d | T058–T060 | full | attention, usage, attachments | — | pending |
+| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
+| M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -43,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | yes (jaro, 2026-12-01); isolated in orchestrator/authz.rs may_drive (research R8) | user | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 | D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
+| D5 | M3 | Which epic goes next, and how big is it? | Structured agent sessions are M3 (US3), projects and worktrees move to M4; M3 split into M3a-M3e (milestones.md rule 3) | coordinator | plan.md *M3 plan* |
 | D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 
 ## Review rounds
@@ -58,7 +64,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
 | M2 A (code-review high) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F2 paste markers stripped (+test), F3 preventDefault, F4 focus on show, F5 lane keyed by epoch fixed; F1, F8 declined (R7); F6, F7 deferred |
 | M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
+| M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
+| M3a B (conformance, sonnet) | 1 | M3a diff | 0b1fc03 | ea1c114:0b1fc03 | CLEAN; minors F1-F3 carried to M3b follow-ups |
 
 ## Declined review findings
 
@@ -68,6 +76,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M2 | A | F1 rename renames every session in the worktree | Intended by research R7 (desktop parity: rename is the location's display name, `WorktreeRename`); a per-session override needs new daemon persistence R7 ruled out. User guide says sessions in one worktree share the name. |
 | M2 | A | F8 renaming to exactly the dir name drops the override | `WorktreeRename` stores display_name == dir_name as "no override"; the visible label is identical either way. |
+| M3a | A | F7 follow request unanswered when the connection has no frame sender | The connection is closing then, and the orchestrator's conversation with it goes too; its deadline bounds the wait. |
+| M3a | A | F2 (part) follower not told when another client deletes the session | The follow task holds the session's event stream, so the broadcast never closes (as for desktop viewers); the client closes the transcript on the session's feed `remove` (M3b, T051). The end marker covers a failed follow task. |
 | M2 | A | F6 visited terminals never released (LRU cap) | Deferred to M3 (minor; hidden terminals hold no open stream since T038). |
 | M2 | A | F7 `.xterm` test hook in production | Deferred to M3: the stack e2e runs the production build, so gating needs a build flag; hook exposes only the page's own terminal. |
 | M2 | B | F4 M1b review-A F1-F3 still open | Deferred to M3 (see Follow-ups: needs a client "daemon lost" event). |
@@ -81,6 +91,7 @@ None.
 None.
 
 ## Follow-ups not done
+- M3a review B minors for M3b: F1 refusal test for open_transcript/send_prompt by a non-driving viewer; F2 send_prompt to a terminal session refused (test or kind check in directory.rs prompt()); F3 pointer from specs/1732-client-ws-api/contracts/ws-protocol.md to structured-ws.md.
 
 - M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
 - M1b done: the daemon sends no `SessionExited`; protocol 85 → 86 adds `DaemonMsg::TerminalLogEnded {exit_status}` at PTY EOF, relayed as `terminal_ended`. Still open (M2): reopen the log after a supervised restart of the primary (new epoch → `terminal_reset`).

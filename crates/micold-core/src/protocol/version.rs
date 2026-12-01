@@ -286,7 +286,8 @@
 /// `DaemonMsg::{TerminalLogOpened, TerminalLogBytes, TerminalLogGap, TerminalLogReset}` and
 /// `TerminalLogCursor`.
 /// And 85 → 86 for #2061's end of a terminal output log: `DaemonMsg::TerminalLogEnded`.
-pub const PROTOCOL_VERSION: u32 = 86;
+/// And 86 → 87 for #2061's followed structured read: `ClientMsg::ReadStructuredEvents.follow`.
+pub const PROTOCOL_VERSION: u32 = 87;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

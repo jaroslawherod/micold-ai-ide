@@ -25,6 +25,8 @@ async fn a_write_request_for_a_daemon_the_viewer_does_not_see_is_refused() {
         json!({"id":1,"type":"end_session","daemon":"d9","session":"s"}),
         json!({"id":1,"type":"rename_session","daemon":"d9","session":"s","name":"x"}),
         json!({"id":1,"type":"open_terminal","daemon":"d9","session":"s"}),
+        json!({"id":1,"type":"open_transcript","daemon":"d9","project":"p","session":"s"}),
+        json!({"id":1,"type":"send_prompt","daemon":"d9","session":"s","text":"hi"}),
     ] {
         let reply = ws.ask(request.clone()).await;
         assert_eq!(reply["type"], "error", "{request}");
@@ -70,4 +72,21 @@ async fn the_requests_served_before_still_succeed_with_the_check_in_place() {
         "unsupported",
         "list_providers reads, so it is not checked; M1b serves it"
     );
+}
+
+/// A directory that serves no structured sessions answers a visible daemon's follow and prompt
+/// with `unsupported`, not `not_permitted`.
+#[tokio::test]
+async fn a_structured_request_for_a_visible_daemon_reaches_the_directory() {
+    let mut ws = client_seeing(&["d1"]).await;
+    for request in [
+        json!({"id":1,"type":"open_transcript","daemon":"d1","project":"p","session":"s"}),
+        json!({"id":2,"type":"send_prompt","daemon":"d1","session":"s","text":"hi"}),
+        json!({"id":3,"type":"open_terminal","daemon":"d1","session":"s"}),
+        json!({"id":4,"type":"create_session","daemon":"d1","project":"p","location":"l","kind":"terminal"}),
+        json!({"id":5,"type":"rename_session","daemon":"d1","session":"s","name":"x"}),
+    ] {
+        let reply = ws.ask(request.clone()).await;
+        assert_eq!(reply["reason"], "unsupported", "{request}: {reply}");
+    }
 }

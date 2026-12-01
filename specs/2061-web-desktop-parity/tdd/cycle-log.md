@@ -41,3 +41,12 @@ named test to reproduce the failure).
 | T042b | `ws_terminal.rs` two sockets share one serial | ea38544 | c1871f6 | `cargo test -p micold-daemon --test orchestrator ws_terminal` |
 | review A F2 | `pasteBytes` strips paste markers | written with the fix (not run red) | 8e97990 | `npx jest tests/session/TerminalView.test.tsx` (13 passed) |
 | review A r2 F1 | `pasteBytes` strips nested markers (no ESC/CSI survives) | red run before the fix: `Expected "…a[201~b201~…" Received "…a[20[201~1~b201~…"` with the ESC still present (1 failed, 13 passed) | this commit | `npx jest tests` (300 passed) |
+
+## M3a (T046–T050)
+
+| Tasks | Test | Red evidence | Green run |
+|---|---|---|---|
+| T046/T047 | `read_structured_events.rs` `a_follow_read_pushes_later_events_live` | commit eb3fab6: `error[E0559]: variant ClientMsg::ReadStructuredEvents has no field named follow` | `cargo test -p micold-daemon --test orchestrator read_structured_events` (5 passed) |
+| T048 | `client_api::messages` `the_structured_contract_round_trips` | run before the types: `panicked at messages.rs:768` (unknown variant `open_transcript`; 1 failed, 36 passed) | `cargo test -p micold-core --lib client_api` |
+| T049/T050 | `orchestrator/ws_structured.rs` (2 tests) | test committed before the relay (the server answers `unknown_type` for `open_transcript`/`send_prompt`; not run red, the JSON test compiles against either tree) | `cargo test -p micold-daemon --test orchestrator ws_structured` (2 passed) |
+| T050 | `transcript::tests::entries_are_numbered_on_and_a_resent_snapshot_is_refused` | written with the relay | lib test |

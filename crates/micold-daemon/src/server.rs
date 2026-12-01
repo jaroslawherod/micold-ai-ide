@@ -905,7 +905,7 @@ where
     // stream of each live one. Independent of `view_stream`, which serves `SetViewedSession`.
     let mut viewed_terminals: Vec<TerminalRef> = Vec::new();
     let mut terminal_streams: TerminalStreams = HashMap::new();
-    // #2061: the output log streams this connection opened, one per session.
+    // #2061: the output log and structured follow streams this connection opened, one per session.
     let mut log_streams: HashMap<micold_core::session::SessionId, tokio::task::JoinHandle<()>> =
         HashMap::new();
 
@@ -1088,7 +1088,23 @@ where
             // #1732 R9: a one-shot read of a structured session's history. It needs no
             // attachment and takes none, so a desktop holding the project is never displaced; the
             // saved history is read off the connection loop.
-            ClientMsg::ReadStructuredEvents { project, session } => {
+            ClientMsg::ReadStructuredEvents {
+                project,
+                session,
+                follow: true,
+            } => {
+                if let Some(old) = log_streams.remove(&session) {
+                    old.abort();
+                }
+                if let Some(handle) = follow_events(state, id, project, session) {
+                    log_streams.insert(session, handle);
+                }
+            }
+            ClientMsg::ReadStructuredEvents {
+                project,
+                session,
+                follow: false,
+            } => {
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
                     let read = {
@@ -2942,6 +2958,51 @@ where
     }
     log_streams.into_values().for_each(|handle| handle.abort());
     Ok(())
+}
+
+/// Follow one structured session's events for one client (#2061, contracts/structured-ws.md): its
+/// history, then each later event, by [`stream_events`]. Takes no attachment, lock or view, like
+/// the one-shot read. A refusal, and the end of the session's stream, are answered
+/// `StructuredEventsRefused`; the stream also ends with the connection or a second follow.
+fn follow_events(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    project: std::path::PathBuf,
+    session: micold_core::session::SessionId,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let tx = state.frame_sender(id)?;
+    let state = Arc::clone(state);
+    Some(tokio::spawn(async move {
+        let read = {
+            let state = Arc::clone(&state);
+            // A session that never ran has no stream yet: make the one its start will use, so a
+            // follow opened before the start still sees its events.
+            tokio::task::spawn_blocking(move || {
+                state
+                    .structured_read(&project, session)
+                    .map(|stream| stream.or_else(|| state.event_stream_loading(session, true)))
+            })
+            .await
+        };
+        match read {
+            Ok(Ok(Some(events))) => stream_events(session, events, tx.clone()).await,
+            Ok(Ok(None)) => {}
+            Ok(Err(reason)) => {
+                let _ = tx.send(Frame::Control(DaemonMsg::StructuredEventsRefused {
+                    session,
+                    reason,
+                }));
+                return;
+            }
+            Err(e) => tracing::warn!(error = %e, "a structured follow task failed"),
+        }
+        // The follow ended (the session's stream went, or the task failed): say so, so the
+        // follower is not left waiting on a stream that will push nothing more.
+        let _ = tx.send(Frame::Control(DaemonMsg::StructuredEventsRefused {
+            session,
+            reason: StructuredReadRefusal::NotFound,
+        }));
+    }))
 }
 
 /// Serve one process's output log to one client (#2061, research R1/R5): `TerminalLogOpened`, a

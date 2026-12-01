@@ -58,6 +58,9 @@ pub enum RequestBody {
         location: String,
         /// What runs in it.
         kind: NewSessionKind,
+        /// Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        structured: bool,
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
@@ -109,6 +112,30 @@ pub enum RequestBody {
         /// Rows.
         rows: u16,
     },
+    /// Follow a structured session's transcript: answered `transcript_opened` with its entries,
+    /// then `transcript_entries` as it grows (#2061 M3a, contracts/structured-ws.md).
+    OpenTranscript {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Stop following a transcript this socket opened. No reply on success.
+    CloseTranscript {
+        /// The session's id.
+        session: String,
+    },
+    /// A prompt for a structured session; answered `ok` once delivered or queued (#2061 M3a).
+    SendPrompt {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The prompt, delivered unchanged.
+        text: String,
+    },
 }
 
 impl RequestBody {
@@ -120,14 +147,17 @@ impl RequestBody {
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
-            | Self::OpenTerminal { daemon, .. } => Some(daemon),
+            | Self::OpenTerminal { daemon, .. }
+            | Self::OpenTranscript { daemon, .. }
+            | Self::SendPrompt { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
             | Self::ListSessions
             | Self::Subscribe { .. }
             | Self::CloseTerminal { .. }
             | Self::TerminalInput { .. }
-            | Self::TerminalResize { .. } => None,
+            | Self::TerminalResize { .. }
+            | Self::CloseTranscript { .. } => None,
         }
     }
 }
@@ -311,6 +341,25 @@ pub enum ServerBody {
         session: String,
         /// Its exit status, when it has one.
         exit_status: Option<i32>,
+    },
+    /// The answer to `open_transcript`: the entries so far; `transcript_entries` follow (#2061).
+    TranscriptOpened {
+        /// The session.
+        session: String,
+        /// Its entries, oldest first.
+        entries: Vec<ContentEntry>,
+    },
+    /// New transcript entries, unsolicited, in `seq` order (#2061).
+    TranscriptEntries {
+        /// The session.
+        session: String,
+        /// The entries, oldest first.
+        entries: Vec<ContentEntry>,
+    },
+    /// The transcript stream restarted or fell behind: drop it and open it again (#2061).
+    TranscriptReset {
+        /// The session.
+        session: String,
     },
     /// A typed error; the connection stays open (FR-008).
     Error {
@@ -725,6 +774,7 @@ mod tests {
                 project: "p1".into(),
                 location: "l1".into(),
                 kind: NewSessionKind::Provider("codex".into()),
+                structured: false,
             }
         );
     }
@@ -750,6 +800,28 @@ mod tests {
             json!({"id":6,"type":"error","code":"refused","reason":"session_ended",
             "message":"the session has ended"}),
         );
+    }
+
+    /// #2061 T048: each JSON example of contracts/structured-ws.md parses and serializes exactly.
+    #[test]
+    fn the_structured_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"},"structured":true}),
+            json!({"id":2,"type":"open_transcript","daemon":"d1","project":"p1","session":"s9"}),
+            json!({"id":3,"type":"close_transcript","session":"s9"}),
+            json!({"id":4,"type":"send_prompt","daemon":"d1","session":"s9",
+                "text":"fix the login test"}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        round_trips_server(json!({"id":2,"type":"transcript_opened","session":"s9",
+            "entries":[{"seq":1,"role":"user","kind":"text","text":"hi","truncated":false}]}));
+        round_trips_server(json!({"type":"transcript_entries","session":"s9",
+            "entries":[{"seq":2,"role":"assistant","kind":"text","text":"hello","truncated":false}]}));
+        round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
     }
 
     #[test]
