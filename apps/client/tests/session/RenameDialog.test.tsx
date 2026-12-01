@@ -28,12 +28,12 @@ const session = (over: Partial<Session>): Session => ({
   locationId: locationId("p#wt"),
   name: "",
   kind: "terminal",
-  state: "running",
+  state: "working",
   ...over,
 });
 
 async function rowLabel(s: Session) {
-  const row = { key: "p#wt", location: { id: locationId("p#wt"), projectId: "p" as never, name: "wt", branch: "", isDefault: false }, sessions: [{ key: s.id as string, session: s }] };
+  const row = { key: "p#wt", location: { id: locationId("p#wt"), projectId: "p" as never, name: "wt", branch: "", isDefault: false }, project: { id: "p" as never, daemonId: daemonId("d1"), name: "p" }, sessions: [{ key: s.id as string, session: s }] };
   const { view } = renderWithApi(<LocationRow row={row} stale={false} selected={false} onSelect={() => undefined} />);
   await view;
   return screen.getByTestId("session-row");
@@ -44,8 +44,7 @@ describe("RenameDialog", () => {
 
   it("sets the typed name", async () => {
     const { calls, done } = await open("old");
-    const field = screen.getByLabelText("Session name");
-    fireEvent.changeText(field, "fix login");
+    await act(async () => fireEvent.changeText(screen.getByTestId("rename-session-field"), "fix login"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename" })));
     expect(calls).toEqual([{ daemon: "d1", session: "s9", name: "fix login" }]);
     expect(done).toHaveBeenCalled();
@@ -53,7 +52,7 @@ describe("RenameDialog", () => {
 
   it("clears the name when the field is emptied", async () => {
     const { calls } = await open("old");
-    fireEvent.changeText(screen.getByLabelText("Session name"), "   ");
+    await act(async () => fireEvent.changeText(screen.getByTestId("rename-session-field"), "   "));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename" })));
     expect(calls).toEqual([{ daemon: "d1", session: "s9", name: null }]);
   });
@@ -94,6 +93,9 @@ describe("session label precedence", () => {
 
   it("falls back to a translated untitled label", async () => {
     expect(await rowLabel(session({}))).toHaveTextContent(/Untitled session/);
+  });
+
+  it("translates the untitled label", async () => {
     localeStore.getState().setLocale("pl");
     expect(await rowLabel(session({}))).toHaveTextContent(/Sesja bez nazwy/);
   });

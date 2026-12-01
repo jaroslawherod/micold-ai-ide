@@ -4,6 +4,7 @@ import React from "react";
 import { View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { LocationRowModel } from "../features/sidebar/store";
+import { sessionLabel } from "../features/session/label";
 import { useT } from "../i18n/IntlProvider";
 import { spacing } from "../theme/tokens.generated";
 import { StateIndicator } from "./StateIndicator";
@@ -44,7 +45,7 @@ export function OverviewCard({ row, stale, width }: { row: LocationRowModel; sta
         <View key={s.key} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <StateIndicator state={s.session.state} />
           <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-            {s.session.name}
+            {sessionLabel(s.session, t)}
           </Text>
         </View>
       ))}

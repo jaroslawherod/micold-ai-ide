@@ -103,5 +103,11 @@
   "terminal.gap": "[pominięto {count, plural, one {# bajt} few {# bajty} many {# bajtów} other {# bajta}} wyjścia]",
   "terminal.webOnly": "Terminal jest dostępny tylko w kliencie webowym.",
   "refusal.unknownProvider": "Ten daemon nie oferuje tego dostawcy.",
-  "refusal.unsupported": "To żądanie nie jest tu obsługiwane."
+  "refusal.unsupported": "To żądanie nie jest tu obsługiwane.",
+  "session.untitled": "Sesja bez nazwy",
+  "session.rename.action": "Zmień nazwę",
+  "session.rename.title": "Zmień nazwę sesji",
+  "session.rename.field": "Nazwa sesji",
+  "session.rename.hint": "Zostaw puste, aby wrócić do etykiety sesji.",
+  "refusal.notRenamable": "Nie można zmienić nazwy sesji w katalogu głównym projektu."
 }

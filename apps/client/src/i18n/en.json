@@ -103,5 +103,11 @@
   "terminal.gap": "[{count, plural, one {# byte} other {# bytes}} of output were dropped]",
   "terminal.webOnly": "The terminal is available in the web client only.",
   "refusal.unknownProvider": "That daemon does not offer this provider.",
-  "refusal.unsupported": "This request is not supported here."
+  "refusal.unsupported": "This request is not supported here.",
+  "session.untitled": "Untitled session",
+  "session.rename.action": "Rename",
+  "session.rename.title": "Rename session",
+  "session.rename.field": "Session name",
+  "session.rename.hint": "Leave it empty to go back to the session's own label.",
+  "refusal.notRenamable": "A session at the project root cannot be renamed."
 }

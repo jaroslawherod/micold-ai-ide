@@ -751,7 +751,11 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         out.sessions.push(Session {
             id: session.id.to_string(),
             location_id: location_id(&id, session.worktree_dir.as_deref()),
-            name: session.title.display().to_owned(),
+            // No label yet is no name: the client shows its own translated "Untitled session".
+            name: match &session.title {
+                micold_core::session::SessionLabel::Pending => String::new(),
+                label => label.display().to_owned(),
+            },
             kind: if session.kind.is_terminal() {
                 SessionKind::Terminal
             } else {

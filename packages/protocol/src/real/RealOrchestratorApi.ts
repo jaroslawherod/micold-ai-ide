@@ -150,6 +150,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async renameSession(ref: TerminalRef, name: string | null): Promise<void> {
+    const reply = await this.request({ type: "rename_session", daemon: ref.daemon, session: ref.session, name });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle {
     this.start();
     const stream: TerminalStream = { session: ref.session, listeners: new Set() };

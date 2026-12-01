@@ -24,6 +24,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
+  renameSession(ref: TerminalRef, name: string | null): Promise<void>;
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
   openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle;
 }
