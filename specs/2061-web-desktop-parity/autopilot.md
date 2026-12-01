@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-cykwwh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3a implemented (T046-T050); scoped gate + review A, then review B, full gate, PR
+- **Next step**: M3a PR open; orchestrator: run review B (conformance, sonnet; the unit had no Agent tool), wait for CI (local full gate not run: no cargo-nextest; workspace cargo test had 8 failures outside the diff, root-owned sandbox: permission, ssh-signing and concurrency tests), merge; then M3b
 
 ## Pull requests
 
@@ -32,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | merged 1e70bce |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
 | M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
-| M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | — | in progress |
+| M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | (opening) | implemented, review A fixed, review B not run, local gate partial |
 | M3b | T051–T054 | full | client transcript and composer, e2e | — | pending |
 | M3c | T055–T057 | full | permission prompts and effort | — | pending |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
