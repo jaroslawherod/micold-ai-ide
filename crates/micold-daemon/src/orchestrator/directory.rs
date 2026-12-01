@@ -615,6 +615,12 @@ impl InProcess {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (_, summary) = find_session(&catalog, session)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        if summary.kind.is_terminal() {
+            return Err(ApiError::refused(
+                "not_structured",
+                "a terminal session takes no prompt; open_terminal streams its input",
+            ));
+        }
         conversation
             .send(&ClientMsg::SessionUserMessage {
                 req: REQ,

@@ -141,5 +141,67 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
         .ask(json!({"id":5,"type":"open_transcript","daemon":"d1","project":project,"session":terminal_id}))
         .await;
     assert_eq!(terminal["code"], "terminal_not_supported", "{terminal}");
+    let prompt = ws
+        .ask(json!({"id":6,"type":"send_prompt","daemon":"d1","session":terminal_id,"text":"x"}))
+        .await;
+    assert_eq!(prompt["code"], "refused", "{prompt}");
+    assert_eq!(prompt["reason"], "not_structured", "{prompt}");
+    let unknown = ws
+        .ask(json!({"id":7,"type":"send_prompt","daemon":"d1","session":"nope","text":"x"}))
+        .await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+    let other_project = ws
+        .ask(json!({"id":8,"type":"open_transcript","daemon":"d1","project":"other","session":id}))
+        .await;
+    assert_eq!(other_project["code"], "not_found", "{other_project}");
     daemon.state.stop_session(sid);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(dir.path(), "");
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+    let stream = daemon.state.event_stream(sid).expect("a stream");
+    stream.push(line(0));
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let opened = ws
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(opened["type"], "transcript_opened", "{opened}");
+    // A burst past the live buffer makes the daemon resend its snapshot, which the relay cannot
+    // splice into the entries it already sent: it resets the client instead.
+    let burst = tokio::task::spawn_blocking(move || {
+        for round in 0..50 {
+            for n in 0..4000 {
+                stream.push(line(round * 4000 + n + 1));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    let reset = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let message = ws.next().await;
+            if message["type"] == "transcript_reset" {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("a reset once the follower lagged");
+    assert_eq!(reset["session"], id.as_str(), "{reset}");
+    burst.abort();
 }
