@@ -126,5 +126,8 @@
   "composer.disconnected": "Nie można wysyłać poleceń bez połączenia.",
   "composer.failed": "Polecenie nie zostało wysłane.",
   "session.new.structured": "Transkrypcja strukturalna",
-  "session.new.structuredHint": "Pokaż agenta jako transkrypcję na żywo z polem polecenia zamiast terminala."
+  "session.new.structuredHint": "Pokaż agenta jako transkrypcję na żywo z polem polecenia zamiast terminala.",
+  "refusal.notPermitted": "Nie możesz sterować sesjami na tym daemonie.",
+  "refusal.notStructured": "Ta sesja nie jest transkrypcją strukturalną.",
+  "refusal.notATerminal": "Ta sesja nie ma terminala."
 }

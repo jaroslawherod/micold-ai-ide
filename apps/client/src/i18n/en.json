@@ -126,5 +126,8 @@
   "composer.disconnected": "Prompts cannot be sent while disconnected.",
   "composer.failed": "The prompt was not sent.",
   "session.new.structured": "Structured transcript",
-  "session.new.structuredHint": "Show the agent as a live transcript with a prompt box instead of a terminal."
+  "session.new.structuredHint": "Show the agent as a live transcript with a prompt box instead of a terminal.",
+  "refusal.notPermitted": "You may not drive sessions on this daemon.",
+  "refusal.notStructured": "This session is not a structured transcript.",
+  "refusal.notATerminal": "This session has no terminal."
 }

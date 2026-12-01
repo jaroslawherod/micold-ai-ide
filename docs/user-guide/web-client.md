@@ -68,10 +68,29 @@ so the connection is not refused with `403 origin not allowed`.
 
 ## Reading a session
 
-Select a session in the list to read its content: the messages and tool calls the daemon holds.
-The content is a snapshot taken when you open it. Choose **Refresh** to read it again; it does not
-update by itself. A long entry may be shortened, and the client says so. A terminal session opens in its terminal
-instead (below).
+Select a session in the list to open it. An agent session started as a **structured transcript**
+(below) shows its transcript; a terminal session opens in its terminal instead (below).
+
+## Structured agent sessions
+
+A Claude Code session can run as a structured transcript instead of a terminal: in **New session**,
+pick **claude_code**, tick **Structured transcript**, then **Start**. The option is offered only for
+providers that support it (today Claude Code).
+
+- **Transcript**: the session shows its messages as they arrive, without a reload: your prompts, the
+  agent's replies (formatted: headings, lists, bold, inline code and code blocks), and status lines.
+  Tool calls and their results start collapsed; choose **Show details** to read one. A long entry may
+  be shortened, and the client says so.
+- **Prompt**: write in the **Prompt** box under the transcript and press **Ctrl+Enter** (**Cmd+Enter**
+  on a Mac) or choose **Send**. Enter alone starts a new line. The box empties once the daemon took
+  the prompt; if it was refused, the text stays and the client says why.
+- **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
+  connection is back, the transcript is read again from the daemon and continues live.
+- **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
+  ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
+- Every signed-in user may start sessions and send prompts.
+- Permission prompts, the effort switch, attachments and usage arrive in later releases; until then
+  answer permission prompts in the desktop app or use a terminal session.
 
 ## Starting, typing in and ending sessions
 
