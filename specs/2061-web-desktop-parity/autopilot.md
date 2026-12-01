@@ -23,11 +23,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T028 | full | start, type, resize, end a terminal session (xterm.js) | — | pending |
-| M2 | T029–T035 | full | rename, paste, switching, lost connection, resume proof | — | pending |
-| M3 | T036 (provisional) | full | projects and worktrees | — | pending |
-| M4 | T037 (provisional) | full | structured agent sessions | — | pending |
-| M5 | T038 (provisional) | full | review, navigation, settings | — | pending |
+| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | — | pending |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | — | pending |
+| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
+| M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
+| M3 | T043 (provisional) | full | projects and worktrees | — | pending |
+| M4 | T044 (provisional) | full | structured agent sessions | — | pending |
+| M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
 
@@ -40,6 +42,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| plan+tasks | 1 | plan.md, tasks.md | 4a67aa2 | — | findings 1-5 applied (M1 split into M1a/M1b/M1c, plan table matched, TDD red/green split, i18n tasks T022-T023, authz regression + pinned versions), re-review pending |
 | spec | 2 | spec.md | dce70d1 | — | passed (per orchestrator) |
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
 
@@ -58,7 +61,7 @@ None.
 
 ## Follow-ups not done
 
-- US1 split into M1+M2 (milestones.md rule 3: ~35 tasks, well over 800 lines); epic milestones renumbered M3-M5 in spec.md and here.
+- US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
-- Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 confirms shell-primary create (R3).
+- Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
 

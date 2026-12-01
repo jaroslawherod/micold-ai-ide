@@ -6,12 +6,14 @@
 
 ## Summary
 
-An epic in four milestones. M1 (planned in full here) lets a signed-in user start, drive, rename
-and end sessions from the browser with a live terminal: the daemon gains an in-memory byte-addressed
+An epic in seven milestones (M1a, M1b, M1c, M2 to M5). M1a-M1c and M2 (planned in full here) let a
+signed-in user start, drive, rename and end sessions from the browser with a live terminal. M1a-M1c
+deliver start, type, resize, scrollback and end; M2 adds rename, paste, switching and lost-connection
+handling. The mechanism: the daemon gains an in-memory byte-addressed
 **output log** per PTY process (research R1), the orchestrator's `/api/ws` gains session-control
 requests and a resumable terminal stream (contracts/terminal-ws.md, superseding 1732's
 `terminal_not_supported` for terminal output), and the web client renders the stream with xterm.js
-6 (R2) behind translated dialogs (en, pl). M2-M4 are outlined only; each gets its own plan pass when
+6 (R2) behind translated dialogs (en, pl). M3-M5 are outlined only; each gets its own plan pass when
 it starts, because their specs are provisional (spec US2-US4).
 
 ## Technical Context
@@ -21,8 +23,8 @@ with React 19 / React Native Web 0.21 / Expo 58 for `apps/client` and `packages/
 
 **Primary Dependencies**: existing — tokio, tokio-tungstenite, serde, schemars (client API schema),
 alacritty_terminal (daemon VT), zustand, @formatjs/intl. New (npm, checked 2026-12-01, `latest`
-tags): `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0, `@xterm/addon-unicode11` 0.9.0. No new
-crates.
+tags): `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0, `@xterm/addon-unicode11` 0.9.0, pinned exactly as
+reviewed (no auto-drift; changing a pin needs a ledger *Decisions* note, T017). No new crates.
 
 **Storage**: none new. The output log is memory only (4 MiB ring per running PTY process); rename
 reuses the catalog's persisted worktree display name (R7).
@@ -41,9 +43,9 @@ not freeze the page (xterm writes are batched per animation frame by xterm itsel
 holds more than one pending write queue per session).
 
 **Constraints**: text frames only on `/api/ws` (R6); per-socket per-terminal unsent-output cap 1 MiB
-→ gap (R5); every new string in en and pl catalogs (FR-010); D1 authz isolated in one function (R8).
+→ gap (R5); every new string in en and pl catalogs (FR-010), including one catalog key per daemon refusal `reason` code (T022-T023); D1 authz isolated in one function (R8).
 
-**Scale/Scope**: M1 adds ~8 client-API request kinds, 3 daemon messages, 1 daemon module, 4 client
+**Scale/Scope**: M1a-M2 add ~8 client-API request kinds, 3 daemon messages, 1 daemon module, 4 client
 screens/dialogs.
 
 ## Constitution Check
@@ -56,7 +58,7 @@ screens/dialogs.
 | IV Local-first storage | No new persistence; log is memory only. |
 | V TS + RN client, Rust core | Client in TS/RNW; protocol types generated from Rust. xterm is DOM-only, isolated in a `.web.tsx` file; native shows a translated "web only" note (native is out of scope). |
 | VI Linux daemons, web reach | Three-browser stack e2e. |
-| VII Docs | `docs/user-guide/web-client.md` updated in M1 (sessions, terminal, the 4 MiB / 10 000-line caps). |
+| VII Docs | `docs/user-guide/web-client.md` updated in M1c and M2 (sessions, terminal, the 4 MiB / 10 000-line caps). |
 | VIII Reusable UI | Dialogs use the existing react-native-paper components and theme tokens; the confirmation dialog is one component reused for End. |
 
 No violations; Complexity Tracking empty.
@@ -72,7 +74,7 @@ specs/2061-web-desktop-parity/
 └── autopilot.md
 ```
 
-### Source Code (M1)
+### Source Code (M1a-M2)
 
 ```text
 crates/micold-core/src/
@@ -112,14 +114,17 @@ specs/1732-client-ws-api/contracts/ws-protocol.md                # amended (FR-0
 
 | ID | Scope | Plan depth |
 |---|---|---|
-| M1 | US1: create (provider/terminal), live terminal (stream, keys, paste, resize, scrollback on attach, resume/gap), several sessions and switching, rename, end with confirmation, errors and lost connection, en+pl; FR-001…FR-013 | full (this plan) |
-| M2 | US2: projects and worktrees (FR-020, FR-021) | own plan pass when M1 merges |
-| M3 | US3: structured sessions (FR-030) | own plan pass |
-| M4 | US4: review, navigation, settings, daemon management, terminal extras (FR-040); SC-006 sign-off | own plan pass |
+| M1a | Daemon byte log, client API and daemon protocol types, `authz::may_drive` (T001-T011); tests only | full (this plan) |
+| M1b | Orchestrator session control (create/end/providers) and terminal stream over `/api/ws` (T012-T016); tests only | full (this plan) |
+| M1c | Web client: new-session and end dialogs, xterm terminal (type, resize, scrollback on attach, resume/gap), en+pl, e2e (T017-T030); FR-001-FR-008, FR-010-FR-012 | full (this plan) |
+| M2 | Rename, paste, switching sessions, lost connection, latency and resume proof (T031-T042); FR-009, FR-013 | full (this plan) |
+| M3 | US2: projects and worktrees (FR-020, FR-021) | own plan pass when M2 merges |
+| M4 | US3: structured sessions (FR-030) | own plan pass |
+| M5 | US4: review, navigation, settings, daemon management, terminal extras (FR-040); SC-006 sign-off | own plan pass |
 
 ## Risks
 
-- **R3 unknown** (shell-primary create): T001 resolves it first; both outcomes keep the client
+- **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client
   contract.
 - **Schema hash**: an old remote daemon shows `needs_update`; the user guide says so.
 - **WebKit IME/paste**: covered by the stack e2e in WebKit; a clipboard-permission refusal shows a
