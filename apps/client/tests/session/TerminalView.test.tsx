@@ -1,7 +1,7 @@
 // #2061 T026: the web terminal view with xterm mocked: output written in order, typed data sent,
 // mockFit resizes the session, the ended state blocks input and shows the exit status; en and pl.
 import React from "react";
-import { act, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { daemonId, type TerminalEvent, type TerminalHandle } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TerminalView } from "../../src/features/terminal/TerminalView.web";
@@ -23,6 +23,11 @@ const mockTerm = {
   focus: jest.fn(),
   unicode: { activeVersion: "6" },
   options: {} as Record<string, unknown>,
+  modes: { bracketedPasteMode: false },
+  keyCb: (() => true) as (e: { type: string; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => boolean,
+  attachCustomKeyEventHandler(cb: typeof mockTerm.keyCb) {
+    mockTerm.keyCb = cb;
+  },
   onBinary: () => ({ dispose: jest.fn() }),
   onData(cb: (d: string) => void) {
     mockTerm.dataCb = cb;
@@ -99,5 +104,45 @@ describe("TerminalView (web)", () => {
     const { send } = await mount();
     await send({ type: "ended", exitStatus: 0 });
     expect(screen.getByTestId("terminal-status")).toHaveTextContent("Sesja zakończona. Kod wyjścia 0.");
+  });
+
+  describe("paste (T035)", () => {
+    const clipboard = (readText: () => Promise<string>) => Object.defineProperty(globalThis.navigator, "clipboard", { value: { readText }, configurable: true });
+
+    it("sends pasted text as one write, line ends as Enter", async () => {
+      clipboard(async () => "echo a\necho b");
+      const { send, sent } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Paste" })));
+      expect(sent).toEqual([{ data: "echo a\recho b", serial: 1 }]);
+    });
+
+    it("brackets the paste when the session turned bracketed paste on", async () => {
+      clipboard(async () => "x");
+      mockTerm.modes.bracketedPasteMode = true;
+      const { send, sent } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => void mockTerm.keyCb({ type: "keydown", key: "V", ctrlKey: true, shiftKey: true, metaKey: false }));
+      mockTerm.modes.bracketedPasteMode = false;
+      expect(sent).toEqual([{ data: "\x1b[200~x\x1b[201~", serial: 1 }]);
+    });
+
+    it("says so, translated, when the browser refuses the clipboard", async () => {
+      clipboard(() => Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" })));
+      const { send, sent } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Paste" })));
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-paste-refused")).toHaveTextContent("The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V.");
+    });
+
+    it("says so in Polish", async () => {
+      localeStore.getState().setLocale("pl");
+      clipboard(() => Promise.reject(new Error("denied")));
+      const { send } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Wklej" })));
+      expect(screen.getByTestId("terminal-paste-refused")).toHaveTextContent("Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V.");
+    });
   });
 });
