@@ -19,8 +19,8 @@ use micold_core::protocol::codec::{DaemonCodec, Frame};
 use micold_core::protocol::handshake;
 use micold_core::protocol::messages::{
     BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, LogSink, MergedBranchQuery,
-    OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal, TerminalRef,
-    WindowView,
+    OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal, TerminalLogCursor,
+    TerminalRef, WindowView,
 };
 use micold_core::setup::SetupStart;
 use micold_core::terminal::LaunchMode;
@@ -905,6 +905,9 @@ where
     // stream of each live one. Independent of `view_stream`, which serves `SetViewedSession`.
     let mut viewed_terminals: Vec<TerminalRef> = Vec::new();
     let mut terminal_streams: TerminalStreams = HashMap::new();
+    // #2061: the output log streams this connection opened, one per session.
+    let mut log_streams: HashMap<micold_core::session::SessionId, tokio::task::JoinHandle<()>> =
+        HashMap::new();
 
     loop {
         let msg = tokio::select! {
@@ -2911,6 +2914,23 @@ where
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
+            ClientMsg::TerminalLogOpen {
+                session,
+                process,
+                from,
+            } => {
+                if let Some(old) = log_streams.remove(&session) {
+                    old.abort();
+                }
+                if let Some(handle) = open_output_log(state, id, session, process, from) {
+                    log_streams.insert(session, handle);
+                }
+            }
+            ClientMsg::TerminalLogClose { session } => {
+                if let Some(old) = log_streams.remove(&session) {
+                    old.abort();
+                }
+            }
             // Any remaining unhandled control message is ignored.
             _ => {}
         }
@@ -2920,8 +2940,122 @@ where
     if let Some(stream) = view_stream.take() {
         stream.abort();
     }
+    log_streams.into_values().for_each(|handle| handle.abort());
     Ok(())
 }
+
+/// Serve one process's output log to one client (#2061, research R1/R5): `TerminalLogOpened`, a
+/// `TerminalLogReset` or `TerminalLogGap` when the reader's position calls for one, the retained
+/// bytes, then each later chunk. Refused with `SessionRequestRefused` when the process has no
+/// running PTY. The task ends when the PTY's log goes, or the client's channel closes.
+fn open_output_log(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    session: micold_core::session::SessionId,
+    process: SessionProcess,
+    from: Option<TerminalLogCursor>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let Some((pty, _)) = state.terminal(TerminalRef { session, process }) else {
+        state.send(
+            id,
+            DaemonMsg::SessionRequestRefused {
+                session,
+                request: RefusedRequest::TerminalLog,
+                reason: "the session has no running terminal process with output to stream".into(),
+            },
+        );
+        return None;
+    };
+    let tx = state.frame_sender(id)?;
+    let log = std::sync::Arc::downgrade(pty.output_log());
+    let (opening, live) = pty.output_log().open(from);
+    drop(pty);
+    let send = move |msg| tx.send(Frame::Control(msg)).is_ok();
+    let first = DaemonMsg::TerminalLogOpened {
+        session,
+        epoch: opening.epoch,
+        start: opening.start,
+        pos: opening.replay.from,
+    };
+    Some(tokio::spawn(async move {
+        if !send(first) {
+            return;
+        }
+        let (mut opening, mut live) = (opening, live);
+        loop {
+            let epoch = opening.epoch;
+            let Some(mut next) = replay_messages(session, &opening, &send) else {
+                return;
+            };
+            if opening.closed {
+                return;
+            }
+            while let Some((pos, bytes)) = live.recv().await {
+                next = pos + bytes.len() as u64;
+                let msg = DaemonMsg::TerminalLogBytes {
+                    session,
+                    epoch,
+                    pos,
+                    bytes: bytes.to_vec(),
+                };
+                if !send(msg) {
+                    return;
+                }
+            }
+            // Closed, or this reader fell behind: reopen from where it is, which sends a gap
+            // for what the ring evicted meanwhile. A closed log answers the rest, then ends.
+            let Some(log) = log.upgrade() else {
+                return;
+            };
+            (opening, live) = log.open(Some(TerminalLogCursor { epoch, pos: next }));
+        }
+    }))
+}
+
+/// Sends an opening's reset, gap and replayed bytes; the position after them, or `None` when the
+/// client is gone.
+fn replay_messages(
+    session: micold_core::session::SessionId,
+    opening: &crate::output_log::Opening,
+    send: &impl Fn(DaemonMsg) -> bool,
+) -> Option<u64> {
+    let (epoch, replay) = (opening.epoch, &opening.replay);
+    if opening.reset
+        && !send(DaemonMsg::TerminalLogReset {
+            session,
+            epoch,
+            pos: replay.from,
+        })
+    {
+        return None;
+    }
+    if let Some(gap) = &replay.gap {
+        if !send(DaemonMsg::TerminalLogGap {
+            session,
+            epoch,
+            from: gap.start,
+            to: gap.end,
+        }) {
+            return None;
+        }
+    }
+    let mut pos = replay.from;
+    for chunk in replay.bytes.chunks(LOG_CHUNK_BYTES) {
+        if !send(DaemonMsg::TerminalLogBytes {
+            session,
+            epoch,
+            pos,
+            bytes: chunk.to_vec(),
+        }) {
+            return None;
+        }
+        pos += chunk.len() as u64;
+    }
+    Some(pos)
+}
+
+/// The most bytes one `TerminalLogBytes` of a replay carries (the client API's 64 KiB, contracts).
+const LOG_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Re-discover a project's worktrees from git (off the async runtime, never under the state lock) and
 /// push the refreshed catalog to every client, so a worktree mutation propagates to all windows

@@ -221,6 +221,8 @@ mod tests {
             name: id.into(),
             kind: SessionKind::Structured,
             state,
+            display_name: None,
+            exit_status: None,
             reachable: true,
         }
     }

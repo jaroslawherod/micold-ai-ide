@@ -71,6 +71,15 @@ pub struct TerminalRef {
     pub process: SessionProcess,
 }
 
+/// Where a reader of a terminal output log resumes (#2061): a position in one process's epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalLogCursor {
+    /// The epoch of the process the position belongs to.
+    pub epoch: u64,
+    /// The byte position, from the process start.
+    pub pos: u64,
+}
+
 /// The handshake secret as it travels on the wire, in a wrapper that will not print it.
 ///
 /// This field used to be a bare `String`, and [`ClientMsg`] derives `Debug` — so one
@@ -1108,6 +1117,25 @@ pub enum ClientMsg {
         /// The session.
         session: SessionId,
     },
+    /// Serve a PTY process's output log to this connection (#2061, research R1/R5): the retained
+    /// bytes from `from` (from the oldest retained byte when `None`), then every later byte as it
+    /// arrives, as [`DaemonMsg::TerminalLogOpened`] then [`DaemonMsg::TerminalLogBytes`]. A `from`
+    /// of another epoch is answered with [`DaemonMsg::TerminalLogReset`] and a replay of the
+    /// current one; a `from` the ring evicted with [`DaemonMsg::TerminalLogGap`] first. One stream
+    /// per session per connection: a second open replaces the first. Not an operation: no `req`.
+    TerminalLogOpen {
+        /// The session.
+        session: SessionId,
+        /// Which of its processes.
+        process: SessionProcess,
+        /// Where the reader resumes; `None` is from the oldest retained byte.
+        from: Option<TerminalLogCursor>,
+    },
+    /// Stop serving a session's output log to this connection (#2061). A no-op when none is open.
+    TerminalLogClose {
+        /// The session.
+        session: SessionId,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1602,6 +1630,51 @@ pub enum DaemonMsg {
         /// How many of the run's earliest lines the daemon no longer keeps.
         dropped: u64,
     },
+    /// The answer to [`ClientMsg::TerminalLogOpen`] (#2061): the log's epoch, its oldest retained
+    /// position, and `pos`, where the bytes that follow start.
+    TerminalLogOpened {
+        /// The session.
+        session: SessionId,
+        /// The epoch of the process the log belongs to (research R4).
+        epoch: u64,
+        /// The oldest retained position.
+        start: u64,
+        /// The position of the first byte the stream sends next.
+        pos: u64,
+    },
+    /// Output of an open log stream (#2061): `bytes` start at `pos`; consecutive messages of one
+    /// session are contiguous unless a gap or reset sits between them.
+    TerminalLogBytes {
+        /// The session.
+        session: SessionId,
+        /// The epoch the positions belong to.
+        epoch: u64,
+        /// The position of `bytes[0]`.
+        pos: u64,
+        /// The raw PTY output.
+        bytes: Vec<u8>,
+    },
+    /// Output in `from..to` is no longer retained and is skipped (#2061, FR-012).
+    TerminalLogGap {
+        /// The session.
+        session: SessionId,
+        /// The epoch the positions belong to.
+        epoch: u64,
+        /// The first skipped position.
+        from: u64,
+        /// The position after the last skipped byte.
+        to: u64,
+    },
+    /// The reader's position belongs to another epoch (the process restarted): it clears what it
+    /// shows, and the stream continues from `pos` of `epoch` (#2061, research R4).
+    TerminalLogReset {
+        /// The session.
+        session: SessionId,
+        /// The current epoch.
+        epoch: u64,
+        /// Where the stream continues.
+        pos: u64,
+    },
 }
 
 // --- Structured session input (feature 941): the wire types. Defined here so the schema hash
@@ -1702,6 +1775,8 @@ pub enum RefusedRequest {
     Scrollback,
     /// `SessionInterrupt`: Ctrl-C to a PTY.
     Interrupt,
+    /// `TerminalLogOpen`: the process has no running PTY to read (#2061).
+    TerminalLog,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3070,5 +3145,74 @@ mod setup_wire_tests {
     fn the_setup_messages_bump_the_protocol_to_70() {
         // #1475 took 71 after it.
         const { assert!(PROTOCOL_VERSION >= 70) };
+    }
+}
+
+#[cfg(test)]
+mod terminal_log_wire_tests {
+    //! #2061 T004: the terminal output log messages travel as written (version 85).
+
+    use super::*;
+
+    fn session() -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(0x2061))
+    }
+
+    fn through_json<T: Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
+        let json = serde_json::to_string(value).expect("the message encodes");
+        serde_json::from_str(&json).expect("the message decodes")
+    }
+
+    #[test]
+    fn the_client_log_messages_encode_and_decode() {
+        for msg in [
+            ClientMsg::TerminalLogOpen {
+                session: session(),
+                process: SessionProcess::Primary,
+                from: None,
+            },
+            ClientMsg::TerminalLogOpen {
+                session: session(),
+                process: SessionProcess::Shell(ShellInstanceId(2)),
+                from: Some(TerminalLogCursor {
+                    epoch: 3,
+                    pos: 1200,
+                }),
+            },
+            ClientMsg::TerminalLogClose { session: session() },
+        ] {
+            assert_eq!(through_json(&msg), msg);
+        }
+    }
+
+    #[test]
+    fn the_daemon_log_messages_encode_and_decode() {
+        for msg in [
+            DaemonMsg::TerminalLogOpened {
+                session: session(),
+                epoch: 3,
+                start: 0,
+                pos: 1200,
+            },
+            DaemonMsg::TerminalLogBytes {
+                session: session(),
+                epoch: 3,
+                pos: 1200,
+                bytes: b"hello\r\n".to_vec(),
+            },
+            DaemonMsg::TerminalLogGap {
+                session: session(),
+                epoch: 3,
+                from: 1200,
+                to: 5000,
+            },
+            DaemonMsg::TerminalLogReset {
+                session: session(),
+                epoch: 4,
+                pos: 0,
+            },
+        ] {
+            assert_eq!(through_json(&msg), msg);
+        }
     }
 }

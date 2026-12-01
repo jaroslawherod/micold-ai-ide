@@ -282,6 +282,8 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 SessionKind::Structured
             },
             state: state(session),
+            display_name: None,
+            exit_status: None,
             reachable: true,
         });
     }

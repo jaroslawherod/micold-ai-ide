@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::client_api::classify::{classify, KINDS};
+use micold_core::client_api::classify::{classify, Access, KINDS};
 use micold_core::client_api::log::Since;
 use micold_core::client_api::messages::{
     Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
@@ -30,6 +30,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
+use super::authz;
 use super::directory::LinkDirectory;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 
@@ -299,8 +300,11 @@ impl Connection {
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
-        // Every kind reads today; #1734 authorizes a change here.
-        let _access = classify(&request);
+        if classify(&request) == Access::Write {
+            if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
+                return Err(Box::new(refusal));
+            }
+        }
         let body = match request.body {
             RequestBody::Ping => ServerBody::Pong,
             RequestBody::ListDaemons => {
@@ -347,8 +351,52 @@ impl Connection {
                 *feeding = None;
                 return Ok(Ok(self.subscribe(id, since, feeding).await));
             }
+            // #2061 M1b serves these; until then a permitted request is refused, typed.
+            RequestBody::ListProviders { .. }
+            | RequestBody::CreateSession { .. }
+            | RequestBody::EndSession { .. }
+            | RequestBody::RenameSession { .. }
+            | RequestBody::OpenTerminal { .. }
+            | RequestBody::CloseTerminal { .. }
+            | RequestBody::TerminalInput { .. }
+            | RequestBody::TerminalResize { .. } => {
+                return Err(Box::new(ServerMessage::refused(
+                    id,
+                    "unsupported",
+                    "this request is not served yet",
+                )));
+            }
         };
         Ok(Ok(vec![ServerMessage::reply(id, body)]))
+    }
+
+    /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
+    /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
+    /// (`terminal_input`, `terminal_resize`, `close_terminal`) addresses a stream this socket
+    /// opened; M1b (T014) serves it only for a session in the socket's set of checked
+    /// `open_terminal`s, and until then it is refused as unsupported below.
+    async fn refuse_drive(
+        &self,
+        id: u64,
+        body: &RequestBody,
+    ) -> Result<Option<ServerMessage>, Box<ServerMessage>> {
+        let Some(daemon) = body.daemon() else {
+            return Ok(None);
+        };
+        let Ok(snapshot) = self.list().await else {
+            return Err(Box::new(ServerMessage::error(
+                Some(id),
+                ErrorCode::Internal,
+                "the daemon list failed",
+            )));
+        };
+        Ok((!authz::may_drive(&snapshot.daemons, daemon)).then(|| {
+            ServerMessage::refused(
+                id,
+                authz::NOT_PERMITTED,
+                "this daemon's sessions may not be driven from here",
+            )
+        }))
     }
 
     /// The directory's list, on its own task so a panic there is an internal failure.

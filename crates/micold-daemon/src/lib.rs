@@ -34,6 +34,7 @@ pub mod mcp;
 pub mod ops;
 pub mod orchestrator;
 pub mod orchestrator_link;
+pub mod output_log;
 pub mod permission;
 pub mod plan_usage;
 pub mod platform;

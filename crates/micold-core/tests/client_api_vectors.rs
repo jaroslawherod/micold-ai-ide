@@ -51,6 +51,8 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         name: format!("{id} chat"),
         kind: SessionKind::Structured,
         state,
+        display_name: None,
+        exit_status: None,
         reachable: true,
     }
 }

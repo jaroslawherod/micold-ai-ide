@@ -9,8 +9,8 @@ use super::messages::{ClientRequest, RequestBody};
 pub enum Access {
     /// Reads only.
     Read,
-    /// Changes something (no kind does yet).
-    Change,
+    /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
+    Write,
 }
 
 /// Every request `type`, as on the wire.
@@ -20,6 +20,14 @@ pub const KINDS: &[&str] = &[
     "list_sessions",
     "read_session",
     "subscribe",
+    "list_providers",
+    "create_session",
+    "end_session",
+    "rename_session",
+    "open_terminal",
+    "close_terminal",
+    "terminal_input",
+    "terminal_resize",
 ];
 
 /// Whether `request` reads or changes.
@@ -29,7 +37,17 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListDaemons
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
-        | RequestBody::Subscribe { .. } => Access::Read,
+        | RequestBody::Subscribe { .. }
+        | RequestBody::ListProviders { .. } => Access::Read,
+        // `open_terminal` reads output, but it is the stream a user drives a session through, so
+        // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
+        RequestBody::CreateSession { .. }
+        | RequestBody::EndSession { .. }
+        | RequestBody::RenameSession { .. }
+        | RequestBody::OpenTerminal { .. }
+        | RequestBody::CloseTerminal { .. }
+        | RequestBody::TerminalInput { .. }
+        | RequestBody::TerminalResize { .. } => Access::Write,
     }
 }
 
@@ -69,13 +87,18 @@ mod tests {
 
     /// One request of `kind`, read from its JSON as a client sends it.
     fn sample(kind: &str) -> ClientRequest {
-        let text = match kind {
-            "read_session" => {
-                r#"{"id":1,"type":"read_session","daemon":"d","project":"p","session":"s"}"#
-                    .to_owned()
-            }
-            other => format!(r#"{{"id":1,"type":"{other}"}}"#),
+        let fields = match kind {
+            "read_session" => r#","daemon":"d","project":"p","session":"s""#,
+            "list_providers" => r#","daemon":"d""#,
+            "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
+            "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
+            "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
+            "close_terminal" => r#","session":"s""#,
+            "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
+            "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
+            _ => "",
         };
+        let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{kind} does not parse: {e}"))
     }
 
@@ -86,9 +109,22 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_is_classified_and_all_read_today() {
+    fn every_kind_is_classified_and_only_the_session_drivers_write() {
+        const READ: &[&str] = &[
+            "ping",
+            "list_daemons",
+            "list_sessions",
+            "read_session",
+            "subscribe",
+            "list_providers",
+        ];
         for kind in KINDS {
-            assert_eq!(classify(&sample(kind)), Access::Read, "{kind}");
+            let expected = if READ.contains(kind) {
+                Access::Read
+            } else {
+                Access::Write
+            };
+            assert_eq!(classify(&sample(kind)), expected, "{kind}");
         }
     }
 }

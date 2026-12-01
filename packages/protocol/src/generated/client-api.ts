@@ -44,6 +44,118 @@ export type ClientRequest1 =
        */
       since?: Position | null;
       type: "subscribe";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "list_providers";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * What runs in it.
+       */
+      kind: NewSessionKind;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "create_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "end_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The new name.
+       */
+      name?: string | null;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "rename_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * Where the client resumes.
+       */
+      from?: TerminalPosition | null;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "open_terminal";
+    }
+  | {
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "close_terminal";
+    }
+  | {
+      /**
+       * Standard base64 of the bytes.
+       */
+      data: string;
+      /**
+       * Monotonic per session per socket.
+       */
+      serial: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "terminal_input";
+    }
+  | {
+      /**
+       * Columns.
+       */
+      cols: number;
+      /**
+       * Rows.
+       */
+      rows: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "terminal_resize";
+    };
+/**
+ * What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
+ */
+export type NewSessionKind =
+  | "terminal"
+  | {
+      provider: string;
     };
 /**
  * A message from the orchestrator: a reply (its request's `id`) or unsolicited (no `id`).
@@ -126,6 +238,106 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Provider ids, in the daemon's order.
+       */
+      rows: string[];
+      type: "providers";
+    }
+  | {
+      /**
+       * The new session's id.
+       */
+      session: string;
+      type: "session_created";
+    }
+  | {
+      type: "ok";
+    }
+  | {
+      /**
+       * Its process's epoch.
+       */
+      epoch: number;
+      /**
+       * The position of the next output.
+       */
+      pos: number;
+      /**
+       * The session.
+       */
+      session: string;
+      /**
+       * The oldest retained position.
+       */
+      start: number;
+      type: "terminal_opened";
+    }
+  | {
+      /**
+       * Standard base64 of at most 64 KiB.
+       */
+      data: string;
+      /**
+       * Its process's epoch.
+       */
+      epoch: number;
+      /**
+       * The position of the first byte.
+       */
+      pos: number;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "terminal_output";
+    }
+  | {
+      /**
+       * Its process's epoch.
+       */
+      epoch: number;
+      /**
+       * The first skipped position.
+       */
+      from: number;
+      /**
+       * The session.
+       */
+      session: string;
+      /**
+       * The position after the skipped range.
+       */
+      to: number;
+      type: "terminal_gap";
+    }
+  | {
+      /**
+       * The new epoch.
+       */
+      epoch: number;
+      /**
+       * Where output continues.
+       */
+      pos: number;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "terminal_reset";
+    }
+  | {
+      /**
+       * Its exit status, when it has one.
+       */
+      exit_status?: number | null;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "terminal_ended";
+    }
+  | {
+      /**
        * What went wrong, for the client to map to its own copy.
        */
       code: ErrorCode;
@@ -133,6 +345,10 @@ export type ServerMessage1 =
        * For logs; never shown to a user.
        */
       message: string;
+      /**
+       * The daemon's refusal kind, snake_case, for `refused` (#2061).
+       */
+      reason?: string | null;
       type: "error";
     };
 /**
@@ -277,6 +493,19 @@ export interface Position {
   seq: number;
 }
 /**
+ * A position in a terminal session's output: the epoch of its process and a byte offset (#2061).
+ */
+export interface TerminalPosition {
+  /**
+   * The process's epoch.
+   */
+  epoch: number;
+  /**
+   * The byte offset since the process started.
+   */
+  pos: number;
+}
+/**
  * A daemon.
  */
 export interface Daemon {
@@ -297,6 +526,14 @@ export interface Daemon {
  * A session.
  */
 export interface Session {
+  /**
+   * The name the user gave it, shown instead of `name` (#2061, FR-013).
+   */
+  display_name?: string | null;
+  /**
+   * How its process ended, once it has (#2061, FR-007).
+   */
+  exit_status?: number | null;
   /**
    * Its id.
    */
