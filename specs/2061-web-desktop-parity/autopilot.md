@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-uxpeky
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3b milestone unit (T051–T054)
+- **Next step**: M3b PR CI and merge (orchestrator), then M3c milestone unit (T055–T057)
 
 ## Pull requests
 
@@ -34,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
 | M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
-| M3b | T051–T054 | full | client transcript and composer, e2e | — | pending |
+| M3b | T051–T054 | full | client transcript and composer, e2e | PR_TBD | open |
 | M3c | T055–T057 | full | permission prompts and effort | — | pending |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
@@ -67,6 +67,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 | M3a B (conformance, sonnet) | 1 | M3a diff | 0b1fc03 | ea1c114:0b1fc03 | CLEAN; minors F1-F3 carried to M3b follow-ups |
+| M3b A (code-review high) | 1 | M3b | 3d205036cf8ca3d99c1eadf12d19e1e136862bca | f97328c:c5b863f | CHANGES: F1 early entries kept, F3 code-only refusals, F4 offline notice fixed; F6-F9 minors fixed; F2 declined (D1); F5 deferred |
+| M3b A | 2 | M3b | 3d205036cf8ca3d99c1eadf12d19e1e136862bca | - | CHANGES: refusal code/reason split, reopen after refusal on reconnect, stale early entries dropped and capped, needs-update notice, list numbering |
+| M3b A | 3 | M3b | 3d205036cf8ca3d99c1eadf12d19e1e136862bca | e5481cd92d51247559ec1823510ef930d609aeaa:3d205036cf8ca3d99c1eadf12d19e1e136862bca | MINOR-ONLY: unknown code fallback, early cap keeps oldest, nested list numbering fixed; 2 pre-existing and 1 nit logged as follow-ups |
 
 ## Declined review findings
 
@@ -79,6 +82,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | A | F7 follow request unanswered when the connection has no frame sender | The connection is closing then, and the orchestrator's conversation with it goes too; its deadline bounds the wait. |
 | M3a | A | F2 (part) follower not told when another client deletes the session | The follow task holds the session's event stream, so the broadcast never closes (as for desktop viewers); the client closes the transcript on the session's feed `remove` (M3b, T051). The end marker covers a failed follow task. |
 | M2 | A | F6 visited terminals never released (LRU cap) | Deferred to M3 (minor; hidden terminals hold no open stream since T038). |
+| M3b | A | F2 read-only viewers lose structured content (open_transcript is a write request) | D1: every signed-in user may drive sessions; a daemon a user does not see is not in their snapshot at all, so no user can read a session yet be refused its transcript. |
 | M2 | A | F7 `.xterm` test hook in production | Deferred to M3: the stack e2e runs the production build, so gating needs a build flag; hook exposes only the page's own terminal. |
 | M2 | B | F4 M1b review-A F1-F3 still open | Deferred to M3 (see Follow-ups: needs a client "daemon lost" event). |
 
@@ -91,6 +95,13 @@ None.
 None.
 
 ## Follow-ups not done
+- M3b: review B (conformance) not run: this unit has no Agent tool to dispatch a fresh reviewer; review A ran three rounds (code-review high, forked) and ended MINOR-ONLY. Run B on M3b's diff in the next unit if wanted.
+- M3b done: M3a review B F1 (refusal of open_transcript/send_prompt for a daemon the viewer may not drive) and F2 (send_prompt to a terminal session refused `not_structured`) were already covered by ws_drive.rs and ws_structured.rs; F3 pointer added to specs/1732-client-ws-api/contracts/ws-protocol.md.
+- M3b done: the client closes a transcript when its session leaves the feed (`remove`) or its daemon is no longer online (M3a review-A F2 note), RealOrchestratorApi.closeGoneTranscripts.
+- M3b open (review A, pre-existing): terminal refusals still fold the error code into `reason` (`message.reason ?? message.code`), so a code-only terminal refusal shows the generic text; give `TerminalEvent.refused` `{code, reason?}` as transcripts now have (M3e).
+- M3b open (review A nits): a transient transcript refusal (`timeout`, `daemon_unreachable`) on a healthy socket is retried only on reconnect or remount; a stream replaced by a second open of the same session on one socket shows "connection lost" until reconnect; early entries are tied to a relay only by seq continuity (a relay/open id in `transcript_entries` would make it exact).
+- M3b: "Structured" is offered for `claude_code` only, by a client-side list (micold-core: only Claude Code has `structured_args`); a provider capability in `list_providers` would remove the list.
+- M3b local checks (cloud, no mise/nextest): Rust untouched (cargo fmt --check clean); client lint, typecheck, protocol typecheck, jest 336 passed with coverage, bundle check; Playwright with the installed Chrome: mock suite 19 passed and real-stack suite 11 passed (incl. structured.spec.ts) in chromium. Firefox and WebKit left to CI.
 - M3a review B minors for M3b: F1 refusal test for open_transcript/send_prompt by a non-driving viewer; F2 send_prompt to a terminal session refused (test or kind check in directory.rs prompt()); F3 pointer from specs/1732-client-ws-api/contracts/ws-protocol.md to structured-ws.md.
 
 - M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
