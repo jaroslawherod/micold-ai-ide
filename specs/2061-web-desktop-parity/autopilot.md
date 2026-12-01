@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kfwdqu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: milestone unit M1b (T012–T016) running
+- **Next step**: M1b PR open (draft); orchestrator waits on CI, runs review B, merges, then M1c
 
 ## Pull requests
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
-| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | — | pending |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | (this unit's PR) | review |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
@@ -57,7 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1a merged (#2063, f22161c), conformance review B passed. Next: fresh thread runs `/speckit-autopilot resume` to dispatch M1b (T012–T016); see Follow-ups for the 2 items deferred to M1b and research R3 on SessionCreate + SessionOpenShell.
+None.
 
 ## Open escalation
 
@@ -65,9 +65,13 @@ None.
 
 ## Follow-ups not done
 
-- M1b (T014): `terminal_input`/`terminal_resize`/`close_terminal` name no daemon; serve them only for sessions in the socket's set of `open_terminal`s that passed `may_drive` (review A).
-- M1b: on `SessionExited`/restart the orchestrator sends `terminal_ended`/reopens the log (new epoch gives `terminal_reset`); the daemon stream ends at PTY EOF (review A).
-- M1b: a "Terminal" kind also starts the provider CLI as primary (R3); decide whether to `SessionStop` it.
+- M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
+- M1b done: the daemon sends no `SessionExited`; protocol 85 → 86 adds `DaemonMsg::TerminalLogEnded {exit_status}` at PTY EOF, relayed as `terminal_ended`. Still open (M2): reopen the log after a supervised restart of the primary (new epoch → `terminal_reset`).
+- M1b: "Terminal" kind = `SessionCreate` (default provider) then `SessionKill` + `SessionOpenShell(1)` (R3); the stream and input address `Shell(1)` (first live shell, else Primary).
+- M1b open: input serials are stamped per open terminal from the summary's `input_serial`; two sockets typing into one session may go stale (M2 switching).
+- M1b open: create/end/open await on the socket loop (create up to 30 s); `rename_session` still `unsupported` (M2).
+- M1b: Review A and B not run in the unit (no subagent tool in the cloud unit); run before merging.
+- M1b local gate: fmt, clippy -D warnings clean; core tests and daemon lib/orchestrator/terminal_log green except root-only permission tests.
 - Review B (conformance) not run in this unit: no subagent tool; run it before merging.
 
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.

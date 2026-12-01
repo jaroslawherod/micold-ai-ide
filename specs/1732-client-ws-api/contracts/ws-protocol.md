@@ -27,7 +27,8 @@ and the client reconnects.
 
 ## Errors
 `{"id":N,"type":"error","code":"unknown_type","message":"no request type 'foo'"}`; the connection stays open
-(FR-008). `read_session` on a terminal session: `terminal_not_supported` ("terminal output is not offered on this API").
+(FR-008). `read_session` on a terminal session: `terminal_not_supported` (it is a structured snapshot); terminal output is
+offered by `open_terminal` (#2061 FR-012, `specs/2061-web-desktop-parity/contracts/terminal-ws.md`).
 
 ## Close codes
 Server closes 1008 after 5 consecutive malformed frames (origin is a 403, never a close), 1011 on internal failure; clients treat 1001, 1006,

@@ -28,11 +28,11 @@ Every implementation task is preceded by the failing test that covers it (Consti
 
 ### M1b: orchestrator control and terminal over WS
 
-- [ ] T012 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_session_control.rs`: `list_providers`, `create_session` (terminal and a provider) gives `session_created` and a feed `upsert`; `end_session` gives `ok` and `remove`; ending twice gives `ok`; daemon refusal gives `refused` with `reason`; unauthorized gives `refused`
-- [ ] T013 Implement session control in `crates/micold-daemon/src/orchestrator/directory.rs` (translate to `AiCliAvailabilityRequest`, `SessionCreate`/T001 sequence, `SessionKill`+`SessionDelete`) and dispatch in `ws.rs`
-- [ ] T014 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_terminal.rs`: `open_terminal` replays then streams live with contiguous `pos`; `from` resumes; old `from` gives `terminal_gap`; other epoch gives `terminal_reset`; `terminal_input` reaches the PTY (echo); `terminal_resize` changes `stty size`; `terminal_ended` with exit status; input after end gives `refused`/`session_ended`; >1 MiB unsent gives `terminal_gap`
-- [ ] T015 Implement `crates/micold-daemon/src/orchestrator/terminal.rs` (per-socket `OpenTerminal`, base64, 64 KiB chunks, 1 MiB cap to gap) and wire `open_terminal`/`close_terminal`/`terminal_input`/`terminal_resize` into `ws.rs` and `directory.rs`
-- [ ] T016 Amend `specs/1732-client-ws-api/contracts/ws-protocol.md` line 30 per contracts/terminal-ws.md *Amendment to 1732* (FR-012)
+- [X] T012 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_session_control.rs`: `list_providers`, `create_session` (terminal and a provider) gives `session_created` and a feed `upsert`; `end_session` gives `ok` and `remove`; ending twice gives `ok`; daemon refusal gives `refused` with `reason`; unauthorized gives `refused`
+- [X] T013 Implement session control in `crates/micold-daemon/src/orchestrator/directory.rs` (translate to `AiCliAvailabilityRequest`, `SessionCreate`/T001 sequence, `SessionKill`+`SessionDelete`) and dispatch in `ws.rs`
+- [X] T014 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_terminal.rs`: `open_terminal` replays then streams live with contiguous `pos`; `from` resumes; old `from` gives `terminal_gap`; other epoch gives `terminal_reset`; `terminal_input` reaches the PTY (echo); `terminal_resize` changes `stty size`; `terminal_ended` with exit status; input after end gives `refused`/`session_ended`; >1 MiB unsent gives `terminal_gap`
+- [X] T015 Implement `crates/micold-daemon/src/orchestrator/terminal.rs` (per-socket `OpenTerminal`, base64, 64 KiB chunks, 1 MiB cap to gap) and wire `open_terminal`/`close_terminal`/`terminal_input`/`terminal_resize` into `ws.rs` and `directory.rs`
+- [X] T016 Amend `specs/1732-client-ws-api/contracts/ws-protocol.md` line 30 per contracts/terminal-ws.md *Amendment to 1732* (FR-012)
 
 ## Phase 3: US1 client (M1c, M2)
 

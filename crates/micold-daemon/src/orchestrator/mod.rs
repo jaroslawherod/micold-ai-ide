@@ -29,6 +29,7 @@ pub mod list;
 pub mod ops;
 pub mod query;
 mod save;
+pub mod terminal;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};

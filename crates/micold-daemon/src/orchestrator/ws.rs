@@ -8,11 +8,13 @@
 //! 1011. Every request is classified (FR-011) before it is served. Requests go through the
 //! [`LinkDirectory`] only (FR-007).
 
+use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::client_api::classify::{classify, Access, KINDS};
 use micold_core::client_api::log::Since;
@@ -22,6 +24,7 @@ use micold_core::client_api::messages::{
 use micold_core::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
@@ -33,6 +36,7 @@ use tokio_tungstenite::WebSocketStream;
 use super::authz;
 use super::directory::LinkDirectory;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
+use super::terminal::{Control, TerminalHandle};
 
 /// The only path served.
 pub const PATH: &str = "/api/ws";
@@ -170,6 +174,16 @@ enum End {
     Close(CloseCode, &'static str),
 }
 
+/// How many unsolicited terminal messages wait for a socket before each relay holds its own.
+const TERMINAL_QUEUE: usize = 64;
+
+/// One socket's open terminals (#2061): the requests that name no daemon are served only for
+/// these, each opened by an `open_terminal` that passed [`authz::may_drive`].
+struct Terminals {
+    open: HashMap<String, TerminalHandle>,
+    sink: mpsc::Sender<ServerMessage>,
+}
+
 /// One socket's subscription: the feed's batches and the last seq it was sent.
 struct Feeding {
     subscription: Subscription,
@@ -192,6 +206,11 @@ impl Connection {
         let mut deadline = Instant::now() + self.idle;
         let mut malformed = 0u32;
         let mut feeding: Option<Feeding> = None;
+        let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
+        let mut terminals = Terminals {
+            open: HashMap::new(),
+            sink,
+        };
         loop {
             let batch = async {
                 match feeding.as_mut() {
@@ -204,7 +223,9 @@ impl Connection {
                     let Some(Ok(frame)) = frame else { return End::Gone };
                     deadline = Instant::now() + self.idle;
                     let reply = match frame {
-                        Message::Text(text) => self.request(text.as_str(), &mut feeding).await,
+                        Message::Text(text) => {
+                            self.request(text.as_str(), &mut feeding, &mut terminals).await
+                        }
                         Message::Binary(_) => Err(Box::new(ServerMessage::error(
                             None,
                             ErrorCode::Malformed,
@@ -267,6 +288,11 @@ impl Connection {
                         }
                     }
                 }
+                Some(message) = unsolicited.recv() => {
+                    if send(socket, &message).await.is_err() {
+                        return End::Gone;
+                    }
+                }
                 () = tokio::time::sleep_until(deadline) => {
                     tracing::debug!("client API connection silent too long; released");
                     return End::Gone;
@@ -297,6 +323,7 @@ impl Connection {
         &self,
         text: &str,
         feeding: &mut Option<Feeding>,
+        terminals: &mut Terminals,
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
@@ -351,15 +378,80 @@ impl Connection {
                 *feeding = None;
                 return Ok(Ok(self.subscribe(id, since, feeding).await));
             }
-            // #2061 M1b serves these; until then a permitted request is refused, typed.
-            RequestBody::ListProviders { .. }
-            | RequestBody::CreateSession { .. }
-            | RequestBody::EndSession { .. }
-            | RequestBody::RenameSession { .. }
-            | RequestBody::OpenTerminal { .. }
-            | RequestBody::CloseTerminal { .. }
-            | RequestBody::TerminalInput { .. }
-            | RequestBody::TerminalResize { .. } => {
+            RequestBody::ListProviders { daemon } => {
+                let rows = self
+                    .directory
+                    .list_providers(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Providers { rows }
+            }
+            RequestBody::CreateSession {
+                daemon,
+                project,
+                location,
+                kind,
+            } => {
+                let session = self
+                    .directory
+                    .create_session(&daemon, &project, &location, &kind)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::SessionCreated { session }
+            }
+            RequestBody::EndSession { daemon, session } => {
+                terminals.open.remove(&session);
+                self.directory
+                    .end_session(&daemon, &session)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::OpenTerminal {
+                daemon,
+                session,
+                from,
+            } => {
+                terminals.open.remove(&session);
+                let (opened, handle) = self
+                    .directory
+                    .open_terminal(&daemon, &session, from, terminals.sink.clone())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                terminals.open.insert(session, handle);
+                opened
+            }
+            RequestBody::CloseTerminal { session } => {
+                return match terminals.open.remove(&session) {
+                    Some(_) => Ok(Ok(Vec::new())),
+                    None => Err(Box::new(not_open(id))),
+                };
+            }
+            RequestBody::TerminalInput { session, data, .. } => {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .map_err(|e| {
+                        Box::new(ServerMessage::error(
+                            Some(id),
+                            ErrorCode::Malformed,
+                            format!("data is not base64: {e}"),
+                        ))
+                    })?;
+                return drive(id, terminals.open.get(&session), Control::Input(bytes));
+            }
+            RequestBody::TerminalResize {
+                session,
+                cols,
+                rows,
+            } => {
+                return drive(
+                    id,
+                    terminals.open.get(&session),
+                    Control::Resize { cols, rows },
+                );
+            }
+            // #2061 M2 serves it; until then a permitted request is refused, typed.
+            RequestBody::RenameSession { .. } => {
                 return Err(Box::new(ServerMessage::refused(
                     id,
                     "unsupported",
@@ -373,8 +465,8 @@ impl Connection {
     /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
     /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
     /// (`terminal_input`, `terminal_resize`, `close_terminal`) addresses a stream this socket
-    /// opened; M1b (T014) serves it only for a session in the socket's set of checked
-    /// `open_terminal`s, and until then it is refused as unsupported below.
+    /// opened, and is served only for a session in its [`Terminals`], each checked here when
+    /// opened.
     async fn refuse_drive(
         &self,
         id: u64,
@@ -453,6 +545,35 @@ impl Connection {
             }
         }
     }
+}
+
+/// `refused {reason: "terminal_not_open"}`: the socket has no open terminal for the session.
+fn not_open(id: u64) -> ServerMessage {
+    ServerMessage::refused(
+        id,
+        "terminal_not_open",
+        "no terminal of this session is open on this connection",
+    )
+}
+
+/// Hand `control` to `terminal`: no reply when it is taken (fire-and-forget), a refusal when the
+/// terminal is not open or its session ended (FR-007).
+fn drive(
+    id: u64,
+    terminal: Option<&TerminalHandle>,
+    control: Control,
+) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
+    let Some(terminal) = terminal else {
+        return Err(Box::new(not_open(id)));
+    };
+    if terminal.is_ended() || !terminal.send(control) {
+        return Err(Box::new(ServerMessage::refused(
+            id,
+            "session_ended",
+            "the session's process has ended",
+        )));
+    }
+    Ok(Ok(Vec::new()))
 }
 
 /// `text` as a request, or the typed error naming what is wrong with it (FR-008).

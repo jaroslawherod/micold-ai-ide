@@ -47,6 +47,15 @@ impl ExitOutcome {
         }
     }
 
+    /// The exit code: 0 for a clean exit, the code of an `exit status N` crash, `None` for a
+    /// signal or an account with no code (#2061, FR-007).
+    pub fn code(&self) -> Option<i32> {
+        match self {
+            ExitOutcome::Clean => Some(0),
+            ExitOutcome::Crashed { how } => how.strip_prefix("exit status ")?.parse().ok(),
+        }
+    }
+
     /// A crash whose account is given directly — for the cases with no `ExitStatus` to read, where
     /// saying so is better than inventing a status.
     pub fn crashed(how: impl Into<String>) -> Self {
@@ -92,6 +101,13 @@ mod tests {
     use micold_core::session::{
         AiCli, Session, SessionLifecycle, SessionLocation, MAX_RESTART_ATTEMPTS,
     };
+
+    #[test]
+    fn an_exit_outcome_gives_its_code_and_a_signal_none() {
+        assert_eq!(ExitOutcome::Clean.code(), Some(0));
+        assert_eq!(ExitOutcome::crashed("exit status 3").code(), Some(3));
+        assert_eq!(ExitOutcome::crashed("killed by Terminated").code(), None);
+    }
 
     fn running_session() -> Session {
         let mut s = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);

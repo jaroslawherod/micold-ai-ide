@@ -8,17 +8,21 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
-    ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, Project, Session, SessionKind,
-    SessionState, Snapshot,
+    ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, NewSessionKind, Project, ServerBody,
+    ServerMessage, Session, SessionKind, SessionState, Snapshot, TerminalPosition,
 };
 use micold_core::orchestrator::{DaemonRecord, Health};
 use micold_core::protocol::messages::{
-    ActivitySignal, ClientMsg, DaemonMsg, ListRows, ProjectSnapshot, SessionSummary,
-    StructuredReadRefusal, WireLifecycle,
+    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, ErrorKind, ListRows, OperationResult,
+    ProjectSnapshot, SessionProcess, SessionSummary, StructuredReadRefusal, TerminalLogCursor,
+    WireLifecycle,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
+use micold_core::session::{AiCli, ShellInstanceId};
+use tokio::sync::mpsc;
 
-use super::list::{self, LIST_DEADLINE};
+use super::list::{self, Conversation, LIST_DEADLINE};
+use super::terminal::{Relay, TerminalHandle};
 use super::Shared;
 
 /// A request the directory could not answer, as the client sees it.
@@ -26,6 +30,8 @@ use super::Shared;
 pub struct ApiError {
     /// The typed code.
     pub code: ErrorCode,
+    /// The daemon's refusal kind, snake_case, for `refused` (#2061).
+    pub reason: Option<String>,
     /// For logs.
     pub message: String,
 }
@@ -35,10 +41,36 @@ impl ApiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
+            reason: None,
             message: message.into(),
         }
     }
+
+    /// `refused` for `reason`, with `message` (#2061).
+    pub fn refused(reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: ErrorCode::Refused,
+            reason: Some(reason.into()),
+            message: message.into(),
+        }
+    }
+
+    /// The error message answering request `id`.
+    pub fn to_message(&self, id: u64) -> ServerMessage {
+        match &self.reason {
+            Some(reason) => ServerMessage::refused(id, reason.clone(), self.message.clone()),
+            None => ServerMessage::error(Some(id), self.code, self.message.clone()),
+        }
+    }
 }
+
+/// What the directory answers to a request it does not serve.
+fn unsupported() -> ApiError {
+    ApiError::refused("unsupported", "this request is not served here")
+}
+
+/// The answer to `open_terminal`: the `terminal_opened` body, and the stream it opened.
+pub type OpenedTerminal = (ServerBody, TerminalHandle);
 
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
@@ -53,6 +85,90 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>>;
     /// Resolves when a daemon linked or left since the last call (the feed polls at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
+    /// The AI CLIs `daemon` can start, as provider ids (#2061).
+    fn list_providers<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Create and start a session of `kind` in `location`; its id (#2061, FR-001).
+    fn create_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        kind: &'a NewSessionKind,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        let _ = (daemon, project, location, kind);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
+    fn end_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Open a terminal session's output stream from `from`; its unsolicited messages go to `sink`
+    /// until the handle drops (#2061, FR-012).
+    fn open_terminal<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        from: Option<TerminalPosition>,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedTerminal, ApiError>> {
+        let _ = (daemon, session, from, sink);
+        async { Err(unsupported()) }.boxed()
+    }
+}
+
+/// How long a daemon has to create and start a session.
+const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The correlation id of the one operation a conversation sends.
+const REQ: u64 = 1;
+
+/// A provider's id on the wire: its variant name, snake_case (`claude_code`).
+pub fn provider_id(cli: AiCli) -> String {
+    snake(&format!("{cli:?}"))
+}
+
+/// A daemon refusal kind, snake_case (`not_found`), as `error.reason` carries it.
+fn refusal_reason(kind: ErrorKind) -> String {
+    snake(&format!("{kind:?}"))
+}
+
+fn snake(name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The summary of session `session` in `catalog`, with its project.
+fn find_session<'c>(
+    catalog: &'c CatalogSnapshot,
+    session: &str,
+) -> Option<(&'c ProjectSnapshot, &'c SessionSummary)> {
+    catalog.projects.iter().find_map(|p| {
+        p.sessions
+            .iter()
+            .find(|s| s.id.to_string() == session)
+            .map(|s| (p, s))
+    })
 }
 
 /// The directory of this orchestrator's own links.
@@ -69,6 +185,241 @@ impl InProcess {
             shared,
             last: Mutex::default(),
         }
+    }
+
+    /// The id of `daemon` when it is listed online.
+    fn online(&self, daemon: &str) -> Result<WireDaemonId, ApiError> {
+        let unknown = || ApiError::new(ErrorCode::NotFound, format!("no daemon {daemon}"));
+        let id = WireDaemonId::new(daemon).map_err(|_| unknown())?;
+        let health = self
+            .shared
+            .registry()
+            .list()
+            .into_iter()
+            .find(|r| r.id == id)
+            .map(|r| r.health)
+            .ok_or_else(unknown)?;
+        if health != Health::Online {
+            return Err(missing(MissingReason::Offline));
+        }
+        Ok(id)
+    }
+
+    /// A conversation with online `daemon` and the catalogue its `Welcome` carried.
+    async fn welcome(&self, daemon: &str) -> Result<(Conversation, CatalogSnapshot), ApiError> {
+        let id = self.online(daemon)?;
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let catalog = within(LIST_DEADLINE, conversation.welcome()).await?;
+        Ok((conversation, catalog))
+    }
+
+    async fn providers(&self, daemon: &str) -> Result<Vec<String>, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        conversation
+            .send(&ClientMsg::AiCliAvailabilityRequest {
+                req: REQ,
+                cwd: None,
+            })
+            .map_err(missing)?;
+        let available = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::AiCliAvailability {
+                    req: REQ,
+                    available,
+                    ..
+                } => Some(available),
+                _ => None,
+            }),
+        )
+        .await?;
+        Ok(available.into_iter().map(provider_id).collect())
+    }
+
+    async fn create(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        kind: &NewSessionKind,
+    ) -> Result<String, ApiError> {
+        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .ok_or_else(not_found)?;
+        let dir = location
+            .strip_prefix(&format!("{project}#"))
+            .filter(|d| d.is_empty() || found.worktrees.iter().any(|w| w.dir_name == *d))
+            .ok_or_else(not_found)?;
+        let provider = match kind {
+            NewSessionKind::Terminal => AiCli::default(),
+            NewSessionKind::Provider(name) => AiCli::ALL
+                .into_iter()
+                .find(|cli| provider_id(*cli) == *name)
+                .ok_or_else(|| {
+                    ApiError::refused("unknown_provider", format!("no provider {name}"))
+                })?,
+        };
+        conversation
+            .send(&ClientMsg::SessionCreate {
+                req: REQ,
+                project: found.path.clone(),
+                worktree_dir: dir.to_owned(),
+                provider,
+                allow_additional_session: false,
+                kind: micold_core::session::SessionKind::Terminal,
+                permission_mode: micold_core::session::PermissionMode::default(),
+            })
+            .map_err(missing)?;
+        let created = within(
+            CREATE_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::OperationOk {
+                    req: REQ,
+                    result: OperationResult::SessionCreated { session },
+                } => Some(Ok(session)),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await??;
+        if *kind == NewSessionKind::Terminal {
+            // Research R3: no message creates a shell-primary session, so the provider's CLI the
+            // create started is killed and a login shell opened in its place.
+            let instance = ShellInstanceId(1);
+            for msg in [
+                ClientMsg::SessionKill { session: created },
+                ClientMsg::SessionOpenShell {
+                    session: created,
+                    instance,
+                },
+            ] {
+                conversation.send(&msg).map_err(missing)?;
+            }
+            within(
+                LIST_DEADLINE,
+                answer(&mut conversation, |msg| match msg {
+                    DaemonMsg::CatalogChanged { catalog } => {
+                        find_session(&catalog, &created.to_string())
+                            .filter(|(_, s)| s.live_shells.contains(&instance))
+                            .map(|_| Ok(()))
+                    }
+                    DaemonMsg::ShellOpenFailed {
+                        session, reason, ..
+                    } if session == created => Some(Err(ApiError::refused(
+                        "shell_open_failed",
+                        format!("{reason:?}"),
+                    ))),
+                    _ => None,
+                }),
+            )
+            .await??;
+        }
+        Ok(created.to_string())
+    }
+
+    async fn end(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let Ok(uuid) = uuid::Uuid::parse_str(session) else {
+            return Ok(());
+        };
+        let session = micold_core::session::SessionId(uuid);
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        for msg in [
+            ClientMsg::SessionKill { session },
+            ClientMsg::SessionDelete { req: REQ, session },
+        ] {
+            conversation.send(&msg).map_err(missing)?;
+        }
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, .. }
+                | DaemonMsg::OperationError {
+                    req: REQ,
+                    kind: ErrorKind::NotFound,
+                    ..
+                } => Some(Ok(())),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
+    async fn terminal(
+        &self,
+        daemon: &str,
+        session: &str,
+        from: Option<TerminalPosition>,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> Result<OpenedTerminal, ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = find_session(&catalog, session)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        if !summary.kind.is_terminal() {
+            return Err(ApiError::refused(
+                "not_a_terminal",
+                "a structured session has no terminal",
+            ));
+        }
+        let (id, serial) = (summary.id, summary.input_serial);
+        let process = summary
+            .live_shells
+            .first()
+            .map_or(SessionProcess::Primary, |i| SessionProcess::Shell(*i));
+        conversation
+            .send(&ClientMsg::TerminalLogOpen {
+                session: id,
+                process,
+                from: from.map(|f| TerminalLogCursor {
+                    epoch: f.epoch,
+                    pos: f.pos,
+                }),
+            })
+            .map_err(missing)?;
+        let opened = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::TerminalLogOpened {
+                    session: s,
+                    epoch,
+                    start,
+                    pos,
+                } if s == id => Some(Ok(ServerBody::TerminalOpened {
+                    session: session.to_owned(),
+                    epoch,
+                    start,
+                    pos,
+                })),
+                DaemonMsg::SessionRequestRefused {
+                    session: s, reason, ..
+                } if s == id => Some(Err(ApiError::refused("session_ended", reason))),
+                _ => None,
+            }),
+        )
+        .await??;
+        let handle = Relay {
+            conversation,
+            session: id,
+            process,
+            serial,
+            sink,
+        }
+        .spawn();
+        Ok((opened, handle))
     }
 
     async fn read(
@@ -167,12 +518,70 @@ impl LinkDirectory for InProcess {
     fn changed(&self) -> BoxFuture<'_, ()> {
         self.shared.changed().boxed()
     }
+
+    fn list_providers<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, ApiError>> {
+        self.providers(daemon).boxed()
+    }
+
+    fn create_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        kind: &'a NewSessionKind,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        self.create(daemon, project, location, kind).boxed()
+    }
+
+    fn end_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.end(daemon, session).boxed()
+    }
+
+    fn open_terminal<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        from: Option<TerminalPosition>,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedTerminal, ApiError>> {
+        self.terminal(daemon, session, from, sink).boxed()
+    }
+}
+
+/// `fut` within `deadline`, a timeout and a lost conversation as the client sees them.
+async fn within<T>(
+    deadline: std::time::Duration,
+    fut: impl std::future::Future<Output = Result<T, MissingReason>>,
+) -> Result<T, ApiError> {
+    tokio::time::timeout(deadline, fut)
+        .await
+        .unwrap_or(Err(MissingReason::Timeout))
+        .map_err(missing)
+}
+
+/// The first of the conversation's messages that `take` takes.
+async fn answer<T>(
+    conversation: &mut Conversation,
+    mut take: impl FnMut(DaemonMsg) -> Option<T>,
+) -> Result<T, MissingReason> {
+    loop {
+        if let Some(found) = take(conversation.recv().await?) {
+            return Ok(found);
+        }
+    }
 }
 
 fn terminal() -> ApiError {
     ApiError::new(
         ErrorCode::TerminalNotSupported,
-        "terminal output is not offered on this API",
+        "a terminal session has no structured content; open_terminal streams its output",
     )
 }
 
