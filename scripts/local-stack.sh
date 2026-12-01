@@ -9,6 +9,7 @@
 #
 #   MICOLD_LOCAL_API_PORT   the orchestrator's /api/ws port (8730)
 #   MICOLD_LOCAL_WEB_PORT   the web client's port (8731)
+#   MICOLD_LOCAL_DEV_PORT   the Expo dev server's origin (`mise run web`, 8081), also allowed
 #   MICOLD_LOCAL_DIR        the private data directory (a fresh one under /tmp, removed at exit)
 # For tests and for a prebuilt tree:
 #   MICOLD_LOCAL_DAEMON_BIN the micold-daemon binary (built with cargo when unset)
@@ -22,6 +23,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
 WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
+DEV_PORT="${MICOLD_LOCAL_DEV_PORT:-8081}"
 
 say() { echo "local-stack: $*"; }
 
@@ -87,7 +89,8 @@ main() {
   check_ports || exit 1
 
   "$daemon" orchestrator --data-dir "$dir/orchestrator" --api-addr "127.0.0.1:$API_PORT" \
-    --allow-origin "http://127.0.0.1:$WEB_PORT" --allow-origin "http://localhost:$WEB_PORT" &
+    --allow-origin "http://127.0.0.1:$WEB_PORT" --allow-origin "http://localhost:$WEB_PORT" \
+    --allow-origin "http://127.0.0.1:$DEV_PORT" --allow-origin "http://localhost:$DEV_PORT" &
   pids+=("$!")
   names+=("orchestrator")
   # The daemon dials the orchestrator's socket and keeps dialling until it is there.
