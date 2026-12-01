@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7v825u
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3e PR (reviews done; orchestrator opens it from the body file if gh cannot)
+- **Next step**: open the M3e PR (body written; gh unauthenticated, orchestrator opens it), then CI and merge
 
 ## Pull requests
 
@@ -111,6 +111,7 @@ None.
 None.
 
 ## Follow-ups not done
+- M3e local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client lint, typecheck, jest 384. Playwright not run (stack e2e needs the EXPO_PUBLIC_E2E export; CI's job sets it).
 - M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks; up to 60 s while the session is `Restarting`) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
 - M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one closes the socket's terminal and refuses the input `busy` (no input dropped from the middle); the client stops taking input and keeps the busy note; showing the session again reopens it from `next`. The client closes a terminal's stream while its daemon is not online and resumes from `next` when it is back.
 - M3e T063: the `.xterm` hook needs `EXPO_PUBLIC_E2E=1` at export: set in ci.yml (stack job) and mise `client-e2e-stack`; `scripts/local-stack.sh`'s own export (when MICOLD_LOCAL_WEB_DIR is unset) does not set it (out of bounds for this run), so a hand-run stack e2e against it needs the variable exported.
