@@ -450,13 +450,16 @@ impl Connection {
                     Control::Resize { cols, rows },
                 );
             }
-            // #2061 M2 serves it; until then a permitted request is refused, typed.
-            RequestBody::RenameSession { .. } => {
-                return Err(Box::new(ServerMessage::refused(
-                    id,
-                    "unsupported",
-                    "this request is not served yet",
-                )));
+            RequestBody::RenameSession {
+                daemon,
+                session,
+                name,
+            } => {
+                self.directory
+                    .rename_session(&daemon, &session, name.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
             }
         };
         Ok(Ok(vec![ServerMessage::reply(id, body)]))

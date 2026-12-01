@@ -113,6 +113,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session);
         async { Err(unsupported()) }.boxed()
     }
+    /// Set (`Some`) or clear (`None` or blank) a session's display name (#2061, FR-013).
+    fn rename_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, name);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Open a terminal session's output stream from `from`; its unsolicited messages go to `sink`
     /// until the handle drops (#2061, FR-012).
     fn open_terminal<'a>(
@@ -361,6 +371,52 @@ impl InProcess {
         .await?
     }
 
+    /// Research R7: a session's name is its location's display name, set with `WorktreeRename`;
+    /// clearing it names the location by its directory again, which is no override. A session at
+    /// the project root has no location of its own and is refused `not_renamable`.
+    async fn rename(
+        &self,
+        daemon: &str,
+        session: &str,
+        name: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) = find_session(&catalog, session)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        let Some(dir) = summary.worktree_dir.clone() else {
+            return Err(ApiError::refused(
+                "not_renamable",
+                "a session at the project root has no location of its own to name",
+            ));
+        };
+        let display_name = name
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map_or_else(|| dir.clone(), str::to_owned);
+        conversation
+            .send(&ClientMsg::WorktreeRename {
+                req: REQ,
+                project: project.path.clone(),
+                dir_name: dir,
+                display_name,
+            })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
     async fn terminal(
         &self,
         daemon: &str,
@@ -546,6 +602,15 @@ impl LinkDirectory for InProcess {
         self.end(daemon, session).boxed()
     }
 
+    fn rename_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.rename(daemon, session, name).boxed()
+    }
+
     fn open_terminal<'a>(
         &'a self,
         daemon: &'a str,
@@ -693,11 +758,21 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 SessionKind::Structured
             },
             state: state(session),
-            display_name: None,
+            display_name: renamed(project, session.worktree_dir.as_deref()),
             exit_status: None,
             reachable: true,
         });
     }
+}
+
+/// The display name set on the location `dir` (R7): `None` when it is still named by its directory.
+fn renamed(project: &ProjectSnapshot, dir: Option<&str>) -> Option<String> {
+    let dir = dir?;
+    project
+        .worktrees
+        .iter()
+        .find(|w| w.dir_name == dir && w.display_name != dir)
+        .map(|w| w.display_name.clone())
 }
 
 /// The rows `daemon_id` had in `previous`, its sessions unreachable.

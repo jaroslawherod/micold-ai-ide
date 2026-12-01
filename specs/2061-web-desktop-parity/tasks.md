@@ -57,8 +57,8 @@ Every implementation task is preceded by the failing test that covers it (Consti
 
 Each pair below is red then green: the test task is committed and run failing before its implementation task.
 
-- [ ] T031 [US1] Red: test in `ws_session_control.rs`: `rename_session` sets/clears the display name via `WorktreeRename`, feed `upsert` carries `display_name`
-- [ ] T032 [US1] Green: implement rename in `directory.rs`/`ws.rs`
+- [x] T031 [US1] Red: test in `ws_session_control.rs`: `rename_session` sets/clears the display name via `WorktreeRename`, feed `upsert` carries `display_name`
+- [x] T032 [US1] Green: implement rename in `directory.rs`/`ws.rs`
 - [ ] T033 [P] [US1] Red: component test `apps/client/tests/session/RenameDialog.test.tsx` and sidebar label precedence (display name, then label, then translated "Untitled session")
 - [ ] T034 [US1] Green: implement `features/session/RenameDialog.tsx` and the sidebar label, en+pl strings
 - [ ] T035 [P] [US1] Red: tests in `TerminalView.test.tsx` for paste (one write, bracketed when mode 2004 is on) and the clipboard-permission refusal message (en+pl)
