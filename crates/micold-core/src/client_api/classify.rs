@@ -28,6 +28,9 @@ pub const KINDS: &[&str] = &[
     "close_terminal",
     "terminal_input",
     "terminal_resize",
+    "open_transcript",
+    "close_transcript",
+    "send_prompt",
 ];
 
 /// Whether `request` reads or changes.
@@ -47,7 +50,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::OpenTerminal { .. }
         | RequestBody::CloseTerminal { .. }
         | RequestBody::TerminalInput { .. }
-        | RequestBody::TerminalResize { .. } => Access::Write,
+        | RequestBody::TerminalResize { .. }
+        | RequestBody::OpenTranscript { .. }
+        | RequestBody::CloseTranscript { .. }
+        | RequestBody::SendPrompt { .. } => Access::Write,
     }
 }
 

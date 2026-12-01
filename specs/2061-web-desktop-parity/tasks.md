@@ -80,11 +80,11 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 
-- [ ] T046 [US3] Red: test `crates/micold-daemon/tests/structured_follow.rs`: `ReadStructuredEvents { follow: true }` serves the history then each later event live on that connection, without attaching; `follow: false` stays one-shot
-- [ ] T047 [US3] Green: `follow` on `ReadStructuredEvents` (serde default) and the per-connection follow stream in `server.rs`
-- [ ] T048 [P] [US3] Red then green: `client_api::messages` round-trips every example of contracts/structured-ws.md; `classify` marks `open_transcript`, `send_prompt` Write; schema regenerated (`packages/protocol`)
-- [ ] T049 [US3] Red: `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: create with `structured: true` makes a structured session; `open_transcript` answers the history and pushes a later event as `transcript_entries`; `send_prompt` answers `ok` and the daemon receives the text; a terminal session is refused; `close_transcript` of a transcript not open is `not_found`
-- [ ] T050 [US3] Green: implement in `orchestrator/directory.rs` (structured create, transcript relay, send prompt) and `ws.rs`
+- [x] T046 [US3] Red: test `crates/micold-daemon/tests/orchestrator/read_structured_events.rs` (`a_follow_read_pushes_later_events_live`): `ReadStructuredEvents { follow: true }` serves the history then each later event live on that connection, without attaching; `follow: false` stays one-shot
+- [x] T047 [US3] Green: `follow` on `ReadStructuredEvents` (serde default) and the per-connection follow stream in `server.rs`
+- [x] T048 [P] [US3] Red then green: `client_api::messages` round-trips every example of contracts/structured-ws.md; `classify` marks `open_transcript`, `send_prompt` Write; schema regenerated (`packages/protocol`)
+- [x] T049 [US3] Red: `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: create with `structured: true` makes a structured session; `open_transcript` answers the history and pushes a later event as `transcript_entries`; `send_prompt` answers `ok` and the daemon receives the text; a terminal session is refused; `close_transcript` of a transcript not open is `not_found`
+- [x] T050 [US3] Green: implement in `orchestrator/directory.rs` (structured create, transcript relay, send prompt) and `ws.rs`
 
 ### M3b: transcript and composer in the web client
 
@@ -167,7 +167,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T044, T046-T050
 - **Deliverable**: over `/api/ws` a signed-in client creates a structured session, follows its transcript live and sends it a prompt (contracts/structured-ws.md). Tests only, no UI.
 - **Satisfies**: US3 scenario 1 (server side); FR-030 (transcript, prompt)
-- **Verify**: `structured_follow.rs`, `orchestrator/ws_structured.rs`, `mise run test-core`
+- **Verify**: `read_structured_events.rs`, `orchestrator/ws_structured.rs`, `mise run test-core`
 - **Depends on**: M2
 - **Tier**: full
 

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-cykwwh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3a implement (T046-T050), then gate, reviews, PR
+- **Next step**: M3a implemented (T046-T050); scoped gate + review A, then review B, full gate, PR
 
 ## Pull requests
 

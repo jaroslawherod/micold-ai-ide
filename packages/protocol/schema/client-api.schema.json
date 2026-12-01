@@ -266,6 +266,10 @@
               "description": "The project's id.",
               "type": "string"
             },
+            "structured": {
+              "description": "Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).",
+              "type": "boolean"
+            },
             "type": {
               "const": "create_session",
               "type": "string"
@@ -446,6 +450,80 @@
             "session",
             "cols",
             "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Follow a structured session's transcript: answered `transcript_opened` with its entries,\nthen `transcript_entries` as it grows (#2061 M3a, contracts/structured-ws.md).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "open_transcript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop following a transcript this socket opened. No reply on success.",
+          "properties": {
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "close_transcript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A prompt for a structured session; answered `ok` once delivered or queued (#2061 M3a).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "text": {
+              "description": "The prompt, delivered unchanged.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_prompt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "text"
           ],
           "type": "object"
         }
@@ -1317,6 +1395,76 @@
             },
             "type": {
               "const": "terminal_ended",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `open_transcript`: the entries so far; `transcript_entries` follow (#2061).",
+          "properties": {
+            "entries": {
+              "description": "Its entries, oldest first.",
+              "items": {
+                "$ref": "#/definitions/ContentEntry"
+              },
+              "type": "array"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_opened",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "New transcript entries, unsolicited, in `seq` order (#2061).",
+          "properties": {
+            "entries": {
+              "description": "The entries, oldest first.",
+              "items": {
+                "$ref": "#/definitions/ContentEntry"
+              },
+              "type": "array"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_entries",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The transcript stream restarted or fell behind: drop it and open it again (#2061).",
+          "properties": {
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_reset",
               "type": "string"
             }
           },

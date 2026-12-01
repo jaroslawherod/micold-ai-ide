@@ -69,6 +69,10 @@ export type ClientRequest1 =
        * The project's id.
        */
       project: string;
+      /**
+       * Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).
+       */
+      structured?: boolean;
       type: "create_session";
     }
   | {
@@ -148,6 +152,43 @@ export type ClientRequest1 =
        */
       session: string;
       type: "terminal_resize";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "open_transcript";
+    }
+  | {
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "close_transcript";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * The prompt, delivered unchanged.
+       */
+      text: string;
+      type: "send_prompt";
     };
 /**
  * What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
@@ -335,6 +376,35 @@ export type ServerMessage1 =
        */
       session: string;
       type: "terminal_ended";
+    }
+  | {
+      /**
+       * Its entries, oldest first.
+       */
+      entries: ContentEntry[];
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_opened";
+    }
+  | {
+      /**
+       * The entries, oldest first.
+       */
+      entries: ContentEntry[];
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_entries";
+    }
+  | {
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_reset";
     }
   | {
       /**
