@@ -1,7 +1,8 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { createAuthSession, type Api, type AuthSession, type Unsubscribe } from "../api";
+import { createAuthSession, type Api, type AuthSession, type TerminalEvent, type Unsubscribe } from "../api";
+import { sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
 import { applyChanges } from "../order";
 import { buildFixture, mockContent } from "./fixture";
@@ -41,6 +42,20 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let providers = DEFAULT_PROVIDERS.map((p) => ({ ...p }));
   let outcome: "ok" | "refused" | "cancelled" = "ok";
   let session: AuthSession | null = null;
+  let created = 0;
+  // The echo terminal: every session's output so far, and its open streams' listeners.
+  const output = new Map<SessionId, Uint8Array[]>();
+  const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
+  const emit = (id: SessionId, e: TerminalEvent) => {
+    for (const cb of [...(terminals.get(id) ?? [])]) cb(e);
+  };
+  const append = (id: SessionId, data: Uint8Array) => {
+    const chunks = output.get(id) ?? [];
+    const pos = chunks.reduce((n, c) => n + c.length, 0);
+    output.set(id, [...chunks, data]);
+    emit(id, { type: "output", epoch: 1, pos, data });
+  };
+  const echo = (data: Uint8Array) => new TextEncoder().encode(new TextDecoder().decode(data).replace(/\r/g, "\r\n"));
 
   const setConnection = (s: ConnectionState) => {
     connection = s;
@@ -68,6 +83,44 @@ export function createMockApi(): { api: Api; control: MockControl } {
       onSnapshot: () => () => undefined,
       readSession: async (ref) => (snap.sessions.some((s) => s.id === ref.session) ? mockContent(ref.session) : []),
       retry: () => setConnection({ kind: "connected" }),
+      listProviders: async () => ["claude_code", "codex"],
+      async createSession(where, kind) {
+        created += 1;
+        const id = toSessionId(`new-${created}`);
+        const name = kind === "terminal" ? `terminal ${created}` : `${kind.provider} ${created}`;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind === "terminal" ? "terminal" : "structured", state: "idle" } } }]);
+        return id;
+      },
+      async endSession(ref) {
+        emit(ref.session, { type: "ended", exitStatus: 0 });
+        terminals.delete(ref.session);
+        output.delete(ref.session);
+        if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
+      },
+      openTerminal(ref, from) {
+        const listeners = new Set<(e: TerminalEvent) => void>();
+        const stream = (e: TerminalEvent) => {
+          for (const cb of [...listeners]) cb(e);
+        };
+        terminals.set(ref.session, new Set([stream]));
+        queueMicrotask(() => {
+          const startAt = from?.epoch === 1 ? from.pos : 0;
+          stream({ type: "opened", epoch: 1, start: 0, pos: startAt });
+          let pos = 0;
+          for (const data of output.get(ref.session) ?? []) {
+            if (pos + data.length > startAt) stream({ type: "output", epoch: 1, pos: Math.max(pos, startAt), data: data.subarray(Math.max(0, startAt - pos)) });
+            pos += data.length;
+          }
+        });
+        return {
+          write: (data) => append(ref.session, echo(data)),
+          resize: () => undefined,
+          close: () => {
+            if (terminals.get(ref.session)?.has(stream)) terminals.delete(ref.session);
+          },
+          onOutput: (cb) => listen(listeners, cb),
+        };
+      },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
     },
     auth: {

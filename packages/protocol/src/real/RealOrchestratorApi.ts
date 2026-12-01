@@ -3,11 +3,28 @@
 // `resync_needed`), a ping every 20 s with a 40 s silence deadline, and the connection state the
 // banner shows, with the backoff the `ConnectionManager` uses. The position (`epoch`, `lastSeq`) lives
 // in memory only (FR-016). The browser is reached through `Transport` and time through `Clock`.
-import { ApiError, type ApiErrorCode, type Clock, type ConnectionOptions, type Handle, type OrchestratorApi, type SessionRef, type Transport, type Unsubscribe } from "../api";
+import {
+  ApiError,
+  type ApiErrorCode,
+  type Clock,
+  type ConnectionOptions,
+  type Handle,
+  type LocationRef,
+  type NewSessionKind,
+  type OrchestratorApi,
+  type SessionRef,
+  type TerminalEvent,
+  type TerminalHandle,
+  type TerminalPosition,
+  type TerminalRef,
+  type Transport,
+  type Unsubscribe,
+} from "../api";
 import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
-import type { Change, ConnectionState, Snapshot } from "../types";
+import { decodeBase64, encodeBase64 } from "../terminalBytes";
+import { sessionId, type Change, type ConnectionState, type DaemonId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -26,6 +43,14 @@ export const REAL_DEFAULTS: Omit<RealOptions, "random"> = {
   deadMs: 40_000,
 };
 
+const MAX_TRACKED_TERMINAL_REQUESTS = 1024;
+
+/** One open terminal stream's listeners. */
+interface TerminalStream {
+  session: string;
+  listeners: Set<(e: TerminalEvent) => void>;
+}
+
 interface Pending {
   resolve(message: Wire.ServerMessage): void;
   reject(err: ApiError): void;
@@ -40,6 +65,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private snapshotListeners = new Set<(s: Snapshot) => void>();
   private waiters: { resolve(s: Snapshot): void; reject(e: ApiError): void }[] = [];
   private pending = new Map<number, Pending>();
+  /** Open terminal streams by session id; one per session per socket. */
+  private terminals = new Map<string, TerminalStream>();
+  /** Fire-and-forget request ids whose refusal goes to a terminal stream. */
+  private terminalRequests = new Map<number, TerminalStream>();
   private snapshot: Snapshot | null = null;
   private epoch: number | null = null;
   private lastSeq = 0;
@@ -104,6 +133,55 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.entries;
   }
 
+  async listProviders(daemon: DaemonId): Promise<string[]> {
+    const reply = await this.request({ type: "list_providers", daemon });
+    if (reply.type !== "providers") throw new ApiError("internal");
+    return reply.rows;
+  }
+
+  async createSession(where: LocationRef, kind: NewSessionKind): Promise<SessionId> {
+    const reply = await this.request({ type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind });
+    if (reply.type !== "session_created") throw new ApiError("internal");
+    return sessionId(reply.session);
+  }
+
+  async endSession(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "end_session", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle {
+    this.start();
+    const stream: TerminalStream = { session: ref.session, listeners: new Set() };
+    const fire = (body: Record<string, unknown>) => {
+      if (this.terminals.get(ref.session) !== stream) return;
+      this.terminalRequests.set(this.send(body), stream);
+      // A refusal answers soon after its request: keep only the recent ids.
+      if (this.terminalRequests.size > MAX_TRACKED_TERMINAL_REQUESTS) this.terminalRequests.delete(this.terminalRequests.keys().next().value!);
+    };
+    if (this.state.kind === "connected") {
+      this.terminals.get(ref.session)?.listeners.clear();
+      this.terminals.set(ref.session, stream);
+      fire(from ? { type: "open_terminal", daemon: ref.daemon, session: ref.session, from } : { type: "open_terminal", daemon: ref.daemon, session: ref.session });
+    } else {
+      // Not connected: the stream is over before it starts; the caller opens again once connected.
+      queueMicrotask(() => this.emit(stream, { type: "disconnected" }));
+    }
+    return {
+      write: (data, serial) => fire({ type: "terminal_input", session: ref.session, serial, data: encodeBase64(data) }),
+      resize: (cols, rows) => fire({ type: "terminal_resize", session: ref.session, cols, rows }),
+      close: () => {
+        if (this.terminals.get(ref.session) !== stream) return;
+        this.send({ type: "close_terminal", session: ref.session });
+        this.dropTerminal(stream);
+      },
+      onOutput: (cb) => {
+        stream.listeners.add(cb);
+        return () => stream.listeners.delete(cb);
+      },
+    };
+  }
+
   /** The user's retry from `offline`. */
   retry(): void {
     if (!this.started || this.state.kind !== "offline") return;
@@ -117,6 +195,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.cancelTimers();
     this.transport.close();
     this.failAll();
+    this.disconnectTerminals();
     this.setState({ kind: "offline" });
   }
 
@@ -130,6 +209,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private handleClose(fatal: boolean): void {
     this.cancelTimers();
     this.failAll(false);
+    this.disconnectTerminals();
     if (fatal) {
       this.goOffline();
       return;
@@ -161,6 +241,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (!stale) return;
     this.cancelTimers();
     this.failAll(false);
+    this.disconnectTerminals();
     this.transport.close();
     this.attempt = 1;
     this.setState({ kind: "reconnecting", attempt: 1 });
@@ -205,8 +286,31 @@ export class RealOrchestratorApi implements OrchestratorApi {
         this.epoch = null;
         this.send({ type: "subscribe" });
         return;
-      default:
-        if (typeof message.id === "number") this.settle(message.id, message);
+      case "terminal_opened":
+        this.toTerminal(message.session, { type: "opened", epoch: message.epoch, start: message.start, pos: message.pos });
+        return;
+      case "terminal_output":
+        this.toTerminal(message.session, { type: "output", epoch: message.epoch, pos: message.pos, data: decodeBase64(message.data) });
+        return;
+      case "terminal_gap":
+        this.toTerminal(message.session, { type: "gap", epoch: message.epoch, from: message.from, to: message.to });
+        return;
+      case "terminal_reset":
+        this.toTerminal(message.session, { type: "reset", epoch: message.epoch, pos: message.pos });
+        return;
+      case "terminal_ended":
+        this.toTerminal(message.session, { type: "ended", exitStatus: message.exit_status ?? null });
+        return;
+      default: {
+        if (typeof message.id !== "number") return;
+        const stream = this.terminalRequests.get(message.id);
+        if (stream && message.type === "error") {
+          this.terminalRequests.delete(message.id);
+          this.emit(stream, { type: "refused", reason: message.reason ?? message.code });
+          return;
+        }
+        this.settle(message.id, message);
+      }
     }
   }
 
@@ -235,6 +339,28 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }
   }
 
+  private toTerminal(session: string, event: TerminalEvent): void {
+    const stream = this.terminals.get(session);
+    if (stream) this.emit(stream, event);
+  }
+
+  private emit(stream: TerminalStream, event: TerminalEvent): void {
+    for (const cb of [...stream.listeners]) cb(event);
+  }
+
+  private dropTerminal(stream: TerminalStream): void {
+    if (this.terminals.get(stream.session) === stream) this.terminals.delete(stream.session);
+    for (const [id, s] of this.terminalRequests) if (s === stream) this.terminalRequests.delete(id);
+  }
+
+  /** The socket is gone: every open stream ends with `disconnected`. */
+  private disconnectTerminals(): void {
+    const streams = [...this.terminals.values()];
+    this.terminals.clear();
+    this.terminalRequests.clear();
+    for (const stream of streams) this.emit(stream, { type: "disconnected" });
+  }
+
   private send(body: Record<string, unknown>): number {
     const id = this.nextId++;
     this.transport.send(JSON.stringify({ id, ...body }));
@@ -255,7 +381,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (!p) return;
     this.pending.delete(id);
     this.clock.clear(p.timer);
-    if (message?.type === "error") p.reject(new ApiError(message.code));
+    if (message?.type === "error") p.reject(new ApiError(message.code, message.reason ?? undefined));
     else if (failure || !message) p.reject(new ApiError(failure ?? "unavailable"));
     else p.resolve(message);
   }

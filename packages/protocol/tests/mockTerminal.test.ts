@@ -55,6 +55,7 @@ describe("mock terminal (#2061)", () => {
     const session = await api.orchestrator.createSession(where, "terminal");
     const events: TerminalEvent[] = [];
     api.orchestrator.openTerminal({ daemon: where.daemon, session }).onOutput((e) => events.push(e));
+    await Promise.resolve();
     await api.orchestrator.endSession({ daemon: where.daemon, session });
     expect(events.at(-1)).toEqual({ type: "ended", exitStatus: 0 });
   });
