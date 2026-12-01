@@ -215,5 +215,6 @@
   "sidebar.locationStatus": "{name}, branch {branch}, {status}",
   "session.new.waitingLocation": "Waiting for the new worktree to appear…",
   "sidebar.locationStaleStatus": "{name}, branch {branch}, {status}, last known state",
-  "project.add.daemonGone": "The daemon you picked is offline. Pick another, or cancel."
+  "project.add.daemonGone": "The daemon you picked is offline. Pick another, or cancel.",
+  "session.new.locationGone": "The location you picked is not reachable now. Pick another, or cancel."
 }

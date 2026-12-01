@@ -10,6 +10,7 @@ import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { isStale } from "../sidebar/store";
 
 const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
@@ -27,19 +28,24 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
+  const connection = useSnapshot((s) => s.connection);
   const choices = useMemo(() => {
     if (!snapshot) return [];
-    const online = new Set(snapshot.daemons.filter((d) => d.status === "online").map((d) => d.id));
+    const online = new Set(snapshot.daemons.filter((d) => d.status === "online" && !isStale(d.status, connection)).map((d) => d.id));
     return snapshot.locations.flatMap((location) => {
       const project = snapshot.projects.find((p) => p.id === location.projectId);
       return project && online.has(project.daemonId) ? [{ location, project }] : [];
     });
-  }, [snapshot]);
+  }, [snapshot, connection]);
   const [picked, setPicked] = useState<string | undefined>(locationId);
-  // A preselected location not in the feed yet (a worktree just created) is waited for, never swapped
-  // for another one.
+  // The first location is checked by default and then pinned like a pick: a checked location never
+  // moves to another one on its own (its daemon went offline, or a new worktree is not in the feed yet).
+  const firstChoice = choices[0]?.location.id;
+  useEffect(() => {
+    if (picked === undefined && firstChoice !== undefined) setPicked(firstChoice);
+  }, [picked, firstChoice]);
   const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
-  const choice = choices.find((c) => c.location.id === picked) ?? (pending ? undefined : choices[0]);
+  const choice = choices.find((c) => c.location.id === (picked ?? firstChoice));
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
   const [kind, setKind] = useState<string>(TERMINAL);
@@ -80,7 +86,13 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
         <Dialog.Title>{t("session.new.title")}</Dialog.Title>
         <Dialog.ScrollArea>
           <ScrollView style={{ maxHeight: 360 }}>
-            {pending ? <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text> : choices.length === 0 ? <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text> : null}
+            {pending ? (
+              <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text>
+            ) : choices.length === 0 ? (
+              <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>
+            ) : !choice ? (
+              <Text variant="bodyMedium">{t("session.new.locationGone")}</Text>
+            ) : null}
             {choices.length > 0 ? (
               <>
                 <Text variant="labelLarge">{t("session.new.kind")}</Text>

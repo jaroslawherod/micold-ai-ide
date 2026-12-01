@@ -37,6 +37,8 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   useEffect(() => {
     // Each switch to Existing branch lists again, so a failed list can be retried.
     setListFailure(null);
+    setBranches([]);
+    setPicked(undefined);
     if (!existing) return;
     let current = true;
     orchestrator.listBranches(project.daemonId, project.id).then(
@@ -51,7 +53,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   const shown = useMemo(() => matchBranches(branches, query), [branches, query]);
   // Only a branch the user can see is the one sent: typing it out of the list unpicks it, and a
   // branch past the shown cap is not sent either.
-  const chosen = picked && shown.some((b) => branchKey(b) === branchKey(picked)) ? picked : undefined;
+  const chosen = picked ? shown.find((b) => branchKey(b) === branchKey(picked) && !b.blocked) : undefined;
   const ready = existing ? chosen !== undefined : name.trim() !== "";
   const dismiss = () => {
     if (!busy) onDismiss();

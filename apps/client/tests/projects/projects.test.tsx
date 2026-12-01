@@ -138,6 +138,21 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
   });
 
+  it("never moves a checked location to another daemon when its own goes offline", async () => {
+    const mock = createMockApi();
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <NewSessionDialog visible locationId={locationId("d1-p1-l2")} onDismiss={() => undefined} onCreated={() => undefined} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemonId("d1"), status: "offline" }));
+    expect(screen.getByText("The location you picked is not reachable now. Pick another, or cancel.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
   it("shows a worktree's state beside its name, and in its label", async () => {
     const mock = createMockApi();
     const snap = await mock.api.orchestrator.getSnapshot();

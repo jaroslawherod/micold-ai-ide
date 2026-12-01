@@ -1,7 +1,7 @@
 // Adding a project (#2061 US2 scenario 1): a daemon that is online and a repository path on it. The
 // orchestrator checks that the path is a git repository's root; a refusal is shown translated and
 // the form stays open. The project reaches the sidebar through the feed.
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
 import { useApi } from "../../api/ApiProvider";
@@ -9,16 +9,23 @@ import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { isStale } from "../sidebar/store";
 import { useRequest } from "./useRequest";
 
 export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; onAdded(): void }) {
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
-  const daemons = useMemo(() => snapshot?.daemons.filter((d) => d.status === "online") ?? [], [snapshot]);
+  const connection = useSnapshot((s) => s.connection);
+  const daemons = useMemo(() => snapshot?.daemons.filter((d) => d.status === "online" && !isStale(d.status, connection)) ?? [], [snapshot, connection]);
   const [picked, setPicked] = useState<string | undefined>(undefined);
-  // A picked daemon that went offline is not swapped for another: the path belongs to its machine.
-  const daemon = picked === undefined ? daemons[0] : daemons.find((d) => d.id === picked);
+  // The first daemon is checked by default and pinned like a pick: a daemon that went offline is not
+  // swapped for another, since the path belongs to its machine.
+  const first = daemons[0]?.id;
+  useEffect(() => {
+    if (picked === undefined && first !== undefined) setPicked(first);
+  }, [picked, first]);
+  const daemon = daemons.find((d) => d.id === (picked ?? first));
   const [path, setPath] = useState("");
   const { busy, failure, run } = useRequest();
   const dismiss = () => {

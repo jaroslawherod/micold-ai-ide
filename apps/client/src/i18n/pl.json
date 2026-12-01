@@ -215,5 +215,6 @@
   "sidebar.locationStatus": "{name}, gałąź {branch}, {status}",
   "session.new.waitingLocation": "Czekam, aż nowy worktree się pojawi…",
   "sidebar.locationStaleStatus": "{name}, gałąź {branch}, {status}, ostatni znany stan",
-  "project.add.daemonGone": "Wybrany demon jest niedostępny. Wybierz inny albo anuluj."
+  "project.add.daemonGone": "Wybrany demon jest niedostępny. Wybierz inny albo anuluj.",
+  "session.new.locationGone": "Wybrane miejsce jest teraz nieosiągalne. Wybierz inne albo anuluj."
 }
