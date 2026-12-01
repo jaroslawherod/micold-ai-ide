@@ -23,6 +23,7 @@ echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
   kubectl*port-forward*) exec sleep 300 ;;
+  *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n' ;;
 esac
 exit 0
 STUB
@@ -56,7 +57,7 @@ has() { grep -qF -- "$2" "$1"; }
 # Fresh cluster, default mode is kind.
 run_stack "$tmp/fresh"
 l="$tmp/fresh"
-has "$l" "kind create cluster --name micold-local --config $ROOT/deploy/kind/local.yaml" && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
+has "$l" "kind create cluster --retain --name micold-local --config $ROOT/deploy/kind/local.yaml" && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
 has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && pass "orchestrator image built" || fail "orchestrator image not built"
 has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
 has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 2 ] && pass "both images loaded" || fail "images not loaded"

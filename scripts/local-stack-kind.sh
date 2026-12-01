@@ -62,13 +62,35 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   reuse=1
   say "reusing cluster $CLUSTER"
 else
-  kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/local.yaml"
+  # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
+  if ! kind create cluster --retain --name "$CLUSTER" --config "$ROOT/deploy/kind/local.yaml"; then
+    node="$CLUSTER-control-plane"
+    say "kind could not start the node $node; its last log lines:" >&2
+    "$CONTAINER_RT" logs --tail 40 "$node" >&2 2>&1 || true
+    if [ "$CONTAINER_RT" = podman ] && [ "$(id -u)" != 0 ]; then
+      say "rootless podman: kind needs the cpu, memory and pids cgroup controllers delegated to your user." >&2
+      say "  delegated now: $(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>/dev/null || echo unknown)" >&2
+      say "  fix once: https://kind.sigs.k8s.io/docs/user/rootless/ (Delegate=yes), or run: systemd-run --scope --user -p Delegate=yes mise run local-stack" >&2
+    fi
+    kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+    exit 1
+  fi
 fi
 
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT"
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT"
 kind_load_image "$CLUSTER" micold-orchestrator:local
 kind_load_image "$CLUSTER" micold-web:local
+# pullPolicy: Never runs only what the node's containerd holds under the chart's exact name:
+# check it now, rather than leaving a pod in ErrImageNeverPull.
+node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 2>/dev/null || true)"
+for img in micold-orchestrator micold-web; do
+  if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
+    say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
+    printf '%s\n' "$node_images" | grep -i micold >&2 || say "  (no micold images)" >&2
+    exit 1
+  fi
+done
 
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
   -f "$CHART/ci/local.yaml" --wait --timeout 10m; then
