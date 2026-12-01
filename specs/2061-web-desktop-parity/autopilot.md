@@ -66,6 +66,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
 | M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
+| M3a B (conformance, sonnet) | 1 | M3a diff | 0b1fc03 | ea1c114:0b1fc03 | CLEAN; minors F1-F3 carried to M3b follow-ups |
 
 ## Declined review findings
 
@@ -90,6 +91,7 @@ None.
 None.
 
 ## Follow-ups not done
+- M3a review B minors for M3b: F1 refusal test for open_transcript/send_prompt by a non-driving viewer; F2 send_prompt to a terminal session refused (test or kind check in directory.rs prompt()); F3 pointer from specs/1732-client-ws-api/contracts/ws-protocol.md to structured-ws.md.
 
 - M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
 - M1b done: the daemon sends no `SessionExited`; protocol 85 → 86 adds `DaemonMsg::TerminalLogEnded {exit_status}` at PTY EOF, relayed as `terminal_ended`. Still open (M2): reopen the log after a supervised restart of the primary (new epoch → `terminal_reset`).
