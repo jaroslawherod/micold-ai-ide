@@ -19,6 +19,9 @@ const REASONS = [
   "session_ended",
   "not_authorized",
   "no_daemon",
+  // What the orchestrator itself sends (crates/micold-daemon/src/orchestrator/directory.rs).
+  "unknown_provider",
+  "unsupported",
 ];
 
 describe("refusal reasons", () => {

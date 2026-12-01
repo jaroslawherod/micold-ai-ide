@@ -36,6 +36,13 @@ describe("terminal stream", () => {
     expect(onEvent(step.state, out(5000, "x")).actions).toEqual([{ type: "write", data: bytes("x") }]);
   });
 
+  it("marks the skipped range once when a resume starts past what is retained", () => {
+    const lost = onEvent(onEvent(live(0), out(0, "abc")).state, { type: "disconnected" }).state;
+    const opened = onEvent(reopen(lost).state, { type: "opened", epoch: 3, start: 5000, pos: 5000 });
+    expect(opened.actions).toEqual([{ type: "gap", from: 3, to: 5000 }]);
+    expect(onEvent(opened.state, { type: "gap", epoch: 3, from: 3, to: 5000 }).actions).toEqual([]);
+  });
+
   it("clears on reset and continues from the new epoch's position", () => {
     const step = onEvent(onEvent(live(0), out(0, "old")).state, { type: "reset", epoch: 4, pos: 0 });
     expect(step.actions).toEqual([{ type: "clear" }]);

@@ -110,6 +110,19 @@ describe("RealOrchestratorApi terminal handle (#2061)", () => {
   });
 });
 
+describe("a second stream for one session", () => {
+  it("ends the first with disconnected and routes to the second only", async () => {
+    const { api, transport } = await connected();
+    const first: TerminalEvent[] = [];
+    const second: TerminalEvent[] = [];
+    api.openTerminal({ daemon: d1, session: s9 }).onOutput((e) => first.push(e));
+    api.openTerminal({ daemon: d1, session: s9 }).onOutput((e) => second.push(e));
+    transport.deliver({ type: "terminal_ended", session: "s9", exit_status: 0 });
+    expect(first).toEqual([{ type: "disconnected" }]);
+    expect(second).toEqual([{ type: "ended", exitStatus: 0 }]);
+  });
+});
+
 describe("terminal bytes", () => {
   it("round-trips any byte through standard base64", () => {
     const all = Uint8Array.from({ length: 256 }, (_, i) => i);

@@ -60,6 +60,9 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const [failure, setFailure] = useState<MessageId | null>(null);
 
   useEffect(() => {
+    // Another daemon offers other providers: forget the old list and choice until it answers.
+    setProviders([]);
+    setKind(TERMINAL);
     if (!visible || !daemon) return;
     let current = true;
     orchestrator.listProviders(daemon).then(

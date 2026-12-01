@@ -22,6 +22,8 @@ const mockTerm = {
   loadAddon: jest.fn(),
   focus: jest.fn(),
   unicode: { activeVersion: "6" },
+  options: {} as Record<string, unknown>,
+  onBinary: () => ({ dispose: jest.fn() }),
   onData(cb: (d: string) => void) {
     mockTerm.dataCb = cb;
     return { dispose: jest.fn() };

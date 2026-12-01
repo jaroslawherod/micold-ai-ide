@@ -101,5 +101,7 @@
   "terminal.endedNoStatus": "Session ended.",
   "terminal.reconnecting": "Connection lost. The terminal resumes when it is back.",
   "terminal.gap": "[{count, plural, one {# byte} other {# bytes}} of output were dropped]",
-  "terminal.webOnly": "The terminal is available in the web client only."
+  "terminal.webOnly": "The terminal is available in the web client only.",
+  "refusal.unknownProvider": "That daemon does not offer this provider.",
+  "refusal.unsupported": "This request is not supported here."
 }

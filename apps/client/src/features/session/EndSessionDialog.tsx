@@ -1,5 +1,5 @@
 // Ending a session asks first (#2061 US1 scenario 6): confirm stops it on its daemon, cancel keeps it.
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, Dialog, Portal, Text } from "react-native-paper";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
@@ -21,15 +21,27 @@ export function EndSessionDialog({ visible, daemon, session, name, onDismiss, on
   const { orchestrator } = useApi();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const dismiss = () => {
+    if (!busy) onDismiss();
+  };
   const confirm = () => {
     setBusy(true);
     setFailure(null);
     orchestrator.endSession({ daemon, session }).then(
       () => {
+        if (!mounted.current) return;
         setBusy(false);
         onEnded();
       },
       (err: unknown) => {
+        if (!mounted.current) return;
         setBusy(false);
         setFailure(errorKeyOf(err));
       },
@@ -37,7 +49,7 @@ export function EndSessionDialog({ visible, daemon, session, name, onDismiss, on
   };
   return (
     <Portal>
-      <Dialog visible={visible} onDismiss={onDismiss} testID="end-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
+      <Dialog visible={visible} onDismiss={dismiss} testID="end-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("session.end.title")}</Dialog.Title>
         <Dialog.Content>
           <Text variant="bodyMedium">{t("session.end.body", { name })}</Text>
@@ -48,7 +60,7 @@ export function EndSessionDialog({ visible, daemon, session, name, onDismiss, on
           ) : null}
         </Dialog.Content>
         <Dialog.Actions>
-          <Button onPress={onDismiss} accessibilityLabel={t("common.cancel")}>
+          <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
             {t("common.cancel")}
           </Button>
           <Button onPress={confirm} disabled={busy} accessibilityLabel={t("session.end.action")}>

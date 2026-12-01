@@ -34,14 +34,19 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
   // The translator changes with the locale; the stream effect must not restart for it.
   const gapText = useRef(translate);
   gapText.current = translate;
+  const terminal = useRef<Terminal | null>(null);
+  const colors = { background: theme.colors.surface, foreground: theme.colors.onSurface, cursor: theme.colors.primary };
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
 
   useEffect(() => {
     const term = new Terminal({
       scrollback: SCROLLBACK_LINES,
       allowProposedApi: true,
       fontFamily: "'Fira Mono', monospace",
-      theme: { background: theme.colors.surface, foreground: theme.colors.onSurface, cursor: theme.colors.primary },
+      theme: colorsRef.current,
     });
+    terminal.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
@@ -81,6 +86,7 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
         state = step.state;
         if (event.type === "opened") {
           setStatus({ kind: "open" });
+          setRefusal(null);
           if (!wasLive) sendSize();
         }
         if (event.type === "disconnected" && state.connection === "disconnected") setStatus({ kind: "reconnecting" });
@@ -90,12 +96,15 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
     };
     open();
 
-    const typed = term.onData((data) => {
+    const send = (data: Uint8Array) => {
       const next = takeSerial(state);
       if (!next || !handle) return;
       state = next.state;
-      handle.write(new TextEncoder().encode(data), next.serial);
-    });
+      handle.write(data, next.serial);
+    };
+    const typed = term.onData((data) => send(new TextEncoder().encode(data)));
+    // Legacy mouse reports arrive as binary: one byte per character.
+    const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     const offConnection = orchestrator.connection.subscribe((c) => {
       if (c.kind !== "connected" || state.connection !== "disconnected") return;
       const again = reopen(state);
@@ -111,11 +120,18 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
       observer?.disconnect();
       offConnection();
       typed.dispose();
+      binary.dispose();
+      terminal.current = null;
       off();
       handle?.close();
       term.dispose();
     };
-  }, [orchestrator, daemon, sessionId, theme]);
+  }, [orchestrator, daemon, sessionId]);
+
+  // A theme switch recolours the open terminal; the stream stays open.
+  useEffect(() => {
+    if (terminal.current) terminal.current.options.theme = colors;
+  }, [colors.background, colors.foreground, colors.cursor]);
 
   let note: string | null = null;
   if (status.kind === "ended") note = status.exitStatus === null ? t("terminal.endedNoStatus") : t("terminal.ended", { status: status.exitStatus });

@@ -35,8 +35,13 @@ const none = (state: StreamState): Step => ({ state, actions: [] });
 export function onEvent(state: StreamState, event: TerminalEvent): Step {
   if (state.connection === "ended") return none(state);
   switch (event.type) {
-    case "opened":
-      return none({ ...state, epoch: event.epoch, next: event.pos, connection: "live" });
+    case "opened": {
+      const live = { ...state, epoch: event.epoch, next: event.pos, connection: "live" as const };
+      // Resuming past what is still retained: the daemon starts at its oldest byte, so mark the skip
+      // here (its `terminal_gap` that follows is then already covered).
+      if (event.epoch === state.epoch && event.pos > state.next) return { state: live, actions: [{ type: "gap", from: state.next, to: event.pos }] };
+      return none(live);
+    }
     case "output": {
       if (state.connection !== "live" || event.epoch !== state.epoch) return none(state);
       if (event.pos > state.next) {

@@ -101,5 +101,7 @@
   "terminal.endedNoStatus": "Sesja zakończona.",
   "terminal.reconnecting": "Utracono połączenie. Terminal wznowi działanie po jego przywróceniu.",
   "terminal.gap": "[pominięto {count, plural, one {# bajt} few {# bajty} many {# bajtów} other {# bajta}} wyjścia]",
-  "terminal.webOnly": "Terminal jest dostępny tylko w kliencie webowym."
+  "terminal.webOnly": "Terminal jest dostępny tylko w kliencie webowym.",
+  "refusal.unknownProvider": "Ten daemon nie oferuje tego dostawcy.",
+  "refusal.unsupported": "To żądanie nie jest tu obsługiwane."
 }

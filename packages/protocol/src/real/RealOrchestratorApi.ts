@@ -160,8 +160,13 @@ export class RealOrchestratorApi implements OrchestratorApi {
       if (this.terminalRequests.size > MAX_TRACKED_TERMINAL_REQUESTS) this.terminalRequests.delete(this.terminalRequests.keys().next().value!);
     };
     if (this.state.kind === "connected") {
-      this.terminals.get(ref.session)?.listeners.clear();
+      // One stream per session per socket: an older one for this session ends here.
+      const replaced = this.terminals.get(ref.session);
       this.terminals.set(ref.session, stream);
+      if (replaced) {
+        this.dropTerminal(replaced);
+        this.emit(replaced, { type: "disconnected" });
+      }
       fire(from ? { type: "open_terminal", daemon: ref.daemon, session: ref.session, from } : { type: "open_terminal", daemon: ref.daemon, session: ref.session });
     } else {
       // Not connected: the stream is over before it starts; the caller opens again once connected.
