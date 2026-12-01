@@ -1,0 +1,59 @@
+// The transcript stream's pure merge (#2061 T051, contracts/structured-ws.md): history on open,
+// live entries in `seq` order with repeats dropped, and a clean start on reset and reconnect.
+import type { ContentEntry } from "@micold/protocol";
+import { initialTranscript, onTranscriptEvent, reopenTranscript } from "../../src/features/transcript/stream";
+
+const entry = (seq: number, text = `e${seq}`): ContentEntry => ({ seq, role: "assistant", kind: "text", text });
+const texts = (s: { entries: ContentEntry[] }) => s.entries.map((e) => e.text);
+
+describe("transcript stream", () => {
+  it("starts opening and empty", () => {
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null });
+  });
+
+  it("takes the history on open, then appends live entries by seq", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1), entry(2)] }).state;
+    expect(s.connection).toBe("live");
+    s = onTranscriptEvent(s, { type: "entries", entries: [entry(3)] }).state;
+    expect(texts(s)).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("drops an entry whose seq it already holds, and keeps seq order", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1), entry(2)] }).state;
+    s = onTranscriptEvent(s, { type: "entries", entries: [entry(2, "again"), entry(4), entry(3)] }).state;
+    expect(texts(s)).toEqual(["e1", "e2", "e3", "e4"]);
+  });
+
+  it("ignores entries before the stream opened", () => {
+    const s = onTranscriptEvent(initialTranscript(), { type: "entries", entries: [entry(5)] }).state;
+    expect(s.entries).toEqual([]);
+  });
+
+  it("on reset drops what it holds and asks to open again", () => {
+    const s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1)] }).state;
+    const step = onTranscriptEvent(s, { type: "reset" });
+    expect(step.reopen).toBe(true);
+    expect(step.state).toEqual({ entries: [], connection: "opening", refused: null });
+  });
+
+  it("keeps the entries while disconnected; the history on reconnect replaces them", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1), entry(2)] }).state;
+    s = onTranscriptEvent(s, { type: "disconnected" }).state;
+    expect(s.connection).toBe("disconnected");
+    expect(texts(s)).toEqual(["e1", "e2"]);
+    s = reopenTranscript(s);
+    expect(s.connection).toBe("opening");
+    // A new relay numbers from 1 again: the history is the whole transcript.
+    s = onTranscriptEvent(s, { type: "opened", entries: [entry(1, "a"), entry(2, "b"), entry(3, "c")] }).state;
+    expect(texts(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("records a refusal and a close, and takes nothing after a close", () => {
+    const refused = onTranscriptEvent(initialTranscript(), { type: "refused", reason: "not_authorized" }).state;
+    expect(refused).toMatchObject({ connection: "refused", refused: "not_authorized" });
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1)] }).state;
+    s = onTranscriptEvent(s, { type: "closed" }).state;
+    expect(s.connection).toBe("closed");
+    expect(onTranscriptEvent(s, { type: "entries", entries: [entry(2)] }).state).toBe(s);
+  });
+});
