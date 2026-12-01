@@ -40,6 +40,9 @@ a message to delete it first.
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - To remove the cluster, run `kind delete cluster --name micold-local`; its data stays in the
   data directory, and the next run starts from it.
+- To remove the data too, delete the cluster first, then the directory. Its files belong to the
+  pods' users, so use `podman unshare rm -rf <dir>` with rootless podman and `sudo rm -rf <dir>`
+  with docker (until a reset command exists).
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
 Before anything starts, both ports are checked. If one is already in use, for example by a stack

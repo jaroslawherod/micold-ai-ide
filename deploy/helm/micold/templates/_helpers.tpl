@@ -49,7 +49,6 @@ something that ignores the setting.
 {{- default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret -}}
 {{- end -}}
 
-{{/* Whether the data volume is a PVC: persistence on, and not the seeded `volume` breakage. */}}
 {{/*
 A hostPath volume source for one subdirectory of hostData.path (#2071, the local kind stack):
 include "micold.hostData" (list . "postgres"). Empty when hostData.path is unset. type: Directory
@@ -64,6 +63,7 @@ hostPath:
 {{- end -}}
 {{- end -}}
 
+{{/* Whether the data volume is a PVC: persistence on, not the seeded `volume` breakage, and no hostData.path. */}}
 {{- define "micold.persistent" -}}
 {{- if and .Values.state.persistence.enabled (ne .Values.testing.breakage "volume") (not .Values.hostData.path) -}}true{{- end -}}
 {{- end -}}

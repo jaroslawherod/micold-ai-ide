@@ -34,7 +34,8 @@ WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
 say() { echo "local-stack: $*"; }
 
 # One run at a time, before anything else is run or written (FR-014). The kernel drops the lock when
-# the script exits or dies; background children start with 9>&- so they never hold it.
+# the script exits or dies. Background children, and kind and the runtime (rootless podman's conmon
+# and pause processes outlive the call), run with 9>&- so they never hold it.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock"
 flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1; }
 
@@ -88,7 +89,7 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   say "reusing cluster $CLUSTER"
   # A cluster from before #2071, or one made for another MICOLD_LOCAL_DATA_DIR, would run without
   # this data (FR-009).
-  mounts="$("$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 2>/dev/null || true)"
+  mounts="$("$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)"
   if ! printf '%s\n' "$mounts" | grep -qxF "$NODE_DATA=$DATA"; then
     say "cluster $CLUSTER has no data mount for $DATA; run kind delete cluster --name $CLUSTER, then rerun" >&2
     exit 1
@@ -97,10 +98,10 @@ else
   kind_config="$(mktemp)"
   sed "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" "$ROOT/deploy/kind/local.yaml" >"$kind_config"
   # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
-  if ! kind create cluster --retain --name "$CLUSTER" --config "$kind_config"; then
+  if ! kind create cluster --retain --name "$CLUSTER" --config "$kind_config" 9>&-; then
     node="$CLUSTER-control-plane"
     say "kind could not start the node $node; its last log lines:" >&2
-    "$CONTAINER_RT" logs --tail 40 "$node" >&2 2>&1 || true
+    "$CONTAINER_RT" logs --tail 40 "$node" 9>&- >&2 2>&1 || true
     if [ "$CONTAINER_RT" = podman ] && [ "$(id -u)" != 0 ]; then
       say "rootless podman: kind needs the cpu, memory and pids cgroup controllers delegated to your user." >&2
       say "  delegated now: $(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>/dev/null || echo unknown)" >&2
@@ -113,13 +114,13 @@ else
   rm -f "$kind_config"
 fi
 
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT"
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT"
-kind_load_image "$CLUSTER" micold-orchestrator:local
-kind_load_image "$CLUSTER" micold-web:local
+"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
+"$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
+kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
+kind_load_image "$CLUSTER" micold-web:local 9>&-
 # pullPolicy: Never runs only what the node's containerd holds under the chart's exact name:
 # check it now, rather than leaving a pod in ErrImageNeverPull.
-node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 2>/dev/null || true)"
+node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
 for img in micold-orchestrator micold-web; do
   if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
     say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2

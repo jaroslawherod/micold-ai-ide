@@ -14,7 +14,7 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 ## Phase 2: Foundational (chart and seed; blocks every story)
 
 - [x] T002 [P] Test in `scripts/tests/chart-local.test.sh`: with `hostData.path` empty, `helm template` of `ci/default.yaml` and `ci/local.yaml` (minus the value) renders the same manifests as before (FR-011); with `hostData.path=/var/micold-local`, Postgres `data` is `hostPath /var/micold-local/postgres type: Directory` with no `volumeClaimTemplates`, orchestrator `data` is `.../orchestrator`, `daemon-<i>` is `.../daemon-<i>`, and no `<fullname>-data` PVC renders (FR-003, FR-004)
-- [x] T003 Add a `micold.hostData` helper to `deploy/helm/micold/templates/_helpers.tpl` and use it in `templates/postgres.yaml`, `templates/deployment.yaml` and `templates/pvc.yaml` so T002 passes (plan Design 5)
+- [x] T003 Add a `micold.hostData` helper to `deploy/helm/micold/templates/_helpers.tpl` and use it for the `data` volumes in `templates/postgres.yaml` (no `volumeClaimTemplates` when set) and `templates/deployment.yaml` (orchestrator and `daemon-<i>`); `micold.persistent` is false when `hostData.path` is set, so `templates/pvc.yaml` renders no PVC, unchanged; T002 passes (plan Design 5)
 - [x] T004 Set `hostData.path: /var/micold-local` in `deploy/helm/micold/ci/local.yaml` and drop its `state.persistence`; `scripts/chart-check.sh` passes
 - [x] T005 Test in `scripts/tests/local-stack.test.sh` (seed-catalog case): an existing `daemon/projects.json` is left unchanged, a missing one is written, `daemon.toml` is regenerated each run
 - [x] T006 Make `deploy/helm/micold/files/seed-catalog.sh` write `projects.json` only when absent so T005 passes (plan Design 6)

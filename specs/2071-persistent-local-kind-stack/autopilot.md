@@ -71,4 +71,5 @@ None.
 
 - M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording).
 - T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
+- Review A F3 (M1): left for M2 by the orchestrator's decision.
 - Commit 4b4105e56 (orchestrator, #2074 podman-docker) rides in the M1 PR; local-stack-kind.test.sh missing-tool case now ignores its `docker --version` probe.
