@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gh4fr2
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: wait for CI on the M1c PR and merge it; review B (conformance) for M1c not yet run (see Follow-ups); then M2
+- **Next step**: wait for CI on the M1c PR and merge it; then M2 in a fresh thread
 
 ## Pull requests
 
@@ -47,6 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
+| M1c conformance (B, sonnet) | 1 | M1c diff | 6f72af0 | - | CHANGES F1-F2 resolved by CI evidence; F3 ledger updated |
 | M1b code (A, opus high) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CLEAN; minors F1-F3 logged as M2 follow-ups |
 | M1b conformance (B, sonnet) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CHANGES: F1 drift-M1b.md written; F2 tdd/cycle-log.md (red not run, stated); F3 noted in drift; F4 T042a/T042b added. Re-review pending |
 | plan+tasks | 1 | plan.md, tasks.md | 4a67aa2 | — | findings 1-5 applied (M1 split into M1a/M1b/M1c, plan table matched, TDD red/green split, i18n tasks T022-T023, authz regression + pinned versions), re-review pending |
@@ -86,5 +87,5 @@ None.
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
-- M1c review B (conformance rubric) not run: this cloud unit had no Agent tool to dispatch a fresh-context reviewer. Run it before or after merge.
-- M1c e2e/stack/terminal.spec.ts not run locally (no Playwright browsers downloadable, no daemon build in the sandbox); the mock e2e ran in Chromium (local Chrome), 18/18 pass. The stack suite runs only via `mise run client-e2e-stack`, not in CI.
+- M1c review B ran (orchestrator, sonnet): F1/F2 resolved by evidence: CI job `client-e2e-stack` (ci.yml:315, required by `ci complete`) runs e2e/stack in Chromium, Firefox and WebKit, so T028/T029 are proven by CI on PR #2065; the stack spec's red step was not recorded (gap noted).
+- M1c e2e/stack/terminal.spec.ts not run locally (no Playwright browsers downloadable, no daemon build in the sandbox); the mock e2e ran in Chromium (local Chrome), 18/18 pass. The stack suite runs in CI (`client-e2e-stack` job) in all three browsers.
