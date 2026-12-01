@@ -11,20 +11,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-c630wm
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator: open the M1a PR from the pushed branch (body: scratchpad pr-body.md), wait on CI, merge; then M1b
+- **Next step**: dispatch milestone unit M1b (T012–T016) in a fresh thread
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2060 | previous run on branch | merged | 2021582 |
+| #2063 | M1a | merged | f22161c |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | — (branch pushed) | review A done |
+| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | — | pending |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
@@ -56,7 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1a merged (#2063, f22161c), conformance review B passed. Next: fresh thread runs `/speckit-autopilot resume` to dispatch M1b (T012–T016); see Follow-ups for the 2 items deferred to M1b and research R3 on SessionCreate + SessionOpenShell.
 
 ## Open escalation
 
