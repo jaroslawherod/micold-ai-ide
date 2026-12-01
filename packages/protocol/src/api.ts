@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer } from "./generated/client-api";
+import type { ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, LocationId, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -31,8 +31,8 @@ export interface OrchestratorApi {
   openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle;
   /** Follows a structured session's transcript: its history, then each new entry (contracts/structured-ws.md). */
   openTranscript(ref: SessionRef): TranscriptHandle;
-  /** Delivers a prompt to a structured session; resolves once the daemon took it. */
-  sendPrompt(ref: TerminalRef, text: string): Promise<void>;
+  /** Delivers a prompt to a structured session, with its pictures (#2061 M3d); resolves once the daemon took it. */
+  sendPrompt(ref: TerminalRef, text: string, images?: PromptImage[]): Promise<void>;
   /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
@@ -108,7 +108,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer };
+export type { ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, TurnUsage };
 
 /** Where a session lives: what `read_session` needs. */
 export interface SessionRef {

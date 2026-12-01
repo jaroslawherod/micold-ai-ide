@@ -225,6 +225,8 @@ mod tests {
             exit_status: None,
             effort: None,
             reachable: true,
+            attention: false,
+            agents: Vec::new(),
         }
     }
 

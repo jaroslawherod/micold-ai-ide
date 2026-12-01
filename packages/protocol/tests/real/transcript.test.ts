@@ -115,6 +115,17 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     await expect(refused).rejects.toEqual(new ApiError("refused", "session_ended"));
   });
 
+  // #2061 T060: pictures go as `images`, and only when there are some.
+  it("sends a prompt's pictures as images", async () => {
+    const { api, transport, lastId } = await connected();
+    const sent = api.sendPrompt({ daemon: d1, session: s9 }, "look", [{ name: "a.png", data: "iVBORw==" }]);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "send_prompt", text: "look", images: [{ name: "a.png", data: "iVBORw==" }] });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await sent;
+    void api.sendPrompt({ daemon: d1, session: s9 }, "plain", []);
+    expect(transport.sent.at(-1)).not.toHaveProperty("images");
+  });
+
   it("creates a structured session when asked", async () => {
     const { api, transport, lastId } = await connected();
     const where = { daemon: d1, project: projectId("p1"), location: locationId("l1") };

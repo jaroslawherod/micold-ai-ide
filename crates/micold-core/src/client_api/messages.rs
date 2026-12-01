@@ -135,6 +135,10 @@ pub enum RequestBody {
         session: String,
         /// The prompt, delivered unchanged.
         text: String,
+        /// Pictures sent with it, in order; refused `attachment_refused` past the daemon's
+        /// limits (#2061 M3d).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<PromptImage>,
     },
     /// Answer a pending permission prompt; answered `ok` once it reached the agent, or `refused`
     /// when it is no longer pending or the choice does not fit it (#2061 M3c).
@@ -546,7 +550,61 @@ pub struct Session {
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
     pub reachable: bool,
+    /// Whether it asked for the user while no window had it in view and has not been seen since
+    /// (#2061 M3d, FR-030).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attention: bool,
+    /// The subagent runs it started (#2061 M3d).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentRow>,
 }
+
+/// One subagent run of a session (#2061 M3d).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AgentRow {
+    /// The provider's id for the run.
+    pub id: String,
+    /// The kind of agent (for example `Explore`), when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    /// Whether the run is still going.
+    pub running: bool,
+}
+
+/// A picture sent with a prompt (#2061 M3d): its file name and its bytes as base64. Its format is
+/// read from the bytes.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PromptImage {
+    /// The file name, no directory.
+    pub name: String,
+    /// The bytes, standard base64.
+    pub data: String,
+}
+
+impl std::fmt::Debug for PromptImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PromptImage")
+            .field("name", &self.name)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
+}
+
+/// What a finished turn used (#2061 M3d), as far as the agent reported it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TurnUsage {
+    /// Input tokens, cache reads and writes included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    /// Output tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    /// The session's cost so far, in US dollars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+}
+
+impl Eq for TurnUsage {}
 
 /// How a session runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -688,6 +746,9 @@ pub struct ContentEntry {
     /// A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_use_id: Option<String>,
+    /// A turn outcome's usage (#2061 M3d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TurnUsage>,
 }
 
 impl ContentEntry {
@@ -708,6 +769,7 @@ impl ContentEntry {
             text,
             truncated,
             tool_use_id: None,
+            usage: None,
         }
     }
 }

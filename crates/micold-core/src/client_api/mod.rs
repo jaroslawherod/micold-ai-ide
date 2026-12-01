@@ -5,6 +5,7 @@
 //! and the `Origin` allow-list (FR-004). Pure: the orchestrator's `ws`, `feed` and `directory`
 //! modules wire it to sockets and daemons.
 
+pub mod attach;
 pub mod classify;
 pub mod content;
 pub mod diff;

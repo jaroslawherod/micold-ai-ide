@@ -43,3 +43,19 @@ describe("sidebar-order vectors", () => {
     }
   });
 });
+
+// #2061 T058, T059: a row's attention flag and subagent runs, absent when the wire has none.
+describe("session rows from the wire", () => {
+  const row = { id: "s1", location_id: "l1", name: "s", kind: "structured" as const, state: "waiting" as const, reachable: true };
+  const one = (extra: object) => snapshotFromWire({ seq: 1, epoch: 1, daemons: [], projects: [], locations: [], sessions: [{ ...row, ...extra }] }).sessions[0];
+  it("carries attention and agents", () => {
+    const s = one({ attention: true, agents: [{ id: "a1", agent_type: "Explore", running: true }, { id: "a2", running: false }] });
+    expect(s?.attention).toBe(true);
+    expect(s?.agents).toEqual([{ id: "a1", agentType: "Explore", running: true }, { id: "a2", running: false }]);
+  });
+  it("leaves them out when the wire has none", () => {
+    const s = one({});
+    expect(s).not.toHaveProperty("attention");
+    expect(s).not.toHaveProperty("agents");
+  });
+});

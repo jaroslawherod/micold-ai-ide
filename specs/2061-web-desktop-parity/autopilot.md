@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-a71vuc
+- **Worktree branch**: claude/project-thread-4zx4rf
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3c PR CI and merge, then M3d milestone unit (T058–T060)
+- **Next step**: M3d review (A code-review, B conformance) on the M3d PR, then merge
 
 ## Pull requests
 
@@ -24,7 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2066 | M2 | merged | ea1c114 |
 | #2067 | M3a | merged | 8bfb855 |
 | #2068 | M3b | merged | 84e149b |
-| #2069 | M3c | open (draft) | — |
+| #2069 | M3c | merged | 3fe3a70 |
+| #2070 | M3d | open | |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -37,8 +38,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
-| M3c | T055–T057 | full | permission prompts and effort | #2069 | review A done; review B not run (no subagent dispatch) |
-| M3d | T058–T060 | full | attention, usage, attachments | — | pending |
+| M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
+| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | open, review pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
@@ -66,6 +67,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
 | M2 A (code-review high) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F2 paste markers stripped (+test), F3 preventDefault, F4 focus on show, F5 lane keyed by epoch fixed; F1, F8 declined (R7); F6, F7 deferred |
 | M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
+| M3d A (code-review) | 1 | M3d diff | 85f8d81 | - | CLEAN; 3 MINOR fixed: base64 size checked before decoding, Composer attach reads current pictures, attention visible-page test |
+| M3d B (conformance) | 1 | M3d diff | 85f8d81 | - | CHANGES: cycle log (M3d section), user guide (attention, usage, pictures), duplicate ledger row fixed; web diff coverage 77.6% fixed with files/notify/close tests |
 | M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 | M3a B (conformance, sonnet) | 1 | M3a diff | 0b1fc03 | ea1c114:0b1fc03 | CLEAN; minors F1-F3 carried to M3b follow-ups |
@@ -104,6 +107,9 @@ None.
 None.
 
 ## Follow-ups not done
+- M3d: the web client does not report what it has in view (daemon `WindowView`), so a session's `attention` (daemon `unread`) clears only when a desktop window reports it; the client hides the session open in its pane. Clearing it from the web needs the orchestrator to send a view report per socket (M5 or a follow-up).
+- M3d: deferred M3c A r1 (card draft state lifted into TranscriptState) still not done: out of M3d's tasks; rare ordering, no answer lost.
+- M3d local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace green except pre-existing root/env failures (settings unreadable-file, leftover cleanup, signed commit, worktree unremovable path); scripts/tests green except container-runtime and local-stack-kind (fail on main too); client lint, typecheck, jest 366; Playwright chromium (installed Chrome): mock 19 passed, stack structured.spec 4 passed incl. new US3-3 attention case. Firefox and WebKit left to CI.
 - M3b: review B (conformance) not run: this unit has no Agent tool to dispatch a fresh reviewer; review A ran three rounds (code-review high, forked) and ended MINOR-ONLY. Run B on M3b's diff in the next unit if wanted.
 - M3b done: M3a review B F1 (refusal of open_transcript/send_prompt for a daemon the viewer may not drive) and F2 (send_prompt to a terminal session refused `not_structured`) were already covered by ws_drive.rs and ws_structured.rs; F3 pointer added to specs/1732-client-ws-api/contracts/ws-protocol.md.
 - M3b done: the client closes a transcript when its session leaves the feed (`remove`) or its daemon is no longer online (M3a review-A F2 note), RealOrchestratorApi.closeGoneTranscripts.

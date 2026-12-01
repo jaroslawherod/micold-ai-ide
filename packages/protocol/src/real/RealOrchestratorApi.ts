@@ -13,6 +13,7 @@ import {
   type NewSessionKind,
   type OrchestratorApi,
   type PermissionChoice,
+  type PromptImage,
   type SessionRef,
   type TerminalEvent,
   type TerminalHandle,
@@ -235,8 +236,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     };
   }
 
-  async sendPrompt(ref: TerminalRef, text: string): Promise<void> {
-    const reply = await this.request({ type: "send_prompt", daemon: ref.daemon, session: ref.session, text });
+  async sendPrompt(ref: TerminalRef, text: string, images: PromptImage[] = []): Promise<void> {
+    const reply = await this.request({ type: "send_prompt", daemon: ref.daemon, session: ref.session, text, ...(images.length ? { images } : {}) });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 

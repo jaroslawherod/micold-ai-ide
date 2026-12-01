@@ -60,3 +60,19 @@ named test to reproduce the failure).
 | T052 | `apps/client/tests/transcript/TranscriptView.test.tsx` (10) | 9ac54ec: module missing (not run red separately) | 43f95cd (10 passed) |
 | T053 | `NewSessionDialog.test.tsx` Structured choice (2), `SessionContent.test.tsx` transcript (1) | 99cff5c: 3 failed, 6 passed | 945d7df, full client jest 325 passed |
 | T054 | `e2e/stack/structured.spec.ts`, `e2e/pseudo.spec.ts` structured walk | e2e (no red phase) | local Chrome: stack suite 11 passed (chromium), mock suite 19 passed (chromium) |
+
+## M3d (T058-T060)
+
+| Tasks | Behaviour | Red | Green |
+|---|---|---|---|
+| T058 | attention list, flag, notifications (US3-3) | **Not run.** Tests and implementation landed together in 85f8d81; no failing run was captured. | client jest; `e2e/stack/structured.spec.ts` (4 passed incl. US3-3 attention case) |
+| T059 | usage in the transcript header, subagent rows | **Not run.** Same commit 85f8d81. | `tests/transcript` (jest) |
+| T060 | prompt pictures: pick or drop, limits, refusals, `images` on send | **Not run.** Same commit 85f8d81. | `tests/transcript/attachments.test.tsx`; Rust `cargo test -p micold-core attach` (`client_api::attach`, `structured::attachment`) |
+
+Honest record: as in M1b, red was not run separately for M3d; the tests were written beside the
+implementation. Green evidence at 85f8d81: client jest 366 passed, stack structured.spec 4 passed
+(incl. US3-3), Rust attach tests green. Review follow-up (this commit): `oversized_data_is_refused_before_decoding`
+asserts the "at most" refusal for data over the base64 bound; before the check the same input
+fails earlier as "not base64" (no "at most"), so the test cannot pass without it. Added client tests
+for `platform/files`, `platform/notify` and picture removal to meet the web diff-coverage gate
+(client jest 375 passed).

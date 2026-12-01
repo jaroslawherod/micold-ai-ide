@@ -25,6 +25,11 @@ function SessionRow({ row, onOpen }: { row: SessionRowModel; onOpen?: (id: Sessi
       <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
         {name}
       </Text>
+      {session.attention ? (
+        <Text testID="session-attention" variant="labelSmall" style={{ color: theme.colors.error, flexShrink: 0 }}>
+          {t("attention.flag")}
+        </Text>
+      ) : null}
       {unreachable ? (
         <Text testID="session-unreachable" variant="labelSmall" style={{ color: theme.colors.error, flexShrink: 0 }}>
           {t("session.unreachable")}

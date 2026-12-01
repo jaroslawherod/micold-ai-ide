@@ -2,23 +2,28 @@
 //! tool calls and results, and turn outcomes. Thinking, deltas and control traffic are left out;
 //! nothing here carries terminal bytes (FR-006).
 
-use super::messages::{ContentEntry, EntryKind, Role};
-use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent};
+use super::messages::{ContentEntry, EntryKind, Role, TurnUsage};
+use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent, Usage};
 
 /// The entries of `events`, numbered from 1.
 pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
-    let mut out = Vec::new();
-    let mut push = |role, kind, (text, tool_use_id): (String, Option<String>)| {
+    let mut out: Vec<ContentEntry> = Vec::new();
+    fn push(
+        out: &mut Vec<ContentEntry>,
+        role: Role,
+        kind: EntryKind,
+        (text, tool_use_id): (String, Option<String>),
+    ) {
         let seq = out.len() as u64 + 1;
         out.push(ContentEntry {
             tool_use_id,
             ..ContentEntry::new(seq, role, kind, text)
         });
-    };
+    }
     for sequenced in events {
         match &sequenced.event {
             StructuredEvent::UserSent { text, .. } => {
-                push(Role::User, EntryKind::Text, (text.clone(), None))
+                push(&mut out, Role::User, EntryKind::Text, (text.clone(), None))
             }
             StructuredEvent::User { blocks, .. } => {
                 for (kind, text) in blocks.iter().filter_map(block) {
@@ -27,28 +32,62 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                     } else {
                         Role::System
                     };
-                    push(role, kind, text);
+                    push(&mut out, role, kind, text);
                 }
             }
             StructuredEvent::Assistant { blocks, .. } => {
                 for (kind, text) in blocks.iter().filter_map(block) {
-                    push(Role::Assistant, kind, text);
+                    push(&mut out, Role::Assistant, kind, text);
                 }
             }
             StructuredEvent::Result {
-                subtype, result, ..
-            } => push(
+                subtype,
+                result,
+                usage,
+                total_cost_usd,
+                ..
+            } => {
+                push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::Status,
+                    (result.clone().unwrap_or_else(|| subtype.clone()), None),
+                );
+                if let Some(last) = out.last_mut() {
+                    last.usage = turn_usage(usage.as_ref(), *total_cost_usd);
+                }
+            }
+            StructuredEvent::Unreadable { text } => push(
+                &mut out,
                 Role::System,
                 EntryKind::Status,
-                (result.clone().unwrap_or_else(|| subtype.clone()), None),
+                (text.clone(), None),
             ),
-            StructuredEvent::Unreadable { text } => {
-                push(Role::System, EntryKind::Status, (text.clone(), None))
-            }
             _ => {}
         }
     }
     out
+}
+
+/// A turn outcome's usage, `None` when the agent reported none. Cache reads and writes count as
+/// input, as the agent bills them.
+fn turn_usage(usage: Option<&Usage>, cost_usd: Option<f64>) -> Option<TurnUsage> {
+    let input_tokens = usage.and_then(|u| {
+        [
+            u.input_tokens,
+            u.cache_creation_input_tokens,
+            u.cache_read_input_tokens,
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(|a, b| a + b)
+    });
+    let output_tokens = usage.and_then(|u| u.output_tokens);
+    (input_tokens.is_some() || output_tokens.is_some() || cost_usd.is_some()).then_some(TurnUsage {
+        input_tokens,
+        output_tokens,
+        cost_usd,
+    })
 }
 
 /// The entry kind, text and tool call id of a content block worth showing.
@@ -160,5 +199,37 @@ mod tests {
             .map(|e| e.tool_use_id)
             .collect();
         assert_eq!(ids, [None, Some("toolu_1".to_owned())]);
+    }
+
+    #[test]
+    fn a_turn_outcome_carries_its_usage_with_cache_tokens_counted_as_input() {
+        let events = [at(
+            1,
+            StructuredEvent::Result {
+                subtype: "success".into(),
+                is_error: false,
+                duration_ms: None,
+                num_turns: None,
+                total_cost_usd: Some(0.25),
+                usage: Some(crate::structured::Usage {
+                    input_tokens: Some(10),
+                    output_tokens: Some(5),
+                    cache_creation_input_tokens: Some(100),
+                    cache_read_input_tokens: Some(1000),
+                }),
+                result: Some("done".into()),
+                session_id: None,
+                raw: String::new(),
+            },
+        )];
+        let usage = entries(&events).remove(0).usage;
+        assert_eq!(
+            usage,
+            Some(TurnUsage {
+                input_tokens: Some(1110),
+                output_tokens: Some(5),
+                cost_usd: Some(0.25),
+            })
+        );
     }
 }

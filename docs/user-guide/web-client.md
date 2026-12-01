@@ -98,7 +98,25 @@ providers that support it (today Claude Code).
   (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**. The choice is kept
   with the session and every window shows it.
 - Every signed-in user may start sessions, send prompts, answer permission prompts and set effort.
-- Attachments and usage arrive in a later release.
+- **Usage and subagents**: the header above the transcript shows the session's tokens (input and
+  output) and cost so far, and one row per subagent the agent started, with its state.
+- **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+  and WebP are accepted (judged by their content, not the file name); a message carries at most 20
+  pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
+  chip you can remove before sending. A file that does not fit is refused with a line naming it and
+  why (for example "notes.txt was not attached: it is not a PNG, JPEG, GIF or WebP picture"); the
+  others stay attached. If the daemon refuses the pictures on send, they stay in the box and the
+  client says so.
+
+## Sessions that need you
+
+Sessions waiting for you (a permission prompt, a question, a finished turn) appear in a **Needs
+attention** list and carry a **Needs you** flag. Choose **Allow notifications** once to get a browser
+notification when a session needs you while the page is hidden; clicking it opens that session. The
+session open in your pane is not flagged.
+
+Known gap: a session's attention clears only when a desktop window has it in view; the web client
+does not yet report what it shows, so it stays flagged until then.
 
 ## Starting, typing in and ending sessions
 
