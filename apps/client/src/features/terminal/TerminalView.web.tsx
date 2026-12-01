@@ -23,8 +23,9 @@ export const SCROLLBACK_LINES = 10_000;
 
 /** Pasted text as the session takes it (US1 scenario 5): line ends as Enter, bracketed under mode 2004. */
 export function pasteBytes(text: string, bracketed: boolean): Uint8Array {
-  // Paste markers inside the text would end bracketed paste early and run the rest as typed input.
-  const body = text.replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "").replace(/\r?\n/g, "\r");
+  // A paste marker inside the text (even nested) would end bracketed paste early and run the rest as
+  // typed input: no ESC or 8-bit CSI from the clipboard reaches the session.
+  const body = Array.from(text, (c) => (c === "\x1b" || c === "\x9b" ? "" : c)).join("").replace(/\r?\n/g, "\r");
   return new TextEncoder().encode(bracketed ? `\x1b[200~${body}\x1b[201~` : body);
 }
 

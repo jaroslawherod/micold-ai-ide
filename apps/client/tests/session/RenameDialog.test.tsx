@@ -45,7 +45,7 @@ describe("RenameDialog", () => {
   it("sets the typed name", async () => {
     const { calls, done } = await open("old");
     await act(async () => fireEvent.changeText(screen.getByTestId("rename-session-field"), "fix login"));
-    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename" })));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename worktree" })));
     expect(calls).toEqual([{ daemon: "d1", session: "s9", name: "fix login" }]);
     expect(done).toHaveBeenCalled();
   });
@@ -53,7 +53,7 @@ describe("RenameDialog", () => {
   it("clears the name when the field is emptied", async () => {
     const { calls } = await open("old");
     await act(async () => fireEvent.changeText(screen.getByTestId("rename-session-field"), "   "));
-    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename" })));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename worktree" })));
     expect(calls).toEqual([{ daemon: "d1", session: "s9", name: null }]);
   });
 
@@ -68,15 +68,15 @@ describe("RenameDialog", () => {
     const mock = createMockApi();
     await open("old", mock);
     mock.api.orchestrator.renameSession = () => Promise.reject(new ApiError("refused", "not_renamable"));
-    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename" })));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Rename worktree" })));
     expect(screen.getByRole("alert")).toHaveTextContent("A session at the project root cannot be renamed.");
   });
 
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await open("old");
-    expect(screen.getByRole("button", { name: "Zmień nazwę" })).toBeTruthy();
-    expect(screen.getByLabelText("Nazwa sesji")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Zmień nazwę worktree" })).toBeTruthy();
+    expect(screen.getByLabelText("Nazwa worktree")).toBeTruthy();
   });
 });
 

@@ -91,7 +91,7 @@ instead (below).
   ask for bracketed paste get it bracketed. If the browser refuses clipboard access, the client says so.
 - **Switching sessions**: choosing another session in the list shows it at once; a session you
   return to continues from where it was, with no output repeated.
-- **Rename**: choose **Rename** on a session to give it a name; clear the name to go back to its
+- **Rename worktree**: choose **Rename worktree** on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
   sessions in the same worktree share it, as on the desktop. A session at the project root cannot
   be renamed.

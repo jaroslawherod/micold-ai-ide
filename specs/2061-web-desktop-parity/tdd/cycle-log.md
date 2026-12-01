@@ -39,4 +39,5 @@ named test to reproduce the failure).
 | T037/T038 | `tests/session/Switching.test.tsx` | 2e9d697 | a814c5a | `npx jest tests/session` |
 | T039/T040 | `tests/session/TerminalView.test.tsx` lost connection | d9b68cb | 185e003 | `npx jest tests/session` |
 | T042b | `ws_terminal.rs` two sockets share one serial | ea38544 | c1871f6 | `cargo test -p micold-daemon --test orchestrator ws_terminal` |
-| review A F2 | `pasteBytes` strips paste markers | written with the fix (not run red) | review-fix commit | `npx jest tests/session/TerminalView.test.tsx` (13 passed) |
+| review A F2 | `pasteBytes` strips paste markers | written with the fix (not run red) | 8e97990 | `npx jest tests/session/TerminalView.test.tsx` (13 passed) |
+| review A r2 F1 | `pasteBytes` strips nested markers (no ESC/CSI survives) | red run before the fix: `Expected "…a[201~b201~…" Received "…a[20[201~1~b201~…"` with the ESC still present (1 failed, 13 passed) | this commit | `npx jest tests` (300 passed) |

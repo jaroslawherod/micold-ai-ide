@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-m33amh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M2 round-1 fixes pushed to #2066; orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL (review B F3), merge; then M3 plan pass
+- **Next step**: M2 round-2 fixes pushed to #2066 (T042 done; T042a deferred, see Follow-ups); orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL (review B F3), merge; then M3 plan pass
 
 ## Pull requests
 
@@ -57,6 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | full | 3ee44aca48e19acc0df162801c545d87992475b9 | 52349dae8b95f5a56dd87beab43d65c0ebf0cf23:3ee44aca48e19acc0df162801c545d87992475b9 | CLEAN |
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
 | M2 A (code-review high) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F2 paste markers stripped (+test), F3 preventDefault, F4 focus on show, F5 lane keyed by epoch fixed; F1, F8 declined (R7); F6, F7 deferred |
+| M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 
 ## Declined review findings
@@ -92,7 +93,8 @@ None.
 - Still open after M2 (review A F3; a bounded channel would refuse input as `session_ended` when full): terminal.rs:207 unbounded control channel, no backpressure.
 
 - M2: the stack e2e (T041) could not run in the cloud container (Playwright browser CDN blocked); CI's `client-e2e-stack` job is its first run.
-- M2: the primary's log reopen after a supervised restart (new epoch) is still open.
+- M2: T042a (reopen the primary's log after a supervised restart, `terminal_reset` to the client) NOT done: the relay sees only `TerminalLogEnded` at the old PTY's EOF and cannot tell a crash that will restart from a final end; it needs a daemon signal (lifecycle `Restarting`) or a bounded re-open retry, plus a real-daemon crash test the orchestrator suite lacks. Needs a fresh unit (design + test harness); input lanes already key by epoch.
+- M2 T042: pseudo.spec covers the rename dialog and the terminal view; the disconnected and ended states are not reachable with the mock API in the pseudo run (ended sessions leave the list) and are covered by jest (TerminalView.test.tsx, en+pl).
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
