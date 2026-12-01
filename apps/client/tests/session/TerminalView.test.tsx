@@ -1,5 +1,5 @@
 // #2061 T026: the web terminal view with xterm mocked: output written in order, typed data sent,
-// fit resizes the session, the ended state blocks input and shows the exit status; en and pl.
+// mockFit resizes the session, the ended state blocks input and shows the exit status; en and pl.
 import React from "react";
 import { act, screen } from "@testing-library/react-native";
 import { daemonId, type TerminalEvent, type TerminalHandle } from "@micold/protocol";
@@ -8,11 +8,11 @@ import { TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
-const term = {
+const mockTerm = {
   cols: 80,
   rows: 24,
   written: [] as string[],
-  dataCb: (_: string) => undefined as void,
+  dataCb: (() => undefined) as (data: string) => void,
   open: jest.fn(),
   write(data: Uint8Array | string) {
     this.written.push(typeof data === "string" ? data : String.fromCharCode(...data));
@@ -23,20 +23,19 @@ const term = {
   focus: jest.fn(),
   unicode: { activeVersion: "6" },
   onData(cb: (d: string) => void) {
-    term.dataCb = cb;
+    mockTerm.dataCb = cb;
     return { dispose: jest.fn() };
   },
 };
-const fit = { fit: jest.fn(() => Object.assign(term, { cols: 120, rows: 40 })) };
-jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => term) }));
-jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => fit) }));
+const mockFit = { fit: jest.fn(() => Object.assign(mockTerm, { cols: 120, rows: 40 })) };
+jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => mockTerm) }));
+jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => mockFit) }));
 jest.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: jest.fn(() => ({})) }));
-jest.mock("@xterm/xterm/css/xterm.css", () => ({}), { virtual: true });
 
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
 async function mount() {
-  term.written = [];
+  mockTerm.written = [];
   const mock = createMockApi();
   const sent: { data: string; serial: number }[] = [];
   const resized: [number, number][] = [];
@@ -67,17 +66,17 @@ describe("TerminalView (web)", () => {
     await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
     await send({ type: "output", epoch: 1, pos: 0, data: bytes("one ") });
     await send({ type: "output", epoch: 1, pos: 4, data: bytes("two") });
-    expect(term.written).toEqual(["one ", "two"]);
+    expect(mockTerm.written).toEqual(["one ", "two"]);
   });
 
   it("sends typed data with a rising serial once live, and the fitted size", async () => {
     const { send, sent, resized } = await mount();
-    act(() => term.dataCb("x"));
+    await act(async () => mockTerm.dataCb("x"));
     expect(sent).toEqual([]);
     await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
     expect(resized.at(-1)).toEqual([120, 40]);
-    act(() => term.dataCb("ls\r"));
-    act(() => term.dataCb("y"));
+    await act(async () => mockTerm.dataCb("ls\r"));
+    await act(async () => mockTerm.dataCb("y"));
     expect(sent).toEqual([
       { data: "ls\r", serial: 1 },
       { data: "y", serial: 2 },
@@ -88,15 +87,15 @@ describe("TerminalView (web)", () => {
     const { send, sent } = await mount();
     await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
     await send({ type: "ended", exitStatus: 3 });
-    act(() => term.dataCb("x"));
+    await act(async () => mockTerm.dataCb("x"));
     expect(sent).toEqual([]);
-    expect(screen.getByText("Session ended. Exit status 3.")).toBeTruthy();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Session ended. Exit status 3.");
   });
 
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { send } = await mount();
     await send({ type: "ended", exitStatus: 0 });
-    expect(screen.getByText("Sesja zakończona. Kod wyjścia 0.")).toBeTruthy();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Sesja zakończona. Kod wyjścia 0.");
   });
 });

@@ -95,5 +95,11 @@
   "session.new.noDaemon": "Żaden daemon nie jest online. Uruchom go, aby utworzyć sesję.",
   "session.end.action": "Zakończ sesję",
   "session.end.title": "Zakończyć sesję?",
-  "session.end.body": "Zakończyć „{name}”? Jej proces zostanie zatrzymany, a sesja usunięta."
+  "session.end.body": "Zakończyć „{name}”? Jej proces zostanie zatrzymany, a sesja usunięta.",
+  "terminal.label": "Terminal",
+  "terminal.ended": "Sesja zakończona. Kod wyjścia {status}.",
+  "terminal.endedNoStatus": "Sesja zakończona.",
+  "terminal.reconnecting": "Utracono połączenie. Terminal wznowi działanie po jego przywróceniu.",
+  "terminal.gap": "[pominięto {count, plural, one {# bajt} few {# bajty} many {# bajtów} other {# bajta}} wyjścia]",
+  "terminal.webOnly": "Terminal jest dostępny tylko w kliencie webowym."
 }

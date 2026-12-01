@@ -95,5 +95,11 @@
   "session.new.noDaemon": "No daemon is online. Start one to create a session.",
   "session.end.action": "End session",
   "session.end.title": "End session?",
-  "session.end.body": "End “{name}”? Its process stops and the session is removed."
+  "session.end.body": "End “{name}”? Its process stops and the session is removed.",
+  "terminal.label": "Terminal",
+  "terminal.ended": "Session ended. Exit status {status}.",
+  "terminal.endedNoStatus": "Session ended.",
+  "terminal.reconnecting": "Connection lost. The terminal resumes when it is back.",
+  "terminal.gap": "[{count, plural, one {# byte} other {# bytes}} of output were dropped]",
+  "terminal.webOnly": "The terminal is available in the web client only."
 }
