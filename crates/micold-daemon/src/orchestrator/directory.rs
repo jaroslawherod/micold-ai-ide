@@ -24,6 +24,7 @@ use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
@@ -232,6 +233,9 @@ pub trait LinkDirectory: Send + Sync {
 
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a daemon has to create a worktree: its setup scripts and submodules run first.
+const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The correlation id of the one operation a conversation sends.
 const REQ: u64 = 1;
@@ -792,6 +796,144 @@ impl InProcess {
         .await?
     }
 
+    /// Send `request` on `conversation` and wait up to `deadline` for its `OperationOk`; an
+    /// `OperationError` is `refused` with the daemon's reason.
+    async fn operation(
+        conversation: &mut Conversation,
+        request: &ClientMsg,
+        deadline: std::time::Duration,
+    ) -> Result<OperationResult, ApiError> {
+        conversation.send(request).map_err(missing)?;
+        within(
+            deadline,
+            answer(conversation, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, result } => Some(Ok(result)),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
+    /// A conversation with `daemon` and the path of its project `project`.
+    async fn project(
+        &self,
+        daemon: &str,
+        project: &str,
+    ) -> Result<(Conversation, std::path::PathBuf), ApiError> {
+        let (conversation, catalog) = self.welcome(daemon).await?;
+        let path = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .map(|p| p.path.clone())
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        Ok((conversation, path))
+    }
+
+    /// The desktop's open-project gate (FR-001a): the daemon's git must call `path` a repository
+    /// root, because `ProjectAdd` itself takes any folder.
+    async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let path = std::path::PathBuf::from(path);
+        let not_a_repository = || {
+            ApiError::refused(
+                "not_a_repository",
+                format!("{} is not a git repository root", path.display()),
+            )
+        };
+        let query = ClientMsg::RepoRootQuery {
+            req: REQ,
+            path: path.clone(),
+        };
+        match Self::operation(&mut conversation, &query, LIST_DEADLINE).await? {
+            OperationResult::RepoRoot {
+                is_repo_root: true, ..
+            } => {}
+            _ => return Err(not_a_repository()),
+        }
+        let add = ClientMsg::ProjectAdd { req: REQ, path };
+        Self::operation(&mut conversation, &add, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    async fn forget(&self, daemon: &str, project: &str) -> Result<(), ApiError> {
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let remove = ClientMsg::ProjectRemove { req: REQ, path };
+        Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    async fn branches(&self, daemon: &str, project: &str) -> Result<Vec<Branch>, ApiError> {
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let list = ClientMsg::BranchList {
+            req: REQ,
+            project: path,
+        };
+        let OperationResult::BranchList { candidates } =
+            Self::operation(&mut conversation, &list, LIST_DEADLINE).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no branch list"));
+        };
+        Ok(candidates
+            .into_iter()
+            .map(|c| Branch {
+                blocked: !c.is_available(),
+                remote: match c.origin {
+                    BranchOrigin::Local => None,
+                    BranchOrigin::Remote { remote } => Some(remote),
+                },
+                name: c.name,
+            })
+            .collect())
+    }
+
+    /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
+    /// named it, so the new location's id is known before the feed shows it.
+    async fn worktree(
+        &self,
+        daemon: &str,
+        project: &str,
+        branch: &str,
+        from: &BranchSource,
+    ) -> Result<String, ApiError> {
+        let branch = branch.trim();
+        let dir_name = micold_core::naming::dir_name_from_branch(branch);
+        if branch.is_empty() || dir_name.is_empty() {
+            return Err(ApiError::refused(
+                "invalid_branch",
+                format!("no worktree can be named from the branch {branch:?}"),
+            ));
+        }
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let mode = match from {
+            BranchSource::New => CreateMode::NewBranch,
+            BranchSource::Local => CreateMode::ReuseLocal,
+            BranchSource::Remote(remote) => CreateMode::TrackRemote {
+                remote: remote.clone(),
+            },
+        };
+        let create = ClientMsg::WorktreeCreate {
+            req: REQ,
+            project: path,
+            branch: branch.to_owned(),
+            dir_name,
+            mode,
+            session: None,
+        };
+        let OperationResult::WorktreeCreated { dir_name, .. } =
+            Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no worktree created"));
+        };
+        Ok(location_id(project, Some(&dir_name)))
+    }
+
     async fn read(
         &self,
         daemon: &str,
@@ -973,6 +1115,40 @@ impl LinkDirectory for InProcess {
         effort: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.effort(daemon, session, effort).boxed()
+    }
+
+    fn add_project<'a>(
+        &'a self,
+        daemon: &'a str,
+        path: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.add(daemon, path).boxed()
+    }
+
+    fn forget_project<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.forget(daemon, project).boxed()
+    }
+
+    fn list_branches<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Branch>, ApiError>> {
+        self.branches(daemon, project).boxed()
+    }
+
+    fn create_worktree<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        branch: &'a str,
+        from: &'a BranchSource,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        self.worktree(daemon, project, branch, from).boxed()
     }
 }
 

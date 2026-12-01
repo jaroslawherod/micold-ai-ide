@@ -31,6 +31,8 @@ and the client reconnects.
 offered by `open_terminal` (#2061 FR-012, `specs/2061-web-desktop-parity/contracts/terminal-ws.md`).
 A structured session's live transcript, its prompt and `create_session.structured` are in
 `specs/2061-web-desktop-parity/contracts/structured-ws.md` (#2061 M3a).
+Adding and forgetting projects, listing branches, creating worktrees and a location's `status` are in
+`specs/2061-web-desktop-parity/contracts/projects-ws.md` (#2061 M4a).
 
 ## Close codes
 Server closes 1008 after 5 consecutive malformed frames (origin is a 403, never a close), 1011 on internal failure; clients treat 1001, 1006,

@@ -76,3 +76,11 @@ asserts the "at most" refusal for data over the base64 bound; before the check t
 fails earlier as "not base64" (no "at most"), so the test cannot pass without it. Added client tests
 for `platform/files`, `platform/notify` and picture removal to meet the web diff-coverage gate
 (client jest 375 passed).
+
+## M4a (projects and worktrees backend)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T064 | contracts/projects-ws.md round-trips; `Location.status`; classify | `cargo test -p micold-core --lib the_projects_contract`: did not compile, `no field status on Location`, `cannot find type LocationStatus` (before 9c3bdc80d) | 50 client_api tests passed (9c3bdc80d) |
+| T065/T066 | add, refuse a plain folder, forget (folder stays), branches with `blocked`, worktree from new and existing branch, refusals | `cargo test -p micold-daemon --test orchestrator ws_projects` at 9c3bdc80d: both tests failed (`unsupported` from the trait defaults, ws_projects.rs:48, :86) | both passed after the `InProcess` implementation |
+| T067 | terminal `busy` note wording | test text changed with the string (TerminalView.test.tsx); no separate red run | jest 74 passed (TerminalView, i18n) |

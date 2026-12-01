@@ -113,10 +113,10 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M4a: projects and worktrees backend
 
-- [ ] T064 [US2] Red then green: `client_api::messages` round-trips every example of contracts/projects-ws.md; `classify` marks `add_project`, `forget_project`, `create_worktree` Write and `list_branches` Read; `Location.status`; schema regenerated (`packages/protocol`)
-- [ ] T065 [US2] Red: `crates/micold-daemon/tests/orchestrator/ws_projects.rs`: a repository is added and appears in the feed, a plain folder is refused `not_a_repository`; branches are listed with `blocked`; a worktree is created from a new and from an existing branch and its location appears; forgetting a project removes it from the feed and leaves its folder; a foreign daemon is refused
-- [ ] T066 [US2] Green: implement in `orchestrator/directory.rs` (add, forget, branches, create worktree, location status) and `ws.rs`
-- [ ] T067 [US1] Carry-overs: the terminal's `busy` note says the terminal was closed (en+pl); `web:export:e2e` script for a hand-run stack e2e
+- [x] T064 [US2] Red then green: `client_api::messages` round-trips every example of contracts/projects-ws.md; `classify` marks `add_project`, `forget_project`, `create_worktree` Write and `list_branches` Read; `Location.status`; schema regenerated (`packages/protocol`)
+- [x] T065 [US2] Red: `crates/micold-daemon/tests/orchestrator/ws_projects.rs`: a repository is added and appears in the feed, a plain folder is refused `not_a_repository`; branches are listed with `blocked`; a worktree is created from a new and from an existing branch and its location appears; forgetting a project removes it from the feed and leaves its folder; a foreign daemon is refused
+- [x] T066 [US2] Green: implement in `orchestrator/directory.rs` (add, forget, branches, create worktree, location status) and `ws.rs`
+- [x] T067 [US1] Carry-overs: the terminal's `busy` note says the terminal was closed (en+pl); `web:export:e2e` script for a hand-run stack e2e
 
 ### M4b: projects and worktrees in the web client
 
