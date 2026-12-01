@@ -655,7 +655,7 @@ impl InProcess {
     }
 
     async fn prompt(&self, daemon: &str, session: &str, text: &str) -> Result<(), ApiError> {
-        self.operate(daemon, session, true, |session| {
+        self.operate(daemon, session, LIST_DEADLINE, |session| {
             ClientMsg::SessionUserMessage {
                 req: REQ,
                 session,
@@ -673,7 +673,8 @@ impl InProcess {
         prompt: u64,
         choice: PermissionChoice,
     ) -> Result<(), ApiError> {
-        self.operate(daemon, session, false, |session| {
+        // An approved plan is answered once the CLI took the mode change: allow for its wait.
+        self.operate(daemon, session, CREATE_DEADLINE, |session| {
             ClientMsg::PermissionDecision {
                 req: REQ,
                 session,
@@ -694,7 +695,8 @@ impl InProcess {
             Ok(level) => level.map_or(EffortChoice::Default, EffortChoice::Level),
             Err(e) => return Err(ApiError::refused("invalid_effort", e.to_string())),
         };
-        self.operate(daemon, session, false, |session| {
+        // An idle session's CLI is asked first: allow for its answer.
+        self.operate(daemon, session, CREATE_DEADLINE, |session| {
             ClientMsg::SetSessionEffort {
                 req: REQ,
                 session,
@@ -704,28 +706,28 @@ impl InProcess {
         .await
     }
 
-    /// Send the one operation `request` builds for session `session` and wait for its
-    /// `OperationOk`; an `OperationError` is `refused` with the daemon's reason. With
-    /// `structured_only`, a terminal session is refused `not_structured` without asking.
+    /// Send the one operation `request` builds for structured session `session` and wait up to
+    /// `deadline` for its `OperationOk`; an `OperationError` is `refused` with the daemon's reason.
+    /// A terminal session is refused `not_structured` without asking.
     async fn operate(
         &self,
         daemon: &str,
         session: &str,
-        structured_only: bool,
+        deadline: std::time::Duration,
         request: impl FnOnce(SessionId) -> ClientMsg,
     ) -> Result<(), ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (_, summary) = find_session(&catalog, session)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
-        if structured_only && summary.kind.is_terminal() {
+        if summary.kind.is_terminal() {
             return Err(ApiError::refused(
                 "not_structured",
-                "a terminal session takes no prompt; open_terminal streams its input",
+                "a terminal session takes no prompt, permission answer or effort; open_terminal streams its input",
             ));
         }
         conversation.send(&request(summary.id)).map_err(missing)?;
         within(
-            LIST_DEADLINE,
+            deadline,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
                 DaemonMsg::OperationError {

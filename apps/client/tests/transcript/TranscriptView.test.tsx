@@ -279,6 +279,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.press(screen.getByLabelText("Default")));
     await settle();
     expect(efforts).toEqual(["max", null]);
+    expect(screen.getByTestId("effort-current").props.children).toBe("Effort: High");
   });
 
   it("asks for permission and continues once allowed (the mock API end to end)", async () => {

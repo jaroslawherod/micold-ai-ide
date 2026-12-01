@@ -52,17 +52,20 @@ export function EffortPicker({ daemon, sessionId, effort, enabled }: EffortPicke
     );
   };
 
-  const values = [DEFAULT, ...EFFORT_LEVELS] as const;
+  // A level a later CLI reports, outside the known list, is shown by its own name.
+  const known: readonly string[] = [DEFAULT, ...EFFORT_LEVELS];
+  const values = known.includes(current) ? known : [...known, current];
+  const label = (v: string) => (Object.hasOwn(LABEL, v) ? t(LABEL[v as keyof typeof LABEL]) : v);
   return (
     <View testID="effort-picker" style={{ gap: spacing.xs }}>
-      <Text variant="labelMedium" nativeID="effort-label">
-        {t("effort.label")}
+      <Text testID="effort-current" variant="labelMedium" nativeID="effort-label">
+        {t("effort.current", { level: label(current) })}
       </Text>
       <SegmentedButtons
         density="small"
         value={current}
         onValueChange={choose}
-        buttons={values.map((v) => ({ value: v, label: t(LABEL[v]), testID: `effort-${v}`, accessibilityLabel: t(LABEL[v]), disabled: !enabled || busy }))}
+        buttons={values.map((v) => ({ value: v, label: label(v), testID: `effort-${v}`, accessibilityLabel: label(v), disabled: !enabled || busy }))}
       />
       {failure ? (
         <View accessible accessibilityRole="alert">

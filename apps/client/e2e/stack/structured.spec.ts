@@ -82,6 +82,7 @@ test("FR-030: the effort is switched and the session keeps it", async ({ page })
   await signIn(page);
   await startStructured(page);
   const picker = page.getByTestId("effort-picker");
-  await picker.getByRole("button", { name: "High" }).click();
-  await expect(picker.getByRole("button", { name: "High" })).toHaveAttribute("aria-checked", "true", { timeout: 30_000 });
+  await picker.getByRole("button", { name: "High", exact: true }).click();
+  // The label follows the session row the feed upserts, so the daemon kept the choice.
+  await expect(picker.getByTestId("effort-current")).toHaveText("Effort: High", { timeout: 30_000 });
 });

@@ -68,9 +68,15 @@ function askPermission() {
   const input = { command: "npm test" };
   const content = [{ type: "tool_use", id: toolUseId, name: "Bash", input }];
   write(JSON.stringify({ type: "assistant", message: { id: `msg_web_${calls}`, type: "message", role: "assistant", content }, parent_tool_use_id: null, session_id: sessionId }));
-  const at = args.indexOf("--mcp-config");
-  const config = JSON.parse(readFileSync(args[at + 1], "utf8"));
-  const server = Object.values(config.mcpServers)[0];
+  // `--mcp-config <file>`, or `--additional-mcp-config @<file>` (crates/micold-core/src/mcp/binding.rs).
+  const at = Math.max(args.indexOf("--mcp-config"), args.indexOf("--additional-mcp-config"));
+  let server;
+  try {
+    server = Object.values(JSON.parse(readFileSync(args[at + 1].replace(/^@/, ""), "utf8")).mcpServers)[0];
+  } catch {
+    echo("permission call failed");
+    return;
+  }
   const body = JSON.stringify({
     jsonrpc: "2.0",
     id: calls,

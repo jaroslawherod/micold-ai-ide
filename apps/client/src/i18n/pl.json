@@ -153,7 +153,6 @@
   "permission.resolved.answered": "Udzielono odpowiedzi.",
   "permission.resolved.declined": "Odrzucono.",
   "permission.resolved.withdrawn": "Już niepotrzebne: agent przeszedł dalej.",
-  "effort.label": "Wysiłek",
   "effort.default": "Domyślny",
   "effort.low": "Niski",
   "effort.medium": "Średni",
@@ -161,5 +160,6 @@
   "effort.xhigh": "Bardzo wysoki",
   "effort.max": "Maksymalny",
   "effort.failed": "Wysiłek nie został zmieniony.",
-  "refusal.invalidEffort": "Ten poziom wysiłku jest nieprawidłowy."
+  "refusal.invalidEffort": "Ten poziom wysiłku jest nieprawidłowy.",
+  "effort.current": "Wysiłek: {level}"
 }

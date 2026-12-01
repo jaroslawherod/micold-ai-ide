@@ -39,17 +39,22 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
   const { orchestrator } = useApi();
   const { prompt, resolution } = held;
   const [busy, setBusy] = useState(false);
+  // Delivered: nothing more to answer while the resolution is on its way.
+  const [delivered, setDelivered] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
   const [message, setMessage] = useState("");
   const [answers, setAnswers] = useState<string[][]>(() => (prompt.ask.kind === "question" ? prompt.ask.questions.map(() => []) : []));
-  const can = enabled && !busy && resolution === null;
+  const can = enabled && !busy && !delivered && resolution === null;
 
   const answer = (choice: PermissionChoice) => {
     if (!can) return;
     setBusy(true);
     setFailure(null);
     orchestrator.answerPermission({ daemon, session: sessionId }, prompt.id, choice).then(
-      () => setBusy(false),
+      () => {
+        setBusy(false);
+        setDelivered(true);
+      },
       (err: unknown) => {
         setBusy(false);
         setFailure(errorKeyOf(err));

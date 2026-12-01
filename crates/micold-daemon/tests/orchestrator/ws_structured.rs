@@ -39,12 +39,7 @@ fn texts(entries: &Value) -> Vec<String> {
 
 /// The next unsolicited `transcript_entries` message.
 async fn pushed(ws: &mut Ws) -> Value {
-    loop {
-        let message = ws.next().await;
-        if message["type"] == "transcript_entries" {
-            return message;
-        }
-    }
+    pushed_of(ws, "transcript_entries").await
 }
 
 #[tokio::test(flavor = "multi_thread")]

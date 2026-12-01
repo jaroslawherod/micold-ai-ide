@@ -94,7 +94,7 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
         earlyResolutions: [],
       });
     case "permission_requested":
-      if (state.connection === "opening") return step({ ...state, earlyPrompts: withPrompt(state.earlyPrompts, event.prompt) });
+      if (state.connection === "opening") return step({ ...state, earlyPrompts: withPrompt(state.earlyPrompts, event.prompt).slice(0, MAX_EARLY) });
       if (state.connection !== "live") return step(state);
       return step({ ...state, prompts: withPrompt(state.prompts, event.prompt) });
     case "permission_resolved": {

@@ -153,7 +153,6 @@
   "permission.resolved.answered": "Answered.",
   "permission.resolved.declined": "Declined.",
   "permission.resolved.withdrawn": "No longer needed: the agent moved on.",
-  "effort.label": "Effort",
   "effort.default": "Default",
   "effort.low": "Low",
   "effort.medium": "Medium",
@@ -161,5 +160,6 @@
   "effort.xhigh": "Extra high",
   "effort.max": "Max",
   "effort.failed": "The effort was not changed.",
-  "refusal.invalidEffort": "That effort level is not valid."
+  "refusal.invalidEffort": "That effort level is not valid.",
+  "effort.current": "Effort: {level}"
 }
