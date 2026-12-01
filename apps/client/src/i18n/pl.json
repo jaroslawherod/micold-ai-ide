@@ -109,5 +109,7 @@
   "session.rename.title": "Zmień nazwę sesji",
   "session.rename.field": "Nazwa sesji",
   "session.rename.hint": "Zostaw puste, aby wrócić do etykiety sesji.",
-  "refusal.notRenamable": "Nie można zmienić nazwy sesji w katalogu głównym projektu."
+  "refusal.notRenamable": "Nie można zmienić nazwy sesji w katalogu głównym projektu.",
+  "terminal.paste": "Wklej",
+  "terminal.pasteRefused": "Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V."
 }

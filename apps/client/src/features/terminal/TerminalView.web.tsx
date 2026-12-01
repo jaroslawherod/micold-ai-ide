@@ -4,7 +4,7 @@
 import "@xterm/xterm/css/xterm.css";
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
@@ -21,6 +21,14 @@ export type { TerminalViewProps } from "./TerminalView";
 
 export const SCROLLBACK_LINES = 10_000;
 
+/** Pasted text as the session takes it (US1 scenario 5): line ends as Enter, bracketed under mode 2004. */
+export function pasteBytes(text: string, bracketed: boolean): Uint8Array {
+  const body = text.replace(/\r?\n/g, "\r");
+  return new TextEncoder().encode(bracketed ? `\x1b[200~${body}\x1b[201~` : body);
+}
+
+const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v";
+
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
 export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
@@ -31,6 +39,8 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
   const container = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "open" });
   const [refusal, setRefusal] = useState<MessageId | null>(null);
+  const [pasteRefused, setPasteRefused] = useState(false);
+  const pasteRef = useRef<() => void>(() => undefined);
   // The translator changes with the locale; the stream effect must not restart for it.
   const gapText = useRef(translate);
   gapText.current = translate;
@@ -102,6 +112,28 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
       state = next.state;
       handle.write(data, next.serial);
     };
+    // The browser's own paste (Ctrl+V, the context menu) reaches xterm, which sends it through
+    // onData as one write. "Paste" and Ctrl+Shift+V read the clipboard here, which may be refused.
+    const paste = () => {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+        setPasteRefused(true);
+        return;
+      }
+      navigator.clipboard.readText().then(
+        (text) => {
+          if (disposed) return;
+          setPasteRefused(false);
+          if (text) send(pasteBytes(text, term.modes.bracketedPasteMode));
+        },
+        () => !disposed && setPasteRefused(true),
+      );
+    };
+    pasteRef.current = paste;
+    term.attachCustomKeyEventHandler((e) => {
+      if (!isPasteKey(e)) return true;
+      paste();
+      return false;
+    });
     const typed = term.onData((data) => send(new TextEncoder().encode(data)));
     // Legacy mouse reports arrive as binary: one byte per character.
     const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
@@ -141,6 +173,16 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
       {note ? (
         <Text testID="terminal-status" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
           {note}
+        </Text>
+      ) : null}
+      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+        <Button testID="terminal-paste" mode="text" compact onPress={() => pasteRef.current()} accessibilityLabel={t("terminal.paste")}>
+          {t("terminal.paste")}
+        </Button>
+      </View>
+      {pasteRefused ? (
+        <Text testID="terminal-paste-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t("terminal.pasteRefused")}
         </Text>
       ) : null}
       {refusal ? (

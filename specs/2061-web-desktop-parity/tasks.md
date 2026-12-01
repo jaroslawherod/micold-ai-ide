@@ -61,8 +61,8 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T032 [US1] Green: implement rename in `directory.rs`/`ws.rs`
 - [x] T033 [P] [US1] Red: component test `apps/client/tests/session/RenameDialog.test.tsx` and sidebar label precedence (display name, then label, then translated "Untitled session")
 - [x] T034 [US1] Green: implement `features/session/RenameDialog.tsx` and the sidebar label, en+pl strings
-- [ ] T035 [P] [US1] Red: tests in `TerminalView.test.tsx` for paste (one write, bracketed when mode 2004 is on) and the clipboard-permission refusal message (en+pl)
-- [ ] T036 [US1] Green: implement paste handling in `TerminalView.web.tsx`
+- [x] T035 [P] [US1] Red: tests in `TerminalView.test.tsx` for paste (one write, bracketed when mode 2004 is on) and the clipboard-permission refusal message (en+pl)
+- [x] T036 [US1] Green: implement paste handling in `TerminalView.web.tsx`
 - [ ] T037 [US1] Red: tests for switching sessions (only the shown session's stream is open; input goes to it only; switching back resumes from `next`) in `apps/client/tests/session/`
 - [ ] T038 [US1] Green: implement switching in `SessionContent.tsx`
 - [ ] T039 [US1] Red: tests for lost connection (terminal shows disconnected, typing refused, reconnect resumes or shows the gap marker, all translated)
