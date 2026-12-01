@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-4cv2br
+- **Worktree branch**: claude/project-thread-xz5nvu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4b PR #2078 open (draft); orchestrator waits on CI and merges; then M4c design pass. M4a merged #2076 570d239.
+- **Next step**: M4c milestone unit (issues, tickets, PR/CI status; design pass first); new thread runs `/speckit-autopilot resume`. Handover: M4b merged #2078 46e80de (review B CLEAN for M4a+M4b).
 
 ## Pull requests
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2070 | M3d | merged | cba3ffd |
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
-| #2078 | M4b | open (draft) | — |
+| #2078 | M4b | merged | 46e80de |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -45,7 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
-| M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | open |
+| M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 (provisional) | full | issues, tickets, PR/CI status (design pass first) | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
@@ -124,10 +124,11 @@ None.
 None.
 
 ## Follow-ups not done
-- M4b: review B (conformance) not run on M4a or M4b: this unit has no Agent tool to dispatch a fresh reviewer (the orchestrator asked for it). Checked here instead, not as a fresh review: plan-drift.sh M4b prints "tasks name no file"; Verify `e2e/stack/projects.spec.ts` passed in Chromium (system Chrome; Firefox and WebKit not installable here, left to CI); user guide updated (web-client.md *Projects and worktrees*); forget confirmation says sessions stop and files stay (M4a follow-up closed). Run B on 570d239 and this PR in a unit that has Agent.
+- M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).
 - M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
 - M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.
 - M4a+M4b: review B (conformance) ran from the orchestrator: CLEAN; it also checked the unreviewed review-A round-3 fixes (no new bug).
+- M4b CI: web client jest worker ran out of memory (4 GB heap) on tests/projects/projects.test.tsx once; green on re-run, passes locally (11 tests, 20 s). Watch for recurrence; suspect the NewWorktreeDialog effect depending on the `project` object.
 - M4a: `add_project` stores the path as typed (absolute required); a symlinked path to a known repository adds a second project (the daemon does not canonicalize). Desktop sent picker paths.
 - M4a: `forget_project` stops the project's running sessions (daemon `ProjectRemove`, desktop behaviour); M4b's confirmation must say so (spec US2-4).
 - M4a local checks (cloud, no mise/nextest): fmt, clippy -D warnings (workspace) clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); ws_ orchestrator tests 60 passed after the r2 fixes; client lint, typecheck, jest 384; api-types --check current. Playwright not run (no UI change but the busy note). The full gate (nextest) is left to CI.
