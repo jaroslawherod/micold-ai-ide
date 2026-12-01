@@ -8,22 +8,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-d4uyd2
+- **Worktree branch**: claude/project-thread-c630wm
 - **Started**: 2026-12-01
-- **Phase**: tasks
-- **Next step**: orchestrator: plan review (rubrics/plan.md) and tasks review (rubrics/tasks.md), speckit-analyze, then gate + design PR
+- **Phase**: milestones
+- **Next step**: M1a: gate, reviews, push branch (PR opened by the orchestrator)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2060 | previous run on branch | merged | 2021582 |
+| #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | — | pending |
+| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | — | in progress |
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | — | pending |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |

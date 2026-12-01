@@ -17,6 +17,7 @@ use micold_core::daemon_config::DatabaseConfig;
 use micold_core::endpoint::Endpoint;
 use micold_core::orchestrator::{BindScope, Registry, RegistryStore, Snapshot};
 
+pub mod authz;
 pub mod client;
 pub mod config;
 pub mod db;

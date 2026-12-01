@@ -1775,6 +1775,8 @@ pub enum RefusedRequest {
     Scrollback,
     /// `SessionInterrupt`: Ctrl-C to a PTY.
     Interrupt,
+    /// `TerminalLogOpen`: the process has no running PTY to read (#2061).
+    TerminalLog,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3172,7 +3174,10 @@ mod terminal_log_wire_tests {
             ClientMsg::TerminalLogOpen {
                 session: session(),
                 process: SessionProcess::Shell(ShellInstanceId(2)),
-                from: Some(TerminalLogCursor { epoch: 3, pos: 1200 }),
+                from: Some(TerminalLogCursor {
+                    epoch: 3,
+                    pos: 1200,
+                }),
             },
             ClientMsg::TerminalLogClose { session: session() },
         ] {

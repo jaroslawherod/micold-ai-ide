@@ -111,6 +111,27 @@ pub enum RequestBody {
     },
 }
 
+impl RequestBody {
+    /// The daemon a request names, for the kinds that name one.
+    pub fn daemon(&self) -> Option<&str> {
+        match self {
+            Self::ReadSession { daemon, .. }
+            | Self::ListProviders { daemon }
+            | Self::CreateSession { daemon, .. }
+            | Self::EndSession { daemon, .. }
+            | Self::RenameSession { daemon, .. }
+            | Self::OpenTerminal { daemon, .. } => Some(daemon),
+            Self::Ping
+            | Self::ListDaemons
+            | Self::ListSessions
+            | Self::Subscribe { .. }
+            | Self::CloseTerminal { .. }
+            | Self::TerminalInput { .. }
+            | Self::TerminalResize { .. } => None,
+        }
+    }
+}
+
 /// What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -154,6 +175,18 @@ impl ServerMessage {
     /// The reply to request `id`.
     pub fn reply(id: u64, body: ServerBody) -> Self {
         Self { id: Some(id), body }
+    }
+
+    /// A `refused` error answering request `id`, with the `reason` a client translates (#2061).
+    pub fn refused(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            id: Some(id),
+            body: ServerBody::Error {
+                code: ErrorCode::Refused,
+                reason: Some(reason.into()),
+                message: message.into(),
+            },
+        }
     }
 
     /// The typed error answering request `id` (or a frame with no readable id).
@@ -704,15 +737,19 @@ mod tests {
         round_trips_server(
             json!({"id":5,"type":"terminal_opened","session":"s9","epoch":3,"start":0,"pos":1200}),
         );
-        round_trips_server(json!({"type":"terminal_output","session":"s9","epoch":3,"pos":1200,
-            "data":"aGVsbG8NCg=="}));
+        round_trips_server(
+            json!({"type":"terminal_output","session":"s9","epoch":3,"pos":1200,
+            "data":"aGVsbG8NCg=="}),
+        );
         round_trips_server(
             json!({"type":"terminal_gap","session":"s9","epoch":3,"from":1200,"to":5000}),
         );
         round_trips_server(json!({"type":"terminal_reset","session":"s9","epoch":4,"pos":0}));
         round_trips_server(json!({"type":"terminal_ended","session":"s9","exit_status":0}));
-        round_trips_server(json!({"id":6,"type":"error","code":"refused","reason":"session_ended",
-            "message":"the session has ended"}));
+        round_trips_server(
+            json!({"id":6,"type":"error","code":"refused","reason":"session_ended",
+            "message":"the session has ended"}),
+        );
     }
 
     #[test]

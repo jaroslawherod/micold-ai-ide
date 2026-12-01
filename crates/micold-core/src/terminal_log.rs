@@ -119,7 +119,10 @@ mod tests {
         let mut log = TerminalLog::new(1);
         log.append(b"abcdef");
         let replay = log.read_from(4);
-        assert_eq!((replay.gap, replay.from, replay.bytes), (None, 4, b"ef".to_vec()));
+        assert_eq!(
+            (replay.gap, replay.from, replay.bytes),
+            (None, 4, b"ef".to_vec())
+        );
     }
 
     #[test]
@@ -153,7 +156,10 @@ mod tests {
         let mut log = TerminalLog::new(1);
         log.append(b"abc");
         let replay = log.read_from(99);
-        assert_eq!((replay.gap, replay.from, replay.bytes), (None, 3, Vec::new()));
+        assert_eq!(
+            (replay.gap, replay.from, replay.bytes),
+            (None, 3, Vec::new())
+        );
     }
 
     /// Data-model invariant: replay from any `r`, then every later append, covers
@@ -169,7 +175,10 @@ mod tests {
             let mut next = replay.from + replay.bytes.len() as u64;
             for chunk in source[60..].chunks(7) {
                 let pos = log.append(chunk);
-                assert_eq!(pos, next, "live append is contiguous with the replay (r={r})");
+                assert_eq!(
+                    pos, next,
+                    "live append is contiguous with the replay (r={r})"
+                );
                 seen.extend_from_slice(chunk);
                 next = pos + chunk.len() as u64;
             }

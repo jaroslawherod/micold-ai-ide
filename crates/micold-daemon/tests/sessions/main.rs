@@ -28,3 +28,4 @@ mod shell_instances;
 mod shell_open_refused_reported;
 mod supervision_respawn_refused;
 mod supervision_restart;
+mod terminal_log_stream;

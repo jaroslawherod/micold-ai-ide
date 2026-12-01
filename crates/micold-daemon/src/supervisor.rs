@@ -84,6 +84,8 @@ pub struct PtySession {
     reader: Mutex<Option<JoinHandle<()>>>,
     /// Set by the first [`Self::teardown`]; a later call does nothing.
     torn_down: AtomicBool,
+    /// The raw output, by byte position, for web clients (#2061, research R1).
+    output_log: Arc<crate::output_log::OutputLog>,
 }
 
 /// How long [`PtySession::teardown`] waits for the reader's end-of-file before it gives up on it
@@ -780,6 +782,8 @@ impl PtySession {
         let reader_dirty = signals.clone();
         let reader_done = Arc::new(AtomicBool::new(false));
         let done_flag = Arc::clone(&reader_done);
+        let output_log = Arc::new(crate::output_log::OutputLog::new());
+        let reader_log = Arc::clone(&output_log);
         let reader = std::thread::Builder::new()
             .name(format!("vt-reader-{id}"))
             .spawn(move || {
@@ -789,6 +793,8 @@ impl PtySession {
                     match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
+                            // Before the parser, so a log reader never lags the grid (#2061).
+                            reader_log.append(&buf[..n]);
                             let mut term = reader_term.lock();
                             parser.advance(&mut *term, &buf[..n]);
                             drop(term);
@@ -812,7 +818,13 @@ impl PtySession {
             reader_done,
             reader: Mutex::new(Some(reader)),
             torn_down: AtomicBool::new(false),
+            output_log,
         })
+    }
+
+    /// The process's raw output log (#2061).
+    pub fn output_log(&self) -> &Arc<crate::output_log::OutputLog> {
+        &self.output_log
     }
 
     /// The session's stable identity.

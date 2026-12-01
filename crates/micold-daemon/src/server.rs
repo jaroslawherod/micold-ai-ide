@@ -905,6 +905,9 @@ where
     // stream of each live one. Independent of `view_stream`, which serves `SetViewedSession`.
     let mut viewed_terminals: Vec<TerminalRef> = Vec::new();
     let mut terminal_streams: TerminalStreams = HashMap::new();
+    // #2061: the output log streams this connection opened, one per session.
+    let mut log_streams: HashMap<micold_core::session::SessionId, tokio::task::JoinHandle<()>> =
+        HashMap::new();
 
     loop {
         let msg = tokio::select! {
@@ -2911,6 +2914,23 @@ where
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
+            ClientMsg::TerminalLogOpen {
+                session,
+                process,
+                from,
+            } => {
+                if let Some(old) = log_streams.remove(&session) {
+                    old.abort();
+                }
+                if let Some(handle) = open_output_log(state, id, session, process, from) {
+                    log_streams.insert(session, handle);
+                }
+            }
+            ClientMsg::TerminalLogClose { session } => {
+                if let Some(old) = log_streams.remove(&session) {
+                    old.abort();
+                }
+            }
             // Any remaining unhandled control message is ignored.
             _ => {}
         }
@@ -2920,8 +2940,92 @@ where
     if let Some(stream) = view_stream.take() {
         stream.abort();
     }
+    log_streams.into_values().for_each(|handle| handle.abort());
     Ok(())
 }
+
+/// Serve one process's output log to one client (#2061, research R1/R5): `TerminalLogOpened`, a
+/// `TerminalLogReset` or `TerminalLogGap` when the reader's position calls for one, the retained
+/// bytes, then each later chunk. Refused with `SessionRequestRefused` when the process has no
+/// running PTY. The task ends when the PTY's log goes, or the client's channel closes.
+fn open_output_log(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    session: micold_core::session::SessionId,
+    process: SessionProcess,
+    from: Option<micold_core::protocol::messages::TerminalLogCursor>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let Some((pty, _)) = state.terminal(TerminalRef { session, process }) else {
+        state.send(
+            id,
+            DaemonMsg::SessionRequestRefused {
+                session,
+                request: RefusedRequest::TerminalLog,
+                reason: "the session's process is not running, so it has no output to stream"
+                    .into(),
+            },
+        );
+        return None;
+    };
+    let tx = state.frame_sender(id)?;
+    let (opening, mut live) = pty.output_log().open(from);
+    drop(pty);
+    let epoch = opening.epoch;
+    let send = move |msg| tx.send(Frame::Control(msg)).is_ok();
+    let replay = opening.replay;
+    let mut first = vec![DaemonMsg::TerminalLogOpened {
+        session,
+        epoch,
+        start: opening.start,
+        pos: replay.from,
+    }];
+    if opening.reset {
+        first.push(DaemonMsg::TerminalLogReset {
+            session,
+            epoch,
+            pos: replay.from,
+        });
+    }
+    if let Some(gap) = replay.gap {
+        first.push(DaemonMsg::TerminalLogGap {
+            session,
+            epoch,
+            from: gap.start,
+            to: gap.end,
+        });
+    }
+    let mut pos = replay.from;
+    for chunk in replay.bytes.chunks(LOG_CHUNK_BYTES) {
+        first.push(DaemonMsg::TerminalLogBytes {
+            session,
+            epoch,
+            pos,
+            bytes: chunk.to_vec(),
+        });
+        pos += chunk.len() as u64;
+    }
+    Some(tokio::spawn(async move {
+        for msg in first {
+            if !send(msg) {
+                return;
+            }
+        }
+        while let Some((pos, bytes)) = live.recv().await {
+            let msg = DaemonMsg::TerminalLogBytes {
+                session,
+                epoch,
+                pos,
+                bytes: bytes.to_vec(),
+            };
+            if !send(msg) {
+                return;
+            }
+        }
+    }))
+}
+
+/// The most bytes one `TerminalLogBytes` of a replay carries (the client API's 64 KiB, contracts).
+const LOG_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Re-discover a project's worktrees from git (off the async runtime, never under the state lock) and
 /// push the refreshed catalog to every client, so a worktree mutation propagates to all windows
