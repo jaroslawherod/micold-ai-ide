@@ -1,0 +1,69 @@
+# Autopilot ledger — #2071 persistent-local-kind-stack
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2071 "Local kind stack with the web client keeps its state across restarts" — "where I can start kind with web client and work there with persistent state"; labels: enhancement, flow:feature
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2071
+- **Worktree branch**: claude/project-thread-ldd729
+- **Started**: 2026-12-01
+- **Phase**: design-pr
+- **Next step**: design PR review and merge, then milestone M1
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2072 | design PR (spec, plan, tasks) | open (draft) | - |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001–T015 | full | state persists across stop and rerun | - | pending |
+| M2 | T016–T019 | full | survives cluster recreation and reboot | - | pending |
+| M3 | T020–T026 | full | down and reset commands | - | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| 1 | clarify | Data-dir env var name | `MICOLD_LOCAL_DATA_DIR` | agent | MICOLD_LOCAL_* convention in scripts/local-stack-kind.sh |
+| 2 | clarify | down/reset with nothing to remove | idempotent, exit 0 | agent | kind delete cluster semantics; FR-014 guard mechanism deferred to plan |
+| 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
+| 4 | plan | Branch reset skipped again | cloud override; no previous PR | agent | unit prompt |
+| 6 | tasks | macOS in plan/spec | dropped: Linux only; plan summary lock text fixed to flock | agent | #1897, unit prompt |
+| 5 | plan | Single-run lock mechanism | `flock -n` on $DATA_DIR/.lock held on an fd; no PID/stale takeover | agent (orchestrator) | plan review rounds 1-3 found races in every mkdir/pid takeover; Linux only (#1897) |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES: 1 MAJOR, 3 MINOR; all fixed |
+| Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES |
+| Spec | 2 | spec.md | 4fe5c63e700400e15d89b2c3be0e46cab6d6d233 | - | CLEAN (scoped, sonnet) |
+| Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | f211a725604be14de7cacc003fb3f2d91fbfd71d:7eb499dec2475105e3c25e33af8d9243d36402d1 | CHANGES: 2 MAJOR, 3 MINOR; all fixed |
+| Plan | 2 | fix diff (scoped, sonnet) | 46f60bfa906aceedd7f718fe6f39f901f7b5b95c | e795effd11d3090e8d16fc21ed323e8226c6a784:3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | CHANGES: 1 MAJOR, 1 MINOR; all fixed |
+| Plan | 3 | fix diff (scoped, sonnet) | 992d321085aadb57af037da8a7fd7fb6e7f3224c | 3842ac46638b20535324029de728775cd826596b:46f60bfa906aceedd7f718fe6f39f901f7b5b95c | CHANGES: 1 MAJOR; fixed by redesign (Decision 5) |
+| Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES: 3 MAJOR, 2 MINOR; all fixed (lock moved to fixed per-cluster path, plan+research updated) |
+| Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.
