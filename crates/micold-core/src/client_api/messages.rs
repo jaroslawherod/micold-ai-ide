@@ -752,6 +752,28 @@ mod tests {
         );
     }
 
+    /// #2061 T048: each JSON example of contracts/structured-ws.md parses and serializes exactly.
+    #[test]
+    fn the_structured_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"},"structured":true}),
+            json!({"id":2,"type":"open_transcript","daemon":"d1","project":"p1","session":"s9"}),
+            json!({"id":3,"type":"close_transcript","session":"s9"}),
+            json!({"id":4,"type":"send_prompt","daemon":"d1","session":"s9",
+                "text":"fix the login test"}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        round_trips_server(json!({"id":2,"type":"transcript_opened","session":"s9",
+            "entries":[{"seq":1,"role":"user","kind":"text","text":"hi","truncated":false}]}));
+        round_trips_server(json!({"type":"transcript_entries","session":"s9",
+            "entries":[{"seq":2,"role":"assistant","kind":"text","text":"hello","truncated":false}]}));
+        round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
+    }
+
     #[test]
     fn a_session_row_carries_its_display_name_and_exit_status_only_when_set() {
         let row = json!({"id":"s1","location_id":"l1","name":"claude","kind":"terminal",
