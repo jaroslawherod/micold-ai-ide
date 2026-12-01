@@ -188,8 +188,13 @@ struct Terminals {
     /// The structured transcripts this socket follows (#2061 M3a), each opened by an
     /// `open_transcript` that passed [`authz::may_drive`].
     transcripts: HashMap<String, TranscriptHandle>,
+    /// The `create_worktree` requests in flight (#2061 M4a), aborted when the socket ends.
+    creates: tokio::task::JoinSet<()>,
     sink: mpsc::Sender<ServerMessage>,
 }
+
+/// How many `create_worktree` requests one socket may have in flight.
+const CREATES_IN_FLIGHT: usize = 2;
 
 /// One socket's subscription: the feed's batches and the last seq it was sent.
 struct Feeding {
@@ -217,6 +222,7 @@ impl Connection {
         let mut terminals = Terminals {
             open: HashMap::new(),
             transcripts: HashMap::new(),
+            creates: tokio::task::JoinSet::new(),
             sink,
         };
         loop {
@@ -567,9 +573,17 @@ impl Connection {
             } => {
                 // A worktree's setup can run for minutes: answer from a task of its own, so this
                 // socket keeps reading, answering pings and relaying output meanwhile.
+                while terminals.creates.try_join_next().is_some() {}
+                if terminals.creates.len() >= CREATES_IN_FLIGHT {
+                    return Err(Box::new(ServerMessage::refused(
+                        id,
+                        "busy",
+                        "this connection already creates worktrees; wait for one to finish",
+                    )));
+                }
                 let directory = Arc::clone(&self.directory);
                 let sink = terminals.sink.clone();
-                tokio::spawn(async move {
+                terminals.creates.spawn(async move {
                     let reply = match directory
                         .create_worktree(&daemon, &project, &branch, &from)
                         .await
@@ -579,7 +593,9 @@ impl Connection {
                         }
                         Err(e) => e.to_message(id),
                     };
-                    let _ = sink.send(reply).await;
+                    if sink.send(reply).await.is_err() {
+                        tracing::debug!(id, "create_worktree answered after its socket closed");
+                    }
                 });
                 return Ok(Ok(Vec::new()));
             }

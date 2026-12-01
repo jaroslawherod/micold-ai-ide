@@ -54,6 +54,9 @@ async fn a_repository_is_added_and_forgotten_and_its_folder_stays() {
         .ask(json!({"id":30,"type":"add_project","daemon":"d1","path":"added-repo"}))
         .await;
     assert_eq!(relative["reason"], "invalid_path", "{relative}");
+    let dotted = repo.join("..").join("added-repo");
+    let climbing = ws.ask(add(31, &dotted)).await;
+    assert_eq!(climbing["reason"], "invalid_path", "{climbing}");
 
     let forget = json!({"id":4,"type":"forget_project","daemon":"d1","project":project});
     let forgotten = ws.ask(forget).await;

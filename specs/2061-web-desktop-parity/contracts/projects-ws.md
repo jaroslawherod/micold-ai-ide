@@ -14,9 +14,10 @@ Each example round-trips in `client_api::messages` tests.
 {"id":6,"type":"create_worktree","daemon":"d1","project":"d1:p1","branch":"feature/y","from":{"remote":"origin"}}
 ```
 
-- `add_project` takes an absolute path (else refused `invalid_path`), asks the daemon whether it is
-  a git repository root (`RepoRootQuery`) and adds it (`ProjectAdd`) only then; anything else is
-  refused `not_a_repository`. Deadline 30 seconds. The project and its
+- `add_project` takes an absolute path with no `..` (else refused `invalid_path`; `.` parts and a
+  trailing separator are dropped), asks the daemon whether it is a git repository root
+  (`RepoRootQuery`) and adds it (`ProjectAdd`) only then; anything else is refused
+  `not_a_repository`. Each of the two steps has 30 seconds, so the reply can take about a minute. The project and its
   worktrees reach every socket through the feed.
 - `forget_project` removes the project from the daemon's catalog (`ProjectRemove`). No file on disk
   is touched; the sessions running in it are stopped, as the desktop did. Unknown project:
@@ -30,6 +31,8 @@ Each example round-trips in `client_api::messages` tests.
   `refused` with its reason. Deadline 5 minutes (setup scripts and submodules run): the reply is
   sent from a task of its own, so the socket keeps answering pings and relaying output meanwhile,
   and other replies may arrive before it. A client waits for it longer than for other requests.
+  A socket has at most two in flight (a third is refused `busy`); closing the socket abandons
+  their replies, not the daemon's work.
 - `add_project`, `forget_project` and `create_worktree` are write requests (D1 `may_drive`).
 
 ## Replies

@@ -798,13 +798,20 @@ impl InProcess {
     /// The desktop's open-project gate (FR-001a): the daemon's git must call `path` a repository
     /// root, because `ProjectAdd` itself takes any folder.
     async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
-        let path = std::path::PathBuf::from(path);
-        if !path.is_absolute() {
+        // Stored as given, so one repository typed two ways would be two projects: take only an
+        // absolute path with no `..`, rebuilt from its parts (no `.`, no trailing separator).
+        let typed = std::path::Path::new(path);
+        if !typed.is_absolute()
+            || typed
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
             return Err(ApiError::refused(
                 "invalid_path",
-                format!("{} is not an absolute path", path.display()),
+                format!("{path} is not an absolute path without `..`"),
             ));
         }
+        let path: std::path::PathBuf = typed.components().collect();
         let (mut conversation, _) = self.welcome(daemon).await?;
         let not_a_repository = || {
             ApiError::refused(
