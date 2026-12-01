@@ -65,7 +65,7 @@ session, and see it leave the session list. No other milestone is needed.
 
 ---
 
-### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M3)
+### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M4)
 
 The user adds and forgets projects, sees each project's worktrees with their state, PR/CI status and
 issue links, and creates a worktree from a new branch, an existing branch, a GitHub issue or a Jira
@@ -91,7 +91,7 @@ in the sidebar with its state icon, start a session in it, forget the project.
 
 ---
 
-### User Story 3 - Work with structured agent sessions (PROVISIONAL, Priority: P3, milestone M4)
+### User Story 3 - Work with structured agent sessions (Priority: P3, milestone M3; planned 2026-12-01)
 
 The user follows an agent session as a live structured transcript, writes prompts in a composer with
 attachments, answers permission prompts, switches effort, and sees usage, subagents and attention
@@ -138,7 +138,7 @@ comment, then jump to another session with the quick switcher.
 
 ### Edge Cases
 
-- **Empty**: a daemon with no projects offers "New session" only after a project exists (M3) or in a
+- **Empty**: a daemon with no projects offers "New session" only after a project exists (M4) or in a
   project the daemon already has (M1-M2); the new-session form with no online daemon explains why it is
   disabled. Sending empty input is allowed (Enter alone reaches the terminal).
 - **Failure**: the daemon refuses to start a session (provider missing, location gone): the form
@@ -253,11 +253,11 @@ dropped (SC-006).
 - **M1-M2**: create session (providers, terminal); live terminal (stream, keys, paste, resize,
   scrollback on attach); send prompt/text input; end with confirmation; several sessions and
   switching; session names, untitled labels and rename; errors and lost connection, i18n'd.
-- **M3**: add/list/forget projects; create worktree (new branch, existing branch typeahead, GitHub
+- **M4**: add/list/forget projects; create worktree (new branch, existing branch typeahead, GitHub
   issue, Jira ticket, worktree parent); sidebar (state icons, groups, filter, stable order, hide
   agent worktrees, refresh, copy name, tooltips); start/env-include scripts and sandbox project
   setup; PR/CI status, issue references, Jira status; overview of worktrees and cards.
-- **M4**: structured transcript (rich rendering, selection, raw events); prompt composer
+- **M3**: structured transcript (rich rendering, selection, raw events); prompt composer
   (large editor, attachments/drop, default template); permission prompts, commands fallback,
   effort switch; usage, subagents, spawn tree, plan usage; attention, notifications, attention
   list.

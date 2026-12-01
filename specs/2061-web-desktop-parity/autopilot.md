@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-m33amh
+- **Worktree branch**: claude/project-thread-cykwwh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M2 red CI fixed on #2066 (rename e2e filled `input` under the RNW TextInput testID, which is the input itself); T042a deferred to M3 (see Follow-ups); orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL, merge; then M3 plan pass
+- **Next step**: M3a implement (T046-T050), then gate, reviews, PR
 
 ## Pull requests
 
@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2063 | M1a | merged | f22161c |
 | #2064 | M1b | merged | 1e70bce |
 | #2065 | M1c | merged | d375596 |
-| #2066 | M2 | open (draft) | — |
+| #2066 | M2 | merged | ea1c114 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -29,11 +29,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
-| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | merged 1e70bce |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
-| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | implemented, gate run, reviews pending |
-| M3 | T043 (provisional) | full | projects and worktrees | — | pending |
-| M4 | T044 (provisional) | full | structured agent sessions | — | pending |
+| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
+| M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | — | in progress |
+| M3b | T051–T054 | full | client transcript and composer, e2e | — | pending |
+| M3c | T055–T057 | full | permission prompts and effort | — | pending |
+| M3d | T058–T060 | full | attention, usage, attachments | — | pending |
+| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
+| M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -43,6 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | yes (jaro, 2026-12-01); isolated in orchestrator/authz.rs may_drive (research R8) | user | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 | D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
+| D5 | M3 | Which epic goes next, and how big is it? | Structured agent sessions are M3 (US3), projects and worktrees move to M4; M3 split into M3a-M3e (milestones.md rule 3) | coordinator | plan.md *M3 plan* |
 | D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 
 ## Review rounds

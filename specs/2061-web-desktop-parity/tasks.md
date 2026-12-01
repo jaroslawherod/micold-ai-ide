@@ -74,13 +74,46 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ## Phase 4+: Later stories (provisional)
 
-- [ ] T043 [US2] Spec and plan pass for US2 (projects and worktrees, FR-020, FR-021); append its tasks here
-- [ ] T044 [US3] Spec and plan pass for US3 (structured sessions, FR-030); append its tasks here
+- [ ] T043 [US2] Spec and plan pass for US2 (projects and worktrees, FR-020, FR-021); append its tasks here (milestone M4)
+- [x] T044 [US3] Spec and plan pass for US3 (structured sessions, FR-030); tasks below (plan.md *M3 plan*, contracts/structured-ws.md)
 - [ ] T045 [US4] Spec and plan pass for US4 (review, navigation, settings, FR-040; SC-006 sign-offs); append its tasks here
+
+### M3a: structured backend (create, follow transcript, send prompt)
+
+- [ ] T046 [US3] Red: test `crates/micold-daemon/tests/structured_follow.rs`: `ReadStructuredEvents { follow: true }` serves the history then each later event live on that connection, without attaching; `follow: false` stays one-shot
+- [ ] T047 [US3] Green: `follow` on `ReadStructuredEvents` (serde default) and the per-connection follow stream in `server.rs`
+- [ ] T048 [P] [US3] Red then green: `client_api::messages` round-trips every example of contracts/structured-ws.md; `classify` marks `open_transcript`, `send_prompt` Write; schema regenerated (`packages/protocol`)
+- [ ] T049 [US3] Red: `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: create with `structured: true` makes a structured session; `open_transcript` answers the history and pushes a later event as `transcript_entries`; `send_prompt` answers `ok` and the daemon receives the text; a terminal session is refused; `close_transcript` of a transcript not open is `not_found`
+- [ ] T050 [US3] Green: implement in `orchestrator/directory.rs` (structured create, transcript relay, send prompt) and `ws.rs`
+
+### M3b: transcript and composer in the web client
+
+- [ ] T051 [US3] Red then green: `features/transcript/stream.ts` (pure): merge `transcript_opened`/`transcript_entries` by `seq`, drop repeats, reset on `transcript_reset` and reconnect
+- [ ] T052 [US3] Red then green: `TranscriptView` renders text (markdown), tool calls and results collapsed, status lines; `Composer` sends on Ctrl/Cmd+Enter, disabled while disconnected; `RealOrchestratorApi`/mock gain `openTranscript`, `sendPrompt`
+- [ ] T053 [US3] Red then green: New session offers "Structured" for providers that support it; `SessionContent` shows the transcript for a structured session; en+pl strings
+- [ ] T054 [US3] Stack e2e `e2e/stack/structured.spec.ts` with a fake stream-json CLI: start structured, send a prompt, reply appears without reload; pseudo-locale run; user guide section
+
+### M3c: permission prompts and effort
+
+- [ ] T055 [US3] Red then green: relay `permission_requested`/`permission_resolved` to sockets with the session's transcript open; `answer_permission` (Allow, Always allow, Deny with message, plan and question choices) answered `ok`/`refused`
+- [ ] T056 [US3] Red then green: `set_effort` over `SetSessionEffort`; the session row carries its effort
+- [ ] T057 [US3] Red then green: client permission card under its tool call, answered state, effort picker; en+pl; stack e2e approve-and-continue
+
+### M3d: attention, usage, attachments
+
+- [ ] T058 [US3] Red then green: attention flag on the session row and an attention list in the sidebar; browser notification when permitted and the session is not in view
+- [ ] T059 [US3] Red then green: usage (tokens, cost) and subagent rows in the transcript header
+- [ ] T060 [US3] Red then green: composer attachments (pick and drop pictures) sent as `images` within the daemon's limits; translated refusal
+
+### M3e: terminal carry-overs
+
+- [ ] T061 [US1] Red then green: daemon lifecycle `restarting` signal; the orchestrator re-opens the primary's log on the new epoch and the client gets `terminal_reset` (T042a)
+- [ ] T062 [US1] Red then green: M1b review-A items: a daemon error sets `ended`; `Terminals.open` keyed by a parsed session id; the relay control channel bounded
+- [ ] T063 [US1] Red then green: LRU cap on hidden terminals in the client; the `.xterm` test hook only in e2e builds
 
 ## Dependencies
 
-T001 gates T013. T002 to T003 to T008/T009. T004 to T005 to T009. T006 to T007 to T012-T015, T020-T021. T010 to T011 to T012. T009, T011 to T013-T015. M1b needs M1a; M1c needs M1b. T018 to T019; T020 to T021 to T025, T027; T022 to T023 to T024-T025; T026 to T027 to T028 to T029. M2 depends on M1c. T043-T045 depend on M2.
+T001 gates T013. T002 to T003 to T008/T009. T004 to T005 to T009. T006 to T007 to T012-T015, T020-T021. T010 to T011 to T012. T009, T011 to T013-T015. M1b needs M1a; M1c needs M1b. T018 to T019; T020 to T021 to T025, T027; T022 to T023 to T024-T025; T026 to T027 to T028 to T029. M2 depends on M1c. T043-T045 depend on M2. M3a to M3d in order; M3e needs only M2; M4 needs M3e.
 
 ## Implementation Strategy
 
@@ -129,22 +162,58 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M1c
 - **Tier**: full
 
-### M3: projects and worktrees (provisional)
+### M3a: structured backend (create, follow transcript, send prompt)
+
+- **Tasks**: T044, T046-T050
+- **Deliverable**: over `/api/ws` a signed-in client creates a structured session, follows its transcript live and sends it a prompt (contracts/structured-ws.md). Tests only, no UI.
+- **Satisfies**: US3 scenario 1 (server side); FR-030 (transcript, prompt)
+- **Verify**: `structured_follow.rs`, `orchestrator/ws_structured.rs`, `mise run test-core`
+- **Depends on**: M2
+- **Tier**: full
+
+### M3b: transcript and composer in the web client
+
+- **Tasks**: T051-T054
+- **Deliverable**: in the web client a user starts a structured session, sends a prompt and sees the reply stream into the transcript without a reload, in en and pl.
+- **Satisfies**: US3 scenario 1; FR-030, FR-010
+- **Verify**: `mise run client-e2e-stack` (`structured.spec.ts`); quickstart (added by T054)
+- **Depends on**: M3a
+- **Tier**: full
+
+### M3c: permission prompts and effort
+
+- **Tasks**: T055-T057
+- **Deliverable**: a pending permission prompt shows under its tool call; answering it lets the agent continue and marks it answered; the effort can be switched.
+- **Satisfies**: US3 scenario 2; FR-030
+- **Verify**: `ws_structured.rs` permission cases; stack e2e approve-and-continue
+- **Depends on**: M3b
+- **Tier**: full
+
+### M3d: attention, usage, attachments
+
+- **Tasks**: T058-T060
+- **Deliverable**: a session needing attention is flagged in the attention list and notified when allowed; usage and subagents show; prompts carry pictures.
+- **Satisfies**: US3 scenario 3; FR-030; M3 inventory
+- **Verify**: client tests; stack e2e attention case
+- **Depends on**: M3c
+- **Tier**: full
+
+### M3e: terminal carry-overs
+
+- **Tasks**: T042a, T061-T063
+- **Deliverable**: a terminal survives a supervised restart of its process (reset, then live output); hidden terminals are capped; the test hook is absent from production builds.
+- **Satisfies**: FR-009, Edge *Connection lost*; M1b/M2 review follow-ups
+- **Verify**: `ws_terminal.rs` restart case; client tests
+- **Depends on**: M2
+- **Tier**: full
+
+### M4: projects and worktrees (provisional)
 
 - **Tasks**: T043 (expanded by its plan pass)
 - **Deliverable**: per US2 after its spec pass.
 - **Satisfies**: US2; FR-020, FR-021
 - **Verify**: set by its plan pass
-- **Depends on**: M2
-- **Tier**: full
-
-### M4: structured agent sessions (provisional)
-
-- **Tasks**: T044 (expanded by its plan pass)
-- **Deliverable**: per US3 after its spec pass.
-- **Satisfies**: US3; FR-030
-- **Verify**: set by its plan pass
-- **Depends on**: M3
+- **Depends on**: M3e
 - **Tier**: full
 
 ### M5: review, navigation, settings (provisional)
