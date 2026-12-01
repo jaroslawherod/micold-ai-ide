@@ -5,13 +5,20 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
 use super::messages::PromptImage;
-use crate::structured::attachment::{admit, ImageAttachment};
+use crate::structured::attachment::{admit, ImageAttachment, MAX_IMAGE_BYTES};
 
 /// The pictures of `images`, in order, or the sentence saying why the first that fails was not
 /// attached: base64 that does not decode, a file that is not a picture, or a limit passed.
 pub fn prompt_images(images: &[PromptImage]) -> Result<Vec<ImageAttachment>, String> {
     let mut out = Vec::with_capacity(images.len());
     for image in images {
+        // Base64 is 4 bytes per 3 (plus padding): refuse before decoding what could not fit.
+        if image.data.len() > MAX_IMAGE_BYTES * 4 / 3 + 4 {
+            return Err(format!(
+                "{} was not attached: a picture is at most {MAX_IMAGE_BYTES} bytes",
+                image.name
+            ));
+        }
         let bytes = STANDARD
             .decode(&image.data)
             .map_err(|_| format!("{} was not attached: its data is not base64", image.name))?;
@@ -71,6 +78,17 @@ mod tests {
             .map(|i| image(&format!("{i}.png"), PNG))
             .collect();
         let err = prompt_images(&many).unwrap_err();
+        assert!(err.contains("at most"), "{err}");
+    }
+
+    #[test]
+    fn oversized_data_is_refused_before_decoding() {
+        let huge = PromptImage {
+            name: "big.png".into(),
+            data: "%".repeat(MAX_IMAGE_BYTES * 4 / 3 + 5),
+        };
+        let err = prompt_images(&[huge]).unwrap_err();
+        assert!(err.starts_with("big.png was not attached"), "{err}");
         assert!(err.contains("at most"), "{err}");
     }
 }

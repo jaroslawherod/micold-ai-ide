@@ -31,6 +31,8 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
   const { orchestrator } = useApi();
   const [text, setText] = useState("");
   const [pictures, setPictures] = useState<Picture[]>([]);
+  // Mirrors `pictures` synchronously so two picks/drops before a render each see the other's files.
+  const held = useRef<Picture[]>([]);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
@@ -40,15 +42,20 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
   // Read through a ref by the drop listener and the picker, so each sees the pictures held now.
   const attach = (files: PickedFile[]) => {
     if (files.length === 0) return;
-    let next = pictures;
+    let next = held.current;
     let refused: { id: MessageId; name: string } | null = null;
     for (const f of files) {
       const a = admitPicture(next, f.name, f.bytes);
       if (a.ok) next = [...next, a.picture];
       else refused ??= { id: a.refusal, name: a.name };
     }
+    held.current = next;
     setPictures(next);
     setRefusal(refused);
+  };
+  const drop = (i: number) => {
+    held.current = held.current.filter((_, j) => j !== i);
+    setPictures(held.current);
   };
   const attachRef = useRef(attach);
   attachRef.current = attach;
@@ -64,6 +71,7 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
       () => {
         setBusy(false);
         setText((now) => (now === prompt ? "" : now));
+        if (held.current === sent) held.current = [];
         setPictures((now) => (now === sent ? [] : now));
         setRefusal(null);
       },
@@ -101,7 +109,7 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
               key={`${i}-${p.name}`}
               testID="composer-picture"
               compact
-              onClose={() => setPictures((held) => held.filter((_, j) => j !== i))}
+              onClose={() => drop(i)}
               closeIconAccessibilityLabel={t("attach.remove", { name: p.name })}
             >
               {p.name}

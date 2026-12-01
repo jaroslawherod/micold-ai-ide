@@ -138,4 +138,10 @@ describe("composer pictures", () => {
     expect(screen.getByText("A picture was refused: it is not a picture or passes the size limits.")).toBeTruthy();
     expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
   });
+
+  it("removes a picture from the draft with its close button", async () => {
+    await composer([{ name: "a.png", bytes: PNG }]);
+    await act(async () => fireEvent.press(screen.getByLabelText("Remove a.png")));
+    expect(screen.queryByTestId("composer-picture")).toBeNull();
+  });
 });
