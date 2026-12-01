@@ -455,14 +455,14 @@ impl Connection {
                             format!("data is not base64: {e}"),
                         ))
                     })?;
-                return drive(id, terminals.get(&session), Control::Input(bytes));
+                return drive(id, terminals, &session, Control::Input(bytes)).await;
             }
             RequestBody::TerminalResize {
                 session,
                 cols,
                 rows,
             } => {
-                return drive(id, terminals.get(&session), Control::Resize { cols, rows });
+                return drive(id, terminals, &session, Control::Resize { cols, rows }).await;
             }
             RequestBody::OpenTranscript {
                 daemon,
@@ -649,24 +649,32 @@ fn not_open(id: u64) -> ServerMessage {
 
 /// Hand `control` to `terminal`: no reply when it is taken (fire-and-forget), a refusal when the
 /// terminal is not open or its session ended (FR-007).
-fn drive(
+async fn drive(
     id: u64,
-    terminal: Option<&TerminalHandle>,
+    terminals: &mut Terminals,
+    session: &str,
     control: Control,
 ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
-    let Some(terminal) = terminal else {
+    let Some(terminal) = terminals.get(session) else {
         return Err(Box::new(not_open(id)));
     };
     if terminal.is_ended() {
         return Err(Box::new(ended(id)));
     }
-    match terminal.send(control) {
+    match terminal.send(control).await {
         Sent::Taken => Ok(Ok(Vec::new())),
-        Sent::Full => Err(Box::new(ServerMessage::refused(
-            id,
-            "busy",
-            "the terminal has too much input waiting; try again",
-        ))),
+        // Dropping this one input while later ones go through would splice the stream the
+        // process reads: the terminal is closed instead, so nothing after it is taken either.
+        Sent::Full => {
+            if let Some(key) = session_key(session) {
+                terminals.open.remove(&key);
+            }
+            Err(Box::new(ServerMessage::refused(
+                id,
+                "busy",
+                "the session is not taking input; its terminal was closed",
+            )))
+        }
         Sent::Gone => Err(Box::new(ended(id))),
     }
 }

@@ -66,7 +66,8 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [visited, setVisited] = useState<KeptTerminal[]>([]);
 
-  const session = snapshot?.sessions.find((s) => s.id === sessionId);
+  const sessions = snapshot?.sessions;
+  const session = sessions?.find((s) => s.id === sessionId);
   const location = snapshot?.locations.find((l) => l.id === session?.locationId);
   const project = snapshot?.projects.find((p) => p.id === location?.projectId);
   const daemon = project?.daemonId;
@@ -78,7 +79,9 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
 
   useEffect(() => {
     if (!terminal || !daemon) return;
-    setVisited((v) => showTerminal(v, sessionId, daemon));
+    const live = new Set(sessions?.map((s) => s.id));
+    setVisited((v) => showTerminal(v, sessionId, daemon, (id) => live.has(id)));
+    // Only a newly shown session re-ranks; a list change alone is filtered at render.
   }, [terminal, daemon, sessionId]);
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
 
@@ -97,7 +100,13 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
       {kept.map((v) => (
-        <TerminalView key={v.id} daemon={v.daemon} sessionId={v.id} active={terminal && v.id === sessionId} />
+        <TerminalView
+          key={v.id}
+          daemon={v.daemon}
+          sessionId={v.id}
+          active={terminal && v.id === sessionId}
+          online={snapshot?.daemons.find((d) => d.id === v.daemon)?.status === "online"}
+        />
       ))}
       {!terminal && daemon && projectId && session ? (
         online ? (

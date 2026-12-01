@@ -79,6 +79,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c A (code-review high) | 1 | M3c | f2046e554 | 84e149b:f2046e554 | CHANGES: F1 2 s deadline for plan approval/effort (fixed: 30 s); nits fixed: answered card stays disabled, picker shows unknown level, earlyPrompts cap, fake CLI --additional-mcp-config, pushed helper reuse; card remount when its tool call arrives late deferred |
 | M3c A (code-review medium) | 2 | M3c fix diff | b12732039 | f2046e554:b12732039 | CHANGES: terminal set_effort must reach the daemon (fixed: per-call structured_only) |
 | M3c A (code-review medium) | 3 | M3c fix diff | 83f2d2939 | b12732039:83f2d2939 | CHANGES: early resolutions cap must keep the newest (fixed, reverting round 2's nit); 2 nits declined. Round limit reached |
+| M3e A (code-review high) | 1 | M3e diff | 913d01876 | cba3ffd:913d01876 | CHANGES: F1 log gone before reader saw close now follows the respawn or ends; F2 terminal closes while its daemon is offline and resumes from `next` when back (client); F3 full control queue waits 2 s then closes the terminal (`busy`), no spliced input; F4 respawn wait follows `Restarting` (up to 60 s); F6 dead terminals pruned before the cap; F7 poll helper shared. F5 (transcripts keyed by raw string) pre-existing, logged |
 
 ## Declined review findings
 
@@ -108,9 +109,10 @@ None.
 None.
 
 ## Follow-ups not done
-- M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
-- M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one refuses input `busy`.
+- M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks; up to 60 s while the session is `Restarting`) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
+- M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a send waits 2 s for room, then the socket's terminal is closed and the input refused `busy` (later input `terminal_not_open`), so no input is dropped from the middle. The client closes a terminal's stream while its daemon is not online and resumes from `next` when it is back.
 - M3e T063: the `.xterm` hook needs `EXPO_PUBLIC_E2E=1` at export: set in ci.yml (stack job) and mise `client-e2e-stack`; `scripts/local-stack.sh`'s own export (when MICOLD_LOCAL_WEB_DIR is unset) does not set it (out of bounds for this run), so a hand-run stack e2e against it needs the variable exported.
+- M3e review A F5 (pre-existing): `Terminals.transcripts` is still keyed by the raw session string; key it by SessionId as terminals now are.
 - M3e: the web-view report (attention clears from the web) not done: needs a per-socket `WindowView` from the orchestrator; still open.
 - M3d: the web client does not report what it has in view (daemon `WindowView`), so a session's `attention` (daemon `unread`) clears only when a desktop window reports it; the client hides the session open in its pane. Clearing it from the web needs the orchestrator to send a view report per socket (M5 or a follow-up).
 - M3d: deferred M3c A r1 (card draft state lifted into TranscriptState) still not done: out of M3d's tasks; rare ordering, no answer lost.

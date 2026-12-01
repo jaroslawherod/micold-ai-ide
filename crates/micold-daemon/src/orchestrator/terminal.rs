@@ -23,8 +23,11 @@ pub const CHUNK: usize = 64 * 1024;
 /// The most output bytes held for a socket that has not taken them.
 pub const UNSENT_CAP: usize = 1024 * 1024;
 /// The most inputs and resizes held for a relay that has not passed them on; past it a socket's
-/// input is refused `busy` rather than queued without bound (M1b review A F3).
+/// socket waits up to [`CONTROL_PATIENCE`], then the terminal is closed with `busy` rather than input
+/// queued without bound (M1b review A F3).
 pub const CONTROL_QUEUE: usize = 256;
+/// How long a control waits for room in a full queue before the terminal counts as stuck.
+pub const CONTROL_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a socket asks of an open terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +48,7 @@ pub enum Control {
 pub enum Sent {
     /// The relay took it.
     Taken,
-    /// [`CONTROL_QUEUE`] are already waiting.
+    /// [`CONTROL_QUEUE`] waited for [`CONTROL_PATIENCE`] and none was taken.
     Full,
     /// The relay is gone.
     Gone,
@@ -78,12 +81,12 @@ impl TerminalHandle {
         self.ended.load(Ordering::Acquire)
     }
 
-    /// Hand `control` to the relay, without waiting.
-    pub fn send(&self, control: Control) -> Sent {
-        match self.control.try_send(control) {
-            Ok(()) => Sent::Taken,
-            Err(mpsc::error::TrySendError::Full(_)) => Sent::Full,
-            Err(mpsc::error::TrySendError::Closed(_)) => Sent::Gone,
+    /// Hand `control` to the relay, waiting up to [`CONTROL_PATIENCE`] for room.
+    pub async fn send(&self, control: Control) -> Sent {
+        match tokio::time::timeout(CONTROL_PATIENCE, self.control.send(control)).await {
+            Ok(Ok(())) => Sent::Taken,
+            Ok(Err(_)) => Sent::Gone,
+            Err(_) => Sent::Full,
         }
     }
 }
@@ -320,9 +323,9 @@ mod tests {
         }
     }
 
-    /// T062 (M1b review A F3): a relay that does not keep up refuses more than
-    /// [`CONTROL_QUEUE`] waiting controls as `Full`, and a gone one as `Gone`.
-    #[tokio::test]
+    /// T062 (M1b review A F3): past [`CONTROL_QUEUE`] waiting controls a send waits
+    /// [`CONTROL_PATIENCE`] and answers `Full`; a gone relay answers `Gone`.
+    #[tokio::test(start_paused = true)]
     async fn controls_past_the_queue_are_refused_full() {
         let (control, controls) = mpsc::channel(CONTROL_QUEUE);
         let handle = TerminalHandle::new(
@@ -331,11 +334,14 @@ mod tests {
             tokio::spawn(std::future::pending()),
         );
         for _ in 0..CONTROL_QUEUE {
-            assert_eq!(handle.send(Control::Input(b"x".to_vec())), Sent::Taken);
+            assert_eq!(
+                handle.send(Control::Input(b"x".to_vec())).await,
+                Sent::Taken
+            );
         }
-        assert_eq!(handle.send(Control::Input(b"x".to_vec())), Sent::Full);
+        assert_eq!(handle.send(Control::Input(b"x".to_vec())).await, Sent::Full);
         drop(controls);
-        assert_eq!(handle.send(Control::Input(b"x".to_vec())), Sent::Gone);
+        assert_eq!(handle.send(Control::Input(b"x".to_vec())).await, Sent::Gone);
     }
 
     #[test]

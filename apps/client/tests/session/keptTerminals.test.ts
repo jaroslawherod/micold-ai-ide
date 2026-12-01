@@ -16,9 +16,9 @@ describe("showTerminal", () => {
 
   it("past the cap drops the least recently shown, not the oldest added", () => {
     let kept: KeptTerminal[] = [];
-    for (const n of [1, 2, 3]) kept = showTerminal(kept, id(n), d, 3);
-    kept = showTerminal(kept, id(1), d, 3);
-    kept = showTerminal(kept, id(4), d, 3);
+    for (const n of [1, 2, 3]) kept = showTerminal(kept, id(n), d, undefined, 3);
+    kept = showTerminal(kept, id(1), d, undefined, 3);
+    kept = showTerminal(kept, id(4), d, undefined, 3);
     expect(ids(kept)).toEqual([id(1), id(3), id(4)]);
   });
 
@@ -27,5 +27,12 @@ describe("showTerminal", () => {
     for (let n = 1; n <= 20; n++) kept = showTerminal(kept, id(n), d);
     expect(kept).toHaveLength(8);
     expect(ids(kept)).toContain(id(20));
+  });
+
+  it("drops terminals no longer live before applying the cap", () => {
+    let kept: KeptTerminal[] = [];
+    for (const n of [1, 2, 3]) kept = showTerminal(kept, id(n), d, undefined, 3);
+    kept = showTerminal(kept, id(4), d, (s) => s !== id(2), 3);
+    expect(ids(kept)).toEqual([id(1), id(3), id(4)]);
   });
 });

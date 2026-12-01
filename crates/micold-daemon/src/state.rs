@@ -8633,6 +8633,16 @@ impl DaemonState {
         }
     }
 
+    /// Whether supervision is restarting session `id` after a crash (#2061 T061): a terminal
+    /// reader of its primary waits for the respawn rather than reporting an end.
+    pub fn is_restarting(&self, id: SessionId) -> bool {
+        self.lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .is_some_and(|(_, s)| matches!(s.lifecycle, SessionLifecycle::Restarting { .. }))
+    }
+
     /// Respawn a session's primary process after a crash and swap it into the live registry. The
     /// session stays `Restarting { attempts }` — the policy set that, and only an explicit healthy
     /// signal clears it — so a process that dies again right away keeps advancing toward `Failed`.

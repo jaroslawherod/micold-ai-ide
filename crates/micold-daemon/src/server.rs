@@ -3054,15 +3054,9 @@ fn open_output_log(
                 let exit_status = reaped_exit_code(&process_of_log).await;
                 // A supervised primary that crashed comes back as a new process: follow it on its
                 // new epoch, which the reader sees as a `TerminalLogReset` (T042a/T061).
-                if process == SessionProcess::Primary {
-                    if let Some(respawned) = respawned(&state, session, &process_of_log).await {
-                        log = std::sync::Arc::downgrade(respawned.output_log());
-                        process_of_log = std::sync::Arc::downgrade(&respawned);
-                        (opening, live) = respawned
-                            .output_log()
-                            .open(Some(TerminalLogCursor { epoch, pos: next }));
-                        continue;
-                    }
+                if let Some(pty) = respawned(&state, session, process, &process_of_log).await {
+                    (log, process_of_log, (opening, live)) = follow(&pty, epoch, next);
+                    continue;
                 }
                 send(DaemonMsg::TerminalLogEnded {
                     session,
@@ -3086,38 +3080,92 @@ fn open_output_log(
             }
             // Closed, or this reader fell behind: reopen from where it is, which sends a gap
             // for what the ring evicted meanwhile. A closed log answers the rest, then ends.
-            let Some(log) = log.upgrade() else {
-                return;
-            };
-            (opening, live) = log.open(Some(TerminalLogCursor { epoch, pos: next }));
+            if let Some(current) = log.upgrade() {
+                (opening, live) = current.open(Some(TerminalLogCursor { epoch, pos: next }));
+                continue;
+            }
+            // The log went with its process before this reader saw it close (supervision
+            // already swapped in a respawn): follow the respawn, or say the process ended.
+            if let Some(pty) = respawned(&state, session, process, &process_of_log).await {
+                (log, process_of_log, (opening, live)) = follow(&pty, epoch, next);
+                continue;
+            }
+            send(DaemonMsg::TerminalLogEnded {
+                session,
+                epoch,
+                pos: next,
+                exit_status: None,
+            });
+            return;
         }
     }))
 }
 
-/// How long a session whose primary ended is given for supervision to respawn it: a few
-/// supervision ticks, so a restart is followed and a final end is reported soon after.
+/// The weak references a log reader keeps of `pty` and its log, and the reader's opening of that
+/// log from the cursor it held in the process it replaced (a `TerminalLogReset` there).
+#[allow(clippy::type_complexity)]
+fn follow(
+    pty: &Arc<crate::supervisor::PtySession>,
+    epoch: u64,
+    pos: u64,
+) -> (
+    std::sync::Weak<crate::output_log::OutputLog>,
+    std::sync::Weak<crate::supervisor::PtySession>,
+    (
+        crate::output_log::Opening,
+        tokio::sync::mpsc::Receiver<crate::output_log::LogChunk>,
+    ),
+) {
+    (
+        Arc::downgrade(pty.output_log()),
+        Arc::downgrade(pty),
+        pty.output_log()
+            .open(Some(TerminalLogCursor { epoch, pos })),
+    )
+}
+
+/// How long a primary that ended is given for supervision to decide on it: a few supervision
+/// ticks. While the session is `Restarting`, it is given up to [`RESTARTING_WAIT`].
 const RESPAWN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+/// How long a `Restarting` session's respawn is waited for (a slow AI-CLI or sandbox start).
+const RESTARTING_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The process that replaced the session's ended primary `dead` (a supervised restart), or `None`
-/// when the session has no primary any more, or none replaced it within [`RESPAWN_WAIT`].
+/// when `process` is not the primary, the session has no primary any more, or none replaced it in
+/// time ([`RESPAWN_WAIT`], or [`RESTARTING_WAIT`] while the session is `Restarting`).
 async fn respawned(
     state: &Arc<DaemonState>,
     session: micold_core::session::SessionId,
+    process: SessionProcess,
     dead: &std::sync::Weak<crate::supervisor::PtySession>,
 ) -> Option<Arc<crate::supervisor::PtySession>> {
-    let deadline = tokio::time::Instant::now() + RESPAWN_WAIT;
-    let primary = TerminalRef {
-        session,
-        process: SessionProcess::Primary,
-    };
-    loop {
-        let (pty, _) = state.terminal(primary)?;
+    if process != SessionProcess::Primary {
+        return None;
+    }
+    let primary = TerminalRef { session, process };
+    poll(|waited| {
+        let Some((pty, _)) = state.terminal(primary) else {
+            return Some(None);
+        };
         if !std::ptr::eq(Arc::as_ptr(&pty), dead.as_ptr()) {
-            return Some(pty);
+            return Some(Some(pty));
         }
-        drop(pty);
-        if tokio::time::Instant::now() >= deadline {
-            return None;
+        let limit = if state.is_restarting(session) {
+            RESTARTING_WAIT
+        } else {
+            RESPAWN_WAIT
+        };
+        (waited >= limit).then_some(None)
+    })
+    .await
+}
+
+/// Ask `probe` every 20 ms, with the time waited so far, until it answers.
+async fn poll<T>(mut probe: impl FnMut(std::time::Duration) -> Option<T>) -> T {
+    let start = tokio::time::Instant::now();
+    loop {
+        if let Some(answer) = probe(start.elapsed()) {
+            return answer;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
@@ -3129,17 +3177,16 @@ const REAP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The exit code of the process whose output log closed, once it is reaped (within
 /// [`REAP_WAIT`]); `None` when it is gone, ended by a signal, or not reaped in time.
 async fn reaped_exit_code(process: &std::sync::Weak<crate::supervisor::PtySession>) -> Option<i32> {
-    let deadline = tokio::time::Instant::now() + REAP_WAIT;
-    loop {
-        let outcome = process.upgrade()?.exit_outcome();
-        if let Some(outcome) = outcome {
-            return outcome.code();
+    poll(|waited| {
+        let Some(process) = process.upgrade() else {
+            return Some(None);
+        };
+        match process.exit_outcome() {
+            Some(outcome) => Some(outcome.code()),
+            None => (waited >= REAP_WAIT).then_some(None),
         }
-        if tokio::time::Instant::now() >= deadline {
-            return None;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    })
+    .await
 }
 
 /// Sends an opening's reset, gap and replayed bytes; the position after them, or `None` when the

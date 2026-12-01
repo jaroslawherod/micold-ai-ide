@@ -104,6 +104,37 @@ describe("TerminalView (web)", () => {
     expect(screen.getByTestId("terminal-status")).toHaveTextContent("Session ended. Exit status 3.");
   });
 
+  it("closes the stream while its daemon is offline and resumes from where it was when it is back (M3e)", async () => {
+    mockTerm.written = [];
+    const mock = createMockApi();
+    let emit: (e: TerminalEvent) => void = () => undefined;
+    const close = jest.fn();
+    const opens: (TerminalPosition | undefined)[] = [];
+    mock.api.orchestrator.openTerminal = (_ref, from) => {
+      opens.push(from);
+      return {
+        write: jest.fn(),
+        resize: jest.fn(),
+        close,
+        onOutput: (cb) => {
+          emit = cb;
+          return () => undefined;
+        },
+      };
+    };
+    const view = (online: boolean) => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} online={online} />;
+    const rendered = renderWithApi(view(true), mock);
+    await rendered.view;
+    const { rerender } = rendered;
+    await act(async () => emit({ type: "opened", epoch: 1, start: 0, pos: 0 }));
+    await act(async () => emit({ type: "output", epoch: 1, pos: 0, data: bytes("abc") }));
+    await act(async () => rerender(view(false)));
+    expect(close).toHaveBeenCalled();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+    await act(async () => rerender(view(true)));
+    expect(opens).toEqual([undefined, { epoch: 1, pos: 3 }]);
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { send } = await mount();

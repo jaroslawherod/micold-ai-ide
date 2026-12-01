@@ -33,7 +33,7 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId, active = true }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true, online = true }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -47,6 +47,9 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
   const pasteRef = useRef<() => void>(() => undefined);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
+  // The stream is open only while shown and the daemon is online.
+  const streaming = active && online;
+  const streamingRef = useRef(streaming);
   const shown = useRef<(active: boolean) => void>(() => undefined);
   // The translator changes with the locale; the stream effect must not restart for it.
   const gapText = useRef(translate);
@@ -115,7 +118,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
         run(step.actions);
       });
     };
-    if (activeRef.current) open();
+    if (streamingRef.current) open();
     else state = { ...state, connection: "disconnected" };
     shown.current = (now: boolean) => {
       if (!now) {
@@ -170,7 +173,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
     // Legacy mouse reports arrive as binary: one byte per character.
     const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     const offConnection = orchestrator.connection.subscribe((c) => {
-      if (c.kind !== "connected" || state.connection !== "disconnected" || !activeRef.current) return;
+      if (c.kind !== "connected" || state.connection !== "disconnected" || !streamingRef.current) return;
       const again = reopen(state);
       state = again.state;
       open(again.from);
@@ -194,10 +197,12 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
   }, [orchestrator, daemon, sessionId]);
 
   useEffect(() => {
-    if (activeRef.current === active) return;
     activeRef.current = active;
-    shown.current(active);
-  }, [active]);
+    if (streamingRef.current === streaming) return;
+    streamingRef.current = streaming;
+    shown.current(streaming);
+    if (active && !online) setStatus((s) => (s.kind === "ended" ? s : { kind: "reconnecting" }));
+  }, [active, online, streaming]);
 
   // A theme switch recolours the open terminal; the stream stays open.
   useEffect(() => {

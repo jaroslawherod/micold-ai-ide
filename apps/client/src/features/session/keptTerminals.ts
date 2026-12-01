@@ -13,10 +13,18 @@ export interface KeptTerminal {
 }
 
 /**
- * `kept` after showing `id`: it is added (or its `shown` raised), the order of the others unchanged
- * so no mounted terminal moves, and past `cap` the least recently shown are dropped.
+ * `kept` after showing `id`: those no longer `live` (ended, gone from the list) are dropped, `id` is
+ * added (or its `shown` raised), the order of the others unchanged so no mounted terminal moves, and
+ * past `cap` the least recently shown are dropped.
  */
-export function showTerminal(kept: readonly KeptTerminal[], id: SessionId, daemon: DaemonId, cap: number = MAX_KEPT_TERMINALS): KeptTerminal[] {
+export function showTerminal(
+  kept: readonly KeptTerminal[],
+  id: SessionId,
+  daemon: DaemonId,
+  live: (id: SessionId) => boolean = () => true,
+  cap: number = MAX_KEPT_TERMINALS,
+): KeptTerminal[] {
+  kept = kept.filter((k) => k.id === id || live(k.id));
   const shown = kept.reduce((n, k) => Math.max(n, k.shown), 0) + 1;
   const next = kept.some((k) => k.id === id) ? kept.map((k) => (k.id === id ? { ...k, shown } : k)) : [...kept, { id, daemon, shown }];
   if (next.length <= cap) return next;

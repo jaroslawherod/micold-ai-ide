@@ -12,6 +12,9 @@ export interface TerminalViewProps {
   sessionId: SessionId;
   /** False while another session is shown: the stream is closed and input refused (US1 scenario 7). */
   active?: boolean;
+  /** False while the session's daemon is not online: the stream is closed, and reopened from where it
+   * was when the daemon is back (M3e review). */
+  online?: boolean;
 }
 
 // The props are the web view's; the note does not need them.
