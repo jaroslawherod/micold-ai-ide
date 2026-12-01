@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
 - **Phase**: plan
-- **Next step**: plan review round 2 (scoped, sonnet; diff from round-1 snapshot), then tasks unit
+- **Next step**: plan review round 3 (scoped, sonnet; last counted round), then tasks unit
 
 ## Pull requests
 
@@ -40,7 +40,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES |
 | Spec | 2 | spec.md | 4fe5c63e700400e15d89b2c3be0e46cab6d6d233 | - | CLEAN (scoped, sonnet) |
 | Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | f211a725604be14de7cacc003fb3f2d91fbfd71d:7eb499dec2475105e3c25e33af8d9243d36402d1 | CHANGES: 2 MAJOR, 3 MINOR; all fixed |
-| Plan | 2 | fix diff (scoped, sonnet) | 3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | e795effd11d3090e8d16fc21ed323e8226c6a784:3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | pending (orchestrator runs review) |
+| Plan | 2 | fix diff (scoped, sonnet) | 46f60bfa906aceedd7f718fe6f39f901f7b5b95c | e795effd11d3090e8d16fc21ed323e8226c6a784:3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | CHANGES: 1 MAJOR, 1 MINOR; all fixed |
+| Plan | 3 | fix diff (scoped, sonnet) | 46f60bfa906aceedd7f718fe6f39f901f7b5b95c | 3842ac46638b20535324029de728775cd826596b:46f60bfa906aceedd7f718fe6f39f901f7b5b95c | pending (orchestrator runs review) |
 
 ## Declined review findings
 
