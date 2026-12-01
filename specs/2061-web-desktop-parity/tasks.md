@@ -95,9 +95,9 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M3c: permission prompts and effort
 
-- [ ] T055 [US3] Red then green: relay `permission_requested`/`permission_resolved` to sockets with the session's transcript open; `answer_permission` (Allow, Always allow, Deny with message, plan and question choices) answered `ok`/`refused`
-- [ ] T056 [US3] Red then green: `set_effort` over `SetSessionEffort`; the session row carries its effort
-- [ ] T057 [US3] Red then green: client permission card under its tool call, answered state, effort picker; en+pl; stack e2e approve-and-continue
+- [x] T055 [US3] Red then green: relay `permission_requested`/`permission_resolved` to sockets with the session's transcript open; `answer_permission` (Allow, Always allow, Deny with message, plan and question choices) answered `ok`/`refused`
+- [x] T056 [US3] Red then green: `set_effort` over `SetSessionEffort`; the session row carries its effort
+- [x] T057 [US3] Red then green: client permission card under its tool call, answered state, effort picker; en+pl; stack e2e approve-and-continue
 
 ### M3d: attention, usage, attachments
 

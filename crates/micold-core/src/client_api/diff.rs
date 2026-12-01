@@ -223,6 +223,7 @@ mod tests {
             state,
             display_name: None,
             exit_status: None,
+            effort: None,
             reachable: true,
         }
     }

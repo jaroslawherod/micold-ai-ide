@@ -100,7 +100,7 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
       ))}
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} />
+          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.effort ? { effort: session.effort } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

@@ -45,6 +45,8 @@ export interface Session {
   state: SessionState;
   /** The name the user gave it (#2061 FR-013); absent when none is set. */
   displayName?: string;
+  /** Its reasoning effort level (#2061 M3c); absent for the agent's default. */
+  effort?: string;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
 }

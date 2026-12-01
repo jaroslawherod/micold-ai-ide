@@ -8,14 +8,17 @@ use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent};
 /// The entries of `events`, numbered from 1.
 pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
     let mut out = Vec::new();
-    let mut push = |role, kind, text: String| {
+    let mut push = |role, kind, (text, tool_use_id): (String, Option<String>)| {
         let seq = out.len() as u64 + 1;
-        out.push(ContentEntry::new(seq, role, kind, text));
+        out.push(ContentEntry {
+            tool_use_id,
+            ..ContentEntry::new(seq, role, kind, text)
+        });
     };
     for sequenced in events {
         match &sequenced.event {
             StructuredEvent::UserSent { text, .. } => {
-                push(Role::User, EntryKind::Text, text.clone())
+                push(Role::User, EntryKind::Text, (text.clone(), None))
             }
             StructuredEvent::User { blocks, .. } => {
                 for (kind, text) in blocks.iter().filter_map(block) {
@@ -37,10 +40,10 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
             } => push(
                 Role::System,
                 EntryKind::Status,
-                result.clone().unwrap_or_else(|| subtype.clone()),
+                (result.clone().unwrap_or_else(|| subtype.clone()), None),
             ),
             StructuredEvent::Unreadable { text } => {
-                push(Role::System, EntryKind::Status, text.clone())
+                push(Role::System, EntryKind::Status, (text.clone(), None))
             }
             _ => {}
         }
@@ -48,14 +51,17 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
     out
 }
 
-/// The entry kind and text of a content block worth showing.
-fn block(block: &ContentBlock) -> Option<(EntryKind, String)> {
+/// The entry kind, text and tool call id of a content block worth showing.
+fn block(block: &ContentBlock) -> Option<(EntryKind, (String, Option<String>))> {
     match block {
-        ContentBlock::Text { text } => Some((EntryKind::Text, text.clone())),
-        ContentBlock::ToolUse { name, input, .. } => {
-            Some((EntryKind::ToolCall, format!("{name} {input}")))
+        ContentBlock::Text { text } => Some((EntryKind::Text, (text.clone(), None))),
+        ContentBlock::ToolUse { id, name, input } => Some((
+            EntryKind::ToolCall,
+            (format!("{name} {input}"), Some(id.clone())),
+        )),
+        ContentBlock::ToolResult { content, .. } => {
+            Some((EntryKind::ToolResult, (content.clone(), None)))
         }
-        ContentBlock::ToolResult { content, .. } => Some((EntryKind::ToolResult, content.clone())),
         ContentBlock::Thinking { .. } | ContentBlock::Other { .. } => None,
     }
 }
@@ -127,5 +133,32 @@ mod tests {
                 (4, Role::System, EntryKind::Status, "line".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_tool_call_entry_names_its_tool_use_id_and_others_none() {
+        let events = [at(
+            1,
+            StructuredEvent::Assistant {
+                message_id: None,
+                blocks: vec![
+                    ContentBlock::Text { text: "ok".into() },
+                    ContentBlock::ToolUse {
+                        id: "toolu_1".into(),
+                        name: "Bash".into(),
+                        input: "{}".into(),
+                    },
+                ],
+                parent_tool_use_id: None,
+                model: None,
+                error: None,
+                raw: String::new(),
+            },
+        )];
+        let ids: Vec<_> = entries(&events)
+            .into_iter()
+            .map(|e| e.tool_use_id)
+            .collect();
+        assert_eq!(ids, [None, Some("toolu_1".to_owned())]);
     }
 }

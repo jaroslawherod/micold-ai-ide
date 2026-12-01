@@ -3,10 +3,15 @@
 //! owning daemon (`ReadStructuredEvents { follow: true }`). Each `StructuredEvents` becomes a
 //! `transcript_entries` numbered on from the entries already sent. A daemon that resends its
 //! snapshot (a lagging follower), a socket that does not take its messages, or a lost daemon ends
-//! the relay with one `transcript_reset`: the client opens the transcript again.
+//! the relay with one `transcript_reset`: the client opens the transcript again. The session's
+//! permission requests and resolutions are relayed as `permission_requested` and
+//! `permission_resolved` (#2061 M3c).
 
 use micold_core::client_api::content::entries;
+use std::collections::BTreeMap;
+
 use micold_core::client_api::messages::{ContentEntry, ServerBody, ServerMessage};
+use micold_core::client_api::permission::PermissionPrompt;
 use micold_core::protocol::messages::DaemonMsg;
 use micold_core::session::SessionId;
 use micold_core::structured::SequencedEvent;
@@ -59,6 +64,54 @@ impl Cursor {
     }
 }
 
+/// One session's pending permission prompts, by id, from the requests and resolutions seen.
+#[derive(Debug, Default)]
+pub struct Pending(BTreeMap<u64, PermissionPrompt>);
+
+impl Pending {
+    /// Take `msg` into account when it is a request or resolution of `session`.
+    pub fn apply(&mut self, session: SessionId, msg: &DaemonMsg) {
+        match msg {
+            DaemonMsg::PermissionRequested { request } if request.session == session => {
+                self.0.insert(request.id.0, PermissionPrompt::from(request));
+            }
+            DaemonMsg::PermissionResolved { session: s, id, .. } if *s == session => {
+                self.0.remove(&id.0);
+            }
+            _ => {}
+        }
+    }
+
+    /// The prompts still pending, oldest first.
+    pub fn into_prompts(self) -> Vec<PermissionPrompt> {
+        self.0.into_values().collect()
+    }
+}
+
+/// The push a daemon's permission message of `session` becomes on the socket, named `name`.
+fn permission_push(session: SessionId, name: &str, msg: DaemonMsg) -> Option<ServerBody> {
+    match msg {
+        DaemonMsg::PermissionRequested { request } if request.session == session => {
+            Some(ServerBody::PermissionRequested {
+                session: name.to_owned(),
+                prompt: PermissionPrompt::from(&request),
+            })
+        }
+        DaemonMsg::PermissionResolved {
+            session: s,
+            id,
+            tool_use_id,
+            resolution,
+        } if s == session => Some(ServerBody::PermissionResolved {
+            session: name.to_owned(),
+            prompt: id.0,
+            tool_use_id,
+            resolution: resolution.into(),
+        }),
+        _ => None,
+    }
+}
+
 /// The relay of one followed transcript.
 pub(crate) struct Relay {
     /// The conversation the follow was sent on.
@@ -80,32 +133,34 @@ impl Relay {
     async fn run(mut self) {
         let name = self.session.0.to_string();
         loop {
-            let events = match self.conversation.recv().await {
+            let body = match self.conversation.recv().await {
                 Ok(DaemonMsg::StructuredEvents {
                     session, events, ..
-                }) if session == self.session => events,
+                }) if session == self.session => {
+                    let Some(entries) = self.cursor.next(&events) else {
+                        break;
+                    };
+                    if entries.is_empty() {
+                        continue;
+                    }
+                    ServerBody::TranscriptEntries {
+                        session: name.clone(),
+                        entries,
+                    }
+                }
                 // The daemon's follow ended.
                 Ok(DaemonMsg::StructuredEventsRefused { session, .. })
                     if session == self.session =>
                 {
                     break
                 }
-                Ok(_) => continue,
+                Ok(other) => match permission_push(self.session, &name, other) {
+                    Some(body) => body,
+                    None => continue,
+                },
                 Err(_) => break,
             };
-            let Some(entries) = self.cursor.next(&events) else {
-                break;
-            };
-            if entries.is_empty() {
-                continue;
-            }
-            let message = ServerMessage {
-                id: None,
-                body: ServerBody::TranscriptEntries {
-                    session: name.clone(),
-                    entries,
-                },
-            };
+            let message = ServerMessage { id: None, body };
             match self.sink.send_timeout(message, SEND_PATIENCE).await {
                 Ok(()) => {}
                 Err(SendTimeoutError::Timeout(_)) => break,

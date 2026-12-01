@@ -88,9 +88,17 @@ providers that support it (today Claude Code).
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
   ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
-- Every signed-in user may start sessions and send prompts.
-- Permission prompts, the effort switch, attachments and usage arrive in later releases; until then
-  answer permission prompts in the desktop app or use a terminal session.
+- **Permission prompts**: when the agent asks before running a tool, a card shows under that tool
+  call with what it wants to run. Choose **Allow**, **Always allow** (when offered; the card says
+  which rule it adds for the session) or **Deny**, optionally with a message for the agent. A plan
+  offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
+  each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
+  it ended and the agent continues. A prompt the agent no longer needs says so.
+- **Effort**: the **Effort** row above the transcript sets how hard the agent reasons: **Default**
+  (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**. The choice is kept
+  with the session and every window shows it.
+- Every signed-in user may start sessions, send prompts, answer permission prompts and set effort.
+- Attachments and usage arrive in a later release.
 
 ## Starting, typing in and ending sessions
 

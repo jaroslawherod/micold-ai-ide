@@ -12,6 +12,8 @@ import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
 import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
+import { EffortPicker } from "./EffortPicker";
+import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 
@@ -103,9 +105,11 @@ export interface TranscriptViewProps {
   daemon: DaemonId;
   project: ProjectId;
   sessionId: SessionId;
+  /** The session row's effort level; absent is the agent's default (#2061 T057). */
+  effort?: string;
 }
 
-export function TranscriptView({ daemon, project, sessionId }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, effort }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -149,11 +153,22 @@ export function TranscriptView({ daemon, project, sessionId }: TranscriptViewPro
   }, [orchestrator, daemon, project, sessionId]);
 
   const notice = NOTICE[state.connection];
+  const answerable = connected && state.connection === "live";
+  // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
+  const calls = new Set(state.entries.flatMap((e) => (e.kind === "tool_call" && e.tool_use_id ? [e.tool_use_id] : [])));
+  const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
+  const under = (toolUseId: string | null | undefined) => (toolUseId ? state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId).map(card) : null);
+  const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !calls.has(h.prompt.tool_use_id));
   return (
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
+      <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
       {state.entries.map((e) => (
-        <Entry key={e.seq} entry={e} />
+        <React.Fragment key={e.seq}>
+          <Entry entry={e} />
+          {e.kind === "tool_call" ? under(e.tool_use_id) : null}
+        </React.Fragment>
       ))}
+      {loose.map(card)}
       {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
       {notice ? (
         <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>

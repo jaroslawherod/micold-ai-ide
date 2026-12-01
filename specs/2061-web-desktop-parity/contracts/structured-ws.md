@@ -33,3 +33,33 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   that socket for that session.
 - `transcript_reset`: the daemon resent its snapshot (a lagging follower) or the relay fell behind;
   the client drops what it holds and sends `open_transcript` again.
+
+## Permission prompts and effort (#2061 M3c)
+
+```json
+{"id":5,"type":"answer_permission","daemon":"d1","session":"s9","prompt":7,"choice":{"kind":"deny","message":"use the test db"}}
+{"id":6,"type":"set_effort","daemon":"d1","session":"s9","effort":"high"}
+{"id":7,"type":"set_effort","daemon":"d1","session":"s9"}
+{"type":"permission_requested","session":"s9","prompt":{"id":7,"tool_use_id":"toolu_1","tool_name":"Bash","input_preview":"{\"command\":\"ls\"}","ask":{"kind":"tool"},"always_allow":"Bash(ls) in this session"}}
+{"type":"permission_resolved","session":"s9","prompt":7,"tool_use_id":"toolu_1","resolution":"allowed"}
+{"id":2,"type":"transcript_opened","session":"s9","entries":[],"prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}","ask":{"kind":"plan_approval","plan":"1. fix"}}]}
+```
+
+- `permission_requested` and `permission_resolved` are pushed to each socket that follows the
+  session's transcript. `transcript_opened.prompts` lists the prompts pending when it opened
+  (absent when none), so a socket that opens late, or re-opens, still shows them.
+- A `tool_call` entry carries its `tool_use_id`; the client shows a prompt under the entry with
+  the same id, and after the entries while that call is not shown.
+- `ask.kind`: `tool` (choices `allow`, `always_allow` when `always_allow` is set, `deny` with an
+  optional `message`), `plan_approval` (`approve_plan {accept_edits}`, `keep_planning` with an
+  optional `note`), `question` (`answer {answers:[{labels, other?}]}` one per question, or
+  `decline_question`).
+- `answer_permission` is answered `ok` once the daemon delivered it; the first answer wins and any
+  later one is `refused` with the daemon's reason. `resolution` is one of `allowed`,
+  `allowed_always`, `denied`, `plan_approved`, `kept_planning`, `answered`, `declined`,
+  `withdrawn` (the turn, process or session ended first).
+- `set_effort` names a level (`low`, `medium`, `high`, `xhigh`, `max`, or a later one the CLI
+  reports) or omits `effort` for the agent's default. A name that is not a level is refused
+  `invalid_effort`; otherwise the daemon's answer is passed on. The session row carries `effort`
+  (absent for the default), so every client sees the change through the feed.
+- `answer_permission` and `set_effort` are write requests (D1 `may_drive`).

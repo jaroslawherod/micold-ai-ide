@@ -37,6 +37,7 @@ const session = (s: Wire.Session): Session => ({
   state: s.state,
   reachable: s.reachable,
   ...(s.display_name ? { displayName: s.display_name } : {}),
+  ...(s.effort ? { effort: s.effort } : {}),
 });
 
 function entity(e: Wire.Entity): Entity {
