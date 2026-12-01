@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-4zx4rf
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3d review (A code-review, B conformance) on the M3d PR, then merge
+- **Next step**: M3e milestone unit (T042a, T061–T063)
 
 ## Pull requests
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
-| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | open, review pending |
+| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
@@ -69,6 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
 | M3d A (code-review) | 1 | M3d diff | 85f8d81 | - | CLEAN; 3 MINOR fixed: base64 size checked before decoding, Composer attach reads current pictures, attention visible-page test |
 | M3d B (conformance) | 1 | M3d diff | 85f8d81 | - | CHANGES: cycle log (M3d section), user guide (attention, usage, pictures), duplicate ledger row fixed; web diff coverage 77.6% fixed with files/notify/close tests |
+| M3d B | 2 | fix diff | 23f6e12 | - | CLEAN |
 | M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 | M3a B (conformance, sonnet) | 1 | M3a diff | 0b1fc03 | ea1c114:0b1fc03 | CLEAN; minors F1-F3 carried to M3b follow-ups |
