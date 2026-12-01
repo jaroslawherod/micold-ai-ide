@@ -36,7 +36,11 @@ export interface Location {
   name: string;
   branch: string;
   isDefault: boolean;
+  /** Its state on disk when not clean (#2061 M4a); absent for a clean worktree and a project root. */
+  status?: LocationStatus;
 }
+/** A worktree that is not clean: its directory is gone, it is locked, or git may prune it. */
+export type LocationStatus = "missing" | "locked" | "prunable";
 export interface Session {
   id: SessionId;
   locationId: LocationId;

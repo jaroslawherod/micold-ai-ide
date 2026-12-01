@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-wena1w
+- **Worktree branch**: claude/project-thread-4cv2br
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4a PR #2076 open (draft; review A done, B not run); orchestrator waits on CI and merges, then the M4b milestone unit (T068–T071).
+- **Next step**: M4b PR #2078 open (draft); orchestrator waits on CI and merges; then M4c design pass. M4a merged #2076 570d239.
 
 ## Pull requests
 
@@ -27,7 +27,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2069 | M3c | merged | 3fe3a70 |
 | #2070 | M3d | merged | cba3ffd |
 | #2073 | M3e | merged | af03aee |
-| #2076 | M4a | open | — |
+| #2076 | M4a | merged | 570d239 |
+| #2078 | M4b | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -43,8 +44,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
-| M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | open |
-| M4b | T068–T071 | full | projects and worktrees in the web client | — | pending |
+| M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
+| M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | open |
 | M4c | T072 (provisional) | full | issues, tickets, PR/CI status (design pass first) | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
@@ -89,6 +90,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3e A (code-review medium) | 3 | fix diff | b26885529 | 26eab2835:b26885529 | CHANGES: F1+F3+F4 client no longer reopens on `busy`: it closes the stream, takes no more input (no splice, no reopen loop) and the busy note stays; showing the session again reopens from `next`. Declined: F2 (try_send at 256 queued controls; waiting blocks the socket loop, round 2). Logged: F5 needs-update daemon shows the connection-lost note. Round limit reached |
 | M4a A (code-review high) | 1 | M4a diff | 7181ffe90 | 1190fba01:7181ffe90 | CHANGES: F1 create_worktree answered from its own task (socket keeps serving during the 5 min wait); F2 add_project deadline 30 s; F3 relative path refused `invalid_path`; F4 OperationOk/Error matcher shared (`operation`) by create, rename, operate |
 | M4a A (code-review medium) | 2 | fix diff | e38f353c1 | cf86eb8f0:e38f353c1 | CHANGES: F1+F2 creates held in a per-socket JoinSet (aborted with the socket, at most 2 in flight, a third refused `busy`), a lost reply logged; F5 `..` refused and the path rebuilt from its parts; F6 contract gives each add step 30 s. Declined: F3, F4 (below). Panic in a create task leaves the client to its timeout (logged) |
+| M4b A (code-review high) | 1 | M4b | 62a0ca812356417888c974826d274fa6eead274e | 6f1b6a4fc:d6b912393 | CHANGES: preselected worktree not in feed fell back to first location; picked daemon swapped when offline (both fixed); 7 nits fixed |
+| M4b A (code-review medium) | 2 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | 09f4ff946:1f2040341 | CHANGES: add dialog stuck when picked daemon gone; waiting note for any missing pick; actions shown while disconnected; session lost if closed mid-start (all fixed); 3 nits fixed |
+| M4b A (code-review medium) | 3 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | ed0e2ef4c:ed0e2ef4c | CHANGES: default daemon/location could still move when offline (pinned); stale blocked pick sent after reload; old branches after failed reload; dialogs ignore lost connection (all fixed, not re-reviewed). Round limit reached |
 
 ## Declined review findings
 
@@ -120,7 +124,10 @@ None.
 None.
 
 ## Follow-ups not done
-- M4a: review B (conformance) not run: this unit has no Agent tool to dispatch a fresh reviewer (as M3b). Run B on M4a's diff in the next unit if wanted.
+- M4b: review B (conformance) not run on M4a or M4b: this unit has no Agent tool to dispatch a fresh reviewer (the orchestrator asked for it). Checked here instead, not as a fresh review: plan-drift.sh M4b prints "tasks name no file"; Verify `e2e/stack/projects.spec.ts` passed in Chromium (system Chrome; Firefox and WebKit not installable here, left to CI); user guide updated (web-client.md *Projects and worktrees*); forget confirmation says sessions stop and files stay (M4a follow-up closed). Run B on 570d239 and this PR in a unit that has Agent.
+- M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
+- M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.
+- M4a+M4b: review B (conformance) ran from the orchestrator: CLEAN; it also checked the unreviewed review-A round-3 fixes (no new bug).
 - M4a: `add_project` stores the path as typed (absolute required); a symlinked path to a known repository adds a second project (the daemon does not canonicalize). Desktop sent picker paths.
 - M4a: `forget_project` stops the project's running sessions (daemon `ProjectRemove`, desktop behaviour); M4b's confirmation must say so (spec US2-4).
 - M4a local checks (cloud, no mise/nextest): fmt, clippy -D warnings (workspace) clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); ws_ orchestrator tests 60 passed after the r2 fixes; client lint, typecheck, jest 384; api-types --check current. Playwright not run (no UI change but the busy note). The full gate (nextest) is left to CI.

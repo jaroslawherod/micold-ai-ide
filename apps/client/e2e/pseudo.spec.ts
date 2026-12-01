@@ -84,3 +84,20 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   await expect(page.getByTestId("transcript-view")).toContainText("Echo: ping");
   expect(await plainTextIn(page, "transcript-view")).toEqual([]);
 });
+
+// #2061 T071: the add-project, forget-project and new-worktree dialogs show no untransformed string.
+test("the pseudo-locale transforms the project and worktree dialogs", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  for (const [action, testId, cancel] of [
+    ["add-project-action", "add-project-dialog", "add-project-cancel"],
+    ["new-worktree-action", "new-worktree-dialog", "new-worktree-cancel"],
+    ["forget-project-action", "forget-project-dialog", "forget-project-cancel"],
+  ] as const) {
+    await page.getByTestId(action).first().click();
+    await expect(page.getByTestId(testId)).toBeVisible();
+    expect(await plainTextIn(page, testId)).toEqual([]);
+    await page.getByTestId(cancel).click();
+    await expect(page.getByTestId(testId)).toHaveCount(0);
+  }
+});

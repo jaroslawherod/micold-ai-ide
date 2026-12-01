@@ -2,38 +2,19 @@
 // one of the agent providers that daemon offers or Terminal. A refusal is shown translated and the
 // form stays open; with no daemon online the form says so and cannot be sent.
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import { Button, Dialog, Portal, Text, useTheme } from "react-native-paper";
+import { ScrollView, View } from "react-native";
+import { Button, Dialog, Portal, Text } from "react-native-paper";
 import type { LocationId, NewSessionKind, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
+import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
-import { spacing } from "../../theme/tokens.generated";
+import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { errorKeyOf } from "./errors";
+import { isStale } from "../sidebar/store";
 
 const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
 const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
-
-const GLYPHS = { radio: ["◉", "○"], checkbox: ["☑", "☐"] } as const;
-
-/** One option: a radio of a single choice (the default), or a yes/no checkbox, with its label. */
-function Choice({ label, checked, onPress, role = "radio" }: { label: string; checked: boolean; onPress(): void; role?: "radio" | "checkbox" }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityRole={role}
-      accessibilityLabel={label}
-      accessibilityState={{ checked }}
-      onPress={onPress}
-      style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}
-    >
-      <Text style={{ color: theme.colors.primary }}>{GLYPHS[role][checked ? 0 : 1]}</Text>
-      <Text variant="bodyMedium">{label}</Text>
-    </Pressable>
-  );
-}
 
 export interface NewSessionDialogProps {
   visible: boolean;
@@ -47,23 +28,30 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
+  const connection = useSnapshot((s) => s.connection);
   const choices = useMemo(() => {
     if (!snapshot) return [];
-    const online = new Set(snapshot.daemons.filter((d) => d.status === "online").map((d) => d.id));
+    const online = new Set(snapshot.daemons.filter((d) => d.status === "online" && !isStale(d.status, connection)).map((d) => d.id));
     return snapshot.locations.flatMap((location) => {
       const project = snapshot.projects.find((p) => p.id === location.projectId);
       return project && online.has(project.daemonId) ? [{ location, project }] : [];
     });
-  }, [snapshot]);
+  }, [snapshot, connection]);
   const [picked, setPicked] = useState<string | undefined>(locationId);
-  const choice = choices.find((c) => c.location.id === picked) ?? choices[0];
+  // The first location is checked by default and then pinned like a pick: a checked location never
+  // moves to another one on its own (its daemon went offline, or a new worktree is not in the feed yet).
+  const firstChoice = choices[0]?.location.id;
+  useEffect(() => {
+    if (picked === undefined && firstChoice !== undefined) setPicked(firstChoice);
+  }, [picked, firstChoice]);
+  const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
+  const choice = choices.find((c) => c.location.id === (picked ?? firstChoice));
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
   const [kind, setKind] = useState<string>(TERMINAL);
   const [structured, setStructured] = useState(false);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MessageId | null>(null);
+  const { busy, failure, run } = useRequest();
 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
@@ -81,32 +69,30 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     };
   }, [orchestrator, daemon, visible]);
 
+  // Closing while a start runs would drop the new session unopened.
+  const dismiss = () => {
+    if (!busy) onDismiss();
+  };
   const start = () => {
     if (!choice) return;
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id };
-    setBusy(true);
-    setFailure(null);
-    const created = offersStructured && structured ? orchestrator.createSession(where, chosen, { structured: true }) : orchestrator.createSession(where, chosen);
-    created.then(
-      (id) => {
-        setBusy(false);
-        onCreated(id);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setFailure(errorKeyOf(err));
-      },
-    );
+    run(() => (offersStructured && structured ? orchestrator.createSession(where, chosen, { structured: true }) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
   return (
     <Portal>
-      <Dialog visible={visible} onDismiss={onDismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
+      <Dialog visible={visible} onDismiss={dismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("session.new.title")}</Dialog.Title>
         <Dialog.ScrollArea>
           <ScrollView style={{ maxHeight: 360 }}>
-            {choice ? null : <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>}
+            {pending ? (
+              <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text>
+            ) : choices.length === 0 ? (
+              <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>
+            ) : !choice ? (
+              <Text variant="bodyMedium">{t("session.new.locationGone")}</Text>
+            ) : null}
             {choices.length > 0 ? (
               <>
                 <Text variant="labelLarge">{t("session.new.kind")}</Text>
@@ -143,7 +129,7 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
           </ScrollView>
         </Dialog.ScrollArea>
         <Dialog.Actions>
-          <Button onPress={onDismiss} accessibilityLabel={t("common.cancel")}>
+          <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
             {t("common.cancel")}
           </Button>
           <Button onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>

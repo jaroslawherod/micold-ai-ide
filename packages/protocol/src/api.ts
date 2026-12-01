@@ -37,7 +37,25 @@ export interface OrchestratorApi {
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
   setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
+  /** Adds a git repository root on a daemon as a project; the feed upserts it (#2061 M4b). */
+  addProject(daemon: DaemonId, path: string): Promise<void>;
+  /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
+  forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
+  /** A project's local and remote-tracking branches, local first. */
+  listBranches(daemon: DaemonId, project: ProjectId): Promise<BranchRow[]>;
+  /** Creates a worktree on a new or existing branch; resolves with its location id (may take minutes). */
+  createWorktree(daemon: DaemonId, project: ProjectId, branch: string, from: WorktreeSource): Promise<LocationId>;
 }
+
+/** One branch of a project (#2061 M4b): `remote` absent for a local one; `blocked` when checked out somewhere. */
+export interface BranchRow {
+  name: string;
+  remote?: string;
+  blocked: boolean;
+}
+
+/** Where a new worktree's branch comes from: a fresh one, a local one, or one tracking a remote. */
+export type WorktreeSource = "new" | "local" | { remote: string };
 
 /** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
 export type TranscriptEvent =

@@ -84,3 +84,11 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | T064 | contracts/projects-ws.md round-trips; `Location.status`; classify | `cargo test -p micold-core --lib the_projects_contract`: did not compile, `no field status on Location`, `cannot find type LocationStatus` (before 9c3bdc80d) | 50 client_api tests passed (9c3bdc80d) |
 | T065/T066 | add, refuse a plain folder, forget (folder stays), branches with `blocked`, worktree from new and existing branch, refusals | `cargo test -p micold-daemon --test orchestrator ws_projects` at 9c3bdc80d: both tests failed (`unsupported` from the trait defaults, ws_projects.rs:48, :86) | both passed after the `InProcess` implementation |
 | T067 | terminal `busy` note wording | test text changed with the string (TerminalView.test.tsx); no separate red run | jest 74 passed (TerminalView, i18n) |
+
+## M4b (projects and worktrees in the web client)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T068 | real and mock `addProject`, `forgetProject`, `listBranches`, `createWorktree` (70 s / 310 s deadlines), `Location.status` | tests written with the code, no separate red run recorded; the long-deadline test first failed on the ping deadline (socket closed at 40 s silence), fixed in the test | protocol jest 115 passed |
+| T069/T070 | Add project, Forget (sessions stop, files stay), New worktree (new, existing by typeahead, blocked disabled) then New session in it, status glyph; en+pl; refusal keys | written with the code; review A fixes each added a test that failed before its fix (waiting for a preselected worktree, picked daemon gone, location gone, branch unpicked) | client jest 407 passed |
+| T071 | stack e2e add, create, start, forget; pseudo-locale dialogs; user guide | first stack run failed on `aria-checked` (not rendered by RN web), asserts the checked glyph instead | stack projects.spec.ts passed (Chromium) |
