@@ -6,6 +6,7 @@ import { Text, useTheme } from "react-native-paper";
 import type { RowKey, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../features/sidebar/store";
 import { useT } from "../i18n/IntlProvider";
+import { sessionLabel } from "../features/session/label";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
 import { StateIndicator } from "./StateIndicator";
@@ -16,12 +17,13 @@ function SessionRow({ row, onOpen }: { row: SessionRowModel; onOpen?: (id: Sessi
   const ring = useFocusRing(theme.colors.primary);
   const { session } = row;
   const unreachable = session.reachable === false;
-  const values = { name: session.name, state: t(`state.${session.state}`) };
+  const name = sessionLabel(session, t);
+  const values = { name, state: t(`state.${session.state}`) };
   const content = (
     <>
       <StateIndicator state={session.state} />
       <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-        {session.name}
+        {name}
       </Text>
       {unreachable ? (
         <Text testID="session-unreachable" variant="labelSmall" style={{ color: theme.colors.error, flexShrink: 0 }}>

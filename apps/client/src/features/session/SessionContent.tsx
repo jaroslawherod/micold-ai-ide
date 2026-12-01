@@ -12,6 +12,8 @@ import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { TerminalView } from "../terminal/TerminalView";
 import { EndSessionDialog } from "./EndSessionDialog";
+import { sessionLabel } from "./label";
+import { RenameDialog } from "./RenameDialog";
 import { errorKeyOf } from "./errors";
 
 type Load = { status: "loading" } | { status: "ready"; entries: ContentEntry[] } | { status: "failed"; reason: MessageId };
@@ -86,12 +88,32 @@ export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?
   );
 }
 
+/** The session header's "Rename" action and its dialog (#2061 FR-013). */
+export function RenameAction({ daemon, sessionId, current }: { daemon?: DaemonId; sessionId: SessionId; current: string }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (!daemon) return null;
+  return (
+    <>
+      <Button testID="rename-session-action" mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.rename.action")}>
+        {t("session.rename.action")}
+      </Button>
+      {asking ? (
+        <RenameDialog visible daemon={daemon} session={sessionId} current={current} onDismiss={() => setAsking(false)} onRenamed={() => setAsking(false)} />
+      ) : null}
+    </>
+  );
+}
+
 export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; onEnded?: () => void }) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  // Every terminal session shown since this view opened stays mounted, hidden, so switching back
+  // keeps its screen; only the shown one's stream is open (US1 scenario 7).
+  const [visited, setVisited] = useState<{ id: SessionId; daemon: DaemonId }[]>([]);
 
   const session = snapshot?.sessions.find((s) => s.id === sessionId);
   const location = snapshot?.locations.find((l) => l.id === session?.locationId);
@@ -113,12 +135,17 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
     };
   }, [orchestrator, daemon, projectId, sessionId, terminal]);
   useEffect(read, [read]);
+  useEffect(() => {
+    if (!terminal || !daemon) return;
+    setVisited((v) => (v.some((x) => x.id === sessionId) ? v : [...v, { id: sessionId, daemon }]));
+  }, [terminal, daemon, sessionId]);
+  const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
 
   return (
     <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-          {session?.name ?? ""}
+          {session ? sessionLabel(session, t) : ""}
         </Text>
         {session?.reachable === false ? (
           <Text testID="session-unreachable" variant="labelMedium" style={{ color: theme.colors.error }}>
@@ -130,9 +157,12 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
             {t("session.refresh")}
           </Button>
         )}
-        <EndSessionAction daemon={daemon} sessionId={sessionId} name={session?.name ?? ""} onEnded={onEnded} />
+        {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
+        <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
-      {terminal && daemon ? <TerminalView key={sessionId} daemon={daemon} sessionId={sessionId} /> : null}
+      {kept.map((v) => (
+        <TerminalView key={v.id} daemon={v.daemon} sessionId={v.id} active={terminal && v.id === sessionId} />
+      ))}
       {terminal ? null : <StructuredBody load={load} />}
     </View>
   );

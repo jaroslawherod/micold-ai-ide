@@ -39,6 +39,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   no_daemon: "refusal.noDaemon",
   unknown_provider: "refusal.unknownProvider",
   unsupported: "refusal.unsupported",
+  not_renamable: "refusal.notRenamable",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

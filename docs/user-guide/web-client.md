@@ -86,8 +86,18 @@ instead (below).
   then continues live. The daemon keeps the last **4 MiB** of a running session's output, in memory
   only; the browser keeps **10 000 lines** of scrollback. Older output is dropped, and where a part was
   skipped the terminal shows a line saying how many bytes were dropped.
-- **Lost connection**: input stops while the connection is down, and the terminal resumes where it
-  left off once it is back.
+- **Paste**: paste with the browser's own paste (Ctrl+V, the context menu), Ctrl+Shift+V, or
+  **Paste** in the session's header. The pasted text reaches the session as one write; programs that
+  ask for bracketed paste get it bracketed. If the browser refuses clipboard access, the client says so.
+- **Switching sessions**: choosing another session in the list shows it at once; a session you
+  return to continues from where it was, with no output repeated.
+- **Rename worktree**: choose **Rename worktree** on a session to give it a name; clear the name to go back to its
+  label, or **Untitled session**. The name belongs to the session's location (its worktree), so
+  sessions in the same worktree share it, as on the desktop. A session at the project root cannot
+  be renamed.
+- **Lost connection**: the terminal says it is reconnecting, and typing while the connection is
+  down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
+  off, or shows how many bytes were dropped if the daemon no longer holds them.
 - **End**: choose **End session** in the session's header and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
   input and shows its exit status.

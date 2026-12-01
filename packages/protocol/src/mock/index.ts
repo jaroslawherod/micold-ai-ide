@@ -97,6 +97,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         output.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
       },
+      async renameSession(ref, name) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { displayName: _old, ...rest } = found;
+        const value = name ? { ...rest, displayName: name } : rest;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+      },
       openTerminal(ref, from) {
         const listeners = new Set<(e: TerminalEvent) => void>();
         const stream = (e: TerminalEvent) => {

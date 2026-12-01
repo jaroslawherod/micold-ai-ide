@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-gh4fr2
+- **Worktree branch**: claude/project-thread-m33amh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: wait for CI on the M1c PR and merge it; then M2 in a fresh thread
+- **Next step**: M2 red CI fixed on #2066 (rename e2e filled `input` under the RNW TextInput testID, which is the input itself); T042a deferred to M3 (see Follow-ups); orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL, merge; then M3 plan pass
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2060 | previous run on branch | merged | 2021582 |
 | #2063 | M1a | merged | f22161c |
 | #2064 | M1b | merged | 1e70bce |
-| #2065 | M1c | open | — |
+| #2065 | M1c | merged | d375596 |
+| #2066 | M2 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -28,9 +29,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
-| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | merged 1e70bce |
-| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | open |
-| M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
+| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
+| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | implemented, gate run, reviews pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M4 | T044 (provisional) | full | structured agent sessions | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
@@ -41,13 +42,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | yes (jaro, 2026-12-01); isolated in orchestrator/authz.rs may_drive (research R8) | user | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
-| D3 | M1c | 1735's bundle check refuses any terminal emulator (FR-017), but #2061 FR-012 ships xterm | bundle-check.mjs allows exactly @xterm/xterm, @xterm/addon-fit, @xterm/addon-unicode11 (T017 pins, npm view 2026-12-01: 6.0.0, 0.11.0, 0.9.0); node-pty, hterm, term.js, unscoped xterm and other @xterm/* still fail | agent | scripts/tests/bundle-check.test.sh |
+| D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
+| D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| M1c conformance (B, sonnet) | 1 | M1c diff | 6f72af0 | - | CHANGES F1-F2 resolved by CI evidence; F3 ledger updated |
 | M1b code (A, opus high) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CLEAN; minors F1-F3 logged as M2 follow-ups |
 | M1b conformance (B, sonnet) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CHANGES: F1 drift-M1b.md written; F2 tdd/cycle-log.md (red not run, stated); F3 noted in drift; F4 T042a/T042b added. Re-review pending |
 | plan+tasks | 1 | plan.md, tasks.md | 4a67aa2 | — | findings 1-5 applied (M1 split into M1a/M1b/M1c, plan table matched, TDD red/green split, i18n tasks T022-T023, authz regression + pinned versions), re-review pending |
@@ -55,7 +56,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
 | A | 1 | full | 3ee44aca48e19acc0df162801c545d87992475b9 | 52349dae8b95f5a56dd87beab43d65c0ebf0cf23:3ee44aca48e19acc0df162801c545d87992475b9 | CLEAN |
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
-| M1c diff A | 1 | origin/main...HEAD (code-review high) | 6f3c65e1d | — | 8 findings: 5 important fixed (gap on clamped resume, provider reset per daemon, end-dialog cancel while busy, theme without reopen, replaced stream ends the first), 3 nits fixed (unknown_provider/unsupported keys, refusal cleared on open, onBinary) |
+| M2 A (code-review high) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F2 paste markers stripped (+test), F3 preventDefault, F4 focus on show, F5 lane keyed by epoch fixed; F1, F8 declined (R7); F6, F7 deferred |
+| M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
+| M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 
 ## Declined review findings
 
@@ -63,6 +66,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | F1 rename renames every session in the worktree | Intended by research R7 (desktop parity: rename is the location's display name, `WorktreeRename`); a per-session override needs new daemon persistence R7 ruled out. User guide says sessions in one worktree share the name. |
+| M2 | A | F8 renaming to exactly the dir name drops the override | `WorktreeRename` stores display_name == dir_name as "no override"; the visible label is identical either way. |
+| M2 | A | F6 visited terminals never released (LRU cap) | Deferred to M3 (minor; hidden terminals hold no open stream since T038). |
+| M2 | A | F7 `.xterm` test hook in production | Deferred to M3: the stack e2e runs the production build, so gating needs a build flag; hook exposes only the page's own terminal. |
+| M2 | B | F4 M1b review-A F1-F3 still open | Deferred to M3 (see Follow-ups: needs a client "daemon lost" event). |
 
 ## Handover
 
@@ -77,17 +85,17 @@ None.
 - M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
 - M1b done: the daemon sends no `SessionExited`; protocol 85 → 86 adds `DaemonMsg::TerminalLogEnded {exit_status}` at PTY EOF, relayed as `terminal_ended`. Still open (M2): reopen the log after a supervised restart of the primary (new epoch → `terminal_reset`).
 - M1b: "Terminal" kind = `SessionCreate` (default provider) then `SessionKill` + `SessionOpenShell(1)` (R3); the stream and input address `Shell(1)` (first live shell, else Primary).
-- M1b open: input serials are stamped per open terminal from the summary's `input_serial`; two sockets typing into one session may go stale (M2 switching).
-- M1b open: create/end/open await on the socket loop (create up to 30 s); `rename_session` still `unsupported` (M2).
+- M2 done (T042b): a session's relays share one input serial (`InProcess::input_serial`), taken and sent under one lock.
+- M1b open: create/end/open await on the socket loop (create up to 30 s). `rename_session` served in M2 (T032).
 - M1b local gate: fmt, clippy -D warnings clean; core tests and daemon lib/orchestrator/terminal_log green except root-only permission tests.
-- M2 (review A F1): terminal.rs:205 daemon conversation Err sets no `ended` and queues no `terminal_ended`.
-- M2 (review A F2): ws.rs:497 `Terminals.open` keyed by the raw session string, not daemon + canonical SessionId.
-- M2 (review A F3): terminal.rs:207 unbounded control channel, no backpressure.
+- Still open after M2 (review A F1, needs a client "daemon lost" event, not `terminal_ended`): terminal.rs:205 daemon conversation Err sets no `ended` and queues no `terminal_ended`.
+- Still open after M2 (review A F2): ws.rs:497 `Terminals.open` keyed by the raw session string, not daemon + canonical SessionId.
+- Still open after M2 (review A F3; a bounded channel would refuse input as `session_ended` when full): terminal.rs:207 unbounded control channel, no backpressure.
 
+- M2: the stack e2e (T041) could not run in the cloud container (Playwright browser CDN blocked); CI's `client-e2e-stack` job is its first run.
+- M2: T042a (reopen the primary's log after a supervised restart, `terminal_reset` to the client) NOT done: the relay sees only `TerminalLogEnded` at the old PTY's EOF and cannot tell a crash that will restart from a final end; it needs a daemon signal (lifecycle `Restarting`) or a bounded re-open retry, plus a real-daemon crash test the orchestrator suite lacks. Deferred to the next milestone (M3) by the orchestrator: the relay cannot tell a crash-restart from a final end. Needs a fresh unit (design + test harness); input lanes already key by epoch.
+- M2 T042: pseudo.spec covers the rename dialog and the terminal view; the disconnected and ended states are not reachable with the mock API in the pseudo run (ended sessions leave the list) and are covered by jest (TerminalView.test.tsx, en+pl).
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
-- M1c review B ran (orchestrator, sonnet): F1/F2 resolved by evidence: CI job `client-e2e-stack` (ci.yml:315, required by `ci complete`) runs e2e/stack in Chromium, Firefox and WebKit, so T028/T029 are proven by CI on PR #2065; the stack spec's red step was not recorded (gap noted).
-- M1c e2e/stack/terminal.spec.ts not run locally (no Playwright browsers downloadable, no daemon build in the sandbox); the mock e2e ran in Chromium (local Chrome), 18/18 pass. The stack suite runs in CI (`client-e2e-stack` job) in all three browsers.
-- M1c CI red (run 46627157389, job `web client e2e on the real stack`): all three terminal.spec.ts tests timed out waiting for `terminal-view` in every browser. Cause: the orchestrator's `create_session` sent `SessionCreate` with `allow_additional_session: false`; the seeded stack has a session at both locations, so the daemon refused `occupied` and the dialog never opened a session. Fix: the web "New session" is an explicit request (FR-015), so it now sends `true` (directory.rs). Other non-success jobs in that run were skipped or still running.
-- M1c CI red (run 46629156159, head f077b833): job `build + test (ubuntu-latest)` failed on `ws_session_control::providers_are_listed_and_sessions_created_and_ended`, which pinned the old refusal of a second create at an occupied location. The previous fix (web create sends `allow_additional_session: true`, FR-015) made that create succeed. Test updated to pin the new behaviour (a second, distinct session is created beside the first; both are ended); passes locally. `mutants on the diff` failed its baseline on the same test (exit 4), and it is advisory (`GUARDRAIL_MUTANTS_BLOCK: "false"`). `web client e2e on the real stack` passed on that run.
+

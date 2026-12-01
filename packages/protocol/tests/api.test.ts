@@ -15,6 +15,7 @@ function stubApi(): Api {
     listProviders: async () => [],
     createSession: () => Promise.reject(new ApiError("unavailable")),
     endSession: async () => undefined,
+    renameSession: async () => undefined,
     openTerminal: () => ({ write: () => undefined, resize: () => undefined, close: () => undefined, onOutput: () => () => undefined }),
     connection: { get: () => state, subscribe: () => () => undefined },
   };

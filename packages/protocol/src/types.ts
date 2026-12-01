@@ -43,6 +43,8 @@ export interface Session {
   name: string;
   kind: SessionKind;
   state: SessionState;
+  /** The name the user gave it (#2061 FR-013); absent when none is set. */
+  displayName?: string;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
 }

@@ -57,20 +57,20 @@ Every implementation task is preceded by the failing test that covers it (Consti
 
 Each pair below is red then green: the test task is committed and run failing before its implementation task.
 
-- [ ] T031 [US1] Red: test in `ws_session_control.rs`: `rename_session` sets/clears the display name via `WorktreeRename`, feed `upsert` carries `display_name`
-- [ ] T032 [US1] Green: implement rename in `directory.rs`/`ws.rs`
-- [ ] T033 [P] [US1] Red: component test `apps/client/tests/session/RenameDialog.test.tsx` and sidebar label precedence (display name, then label, then translated "Untitled session")
-- [ ] T034 [US1] Green: implement `features/session/RenameDialog.tsx` and the sidebar label, en+pl strings
-- [ ] T035 [P] [US1] Red: tests in `TerminalView.test.tsx` for paste (one write, bracketed when mode 2004 is on) and the clipboard-permission refusal message (en+pl)
-- [ ] T036 [US1] Green: implement paste handling in `TerminalView.web.tsx`
-- [ ] T037 [US1] Red: tests for switching sessions (only the shown session's stream is open; input goes to it only; switching back resumes from `next`) in `apps/client/tests/session/`
-- [ ] T038 [US1] Green: implement switching in `SessionContent.tsx`
-- [ ] T039 [US1] Red: tests for lost connection (terminal shows disconnected, typing refused, reconnect resumes or shows the gap marker, all translated)
-- [ ] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
+- [x] T031 [US1] Red: test in `ws_session_control.rs`: `rename_session` sets/clears the display name via `WorktreeRename`, feed `upsert` carries `display_name`
+- [x] T032 [US1] Green: implement rename in `directory.rs`/`ws.rs`
+- [x] T033 [P] [US1] Red: component test `apps/client/tests/session/RenameDialog.test.tsx` and sidebar label precedence (display name, then label, then translated "Untitled session")
+- [x] T034 [US1] Green: implement `features/session/RenameDialog.tsx` and the sidebar label, en+pl strings
+- [x] T035 [P] [US1] Red: tests in `TerminalView.test.tsx` for paste (one write, bracketed when mode 2004 is on) and the clipboard-permission refusal message (en+pl)
+- [x] T036 [US1] Green: implement paste handling in `TerminalView.web.tsx`
+- [x] T037 [US1] Red: tests for switching sessions (only the shown session's stream is open; input goes to it only; switching back resumes from `next`) in `apps/client/tests/session/`
+- [x] T038 [US1] Green: implement switching in `SessionContent.tsx`
+- [x] T039 [US1] Red: tests for lost connection (terminal shows disconnected, typing refused, reconnect resumes or shows the gap marker, all translated)
+- [x] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
 - [ ] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
-- [ ] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
+- [x] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
 - [ ] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
-- [ ] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
+- [x] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
 
 ## Phase 4+: Later stories (provisional)
 

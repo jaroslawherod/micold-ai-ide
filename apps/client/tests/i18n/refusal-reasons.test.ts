@@ -22,6 +22,7 @@ const REASONS = [
   // What the orchestrator itself sends (crates/micold-daemon/src/orchestrator/directory.rs).
   "unknown_provider",
   "unsupported",
+  "not_renamable",
 ];
 
 describe("refusal reasons", () => {

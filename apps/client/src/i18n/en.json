@@ -103,5 +103,14 @@
   "terminal.gap": "[{count, plural, one {# byte} other {# bytes}} of output were dropped]",
   "terminal.webOnly": "The terminal is available in the web client only.",
   "refusal.unknownProvider": "That daemon does not offer this provider.",
-  "refusal.unsupported": "This request is not supported here."
+  "refusal.unsupported": "This request is not supported here.",
+  "session.untitled": "Untitled session",
+  "session.rename.action": "Rename worktree",
+  "session.rename.title": "Rename worktree",
+  "session.rename.field": "Worktree name",
+  "session.rename.hint": "The name is shared by every session in this worktree. Leave it empty to go back to the session's own label.",
+  "refusal.notRenamable": "A session at the project root cannot be renamed.",
+  "terminal.paste": "Paste",
+  "terminal.pasteRefused": "The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V.",
+  "terminal.inputRefused": "Not connected: what you type is not sent."
 }

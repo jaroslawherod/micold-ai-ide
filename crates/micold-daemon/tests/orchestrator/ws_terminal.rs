@@ -189,3 +189,28 @@ async fn input_for_a_terminal_not_opened_here_is_refused() {
         .await;
     assert_eq!(resize["reason"], "terminal_not_open");
 }
+
+/// #2061 T042b (Edge *Concurrency*, M1b review): two sockets typing into one session share its
+/// input serial, so neither goes stale: each one's typing, in turn, reaches the shell.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sockets_typing_into_one_session_both_reach_it() {
+    let (api, _daemon, _dir, mut ws, session) = terminal_session().await;
+    let mut other = api.client().await;
+    let first = ws.ask(open(2, &session, None)).await;
+    let second = other.ask(open(2, &session, None)).await;
+    let mut seen = Stream {
+        next: first["pos"].as_u64().unwrap(),
+        text: String::new(),
+    };
+    let mut also = Stream {
+        next: second["pos"].as_u64().unwrap(),
+        text: String::new(),
+    };
+    input(&mut ws, 3, &session, "echo one$((1+1))\r").await;
+    seen.until(&mut ws, "one2").await;
+    input(&mut other, 3, &session, "echo two$((2+1))\r").await;
+    also.until(&mut other, "two3").await;
+    input(&mut ws, 4, &session, "echo three$((3+1))\r").await;
+    seen.until(&mut ws, "three4").await;
+    also.until(&mut other, "three4").await;
+}

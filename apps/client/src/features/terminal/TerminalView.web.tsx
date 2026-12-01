@@ -4,7 +4,7 @@
 import "@xterm/xterm/css/xterm.css";
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
@@ -21,9 +21,19 @@ export type { TerminalViewProps } from "./TerminalView";
 
 export const SCROLLBACK_LINES = 10_000;
 
+/** Pasted text as the session takes it (US1 scenario 5): line ends as Enter, bracketed under mode 2004. */
+export function pasteBytes(text: string, bracketed: boolean): Uint8Array {
+  // A paste marker inside the text (even nested) would end bracketed paste early and run the rest as
+  // typed input: no ESC or 8-bit CSI from the clipboard reaches the session.
+  const body = Array.from(text, (c) => (c === "\x1b" || c === "\x9b" ? "" : c)).join("").replace(/\r?\n/g, "\r");
+  return new TextEncoder().encode(bracketed ? `\x1b[200~${body}\x1b[201~` : body);
+}
+
+const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v";
+
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -31,6 +41,13 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
   const container = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "open" });
   const [refusal, setRefusal] = useState<MessageId | null>(null);
+  const [pasteRefused, setPasteRefused] = useState(false);
+  // Typing while the connection is down is not sent (FR-009); say so until the stream is live again.
+  const [inputRefused, setInputRefused] = useState(false);
+  const pasteRef = useRef<() => void>(() => undefined);
+  // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
+  const activeRef = useRef(active);
+  const shown = useRef<(active: boolean) => void>(() => undefined);
   // The translator changes with the locale; the stream effect must not restart for it.
   const gapText = useRef(translate);
   gapText.current = translate;
@@ -51,7 +68,11 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
-    if (container.current) term.open(container.current);
+    if (container.current) {
+      term.open(container.current);
+      // The end-to-end tests read the whole buffer (SC-004): the DOM holds only the visible rows.
+      Object.defineProperty(container.current, "xterm", { value: term, configurable: true });
+    }
 
     let state: StreamState = initialStream();
     let handle: TerminalHandle | null = null;
@@ -87,6 +108,7 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
         if (event.type === "opened") {
           setStatus({ kind: "open" });
           setRefusal(null);
+          setInputRefused(false);
           if (!wasLive) sendSize();
         }
         if (event.type === "disconnected" && state.connection === "disconnected") setStatus({ kind: "reconnecting" });
@@ -94,28 +116,72 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
         run(step.actions);
       });
     };
-    open();
+    if (activeRef.current) open();
+    else state = { ...state, connection: "disconnected" };
+    shown.current = (now: boolean) => {
+      if (!now) {
+        off();
+        off = () => undefined;
+        handle?.close();
+        handle = null;
+        if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
+        return;
+      }
+      term.focus();
+      if (state.connection !== "disconnected") return;
+      const again = reopen(state);
+      state = again.state;
+      open(again.from);
+    };
 
     const send = (data: Uint8Array) => {
       const next = takeSerial(state);
-      if (!next || !handle) return;
+      if (!next || !handle) {
+        if (state.connection === "disconnected" && activeRef.current) setInputRefused(true);
+        return;
+      }
       state = next.state;
       handle.write(data, next.serial);
     };
+    // The browser's own paste (Ctrl+V, the context menu) reaches xterm, which sends it through
+    // onData as one write. "Paste" and Ctrl+Shift+V read the clipboard here, which may be refused.
+    const paste = () => {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+        setPasteRefused(true);
+        return;
+      }
+      navigator.clipboard.readText().then(
+        (text) => {
+          if (disposed) return;
+          setPasteRefused(false);
+          if (text) send(pasteBytes(text, term.modes.bracketedPasteMode));
+        },
+        () => !disposed && setPasteRefused(true),
+      );
+    };
+    pasteRef.current = paste;
+    term.attachCustomKeyEventHandler((e) => {
+      if (!isPasteKey(e)) return true;
+      // The browser would also paste into xterm's textarea: one paste, not two.
+      e.preventDefault();
+      paste();
+      return false;
+    });
     const typed = term.onData((data) => send(new TextEncoder().encode(data)));
     // Legacy mouse reports arrive as binary: one byte per character.
     const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     const offConnection = orchestrator.connection.subscribe((c) => {
-      if (c.kind !== "connected" || state.connection !== "disconnected") return;
+      if (c.kind !== "connected" || state.connection !== "disconnected" || !activeRef.current) return;
       const again = reopen(state);
       state = again.state;
       open(again.from);
     });
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => sendSize()) : null;
     if (observer && container.current) observer.observe(container.current);
-    term.focus();
+    if (activeRef.current) term.focus();
 
     return () => {
+      shown.current = () => undefined;
       disposed = true;
       observer?.disconnect();
       offConnection();
@@ -128,6 +194,12 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
     };
   }, [orchestrator, daemon, sessionId]);
 
+  useEffect(() => {
+    if (activeRef.current === active) return;
+    activeRef.current = active;
+    shown.current(active);
+  }, [active]);
+
   // A theme switch recolours the open terminal; the stream stays open.
   useEffect(() => {
     if (terminal.current) terminal.current.options.theme = colors;
@@ -137,10 +209,31 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
   if (status.kind === "ended") note = status.exitStatus === null ? t("terminal.endedNoStatus") : t("terminal.ended", { status: status.exitStatus });
   else if (status.kind === "reconnecting") note = t("terminal.reconnecting");
   return (
-    <View testID="terminal-view" accessibilityLabel={t("terminal.label")} role="region" style={{ flex: 1, gap: spacing.sm, minHeight: 320 }}>
+    <View
+      testID="terminal-view"
+      accessibilityLabel={t("terminal.label")}
+      role="region"
+      aria-hidden={!active}
+      style={active ? { flex: 1, gap: spacing.sm, minHeight: 320 } : { display: "none" }}
+    >
       {note ? (
         <Text testID="terminal-status" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
           {note}
+        </Text>
+      ) : null}
+      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+        <Button testID="terminal-paste" mode="text" compact onPress={() => pasteRef.current()} accessibilityLabel={t("terminal.paste")}>
+          {t("terminal.paste")}
+        </Button>
+      </View>
+      {inputRefused && status.kind === "reconnecting" ? (
+        <Text testID="terminal-input-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t("terminal.inputRefused")}
+        </Text>
+      ) : null}
+      {pasteRefused ? (
+        <Text testID="terminal-paste-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t("terminal.pasteRefused")}
         </Text>
       ) : null}
       {refusal ? (

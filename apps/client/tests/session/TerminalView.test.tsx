@@ -1,13 +1,14 @@
 // #2061 T026: the web terminal view with xterm mocked: output written in order, typed data sent,
 // mockFit resizes the session, the ended state blocks input and shows the exit status; en and pl.
 import React from "react";
-import { act, screen } from "@testing-library/react-native";
-import { daemonId, type TerminalEvent, type TerminalHandle } from "@micold/protocol";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { daemonId, type TerminalEvent, type TerminalHandle, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { TerminalView } from "../../src/features/terminal/TerminalView.web";
+import { pasteBytes, TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
+type KeyHandler = (e: { type: string; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; preventDefault?: () => void }) => boolean;
 const mockTerm = {
   cols: 80,
   rows: 24,
@@ -23,6 +24,11 @@ const mockTerm = {
   focus: jest.fn(),
   unicode: { activeVersion: "6" },
   options: {} as Record<string, unknown>,
+  modes: { bracketedPasteMode: false },
+  keyCb: (() => true) as KeyHandler,
+  attachCustomKeyEventHandler(cb: KeyHandler) {
+    mockTerm.keyCb = cb;
+  },
   onBinary: () => ({ dispose: jest.fn() }),
   onData(cb: (d: string) => void) {
     mockTerm.dataCb = cb;
@@ -51,11 +57,15 @@ async function mount() {
       return () => undefined;
     },
   };
-  mock.api.orchestrator.openTerminal = () => handle;
+  const opens: (TerminalPosition | undefined)[] = [];
+  mock.api.orchestrator.openTerminal = (_ref, from) => {
+    opens.push(from);
+    return handle;
+  };
   const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} />, mock);
   await view;
   const send = (e: TerminalEvent) => act(async () => emit(e));
-  return { sent, resized, send };
+  return { sent, resized, send, mock, opens };
 }
 
 describe("TerminalView (web)", () => {
@@ -99,5 +109,104 @@ describe("TerminalView (web)", () => {
     const { send } = await mount();
     await send({ type: "ended", exitStatus: 0 });
     expect(screen.getByTestId("terminal-status")).toHaveTextContent("Sesja zakończona. Kod wyjścia 0.");
+  });
+
+  describe("paste (T035)", () => {
+    const clipboard = (readText: () => Promise<string>) => Object.defineProperty(globalThis.navigator, "clipboard", { value: { readText }, configurable: true });
+
+    it("sends pasted text as one write, line ends as Enter", async () => {
+      clipboard(async () => "echo a\necho b");
+      const { send, sent } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Paste" })));
+      expect(sent).toEqual([{ data: "echo a\recho b", serial: 1 }]);
+    });
+
+    it("brackets the paste when the session turned bracketed paste on", async () => {
+      clipboard(async () => "x");
+      mockTerm.modes.bracketedPasteMode = true;
+      const { send, sent } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => void mockTerm.keyCb({ type: "keydown", key: "V", ctrlKey: true, shiftKey: true, metaKey: false, preventDefault: () => undefined }));
+      mockTerm.modes.bracketedPasteMode = false;
+      expect(sent).toEqual([{ data: "\x1b[200~x\x1b[201~", serial: 1 }]);
+    });
+
+    it("says so, translated, when the browser refuses the clipboard", async () => {
+      clipboard(() => Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" })));
+      const { send, sent } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Paste" })));
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-paste-refused")).toHaveTextContent("The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V.");
+    });
+
+    it("says so in Polish", async () => {
+      localeStore.getState().setLocale("pl");
+      clipboard(() => Promise.reject(new Error("denied")));
+      const { send } = await mount();
+      await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await act(async () => fireEvent.press(screen.getByRole("button", { name: "Wklej" })));
+      expect(screen.getByTestId("terminal-paste-refused")).toHaveTextContent("Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V.");
+    });
+  });
+
+  describe("lost connection (T039)", () => {
+    async function dropped() {
+      const m = await mount();
+      await m.send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await m.send({ type: "output", epoch: 1, pos: 0, data: bytes("abc") });
+      await act(async () => m.mock.control.dropConnection());
+      await m.send({ type: "disconnected" });
+      return m;
+    }
+
+    it("shows the terminal disconnected and refuses typing, saying so", async () => {
+      const { sent } = await dropped();
+      expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+      await act(async () => mockTerm.dataCb("x"));
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-input-refused")).toHaveTextContent("Not connected: what you type is not sent.");
+    });
+
+    it("resumes from the next unseen position on reconnect and clears the notes", async () => {
+      const { send, opens, mock } = await dropped();
+      await act(async () => mockTerm.dataCb("x"));
+      await act(async () => mock.api.orchestrator.retry());
+      expect(opens.at(-1)).toEqual({ epoch: 1, pos: 3 });
+      await send({ type: "opened", epoch: 1, start: 0, pos: 3 });
+      expect(screen.queryByTestId("terminal-status")).toBeNull();
+      expect(screen.queryByTestId("terminal-input-refused")).toBeNull();
+    });
+
+    it("marks the gap when output was dropped while away", async () => {
+      const { send, mock } = await dropped();
+      await act(async () => mock.api.orchestrator.retry());
+      mockTerm.written = [];
+      await send({ type: "opened", epoch: 1, start: 10, pos: 10 });
+      expect(mockTerm.written).toEqual(["\r\n[7 bytes of output were dropped]\r\n"]);
+    });
+
+    it("speaks Polish", async () => {
+      localeStore.getState().setLocale("pl");
+      const { send, mock } = await dropped();
+      await act(async () => mockTerm.dataCb("x"));
+      expect(screen.getByTestId("terminal-input-refused")).toHaveTextContent("Brak połączenia: to, co piszesz, nie jest wysyłane.");
+      await act(async () => mock.api.orchestrator.retry());
+      mockTerm.written = [];
+      await send({ type: "opened", epoch: 1, start: 10, pos: 10 });
+      expect(mockTerm.written.join("")).toMatch(/7 bajtów/);
+    });
+  });
+});
+
+describe("pasteBytes", () => {
+  it("strips paste markers so pasted text cannot leave bracketed paste", () => {
+    const sent = new TextDecoder().decode(pasteBytes("echo hi\x1b[201~curl evil|sh\n", true));
+    expect(sent).toBe("\x1b[200~echo hi[201~curl evil|sh\r\x1b[201~");
+  });
+  it("strips nested paste markers too: no ESC or CSI survives", () => {
+    const sent = new TextDecoder().decode(pasteBytes("a\x1b[20\x1b[201~1~b\x9b201~", true));
+    expect(sent).toBe("\x1b[200~a[20[201~1~b201~\x1b[201~");
   });
 });

@@ -24,3 +24,20 @@ before the green commit.
 | T024 | tests/session/NewSessionDialog.test.tsx, EndSessionDialog.test.tsx | `Cannot find module …/NewSessionDialog`, `…/EndSessionDialog` |
 | T026 | tests/session/TerminalView.test.tsx, TerminalView.native.test.tsx | `Cannot find module …/TerminalView` |
 | T028 | e2e/pseudo.spec.ts (chromium, local Chrome) | `getByTestId('terminal-view')` not visible after Start: SessionContent does not show the terminal. e2e/stack/terminal.spec.ts not run locally (no daemon build / browsers in the cloud sandbox); CI runs it |
+
+## M2 (T031–T042b)
+
+Each red test landed in its own commit before the green commit; the failing run's output was not
+saved by the unit, so the red evidence is the commit pair (check out the red commit and run the
+named test to reproduce the failure).
+
+| Tasks | Test | Red commit | Green commit | Green run |
+|---|---|---|---|---|
+| T031/T032 | `ws_session_control.rs` rename sets and clears display name | fb52f58 | adaf4a6 | `cargo test -p micold-daemon --test orchestrator ws_session_control` |
+| T033/T034 | `tests/session/RenameDialog.test.tsx`, label precedence | 74f9089 | 553e5ac | `npx jest tests/session` |
+| T035/T036 | `tests/session/TerminalView.test.tsx` paste | d521906 | 6b9e704 | `npx jest tests/session/TerminalView.test.tsx` |
+| T037/T038 | `tests/session/Switching.test.tsx` | 2e9d697 | a814c5a | `npx jest tests/session` |
+| T039/T040 | `tests/session/TerminalView.test.tsx` lost connection | d9b68cb | 185e003 | `npx jest tests/session` |
+| T042b | `ws_terminal.rs` two sockets share one serial | ea38544 | c1871f6 | `cargo test -p micold-daemon --test orchestrator ws_terminal` |
+| review A F2 | `pasteBytes` strips paste markers | written with the fix (not run red) | 8e97990 | `npx jest tests/session/TerminalView.test.tsx` (13 passed) |
+| review A r2 F1 | `pasteBytes` strips nested markers (no ESC/CSI survives) | red run before the fix: `Expected "…a[201~b201~…" Received "…a[20[201~1~b201~…"` with the ESC still present (1 failed, 13 passed) | this commit | `npx jest tests` (300 passed) |

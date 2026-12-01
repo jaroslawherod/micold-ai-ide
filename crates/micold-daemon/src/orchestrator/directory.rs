@@ -18,11 +18,11 @@ use micold_core::protocol::messages::{
     WireLifecycle,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
-use micold_core::session::{AiCli, ShellInstanceId};
+use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
-use super::terminal::{Relay, TerminalHandle};
+use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::Shared;
 
 /// A request the directory could not answer, as the client sees it.
@@ -113,6 +113,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session);
         async { Err(unsupported()) }.boxed()
     }
+    /// Set (`Some`) or clear (`None` or blank) a session's display name (#2061, FR-013).
+    fn rename_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, name);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Open a terminal session's output stream from `from`; its unsolicited messages go to `sink`
     /// until the handle drops (#2061, FR-012).
     fn open_terminal<'a>(
@@ -171,11 +181,16 @@ fn find_session<'c>(
     })
 }
 
+/// A session's shared input serial, held while a relay of it is open.
+type InputLane = std::sync::Weak<std::sync::Mutex<u64>>;
+
 /// The directory of this orchestrator's own links.
 pub struct InProcess {
     shared: Arc<Shared>,
     /// The last list, so a daemon that goes offline keeps its rows, marked unreachable (FR-014a).
     last: Mutex<Snapshot>,
+    /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
+    serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
 }
 
 impl InProcess {
@@ -184,6 +199,7 @@ impl InProcess {
         Self {
             shared,
             last: Mutex::default(),
+            serials: Mutex::default(),
         }
     }
 
@@ -203,6 +219,35 @@ impl InProcess {
             return Err(missing(MissingReason::Offline));
         }
         Ok(id)
+    }
+
+    /// The input serial `session`'s open relays share; a first relay starts it at `expected`, the
+    /// daemon's next, and a later one never moves it back. A restarted session (new `epoch`) gets
+    /// a lane of its own, so its daemon-side serial starting over is not taken for lost input.
+    fn input_serial(
+        &self,
+        daemon: &str,
+        session: SessionId,
+        epoch: u64,
+        expected: u64,
+    ) -> InputSerial {
+        let mut serials = self
+            .serials
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serials.retain(|_, lane| lane.strong_count() > 0);
+        let key = (daemon.to_owned(), session, epoch);
+        if let Some(lane) = serials.get(&key).and_then(std::sync::Weak::upgrade) {
+            let mut next = lane
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *next = (*next).max(expected);
+            drop(next);
+            return lane;
+        }
+        let lane = Arc::new(std::sync::Mutex::new(expected));
+        serials.insert(key, Arc::downgrade(&lane));
+        lane
     }
 
     /// A conversation with online `daemon` and the catalogue its `Welcome` carried.
@@ -332,7 +377,7 @@ impl InProcess {
         let Ok(uuid) = uuid::Uuid::parse_str(session) else {
             return Ok(());
         };
-        let session = micold_core::session::SessionId(uuid);
+        let session = SessionId(uuid);
         let (mut conversation, _) = self.welcome(daemon).await?;
         for msg in [
             ClientMsg::SessionKill { session },
@@ -349,6 +394,52 @@ impl InProcess {
                     kind: ErrorKind::NotFound,
                     ..
                 } => Some(Ok(())),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
+    /// Research R7: a session's name is its location's display name, set with `WorktreeRename`;
+    /// clearing it names the location by its directory again, which is no override. A session at
+    /// the project root has no location of its own and is refused `not_renamable`.
+    async fn rename(
+        &self,
+        daemon: &str,
+        session: &str,
+        name: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) = find_session(&catalog, session)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
+        let Some(dir) = summary.worktree_dir.clone() else {
+            return Err(ApiError::refused(
+                "not_renamable",
+                "a session at the project root has no location of its own to name",
+            ));
+        };
+        let display_name = name
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map_or_else(|| dir.clone(), str::to_owned);
+        conversation
+            .send(&ClientMsg::WorktreeRename {
+                req: REQ,
+                project: project.path.clone(),
+                dir_name: dir,
+                display_name,
+            })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
                 DaemonMsg::OperationError {
                     req: REQ,
                     kind,
@@ -392,7 +483,7 @@ impl InProcess {
                 }),
             })
             .map_err(missing)?;
-        let opened = within(
+        let (epoch, opened) = within(
             LIST_DEADLINE,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::TerminalLogOpened {
@@ -400,12 +491,15 @@ impl InProcess {
                     epoch,
                     start,
                     pos,
-                } if s == id => Some(Ok(ServerBody::TerminalOpened {
-                    session: session.to_owned(),
+                } if s == id => Some(Ok((
                     epoch,
-                    start,
-                    pos,
-                })),
+                    ServerBody::TerminalOpened {
+                        session: session.to_owned(),
+                        epoch,
+                        start,
+                        pos,
+                    },
+                ))),
                 DaemonMsg::SessionRequestRefused {
                     session: s, reason, ..
                 } if s == id => Some(Err(ApiError::refused("session_ended", reason))),
@@ -417,7 +511,7 @@ impl InProcess {
             conversation,
             session: id,
             process,
-            serial,
+            serial: self.input_serial(daemon, id, epoch, serial),
             sink,
         }
         .spawn();
@@ -544,6 +638,15 @@ impl LinkDirectory for InProcess {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.end(daemon, session).boxed()
+    }
+
+    fn rename_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.rename(daemon, session, name).boxed()
     }
 
     fn open_terminal<'a>(
@@ -686,18 +789,32 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         out.sessions.push(Session {
             id: session.id.to_string(),
             location_id: location_id(&id, session.worktree_dir.as_deref()),
-            name: session.title.display().to_owned(),
+            // No label yet is no name: the client shows its own translated "Untitled session".
+            name: match &session.title {
+                micold_core::session::SessionLabel::Pending => String::new(),
+                label => label.display().to_owned(),
+            },
             kind: if session.kind.is_terminal() {
                 SessionKind::Terminal
             } else {
                 SessionKind::Structured
             },
             state: state(session),
-            display_name: None,
+            display_name: renamed(project, session.worktree_dir.as_deref()),
             exit_status: None,
             reachable: true,
         });
     }
+}
+
+/// The display name set on the location `dir` (R7): `None` when it is still named by its directory.
+fn renamed(project: &ProjectSnapshot, dir: Option<&str>) -> Option<String> {
+    let dir = dir?;
+    project
+        .worktrees
+        .iter()
+        .find(|w| w.dir_name == dir && w.display_name != dir)
+        .map(|w| w.display_name.clone())
 }
 
 /// The rows `daemon_id` had in `previous`, its sessions unreachable.
