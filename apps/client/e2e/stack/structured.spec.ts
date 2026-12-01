@@ -1,0 +1,62 @@
+// A structured agent session end to end against the real stack (#2061 T054, US3 scenario 1): start a
+// Claude Code session as a structured transcript, send a prompt, and see the reply arrive in the
+// transcript without a reload. The daemon runs a stand-in `claude` (fake-cli/claude) that speaks
+// stream-json from the recorded fixtures. Chromium, Firefox and WebKit (playwright.stack.config.ts).
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
+
+let stack: Stack;
+
+test.beforeAll(async () => {
+  stack = await startStack(undefined, { pathFirst: join(__dirname, "fake-cli") });
+});
+test.afterAll(async () => {
+  await stack?.stop({ removeDir: true });
+});
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
+  await page.getByRole("button", { name: /Local orchestrator/ }).click();
+  await expect(page.getByTestId("sidebar")).toBeVisible();
+}
+
+/** Starts a structured Claude Code session from the dialog; returns its name as the header shows it. */
+async function startStructured(page: Page): Promise<string> {
+  await expect(page.getByRole("button", { name: "New session" })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "New session" }).click();
+  const dialog = page.getByTestId("new-session-dialog");
+  await expect(dialog.getByRole("radio", { name: "claude_code" })).toBeVisible({ timeout: 60_000 });
+  await dialog.getByRole("radio", { name: "claude_code" }).click();
+  await dialog.getByRole("checkbox", { name: "Structured transcript" }).click();
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+  return (await page.getByTestId("session-title").textContent()) ?? "";
+}
+
+test("US3-1: a prompt's reply streams into the transcript without a reload", async ({ page }) => {
+  await signIn(page);
+  const name = await startStructured(page);
+  const navigations: string[] = [];
+  page.on("framenavigated", (f) => f === page.mainFrame() && navigations.push(f.url()));
+  const box = page.getByLabel("Prompt");
+  await box.click();
+  await box.fill("hello from the web");
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+  const transcript = page.getByTestId("transcript-view");
+  await expect(transcript).toContainText("hello from the web", { timeout: 30_000 });
+  await expect(transcript).toContainText("Echo: hello from the web", { timeout: 30_000 });
+  await expect(box).toHaveValue("");
+  expect(navigations).toEqual([]);
+  // A second prompt through the Send button follows the first, in order.
+  await box.fill("second");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(transcript).toContainText("Echo: second", { timeout: 30_000 });
+  const text = (await transcript.textContent()) ?? "";
+  expect(text.indexOf("Echo: hello from the web")).toBeLessThan(text.indexOf("Echo: second"));
+  // A reload shows the same transcript again (its history), not an empty one.
+  await page.reload();
+  await signIn(page);
+  await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
+  await expect(page.getByTestId("transcript-view")).toContainText("Echo: second", { timeout: 30_000 });
+});

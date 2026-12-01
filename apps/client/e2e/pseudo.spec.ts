@@ -1,8 +1,19 @@
 // Pseudo-locale run (#1735, US5, SC-004, T056): every visible string is transformed (accented and
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
+
+/** The texts under `testId` that look like an untransformed English sentence. */
+function plainTextIn(page: Page, testId: string): Promise<string[]> {
+  return page.getByTestId(testId).evaluate((root) => {
+    const texts: string[] = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push((n.textContent ?? "").trim());
+    // Catalog strings carry an accented letter; data (names, ids, glyphs) does not look like a sentence.
+    return texts.filter((t) => /^[A-Z][a-z]+( [a-z]+)+[.?]?$/.test(t));
+  });
+}
 
 test("the pseudo-locale transforms every string and clips no indicator", async ({ page }) => {
   await signIn(page);
@@ -30,14 +41,7 @@ test("the pseudo-locale transforms every string and clips no indicator", async (
 test("the pseudo-locale transforms the new-session dialog, the terminal view and the end dialog", async ({ page }) => {
   await signIn(page);
   await page.getByRole("radio", { name: "Pseudo (test)" }).click();
-  const plainIn = (testId: string) =>
-    page.getByTestId(testId).evaluate((root) => {
-      const texts: string[] = [];
-      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push((n.textContent ?? "").trim());
-      // Catalog strings carry an accented letter; data (names, ids, glyphs) does not look like a sentence.
-      return texts.filter((t) => /^[A-Z][a-z]+( [a-z]+)+[.?]?$/.test(t));
-    });
+  const plainIn = (testId: string) => plainTextIn(page, testId);
   await page.getByTestId("sidebar").getByRole("button").first().click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   expect(await plainIn("new-session-dialog")).toEqual([]);
@@ -61,4 +65,22 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   expect(await plainIn("end-session-dialog")).toEqual([]);
   await page.getByTestId("end-session-dialog").getByRole("button").last().click();
   await expect(page.getByTestId("terminal-view")).toHaveCount(0);
+});
+
+// #2061 T054: the Structured choice, the transcript and the composer show no untransformed string.
+test("the pseudo-locale transforms the structured choice, the transcript and the composer", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  await page.getByTestId("sidebar").getByRole("button").first().click();
+  const dialog = page.getByTestId("new-session-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("radio", { name: "claude_code" }).click();
+  await dialog.getByRole("checkbox").click();
+  expect(await plainTextIn(page, "new-session-dialog")).toEqual([]);
+  await dialog.getByRole("button").last().click();
+  await expect(page.getByTestId("transcript-view")).toBeVisible();
+  await page.getByTestId("composer-input").fill("ping");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("transcript-view")).toContainText("Echo: ping");
+  expect(await plainTextIn(page, "transcript-view")).toEqual([]);
 });
