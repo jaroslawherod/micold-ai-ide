@@ -16,7 +16,7 @@
 - **Alternatives**: chown init containers (need root in pod, conflicts with restricted security contexts); `sudo rm` (violates FR-015); `podman unshare rm` (podman only).
 
 ## R4 Single-run guard (FR-014)
-- **Decision**: `mkdir` lock dir in the data dir with a PID file; a failed mkdir is held; a missing/empty pid file is held for a 5 s grace; stale when the PID is dead, taken over by `rm -rf .lock && mkdir .lock`, where a failed mkdir again means held.
+- **Decision**: `mkdir` lock dir in the data dir with a PID file; a failed mkdir is held; a missing/empty pid file is held for a 5 s grace; stale when the PID is dead, taken over atomically by `mv .lock .lock.stale.$$` (one winner), a check that the moved pid is still the dead one, then `mkdir .lock`; any failed step means held. `rm -rf .lock` was rejected: a second contender could delete the winner's fresh lock.
 - **Rationale**: atomic on every POSIX fs, works on macOS (no `flock`), lives next to what it guards.
 - **Alternatives**: `flock` (absent on macOS); probing ports (already done, but does not cover the build phase).
 

@@ -111,8 +111,11 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
    PID written inside. A failed `mkdir` means held. Held with a live PID: exit 1 "another
    local-stack (pid N) is running". A missing or empty pid file counts as held for a 5 s grace
    period (the holder may be between `mkdir` and writing the pid), re-checked once after it. A dead
-   PID (or still no pid after the grace): take over with `rm -rf .lock && mkdir .lock`; a failed
-   `mkdir` there again means another process won, so exit 1 as held. Released in the EXIT trap. `down` and `reset` take it too.
+   PID (or still no pid after the grace): take over atomically with `mv .lock .lock.stale.$$` (only
+   one contender's rename succeeds; a failed `mv` means held); the winner checks the moved pid file
+   still holds the dead PID it saw (otherwise exit 1 as held), then `mkdir .lock` (a failed
+   `mkdir` means held), writes its PID and `rm -rf .lock.stale.$$`. A stub test runs two
+   contenders against one stale lock and asserts exactly one proceeds. Released in the EXIT trap. `down` and `reset` take it too.
 3. **Cluster lifecycle (FR-001, FR-002, FR-007, FR-008)**: create with a temp config made from
    `deploy/kind/local.yaml` by substituting the placeholder; the extraMount sets
    `selinuxRelabel: true` (SELinux hosts such as Fedora deny the node otherwise; R3), and
@@ -140,7 +143,7 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
 7. **down / reset (FR-006, FR-010, FR-015)**: `down` = lock, `kind delete cluster --name
    micold-local` (exit 0 when absent). `reset` = `down`, then, on both docker and podman, remove the
    container-written subdirectories with
-   `$RT run --rm -v "$DIR:/d" <node image from local.yaml> rm -rf /d/postgres /d/orchestrator /d/daemon-*`
+   `$RT run --rm -v "$DIR:/d:z" <node image from local.yaml> rm -rf /d/postgres /d/orchestrator /d/daemon-*`
    (pod UIDs 70 and 65532 are foreign host UIDs on rootful docker and subuids on rootless podman, so
    a host `rm` fails on both; the container's root can remove them; the image is already local
    after a run), then host `rm -rf` the rest. A stub test asserts reset invokes the container
