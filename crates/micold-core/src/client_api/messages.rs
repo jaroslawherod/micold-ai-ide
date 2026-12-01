@@ -774,6 +774,7 @@ mod tests {
                 project: "p1".into(),
                 location: "l1".into(),
                 kind: NewSessionKind::Provider("codex".into()),
+                structured: false,
             }
         );
     }
