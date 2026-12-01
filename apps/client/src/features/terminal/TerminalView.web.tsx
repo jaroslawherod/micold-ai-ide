@@ -23,7 +23,8 @@ export const SCROLLBACK_LINES = 10_000;
 
 /** Pasted text as the session takes it (US1 scenario 5): line ends as Enter, bracketed under mode 2004. */
 export function pasteBytes(text: string, bracketed: boolean): Uint8Array {
-  const body = text.replace(/\r?\n/g, "\r");
+  // Paste markers inside the text would end bracketed paste early and run the rest as typed input.
+  const body = text.replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "").replace(/\r?\n/g, "\r");
   return new TextEncoder().encode(bracketed ? `\x1b[200~${body}\x1b[201~` : body);
 }
 
@@ -125,6 +126,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
         if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
         return;
       }
+      term.focus();
       if (state.connection !== "disconnected") return;
       const again = reopen(state);
       state = again.state;
@@ -159,6 +161,8 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
     pasteRef.current = paste;
     term.attachCustomKeyEventHandler((e) => {
       if (!isPasteKey(e)) return true;
+      // The browser would also paste into xterm's textarea: one paste, not two.
+      e.preventDefault();
       paste();
       return false;
     });

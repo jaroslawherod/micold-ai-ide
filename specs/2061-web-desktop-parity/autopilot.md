@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-m33amh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M2 PR open (draft); orchestrator: reviews A and B (not run in the unit: no subagent tool), CI, merge; then M3 plan pass
+- **Next step**: M2 round-1 fixes pushed to #2066; orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL (review B F3), merge; then M3 plan pass
 
 ## Pull requests
 
@@ -56,6 +56,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
 | A | 1 | full | 3ee44aca48e19acc0df162801c545d87992475b9 | 52349dae8b95f5a56dd87beab43d65c0ebf0cf23:3ee44aca48e19acc0df162801c545d87992475b9 | CLEAN |
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
+| M2 A (code-review high) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F2 paste markers stripped (+test), F3 preventDefault, F4 focus on show, F5 lane keyed by epoch fixed; F1, F8 declined (R7); F6, F7 deferred |
+| M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 
 ## Declined review findings
 
@@ -63,6 +65,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | F1 rename renames every session in the worktree | Intended by research R7 (desktop parity: rename is the location's display name, `WorktreeRename`); a per-session override needs new daemon persistence R7 ruled out. User guide says sessions in one worktree share the name. |
+| M2 | A | F8 renaming to exactly the dir name drops the override | `WorktreeRename` stores display_name == dir_name as "no override"; the visible label is identical either way. |
+| M2 | A | F6 visited terminals never released (LRU cap) | Deferred to M3 (minor; hidden terminals hold no open stream since T038). |
+| M2 | A | F7 `.xterm` test hook in production | Deferred to M3: the stack e2e runs the production build, so gating needs a build flag; hook exposes only the page's own terminal. |
+| M2 | B | F4 M1b review-A F1-F3 still open | Deferred to M3 (see Follow-ups: needs a client "daemon lost" event). |
 
 ## Handover
 

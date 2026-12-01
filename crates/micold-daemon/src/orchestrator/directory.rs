@@ -190,7 +190,7 @@ pub struct InProcess {
     /// The last list, so a daemon that goes offline keeps its rows, marked unreachable (FR-014a).
     last: Mutex<Snapshot>,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
-    serials: Mutex<std::collections::HashMap<(String, SessionId), InputLane>>,
+    serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
 }
 
 impl InProcess {
@@ -222,14 +222,21 @@ impl InProcess {
     }
 
     /// The input serial `session`'s open relays share; a first relay starts it at `expected`, the
-    /// daemon's next, and a later one never moves it back.
-    fn input_serial(&self, daemon: &str, session: SessionId, expected: u64) -> InputSerial {
+    /// daemon's next, and a later one never moves it back. A restarted session (new `epoch`) gets
+    /// a lane of its own, so its daemon-side serial starting over is not taken for lost input.
+    fn input_serial(
+        &self,
+        daemon: &str,
+        session: SessionId,
+        epoch: u64,
+        expected: u64,
+    ) -> InputSerial {
         let mut serials = self
             .serials
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         serials.retain(|_, lane| lane.strong_count() > 0);
-        let key = (daemon.to_owned(), session);
+        let key = (daemon.to_owned(), session, epoch);
         if let Some(lane) = serials.get(&key).and_then(std::sync::Weak::upgrade) {
             let mut next = lane
                 .lock()
@@ -476,7 +483,7 @@ impl InProcess {
                 }),
             })
             .map_err(missing)?;
-        let opened = within(
+        let (epoch, opened) = within(
             LIST_DEADLINE,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::TerminalLogOpened {
@@ -484,12 +491,15 @@ impl InProcess {
                     epoch,
                     start,
                     pos,
-                } if s == id => Some(Ok(ServerBody::TerminalOpened {
-                    session: session.to_owned(),
+                } if s == id => Some(Ok((
                     epoch,
-                    start,
-                    pos,
-                })),
+                    ServerBody::TerminalOpened {
+                        session: session.to_owned(),
+                        epoch,
+                        start,
+                        pos,
+                    },
+                ))),
                 DaemonMsg::SessionRequestRefused {
                     session: s, reason, ..
                 } if s == id => Some(Err(ApiError::refused("session_ended", reason))),
@@ -501,7 +511,7 @@ impl InProcess {
             conversation,
             session: id,
             process,
-            serial: self.input_serial(daemon, id, serial),
+            serial: self.input_serial(daemon, id, epoch, serial),
             sink,
         }
         .spawn();
