@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kfwdqu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M1b PR open (draft); orchestrator waits on CI, runs review B, merges, then M1c
+- **Next step**: M1b review B fixes pushed; orchestrator runs sonnet re-review of B, waits on CI, merges, then M1c
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
-| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
@@ -45,6 +45,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| M1b code (A, opus high) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CLEAN; minors F1-F3 logged as M2 follow-ups |
+| M1b conformance (B, sonnet) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CHANGES: F1 drift-M1b.md written; F2 tdd/cycle-log.md (red not run, stated); F3 noted in drift; F4 T042a/T042b added. Re-review pending |
 | plan+tasks | 1 | plan.md, tasks.md | 4a67aa2 | — | findings 1-5 applied (M1 split into M1a/M1b/M1c, plan table matched, TDD red/green split, i18n tasks T022-T023, authz regression + pinned versions), re-review pending |
 | spec | 2 | spec.md | dce70d1 | — | passed (per orchestrator) |
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
@@ -71,9 +73,10 @@ None.
 - M1b: "Terminal" kind = `SessionCreate` (default provider) then `SessionKill` + `SessionOpenShell(1)` (R3); the stream and input address `Shell(1)` (first live shell, else Primary).
 - M1b open: input serials are stamped per open terminal from the summary's `input_serial`; two sockets typing into one session may go stale (M2 switching).
 - M1b open: create/end/open await on the socket loop (create up to 30 s); `rename_session` still `unsupported` (M2).
-- M1b: Review A and B not run in the unit (no subagent tool in the cloud unit); run before merging.
 - M1b local gate: fmt, clippy -D warnings clean; core tests and daemon lib/orchestrator/terminal_log green except root-only permission tests.
-- Review B (conformance) not run in this unit: no subagent tool; run it before merging.
+- M2 (review A F1): terminal.rs:205 daemon conversation Err sets no `ended` and queues no `terminal_ended`.
+- M2 (review A F2): ws.rs:497 `Terminals.open` keyed by the raw session string, not daemon + canonical SessionId.
+- M2 (review A F3): terminal.rs:207 unbounded control channel, no backpressure.
 
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.

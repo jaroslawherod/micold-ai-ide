@@ -69,6 +69,8 @@ Each pair below is red then green: the test task is committed and run failing be
 - [ ] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
 - [ ] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
 - [ ] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
+- [ ] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
+- [ ] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
 
 ## Phase 4+: Later stories (provisional)
 
@@ -120,7 +122,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 ### M2: rename, paste, switching and lost connection
 
-- **Tasks**: T031-T042
+- **Tasks**: T031-T042b
 - **Deliverable**: sessions can be renamed, pasted into, switched between with isolated input, and survive a dropped connection with no repeated or missing output (or a visible gap).
 - **Satisfies**: US1 acceptance scenarios 5, 7, 8; FR-009, FR-013; SC-002, SC-004, SC-005; Edge *Connection lost*, *Concurrency*
 - **Verify**: quickstart §B steps 3, 5 (rename), §C
