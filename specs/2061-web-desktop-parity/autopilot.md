@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kfwdqu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M1b review B fixes pushed; orchestrator runs sonnet re-review of B, waits on CI, merges, then M1c
+- **Next step**: dispatch milestone unit M1c (T017–T030) in a fresh thread
 
 ## Pull requests
 
@@ -19,6 +19,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2060 | previous run on branch | merged | 2021582 |
 | #2063 | M1a | merged | f22161c |
+| #2064 | M1b | merged | 1e70bce |
 | #2064 | M1b | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
