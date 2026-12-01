@@ -2,7 +2,7 @@
 // mockFit resizes the session, the ended state blocks input and shows the exit status; en and pl.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { daemonId, type TerminalEvent, type TerminalHandle } from "@micold/protocol";
+import { daemonId, type TerminalEvent, type TerminalHandle, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -57,11 +57,15 @@ async function mount() {
       return () => undefined;
     },
   };
-  mock.api.orchestrator.openTerminal = () => handle;
+  const opens: (TerminalPosition | undefined)[] = [];
+  mock.api.orchestrator.openTerminal = (_ref, from) => {
+    opens.push(from);
+    return handle;
+  };
   const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} />, mock);
   await view;
   const send = (e: TerminalEvent) => act(async () => emit(e));
-  return { sent, resized, send };
+  return { sent, resized, send, mock, opens };
 }
 
 describe("TerminalView (web)", () => {
@@ -144,6 +148,54 @@ describe("TerminalView (web)", () => {
       await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
       await act(async () => fireEvent.press(screen.getByRole("button", { name: "Wklej" })));
       expect(screen.getByTestId("terminal-paste-refused")).toHaveTextContent("Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V.");
+    });
+  });
+
+  describe("lost connection (T039)", () => {
+    async function dropped() {
+      const m = await mount();
+      await m.send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+      await m.send({ type: "output", epoch: 1, pos: 0, data: bytes("abc") });
+      await act(async () => m.mock.control.dropConnection());
+      await m.send({ type: "disconnected" });
+      return m;
+    }
+
+    it("shows the terminal disconnected and refuses typing, saying so", async () => {
+      const { sent } = await dropped();
+      expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+      await act(async () => mockTerm.dataCb("x"));
+      expect(sent).toEqual([]);
+      expect(screen.getByTestId("terminal-input-refused")).toHaveTextContent("Not connected: what you type is not sent.");
+    });
+
+    it("resumes from the next unseen position on reconnect and clears the notes", async () => {
+      const { send, opens, mock } = await dropped();
+      await act(async () => mockTerm.dataCb("x"));
+      await act(async () => mock.api.orchestrator.retry());
+      expect(opens.at(-1)).toEqual({ epoch: 1, pos: 3 });
+      await send({ type: "opened", epoch: 1, start: 0, pos: 3 });
+      expect(screen.queryByTestId("terminal-status")).toBeNull();
+      expect(screen.queryByTestId("terminal-input-refused")).toBeNull();
+    });
+
+    it("marks the gap when output was dropped while away", async () => {
+      const { send, mock } = await dropped();
+      await act(async () => mock.api.orchestrator.retry());
+      mockTerm.written = [];
+      await send({ type: "opened", epoch: 1, start: 10, pos: 10 });
+      expect(mockTerm.written).toEqual(["\r\n[7 bytes of output were dropped]\r\n"]);
+    });
+
+    it("speaks Polish", async () => {
+      localeStore.getState().setLocale("pl");
+      const { send, mock } = await dropped();
+      await act(async () => mockTerm.dataCb("x"));
+      expect(screen.getByTestId("terminal-input-refused")).toHaveTextContent("Brak połączenia: to, co piszesz, nie jest wysyłane.");
+      await act(async () => mock.api.orchestrator.retry());
+      mockTerm.written = [];
+      await send({ type: "opened", epoch: 1, start: 10, pos: 10 });
+      expect(mockTerm.written.join("")).toMatch(/7 bajtów/);
     });
   });
 });
