@@ -8,24 +8,26 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-c630wm
+- **Worktree branch**: claude/project-thread-kfwdqu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator: open the M1a PR from the pushed branch (body: scratchpad pr-body.md), wait on CI, merge; then M1b
+- **Next step**: M1b review B fixes pushed; orchestrator runs sonnet re-review of B, waits on CI, merges, then M1c
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2060 | previous run on branch | merged | 2021582 |
+| #2063 | M1a | merged | f22161c |
+| #2064 | M1b | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | — (branch pushed) | review A done |
-| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | — | pending |
+| M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
+| M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
@@ -42,10 +44,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
+| M1b code (A, opus high) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CLEAN; minors F1-F3 logged as M2 follow-ups |
+| M1b conformance (B, sonnet) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CHANGES: F1 drift-M1b.md written; F2 tdd/cycle-log.md (red not run, stated); F3 noted in drift; F4 T042a/T042b added. Re-review pending |
 | plan+tasks | 1 | plan.md, tasks.md | 4a67aa2 | — | findings 1-5 applied (M1 split into M1a/M1b/M1c, plan table matched, TDD red/green split, i18n tasks T022-T023, authz regression + pinned versions), re-review pending |
 | spec | 2 | spec.md | dce70d1 | — | passed (per orchestrator) |
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
+| A | 1 | full | 3ee44aca48e19acc0df162801c545d87992475b9 | 52349dae8b95f5a56dd87beab43d65c0ebf0cf23:3ee44aca48e19acc0df162801c545d87992475b9 | CLEAN |
+| B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
 
 ## Declined review findings
 
@@ -64,10 +70,15 @@ None.
 
 ## Follow-ups not done
 
-- M1b (T014): `terminal_input`/`terminal_resize`/`close_terminal` name no daemon; serve them only for sessions in the socket's set of `open_terminal`s that passed `may_drive` (review A).
-- M1b: on `SessionExited`/restart the orchestrator sends `terminal_ended`/reopens the log (new epoch gives `terminal_reset`); the daemon stream ends at PTY EOF (review A).
-- M1b: a "Terminal" kind also starts the provider CLI as primary (R3); decide whether to `SessionStop` it.
-- Review B (conformance) not run in this unit: no subagent tool; run it before merging.
+- M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
+- M1b done: the daemon sends no `SessionExited`; protocol 85 → 86 adds `DaemonMsg::TerminalLogEnded {exit_status}` at PTY EOF, relayed as `terminal_ended`. Still open (M2): reopen the log after a supervised restart of the primary (new epoch → `terminal_reset`).
+- M1b: "Terminal" kind = `SessionCreate` (default provider) then `SessionKill` + `SessionOpenShell(1)` (R3); the stream and input address `Shell(1)` (first live shell, else Primary).
+- M1b open: input serials are stamped per open terminal from the summary's `input_serial`; two sockets typing into one session may go stale (M2 switching).
+- M1b open: create/end/open await on the socket loop (create up to 30 s); `rename_session` still `unsupported` (M2).
+- M1b local gate: fmt, clippy -D warnings clean; core tests and daemon lib/orchestrator/terminal_log green except root-only permission tests.
+- M2 (review A F1): terminal.rs:205 daemon conversation Err sets no `ended` and queues no `terminal_ended`.
+- M2 (review A F2): ws.rs:497 `Terminals.open` keyed by the raw session string, not daemon + canonical SessionId.
+- M2 (review A F3): terminal.rs:207 unbounded control channel, no backpressure.
 
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.

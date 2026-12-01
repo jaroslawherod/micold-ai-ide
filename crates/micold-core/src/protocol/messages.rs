@@ -1675,6 +1675,18 @@ pub enum DaemonMsg {
         /// Where the stream continues.
         pos: u64,
     },
+    /// The process's output is complete: its PTY reached end-of-file, after `pos` (#2061, FR-007).
+    /// The stream ends with it.
+    TerminalLogEnded {
+        /// The session.
+        session: SessionId,
+        /// The epoch of the process that ended.
+        epoch: u64,
+        /// The position after its last byte.
+        pos: u64,
+        /// Its exit code, when it exited with one and was reaped in time.
+        exit_status: Option<i32>,
+    },
 }
 
 // --- Structured session input (feature 941): the wire types. Defined here so the schema hash
@@ -3210,6 +3222,12 @@ mod terminal_log_wire_tests {
                 session: session(),
                 epoch: 4,
                 pos: 0,
+            },
+            DaemonMsg::TerminalLogEnded {
+                session: session(),
+                epoch: 4,
+                pos: 9,
+                exit_status: Some(0),
             },
         ] {
             assert_eq!(through_json(&msg), msg);

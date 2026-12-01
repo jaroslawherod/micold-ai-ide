@@ -28,11 +28,11 @@ Every implementation task is preceded by the failing test that covers it (Consti
 
 ### M1b: orchestrator control and terminal over WS
 
-- [ ] T012 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_session_control.rs`: `list_providers`, `create_session` (terminal and a provider) gives `session_created` and a feed `upsert`; `end_session` gives `ok` and `remove`; ending twice gives `ok`; daemon refusal gives `refused` with `reason`; unauthorized gives `refused`
-- [ ] T013 Implement session control in `crates/micold-daemon/src/orchestrator/directory.rs` (translate to `AiCliAvailabilityRequest`, `SessionCreate`/T001 sequence, `SessionKill`+`SessionDelete`) and dispatch in `ws.rs`
-- [ ] T014 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_terminal.rs`: `open_terminal` replays then streams live with contiguous `pos`; `from` resumes; old `from` gives `terminal_gap`; other epoch gives `terminal_reset`; `terminal_input` reaches the PTY (echo); `terminal_resize` changes `stty size`; `terminal_ended` with exit status; input after end gives `refused`/`session_ended`; >1 MiB unsent gives `terminal_gap`
-- [ ] T015 Implement `crates/micold-daemon/src/orchestrator/terminal.rs` (per-socket `OpenTerminal`, base64, 64 KiB chunks, 1 MiB cap to gap) and wire `open_terminal`/`close_terminal`/`terminal_input`/`terminal_resize` into `ws.rs` and `directory.rs`
-- [ ] T016 Amend `specs/1732-client-ws-api/contracts/ws-protocol.md` line 30 per contracts/terminal-ws.md *Amendment to 1732* (FR-012)
+- [X] T012 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_session_control.rs`: `list_providers`, `create_session` (terminal and a provider) gives `session_created` and a feed `upsert`; `end_session` gives `ok` and `remove`; ending twice gives `ok`; daemon refusal gives `refused` with `reason`; unauthorized gives `refused`
+- [X] T013 Implement session control in `crates/micold-daemon/src/orchestrator/directory.rs` (translate to `AiCliAvailabilityRequest`, `SessionCreate`/T001 sequence, `SessionKill`+`SessionDelete`) and dispatch in `ws.rs`
+- [X] T014 Failing integration test `crates/micold-daemon/tests/orchestrator/ws_terminal.rs`: `open_terminal` replays then streams live with contiguous `pos`; `from` resumes; old `from` gives `terminal_gap`; other epoch gives `terminal_reset`; `terminal_input` reaches the PTY (echo); `terminal_resize` changes `stty size`; `terminal_ended` with exit status; input after end gives `refused`/`session_ended`; >1 MiB unsent gives `terminal_gap`
+- [X] T015 Implement `crates/micold-daemon/src/orchestrator/terminal.rs` (per-socket `OpenTerminal`, base64, 64 KiB chunks, 1 MiB cap to gap) and wire `open_terminal`/`close_terminal`/`terminal_input`/`terminal_resize` into `ws.rs` and `directory.rs`
+- [X] T016 Amend `specs/1732-client-ws-api/contracts/ws-protocol.md` line 30 per contracts/terminal-ws.md *Amendment to 1732* (FR-012)
 
 ## Phase 3: US1 client (M1c, M2)
 
@@ -69,6 +69,8 @@ Each pair below is red then green: the test task is committed and run failing be
 - [ ] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
 - [ ] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
 - [ ] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
+- [ ] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
+- [ ] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
 
 ## Phase 4+: Later stories (provisional)
 
@@ -120,7 +122,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 ### M2: rename, paste, switching and lost connection
 
-- **Tasks**: T031-T042
+- **Tasks**: T031-T042b
 - **Deliverable**: sessions can be renamed, pasted into, switched between with isolated input, and survive a dropped connection with no repeated or missing output (or a visible gap).
 - **Satisfies**: US1 acceptance scenarios 5, 7, 8; FR-009, FR-013; SC-002, SC-004, SC-005; Edge *Connection lost*, *Concurrency*
 - **Verify**: quickstart §B steps 3, 5 (rename), §C

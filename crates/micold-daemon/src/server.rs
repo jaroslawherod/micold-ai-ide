@@ -2968,6 +2968,7 @@ fn open_output_log(
     };
     let tx = state.frame_sender(id)?;
     let log = std::sync::Arc::downgrade(pty.output_log());
+    let process_of_log = std::sync::Arc::downgrade(&pty);
     let (opening, live) = pty.output_log().open(from);
     drop(pty);
     let send = move |msg| tx.send(Frame::Control(msg)).is_ok();
@@ -2988,6 +2989,13 @@ fn open_output_log(
                 return;
             };
             if opening.closed {
+                let exit_status = reaped_exit_code(&process_of_log).await;
+                send(DaemonMsg::TerminalLogEnded {
+                    session,
+                    epoch,
+                    pos: next,
+                    exit_status,
+                });
                 return;
             }
             while let Some((pos, bytes)) = live.recv().await {
@@ -3010,6 +3018,25 @@ fn open_output_log(
             (opening, live) = log.open(Some(TerminalLogCursor { epoch, pos: next }));
         }
     }))
+}
+
+/// How long a closed log's process is given to be reaped, so its end carries an exit code.
+const REAP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The exit code of the process whose output log closed, once it is reaped (within
+/// [`REAP_WAIT`]); `None` when it is gone, ended by a signal, or not reaped in time.
+async fn reaped_exit_code(process: &std::sync::Weak<crate::supervisor::PtySession>) -> Option<i32> {
+    let deadline = tokio::time::Instant::now() + REAP_WAIT;
+    loop {
+        let outcome = process.upgrade()?.exit_outcome();
+        if let Some(outcome) = outcome {
+            return outcome.code();
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 /// Sends an opening's reset, gap and replayed bytes; the position after them, or `None` when the

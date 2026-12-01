@@ -54,15 +54,6 @@ pub async fn gather(shared: &Arc<Shared>, kind: ListKind) -> Merged {
     merge_lists(kind, join_all(asks).await)
 }
 
-/// Ends the orchestrator's conversation with a daemon however [`ask`] returns.
-struct Asker<'a>(&'a Shared, ClientId);
-
-impl Drop for Asker<'_> {
-    fn drop(&mut self) {
-        self.0.hub().client_gone(self.1);
-    }
-}
-
 /// The orchestrator's `Hello` to a daemon it lists (it holds no token).
 fn hello() -> ClientMsg {
     ClientMsg::Hello {
@@ -80,7 +71,7 @@ fn hello() -> ClientMsg {
 /// Ask `daemon` for its `kind` rows: `Hello` on a conversation of the orchestrator's own, rows
 /// from the `Welcome`.
 pub(crate) async fn ask(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     daemon: &WireDaemonId,
     kind: ListKind,
 ) -> Result<ListRows, MissingReason> {
@@ -95,69 +86,121 @@ pub(crate) async fn ask(
 /// is in (when there is one), until `answer` takes a message. A `Refused` or a `StreamEnded` ends
 /// it with an error; so does the link going away. The conversation ends when this returns.
 pub(crate) async fn converse<T>(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     daemon: &WireDaemonId,
     mut request: Option<ClientMsg>,
     mut answer: impl FnMut(DaemonMsg) -> Option<T>,
 ) -> Result<T, MissingReason> {
-    let (writer, mut answers) = mpsc::channel::<Bytes>(WRITER_QUEUE);
-    let asker = Asker(shared, shared.hub().register_client(writer));
-    let key = ClientKey {
-        client: asker.1,
-        daemon: daemon.clone(),
-        conn: ConnectionId(0),
-    };
-    let link_conn = match shared.hub().open_route(&key, false) {
-        Some(Opened::Route { link_conn }) => link_conn,
-        _ => return Err(MissingReason::Offline),
-    };
-    let send = |seq: u64, msg: &ClientMsg| -> Result<(), MissingReason> {
-        let body = control_payload(msg).map_err(|e| MissingReason::Error(e.to_string()))?;
-        let header = RoutedHeader {
-            target: None,
-            conn: ConnectionId(link_conn),
-            seq: Sequence(seq),
-            req: None,
-        };
-        shared.hub().to_daemon(
-            &key,
-            link_conn,
-            Bytes::from(encode_opaque_payload(&header, &body)),
-        );
-        Ok(())
-    };
-    send(1, &hello())?;
-    while let Some(payload) = answers.recv().await {
-        let Ok(routed) = decode_routed_payload(&payload) else {
-            continue;
-        };
-        let RoutedBody::Opaque(inner) = routed.body else {
-            continue;
-        };
-        let Some(Ok(msg)) = control_body(inner).map(serde_json::from_slice::<DaemonMsg>) else {
-            continue;
-        };
+    let mut conversation = Conversation::open(shared, daemon)?;
+    loop {
+        let msg = conversation.recv().await?;
         if matches!(msg, DaemonMsg::Welcome { .. }) {
             if let Some(request) = request.take() {
-                send(2, &request)?;
+                conversation.send(&request)?;
                 continue;
             }
         }
-        match msg {
-            DaemonMsg::Refused { reason } => {
-                return Err(MissingReason::Error(format!("refused: {reason:?}")))
-            }
-            DaemonMsg::StreamEnded { reason } => {
-                return Err(MissingReason::Error(format!("ended: {reason:?}")))
-            }
-            other => {
-                if let Some(found) = answer(other) {
-                    return Ok(found);
+        if let Some(found) = answer(msg) {
+            return Ok(found);
+        }
+    }
+}
+
+/// A conversation of the orchestrator's own with one daemon on its link (#1726, #2061): `Hello`
+/// is sent on opening; it ends when dropped.
+pub(crate) struct Conversation {
+    shared: Arc<Shared>,
+    client: ClientId,
+    key: ClientKey,
+    link_conn: u64,
+    seq: u64,
+    answers: mpsc::Receiver<Bytes>,
+}
+
+impl Conversation {
+    /// A conversation with `daemon`, its `Hello` sent; `Offline` when the daemon has no link.
+    pub(crate) fn open(shared: &Arc<Shared>, daemon: &WireDaemonId) -> Result<Self, MissingReason> {
+        let (writer, answers) = mpsc::channel::<Bytes>(WRITER_QUEUE);
+        let client = shared.hub().register_client(writer);
+        let key = ClientKey {
+            client,
+            daemon: daemon.clone(),
+            conn: ConnectionId(0),
+        };
+        let mut conversation = Self {
+            shared: Arc::clone(shared),
+            client,
+            key,
+            link_conn: 0,
+            seq: 0,
+            answers,
+        };
+        conversation.link_conn = match shared.hub().open_route(&conversation.key, false) {
+            Some(Opened::Route { link_conn }) => link_conn,
+            _ => return Err(MissingReason::Offline),
+        };
+        conversation.send(&hello())?;
+        Ok(conversation)
+    }
+
+    /// Send `msg` to the daemon.
+    pub(crate) fn send(&mut self, msg: &ClientMsg) -> Result<(), MissingReason> {
+        self.seq += 1;
+        let body = control_payload(msg).map_err(|e| MissingReason::Error(e.to_string()))?;
+        let header = RoutedHeader {
+            target: None,
+            conn: ConnectionId(self.link_conn),
+            seq: Sequence(self.seq),
+            req: None,
+        };
+        self.shared.hub().to_daemon(
+            &self.key,
+            self.link_conn,
+            Bytes::from(encode_opaque_payload(&header, &body)),
+        );
+        Ok(())
+    }
+
+    /// The daemon's next message. A `Refused` or a `StreamEnded` is an error; so is the link
+    /// going away.
+    pub(crate) async fn recv(&mut self) -> Result<DaemonMsg, MissingReason> {
+        while let Some(payload) = self.answers.recv().await {
+            let Ok(routed) = decode_routed_payload(&payload) else {
+                continue;
+            };
+            let RoutedBody::Opaque(inner) = routed.body else {
+                continue;
+            };
+            let Some(Ok(msg)) = control_body(inner).map(serde_json::from_slice::<DaemonMsg>) else {
+                continue;
+            };
+            return match msg {
+                DaemonMsg::Refused { reason } => {
+                    Err(MissingReason::Error(format!("refused: {reason:?}")))
                 }
+                DaemonMsg::StreamEnded { reason } => {
+                    Err(MissingReason::Error(format!("ended: {reason:?}")))
+                }
+                other => Ok(other),
+            };
+        }
+        Err(MissingReason::Offline)
+    }
+
+    /// The catalogue the daemon's `Welcome` carries; the first thing to read after opening.
+    pub(crate) async fn welcome(&mut self) -> Result<CatalogSnapshot, MissingReason> {
+        loop {
+            if let DaemonMsg::Welcome { catalog, .. } = self.recv().await? {
+                return Ok(catalog);
             }
         }
     }
-    Err(MissingReason::Offline)
+}
+
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        self.shared.hub().client_gone(self.client);
+    }
 }
 
 /// The `kind` rows of a daemon's catalogue.
