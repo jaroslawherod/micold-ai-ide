@@ -23,6 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2065 | M1c | merged | d375596 |
 | #2066 | M2 | merged | ea1c114 |
 | #2067 | M3a | merged | 8bfb855 |
+| #2068 | M3b | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -34,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
 | M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
-| M3b | T051–T054 | full | client transcript and composer, e2e | PR_TBD | open |
+| M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | open (draft) |
 | M3c | T055–T057 | full | permission prompts and effort | — | pending |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
