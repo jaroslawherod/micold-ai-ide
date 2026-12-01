@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-kfwdqu
+- **Worktree branch**: claude/project-thread-m33amh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: dispatch milestone unit M2 (T031–T042) in a fresh thread
+- **Next step**: M2 PR open (draft); orchestrator: reviews A and B (not run in the unit: no subagent tool), CI, merge; then M3 plan pass
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
-| M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
+| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | (pending PR) | implemented, gate run, reviews pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M4 | T044 (provisional) | full | structured agent sessions | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
@@ -40,6 +40,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | yes (jaro, 2026-12-01); isolated in orchestrator/authz.rs may_drive (research R8) | user | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
+| D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
+| D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 
 ## Review rounds
 
@@ -62,7 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1c merged (PR #2065, d375596). Next: M2 (T031–T042) in a fresh thread via `/speckit-autopilot resume`; open M2 follow-ups are listed below. CI note: one `build + test` failure on 502f25d was a cargo-llvm-cov download checksum mismatch, green on re-run.
+None.
 
 ## Open escalation
 
@@ -73,13 +75,15 @@ None.
 - M1b done: daemon-less kinds served only for the socket's `open_terminal`s (else `refused/terminal_not_open`).
 - M1b done: the daemon sends no `SessionExited`; protocol 85 → 86 adds `DaemonMsg::TerminalLogEnded {exit_status}` at PTY EOF, relayed as `terminal_ended`. Still open (M2): reopen the log after a supervised restart of the primary (new epoch → `terminal_reset`).
 - M1b: "Terminal" kind = `SessionCreate` (default provider) then `SessionKill` + `SessionOpenShell(1)` (R3); the stream and input address `Shell(1)` (first live shell, else Primary).
-- M1b open: input serials are stamped per open terminal from the summary's `input_serial`; two sockets typing into one session may go stale (M2 switching).
-- M1b open: create/end/open await on the socket loop (create up to 30 s); `rename_session` still `unsupported` (M2).
+- M2 done (T042b): a session's relays share one input serial (`InProcess::input_serial`), taken and sent under one lock.
+- M1b open: create/end/open await on the socket loop (create up to 30 s). `rename_session` served in M2 (T032).
 - M1b local gate: fmt, clippy -D warnings clean; core tests and daemon lib/orchestrator/terminal_log green except root-only permission tests.
-- M2 (review A F1): terminal.rs:205 daemon conversation Err sets no `ended` and queues no `terminal_ended`.
-- M2 (review A F2): ws.rs:497 `Terminals.open` keyed by the raw session string, not daemon + canonical SessionId.
-- M2 (review A F3): terminal.rs:207 unbounded control channel, no backpressure.
+- Still open after M2 (review A F1, needs a client "daemon lost" event, not `terminal_ended`): terminal.rs:205 daemon conversation Err sets no `ended` and queues no `terminal_ended`.
+- Still open after M2 (review A F2): ws.rs:497 `Terminals.open` keyed by the raw session string, not daemon + canonical SessionId.
+- Still open after M2 (review A F3; a bounded channel would refuse input as `session_ended` when full): terminal.rs:207 unbounded control channel, no backpressure.
 
+- M2: the stack e2e (T041) could not run in the cloud container (Playwright browser CDN blocked); CI's `client-e2e-stack` job is its first run.
+- M2: the primary's log reopen after a supervised restart (new epoch) is still open.
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).

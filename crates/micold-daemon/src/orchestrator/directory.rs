@@ -181,15 +181,16 @@ fn find_session<'c>(
     })
 }
 
+/// A session's shared input serial, held while a relay of it is open.
+type InputLane = std::sync::Weak<std::sync::Mutex<u64>>;
+
 /// The directory of this orchestrator's own links.
 pub struct InProcess {
     shared: Arc<Shared>,
     /// The last list, so a daemon that goes offline keeps its rows, marked unreachable (FR-014a).
     last: Mutex<Snapshot>,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
-    serials: Mutex<
-        std::collections::HashMap<(String, SessionId), std::sync::Weak<std::sync::Mutex<u64>>>,
-    >,
+    serials: Mutex<std::collections::HashMap<(String, SessionId), InputLane>>,
 }
 
 impl InProcess {
