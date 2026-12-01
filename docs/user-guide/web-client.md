@@ -70,8 +70,31 @@ so the connection is not refused with `403 origin not allowed`.
 
 Select a session in the list to read its content: the messages and tool calls the daemon holds.
 The content is a snapshot taken when you open it. Choose **Refresh** to read it again; it does not
-update by itself. A long entry may be shortened, and the client says so. Terminal sessions have no
-readable content here.
+update by itself. A long entry may be shortened, and the client says so. A terminal session opens in its terminal
+instead (below).
+
+## Starting, typing in and ending sessions
+
+- **Start**: choose **New session** above the list, pick a kind (**Terminal** for a login shell, or
+  one of the agent providers the daemon offers) and a location, then **Start**. Only locations on an
+  online daemon are offered; with none online the dialog says so and cannot be sent. The new session
+  appears in the list and opens.
+- **Type**: a terminal session shows a live terminal. Click it and type; what you type goes to the
+  session, and its output appears as it is produced, colours and cursor movement included. When the
+  window changes size, the session is told the new size, so full-screen programs redraw to fit.
+- **Scrollback**: opening a session (or reloading the page) shows the output the daemon still holds,
+  then continues live. The daemon keeps the last **4 MiB** of a running session's output, in memory
+  only; the browser keeps **10 000 lines** of scrollback. Older output is dropped, and where a part was
+  skipped the terminal shows a line saying how many bytes were dropped.
+- **Lost connection**: input stops while the connection is down, and the terminal resumes where it
+  left off once it is back.
+- **End**: choose **End session** in the session's header and confirm. The process stops on the
+  daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
+  input and shows its exit status.
+- **Refusals**: when the daemon refuses a request (for example you may not use that daemon, or the
+  session has already ended), the client shows why, in your language.
+- **Daemons that need an update**: a daemon older than the orchestrator is listed as **Needs update**.
+  It is not online, so sessions cannot be started on it until it is updated.
 
 ## The connection
 
