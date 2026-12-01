@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-4cv2br
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4b PR #2078 open (draft); orchestrator waits on CI and merges; then M4c design pass. M4a merged #2076 570d239.
+- **Next step**: M4c milestone unit (issues, tickets, PR/CI status; design pass first); new thread runs `/speckit-autopilot resume`. Handover: M4b merged #2078 46e80de (review B CLEAN for M4a+M4b).
 
 ## Pull requests
 
@@ -28,6 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2070 | M3d | merged | cba3ffd |
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
+| #2078 | M4b | merged | 46e80de |
 | #2078 | M4b | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
@@ -128,6 +129,7 @@ None.
 - M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
 - M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.
 - M4a+M4b: review B (conformance) ran from the orchestrator: CLEAN; it also checked the unreviewed review-A round-3 fixes (no new bug).
+- M4b CI: web client jest worker ran out of memory (4 GB heap) on tests/projects/projects.test.tsx once; green on re-run, passes locally (11 tests, 20 s). Watch for recurrence; suspect the NewWorktreeDialog effect depending on the `project` object.
 - M4a: `add_project` stores the path as typed (absolute required); a symlinked path to a known repository adds a second project (the daemon does not canonicalize). Desktop sent picker paths.
 - M4a: `forget_project` stops the project's running sessions (daemon `ProjectRemove`, desktop behaviour); M4b's confirmation must say so (spec US2-4).
 - M4a local checks (cloud, no mise/nextest): fmt, clippy -D warnings (workspace) clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); ws_ orchestrator tests 60 passed after the r2 fixes; client lint, typecheck, jest 384; api-types --check current. Playwright not run (no UI change but the busy note). The full gate (nextest) is left to CI.
