@@ -52,6 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 3 | fix diff (scoped, sonnet) | 992d321085aadb57af037da8a7fd7fb6e7f3224c | 3842ac46638b20535324029de728775cd826596b:46f60bfa906aceedd7f718fe6f39f901f7b5b95c | CHANGES: 1 MAJOR; fixed by redesign (Decision 5) |
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES: 3 MAJOR, 2 MINOR; all fixed (lock moved to fixed per-cluster path, plan+research updated) |
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES |
+| M1 snapshot | - | origin/main...22f3a18b8 (M1 diff + 4b4105e56) | 22f3a18b818f256c4acf7407f4847c02af2eae4b | tree 0465b5d57d1d81f20acede5ec2929ba2875d14fa | pending: reviews A and B (orchestrator) |
 
 ## Declined review findings
 
