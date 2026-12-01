@@ -40,7 +40,7 @@ for _ in $(seq 1 100); do
 done
 
 if curl -fs "http://127.0.0.1:$web/" | grep -q stack; then pass "the web export is served on the web port"; else fail "nothing served on $web"; fi
-if grep -q -- "orchestrator --data-dir $tmp/data/orchestrator --api-addr 127.0.0.1:$api --allow-origin http://127.0.0.1:$web --allow-origin http://localhost:$web" "$tmp/log"; then
+if grep -q -- "orchestrator --data-dir $tmp/data/orchestrator --api-addr 127.0.0.1:$api --allow-origin http://127.0.0.1:$web --allow-origin http://localhost:$web --allow-origin http://127.0.0.1:8081 --allow-origin http://localhost:8081" "$tmp/log"; then
   pass "the orchestrator gets the API address and both origins"
 else fail "orchestrator arguments: $(cat "$tmp/log")"; fi
 if grep -q -- "--config $tmp/data/daemon.toml" "$tmp/log" && grep -q "enabled = true" "$tmp/data/daemon.toml"; then

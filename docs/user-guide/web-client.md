@@ -54,6 +54,18 @@ on the same addresses. The orchestrator keeps its state in a private temporary d
 removed when the stack stops. `Ctrl+C` stops the orchestrator, the daemon and the web server
 together. If another copy of the stack is running, the command names the port in use and exits.
 
+### Developing the web client against it
+
+With the process stack running, start the Expo dev server in a second terminal:
+
+```sh
+mise run web
+```
+
+The dev server runs at `http://localhost:8081` and connects to the stack's orchestrator at
+`ws://127.0.0.1:8730/api/ws`. The stack allows that origin (`MICOLD_LOCAL_DEV_PORT`, default 8081),
+so the connection is not refused with `403 origin not allowed`.
+
 ## Reading a session
 
 Select a session in the list to read its content: the messages and tool calls the daemon holds.
