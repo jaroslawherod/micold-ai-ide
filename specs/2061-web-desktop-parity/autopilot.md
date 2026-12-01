@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-m33amh
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M2 round-2 fixes pushed to #2066 (T042 done; T042a deferred, see Follow-ups); orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL (review B F3), merge; then M3 plan pass
+- **Next step**: M2 red CI fixed on #2066 (rename e2e filled `input` under the RNW TextInput testID, which is the input itself); T042a deferred to M3 (see Follow-ups); orchestrator: round-2 re-review (sonnet), wait for CI `client-e2e-stack` green and tick T041 with its run URL, merge; then M3 plan pass
 
 ## Pull requests
 
@@ -93,7 +93,7 @@ None.
 - Still open after M2 (review A F3; a bounded channel would refuse input as `session_ended` when full): terminal.rs:207 unbounded control channel, no backpressure.
 
 - M2: the stack e2e (T041) could not run in the cloud container (Playwright browser CDN blocked); CI's `client-e2e-stack` job is its first run.
-- M2: T042a (reopen the primary's log after a supervised restart, `terminal_reset` to the client) NOT done: the relay sees only `TerminalLogEnded` at the old PTY's EOF and cannot tell a crash that will restart from a final end; it needs a daemon signal (lifecycle `Restarting`) or a bounded re-open retry, plus a real-daemon crash test the orchestrator suite lacks. Needs a fresh unit (design + test harness); input lanes already key by epoch.
+- M2: T042a (reopen the primary's log after a supervised restart, `terminal_reset` to the client) NOT done: the relay sees only `TerminalLogEnded` at the old PTY's EOF and cannot tell a crash that will restart from a final end; it needs a daemon signal (lifecycle `Restarting`) or a bounded re-open retry, plus a real-daemon crash test the orchestrator suite lacks. Deferred to the next milestone (M3) by the orchestrator: the relay cannot tell a crash-restart from a final end. Needs a fresh unit (design + test harness); input lanes already key by epoch.
 - M2 T042: pseudo.spec covers the rename dialog and the terminal view; the disconnected and ended states are not reachable with the mock API in the pseudo run (ended sessions leave the list) and are covered by jest (TerminalView.test.tsx, en+pl).
 - US1 split into M1a, M1b, M1c and M2 (milestones.md rule 3: each about 800 lines or fewer); epic milestones stay M3-M5.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.

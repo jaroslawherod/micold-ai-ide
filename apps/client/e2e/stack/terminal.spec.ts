@@ -203,8 +203,8 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 10_000 });
 
-  await page.getByRole("button", { name: "Rename worktree" }).click();
-  await page.getByTestId("rename-session-field").locator("input").fill("e2e renamed");
+  await page.getByTestId("rename-session-action").click();
+  await page.getByTestId("rename-session-field").fill("e2e renamed");
   await page.getByTestId("rename-session-dialog").getByRole("button", { name: "Rename worktree" }).click();
   await expect(page.getByTestId("session-title")).toHaveText("e2e renamed", { timeout: 10_000 });
   await expect(page.getByTestId("session-row").filter({ hasText: "e2e renamed" }).first()).toBeVisible();
@@ -219,8 +219,8 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
   await expect(screenText(page)).toContainText("pasted-2", { timeout: 10_000 });
   await expect(screenText(page)).toContainText("pasted-3", { timeout: 10_000 });
 
-  await page.getByRole("button", { name: "Rename worktree" }).click();
-  await page.getByTestId("rename-session-field").locator("input").fill("");
+  await page.getByTestId("rename-session-action").click();
+  await page.getByTestId("rename-session-field").fill("");
   await page.getByTestId("rename-session-dialog").getByRole("button", { name: "Rename worktree" }).click();
   await expect(page.getByTestId("session-title")).not.toHaveText("e2e renamed", { timeout: 10_000 });
   await endOpenSession(page, (await page.getByTestId("session-title").textContent()) ?? "");
