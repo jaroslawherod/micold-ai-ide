@@ -9,18 +9,18 @@ Every implementation task is preceded by the failing test that covers it (Consti
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm how the daemon creates a shell-primary ("Terminal") session (research R3): trace `SessionProcess::Primary` and the regular-terminal mode in `crates/micold-core/src/protocol/messages.rs` and `crates/micold-daemon/src/server.rs`; record the chosen `ClientMsg` sequence in research.md R3 (replace the "T001 confirms" sentence)
+- [X] T001 Confirm how the daemon creates a shell-primary ("Terminal") session (research R3): trace `SessionProcess::Primary` and the regular-terminal mode in `crates/micold-core/src/protocol/messages.rs` and `crates/micold-daemon/src/server.rs`; record the chosen `ClientMsg` sequence in research.md R3 (replace the "T001 confirms" sentence)
 
 ## Phase 2: US1 backend (M1a, M1b; tests only, no UI)
 
 ### M1a: daemon byte log, protocol, authz
 
-- [ ] T002 [P] Failing unit tests for `TerminalLog` in `crates/micold-core/src/terminal_log.rs`: append/read_from contiguity, ring eviction at `TERMINAL_LOG_BYTES`, gap when `r < start`, clamp when `r > end`, exactly-once replay+live (data-model invariant)
-- [ ] T003 Implement `TerminalLog` in `crates/micold-core/src/terminal_log.rs` and export it from `crates/micold-core/src/lib.rs`
-- [ ] T004 [P] Failing serde round-trip tests for the new daemon messages `TerminalLogOpen`, `TerminalLogClose`, `TerminalLogBytes`, `TerminalLogGap`, `TerminalLogReset` in `crates/micold-core/src/protocol/messages.rs` tests
-- [ ] T005 Add those variants to `ClientMsg`/`DaemonMsg` in `crates/micold-core/src/protocol/messages.rs` (schema hash moves)
-- [ ] T006 [P] Failing tests for the client API types in `crates/micold-core/src/client_api/messages.rs` (each JSON example of contracts/terminal-ws.md parses/serializes exactly) and `classify.rs` (new kinds are `Access::Write`, `list_providers` is `Read`)
-- [ ] T007 Add the request/server variants, `Session.display_name`, `Session.exit_status`, `refused.reason` to `crates/micold-core/src/client_api/messages.rs` and classify them in `classify.rs`; regenerate `packages/protocol/schema/client-api.schema.json` and `src/generated/client-api.ts` with `scripts/api-types.sh` (`tests/client_api_schema.rs` green)
+- [X] T002 [P] Failing unit tests for `TerminalLog` in `crates/micold-core/src/terminal_log.rs`: append/read_from contiguity, ring eviction at `TERMINAL_LOG_BYTES`, gap when `r < start`, clamp when `r > end`, exactly-once replay+live (data-model invariant)
+- [X] T003 Implement `TerminalLog` in `crates/micold-core/src/terminal_log.rs` and export it from `crates/micold-core/src/lib.rs`
+- [X] T004 [P] Failing serde round-trip tests for the new daemon messages `TerminalLogOpen`, `TerminalLogClose`, `TerminalLogBytes`, `TerminalLogGap`, `TerminalLogReset` in `crates/micold-core/src/protocol/messages.rs` tests
+- [X] T005 Add those variants to `ClientMsg`/`DaemonMsg` in `crates/micold-core/src/protocol/messages.rs` (schema hash moves)
+- [X] T006 [P] Failing tests for the client API types in `crates/micold-core/src/client_api/messages.rs` (each JSON example of contracts/terminal-ws.md parses/serializes exactly) and `classify.rs` (new kinds are `Access::Write`, `list_providers` is `Read`)
+- [X] T007 Add the request/server variants, `Session.display_name`, `Session.exit_status`, `refused.reason` to `crates/micold-core/src/client_api/messages.rs` and classify them in `classify.rs`; regenerate `packages/protocol/schema/client-api.schema.json` and `src/generated/client-api.ts` with `scripts/api-types.sh` (`tests/client_api_schema.rs` green)
 - [ ] T008 Failing daemon test `crates/micold-daemon/tests/sessions/terminal_log_stream.rs`: a PTY session's output is served by `TerminalLogOpen` from 0, from a mid position, with a gap past the ring, and with `TerminalLogReset` after a restart (new epoch)
 - [ ] T009 Tap the reader thread in `crates/micold-daemon/src/supervisor.rs` (append before `parser.advance`), keep the log and epoch on the supervised process, and serve `TerminalLogOpen/Close` per connection in `crates/micold-daemon/src/server.rs`
 - [ ] T010 [P] Failing unit tests for `authz::may_drive` (visible daemon true; unknown or invisible false) in `crates/micold-daemon/src/orchestrator/authz.rs`, plus a regression test that existing `Access::Write` requests (those already served on `/api/ws` before this feature) still succeed for a signed-in user once the check is in place (green before and after; it guards T011)

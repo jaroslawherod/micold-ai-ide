@@ -282,7 +282,10 @@
 /// OutcomeUnknown}` and the routed header's opaque form (`protocol/routing.rs`).
 /// And 83 → 84 for #1732's read-only content request: `ClientMsg::ReadStructuredEvents`,
 /// `DaemonMsg::StructuredEventsRefused` and `StructuredReadRefusal`.
-pub const PROTOCOL_VERSION: u32 = 84;
+/// And 84 → 85 for #2061's terminal output log: `ClientMsg::{TerminalLogOpen, TerminalLogClose}`,
+/// `DaemonMsg::{TerminalLogOpened, TerminalLogBytes, TerminalLogGap, TerminalLogReset}` and
+/// `TerminalLogCursor`.
+pub const PROTOCOL_VERSION: u32 = 85;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

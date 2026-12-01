@@ -47,9 +47,11 @@ placeholder that says terminals are web-only (Out of Scope: native targets).
 
 **Decision**: "Terminal" in the new-session form starts a session with the daemon's regular-terminal
 primary process (the "mode-selected primary shell" of `SessionProcess::Primary`, messages.rs:53).
-T001 confirms the exact `ClientMsg` for it before any code depends on it; if the daemon has no
-shell-primary create, the orchestrator creates a session for the location and opens one shell
-instance (`SessionOpenShell`) and the stream addresses that process (`process` field, R5). Both
+T001 found no shell-primary create: `TerminalMode::Regular` (`crates/micold-core/src/session.rs`)
+is set by no `ClientMsg` (no variant of `messages.rs` carries a `TerminalMode`; `state.rs` only reads
+it). So the orchestrator sends `SessionCreate { kind: Terminal }` for the location (the reply rides on the start: `server.rs`
+starts the provider's CLI as the primary at once, so M1b may `SessionStop` it), then `SessionOpenShell { session, instance }`, and the stream
+addresses that process (`process: Shell(instance)`, R5). Both
 paths keep the client contract (contracts/terminal-ws.md) unchanged: the client names a kind, the
 orchestrator picks the daemon messages.
 

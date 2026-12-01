@@ -103,6 +103,7 @@ pub mod structured;
 pub mod task_progress;
 pub mod terminal;
 pub mod terminal_history;
+pub mod terminal_log;
 pub mod theme;
 pub mod tokens;
 pub mod tooltip;

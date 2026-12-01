@@ -224,6 +224,230 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "The AI CLIs a daemon can start; answered `providers` (#2061).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_providers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Create and start a session in a location; answered `session_created` once it runs (#2061).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "kind": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/NewSessionKind"
+                }
+              ],
+              "description": "What runs in it."
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "create_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "end_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set or clear (`null` or `\"\"`) a session's display name; answered `ok` (#2061, FR-013).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The new name.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "rename_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stream a terminal session's output: retained output from `from` (all of it when absent),\nthen live; answered `terminal_opened` (#2061, FR-012).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "from": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TerminalPosition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the client resumes."
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "open_terminal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop a session's output stream. No reply on success.",
+          "properties": {
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "close_terminal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Bytes typed or pasted into a terminal session. No reply on success.",
+          "properties": {
+            "data": {
+              "description": "Standard base64 of the bytes.",
+              "type": "string"
+            },
+            "serial": {
+              "description": "Monotonic per session per socket.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "serial",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The client's terminal size changed. No reply on success.",
+          "properties": {
+            "cols": {
+              "description": "Columns.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rows": {
+              "description": "Rows.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_resize",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "cols",
+            "rows"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -583,6 +807,29 @@
       ],
       "type": "object"
     },
+    "NewSessionKind": {
+      "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
+      "oneOf": [
+        {
+          "const": "terminal",
+          "description": "A login shell.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An AI CLI, as `providers` names it.",
+          "properties": {
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Position": {
       "description": "A position in the change feed: the orchestrator's epoch and a sequence number in it.",
       "properties": {
@@ -855,6 +1102,231 @@
           "type": "object"
         },
         {
+          "description": "The answer to `list_providers` (#2061).",
+          "properties": {
+            "rows": {
+              "description": "Provider ids, in the daemon's order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "providers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `create_session` (#2061).",
+          "properties": {
+            "session": {
+              "description": "The new session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "session_created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to a change that has nothing else to say (#2061).",
+          "properties": {
+            "type": {
+              "const": "ok",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `open_terminal`: output follows from `pos` (#2061).",
+          "properties": {
+            "epoch": {
+              "description": "Its process's epoch.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pos": {
+              "description": "The position of the next output.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "start": {
+              "description": "The oldest retained position.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "terminal_opened",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "epoch",
+            "start",
+            "pos"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Terminal output, unsolicited: `data` starts at `pos` (#2061, FR-012).",
+          "properties": {
+            "data": {
+              "description": "Standard base64 of at most 64 KiB.",
+              "type": "string"
+            },
+            "epoch": {
+              "description": "Its process's epoch.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pos": {
+              "description": "The position of the first byte.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_output",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "epoch",
+            "pos",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Output in `from..to` is lost and skipped, unsolicited (#2061).",
+          "properties": {
+            "epoch": {
+              "description": "Its process's epoch.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "from": {
+              "description": "The first skipped position.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "to": {
+              "description": "The position after the skipped range.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "terminal_gap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "epoch",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The process restarted: clear the terminal; output continues from `pos` (#2061).",
+          "properties": {
+            "epoch": {
+              "description": "The new epoch.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pos": {
+              "description": "Where output continues.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_reset",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "epoch",
+            "pos"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's process ended, unsolicited (#2061).",
+          "properties": {
+            "exit_status": {
+              "description": "Its exit status, when it has one.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "terminal_ended",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A typed error; the connection stays open (FR-008).",
           "properties": {
             "code": {
@@ -868,6 +1340,13 @@
             "message": {
               "description": "For logs; never shown to a user.",
               "type": "string"
+            },
+            "reason": {
+              "description": "The daemon's refusal kind, snake_case, for `refused` (#2061).",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "const": "error",
@@ -898,6 +1377,21 @@
     "Session": {
       "description": "A session.",
       "properties": {
+        "display_name": {
+          "description": "The name the user gave it, shown instead of `name` (#2061, FR-013).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exit_status": {
+          "description": "How its process ended, once it has (#2061, FR-007).",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "id": {
           "description": "Its id.",
           "type": "string"
@@ -951,7 +1445,7 @@
         },
         {
           "const": "terminal",
-          "description": "In a pseudo-terminal; not offered on this API.",
+          "description": "In a pseudo-terminal; its output is offered by `open_terminal` (#2061).",
           "type": "string"
         }
       ]
@@ -1037,6 +1531,28 @@
         "projects",
         "locations",
         "sessions"
+      ],
+      "type": "object"
+    },
+    "TerminalPosition": {
+      "description": "A position in a terminal session's output: the epoch of its process and a byte offset (#2061).",
+      "properties": {
+        "epoch": {
+          "description": "The process's epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pos": {
+          "description": "The byte offset since the process started.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "epoch",
+        "pos"
       ],
       "type": "object"
     }

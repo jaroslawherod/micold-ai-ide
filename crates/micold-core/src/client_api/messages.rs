@@ -43,6 +43,91 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         since: Option<Position>,
     },
+    /// The AI CLIs a daemon can start; answered `providers` (#2061).
+    ListProviders {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Create and start a session in a location; answered `session_created` once it runs (#2061).
+    CreateSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+        /// What runs in it.
+        kind: NewSessionKind,
+    },
+    /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
+    EndSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Set or clear (`null` or `""`) a session's display name; answered `ok` (#2061, FR-013).
+    RenameSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The new name.
+        name: Option<String>,
+    },
+    /// Stream a terminal session's output: retained output from `from` (all of it when absent),
+    /// then live; answered `terminal_opened` (#2061, FR-012).
+    OpenTerminal {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// Where the client resumes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<TerminalPosition>,
+    },
+    /// Stop a session's output stream. No reply on success.
+    CloseTerminal {
+        /// The session's id.
+        session: String,
+    },
+    /// Bytes typed or pasted into a terminal session. No reply on success.
+    TerminalInput {
+        /// The session's id.
+        session: String,
+        /// Monotonic per session per socket.
+        serial: u64,
+        /// Standard base64 of the bytes.
+        data: String,
+    },
+    /// The client's terminal size changed. No reply on success.
+    TerminalResize {
+        /// The session's id.
+        session: String,
+        /// Columns.
+        cols: u16,
+        /// Rows.
+        rows: u16,
+    },
+}
+
+/// What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NewSessionKind {
+    /// A login shell.
+    Terminal,
+    /// An AI CLI, as `providers` names it.
+    Provider(String),
+}
+
+/// A position in a terminal session's output: the epoch of its process and a byte offset (#2061).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TerminalPosition {
+    /// The process's epoch.
+    pub epoch: u64,
+    /// The byte offset since the process started.
+    pub pos: u64,
 }
 
 /// A position in the change feed: the orchestrator's epoch and a sequence number in it.
@@ -77,6 +162,7 @@ impl ServerMessage {
             id,
             body: ServerBody::Error {
                 code,
+                reason: None,
                 message: message.into(),
             },
         }
@@ -132,10 +218,74 @@ pub enum ServerBody {
         /// Why.
         reason: ResyncReason,
     },
+    /// The answer to `list_providers` (#2061).
+    Providers {
+        /// Provider ids, in the daemon's order.
+        rows: Vec<String>,
+    },
+    /// The answer to `create_session` (#2061).
+    SessionCreated {
+        /// The new session's id.
+        session: String,
+    },
+    /// The answer to a change that has nothing else to say (#2061).
+    Ok,
+    /// The answer to `open_terminal`: output follows from `pos` (#2061).
+    TerminalOpened {
+        /// The session.
+        session: String,
+        /// Its process's epoch.
+        epoch: u64,
+        /// The oldest retained position.
+        start: u64,
+        /// The position of the next output.
+        pos: u64,
+    },
+    /// Terminal output, unsolicited: `data` starts at `pos` (#2061, FR-012).
+    TerminalOutput {
+        /// The session.
+        session: String,
+        /// Its process's epoch.
+        epoch: u64,
+        /// The position of the first byte.
+        pos: u64,
+        /// Standard base64 of at most 64 KiB.
+        data: String,
+    },
+    /// Output in `from..to` is lost and skipped, unsolicited (#2061).
+    TerminalGap {
+        /// The session.
+        session: String,
+        /// Its process's epoch.
+        epoch: u64,
+        /// The first skipped position.
+        from: u64,
+        /// The position after the skipped range.
+        to: u64,
+    },
+    /// The process restarted: clear the terminal; output continues from `pos` (#2061).
+    TerminalReset {
+        /// The session.
+        session: String,
+        /// The new epoch.
+        epoch: u64,
+        /// Where output continues.
+        pos: u64,
+    },
+    /// The session's process ended, unsolicited (#2061).
+    TerminalEnded {
+        /// The session.
+        session: String,
+        /// Its exit status, when it has one.
+        exit_status: Option<i32>,
+    },
     /// A typed error; the connection stays open (FR-008).
     Error {
         /// What went wrong, for the client to map to its own copy.
         code: ErrorCode,
+        /// The daemon's refusal kind, snake_case, for `refused` (#2061).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
         /// For logs; never shown to a user.
         message: String,
     },
@@ -252,6 +402,12 @@ pub struct Session {
     pub location_id: String,
     /// Its label.
     pub name: String,
+    /// The name the user gave it, shown instead of `name` (#2061, FR-013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// How its process ended, once it has (#2061, FR-007).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_status: Option<i32>,
     /// Structured or terminal.
     pub kind: SessionKind,
     /// What it is doing.
@@ -266,7 +422,7 @@ pub struct Session {
 pub enum SessionKind {
     /// Over pipes; its content can be read.
     Structured,
-    /// In a pseudo-terminal; not offered on this API.
+    /// In a pseudo-terminal; its output is offered by `open_terminal` (#2061).
     Terminal,
 }
 
@@ -501,6 +657,78 @@ mod tests {
             {"seq":3,"kind":"remove","entity":{"type":"session","id":"s9"}},
             {"seq":4,"kind":"daemon_status","daemon_id":"d1","status":"needs_update"}
         ]}));
+    }
+
+    /// #2061 T006: each JSON example of contracts/terminal-ws.md parses and serializes exactly.
+    #[test]
+    fn the_terminal_contract_requests_round_trip() {
+        for value in [
+            json!({"id":1,"type":"list_providers","daemon":"d1"}),
+            json!({"id":2,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"}}),
+            json!({"id":2,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":"terminal"}),
+            json!({"id":3,"type":"end_session","daemon":"d1","session":"s9"}),
+            json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":"fix login"}),
+            json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":null}),
+            json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9",
+                "from":{"epoch":3,"pos":1200}}),
+            json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9"}),
+            json!({"id":6,"type":"terminal_input","session":"s9","serial":17,"data":"ZWNobyBoaQ0="}),
+            json!({"id":7,"type":"terminal_resize","session":"s9","cols":120,"rows":40}),
+            json!({"id":8,"type":"close_terminal","session":"s9"}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        assert_eq!(
+            request(
+                r#"{"id":2,"type":"create_session","daemon":"d1","project":"p1","location":"l1","kind":{"provider":"codex"}}"#
+            )
+            .body,
+            RequestBody::CreateSession {
+                daemon: "d1".into(),
+                project: "p1".into(),
+                location: "l1".into(),
+                kind: NewSessionKind::Provider("codex".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn the_terminal_contract_replies_round_trip() {
+        round_trips_server(json!({"id":1,"type":"providers","rows":["claude_code","codex"]}));
+        round_trips_server(json!({"id":2,"type":"session_created","session":"s9"}));
+        round_trips_server(json!({"id":3,"type":"ok"}));
+        round_trips_server(
+            json!({"id":5,"type":"terminal_opened","session":"s9","epoch":3,"start":0,"pos":1200}),
+        );
+        round_trips_server(json!({"type":"terminal_output","session":"s9","epoch":3,"pos":1200,
+            "data":"aGVsbG8NCg=="}));
+        round_trips_server(
+            json!({"type":"terminal_gap","session":"s9","epoch":3,"from":1200,"to":5000}),
+        );
+        round_trips_server(json!({"type":"terminal_reset","session":"s9","epoch":4,"pos":0}));
+        round_trips_server(json!({"type":"terminal_ended","session":"s9","exit_status":0}));
+        round_trips_server(json!({"id":6,"type":"error","code":"refused","reason":"session_ended",
+            "message":"the session has ended"}));
+    }
+
+    #[test]
+    fn a_session_row_carries_its_display_name_and_exit_status_only_when_set() {
+        let row = json!({"id":"s1","location_id":"l1","name":"claude","kind":"terminal",
+            "state":"stopped","reachable":true,"display_name":"fix login","exit_status":1});
+        let session: Session = serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(
+            (session.display_name.as_deref(), session.exit_status),
+            (Some("fix login"), Some(1))
+        );
+        assert_eq!(serde_json::to_value(&session).unwrap(), row);
+        let plain = json!({"id":"s1","location_id":"l1","name":"claude","kind":"terminal",
+            "state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(plain.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&session).unwrap(), plain);
     }
 
     #[test]
