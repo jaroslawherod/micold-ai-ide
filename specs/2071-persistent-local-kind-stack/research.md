@@ -16,9 +16,9 @@
 - **Alternatives**: chown init containers (need root in pod, conflicts with restricted security contexts); `sudo rm` (violates FR-015); `podman unshare rm` (podman only).
 
 ## R4 Single-run guard (FR-014)
-- **Decision**: `mkdir` lock dir in the data dir with a PID file; a failed mkdir is held; a missing/empty pid file is held for a 5 s grace; stale when the PID is dead, taken over atomically by `mv .lock .lock.stale.$$` (one winner), a check that the moved pid is still the dead one, then `mkdir .lock`; any failed step means held. `rm -rf .lock` was rejected: a second contender could delete the winner's fresh lock.
-- **Rationale**: atomic on every POSIX fs, works on macOS (no `flock`), lives next to what it guards.
-- **Alternatives**: `flock` (absent on macOS); probing ports (already done, but does not cover the build phase).
+- **Decision**: `flock -n` on `$DATA_DIR/.lock`, held on an fd for the script's lifetime.
+- **Rationale**: the kernel releases the lock on exit or crash, so no stale-lock detection or takeover is needed; util-linux `flock` is on every Linux host and the project is Linux only (CI decision #1897).
+- **Alternatives**: a `mkdir` lock dir with a PID file and stale takeover (rejected after plan review rounds 1-3: every takeover variant, `rm -rf` or `mv`, let a late contender steal a fresh lock); probing ports (does not cover the build phase).
 
 ## R5 Stopped node after reboot
 - **Decision**: `$RT start micold-local-control-plane`, wait for node Ready; on failure advise `local-stack-down` (data survives, US2).

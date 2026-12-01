@@ -31,6 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 2 | clarify | down/reset with nothing to remove | idempotent, exit 0 | agent | kind delete cluster semantics; FR-014 guard mechanism deferred to plan |
 | 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
 | 4 | plan | Branch reset skipped again | cloud override; no previous PR | agent | unit prompt |
+| 5 | plan | Single-run lock mechanism | `flock -n` on $DATA_DIR/.lock held on an fd; no PID/stale takeover | agent (orchestrator) | plan review rounds 1-3 found races in every mkdir/pid takeover; Linux only (#1897) |
 
 ## Review rounds
 

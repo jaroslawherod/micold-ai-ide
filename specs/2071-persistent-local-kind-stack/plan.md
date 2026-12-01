@@ -107,15 +107,12 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
    subdirectories (mode 0777, so container UIDs 70 and 65532 can write on rootful docker; the
    0700 parent keeps other host users out); probe writability with a temp file. Any failure exits
    1 naming the directory, before `kind create`.
-2. **Lock (FR-014)**: `mkdir "$DATA_DIR/.lock"` (atomic, portable, no `flock` on macOS) with the
-   PID written inside. A failed `mkdir` means held. Held with a live PID: exit 1 "another
-   local-stack (pid N) is running". A missing or empty pid file counts as held for a 5 s grace
-   period (the holder may be between `mkdir` and writing the pid), re-checked once after it. A dead
-   PID (or still no pid after the grace): take over atomically with `mv .lock .lock.stale.$$` (only
-   one contender's rename succeeds; a failed `mv` means held); the winner checks the moved pid file
-   still holds the dead PID it saw (otherwise exit 1 as held), then `mkdir .lock` (a failed
-   `mkdir` means held), writes its PID and `rm -rf .lock.stale.$$`. A stub test runs two
-   contenders against one stale lock and asserts exactly one proceeds. Released in the EXIT trap. `down` and `reset` take it too.
+2. **Lock (FR-014)**: `exec 9>"$DATA_DIR/.lock"; flock -n 9` (util-linux; the project is Linux only, #1897), held on fd 9 for the
+   script's lifetime; the kernel releases it on exit or crash, so there are no stale locks, PIDs or
+   takeover. `flock` failing: exit 1 "another local-stack is running on <dir>; stop it first",
+   before any tool call. `down` and `reset` take it too (reset keeps `.lock` until last). Tests: a
+   second run while one holds the lock refuses and changes nothing; a run after a killed holder
+   proceeds.
 3. **Cluster lifecycle (FR-001, FR-002, FR-007, FR-008)**: create with a temp config made from
    `deploy/kind/local.yaml` by substituting the placeholder; the extraMount sets
    `selinuxRelabel: true` (SELinux hosts such as Fedora deny the node otherwise; R3), and
