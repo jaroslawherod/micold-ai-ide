@@ -16,20 +16,20 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 - [ ] T002 [P] Test in `scripts/tests/chart-local.test.sh`: with `hostData.path` empty, `helm template` of `ci/default.yaml` and `ci/local.yaml` (minus the value) renders the same manifests as before (FR-011); with `hostData.path=/var/micold-local`, Postgres `data` is `hostPath /var/micold-local/postgres type: Directory` with no `volumeClaimTemplates`, orchestrator `data` is `.../orchestrator`, `daemon-<i>` is `.../daemon-<i>`, and no `<fullname>-data` PVC renders (FR-003, FR-004)
 - [ ] T003 Add a `micold.hostData` helper to `deploy/helm/micold/templates/_helpers.tpl` and use it in `templates/postgres.yaml`, `templates/deployment.yaml` and `templates/pvc.yaml` so T002 passes (plan Design 5)
 - [ ] T004 Set `hostData.path: /var/micold-local` in `deploy/helm/micold/ci/local.yaml` and drop its `state.persistence`; `scripts/chart-check.sh` passes
-- [ ] T005 [P] Test in `scripts/tests/local-stack.test.sh` (seed-catalog case): an existing `daemon/projects.json` is left unchanged, a missing one is written, `daemon.toml` is regenerated each run
+- [ ] T005 Test in `scripts/tests/local-stack.test.sh` (seed-catalog case): an existing `daemon/projects.json` is left unchanged, a missing one is written, `daemon.toml` is regenerated each run
 - [ ] T006 Make `deploy/helm/micold/files/seed-catalog.sh` write `projects.json` only when absent so T005 passes (plan Design 6)
 
 ## Phase 3: User Story 1 - Work survives stopping and rerunning (P1) 🎯 MVP
 
 **Independent test**: quickstart steps 1-2, 4, 7, 8.
 
-- [ ] T007 [P] [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: data dir resolved from `MICOLD_LOCAL_DATA_DIR` (default XDG path), canonicalised, `postgres`/`orchestrator`/`daemon-0` created; unwritable dir exits 1 with `data directory <dir> is not writable` before any `kind` call (FR-005, FR-013)
-- [ ] T008 [P] [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: generated kind config holds the extraMount of the data dir at `/var/micold-local` with `selinuxRelabel: true`; helm gets `hostData.path=/var/micold-local` (FR-003, FR-004)
-- [ ] T009 [P] [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: on TERM the cluster is kept and the `kept cluster micold-local ...` message printed; `MICOLD_LOCAL_EPHEMERAL=1` deletes it; `MICOLD_LOCAL_KEEP` is ignored; a reused cluster gets the new images (FR-001, FR-002, FR-007)
-- [ ] T010 [P] [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: a second run while a process holds `flock` on `$DIR/.lock` exits 1 with `another local-stack is running on <dir>; stop it first` and makes no tool call; a run after the holder is killed proceeds (FR-014)
-- [ ] T011 [P] [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: a reused cluster whose node `inspect` lacks the mount, or mounts a different source, exits 1 with the `no data mount` message (FR-009)
+- [ ] T007 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: data dir resolved from `MICOLD_LOCAL_DATA_DIR` (default XDG path), canonicalised, `postgres`/`orchestrator`/`daemon-0` created; unwritable dir exits 1 with `data directory <dir> is not writable` before any `kind` call (FR-005, FR-013)
+- [ ] T008 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: generated kind config holds the extraMount of the data dir at `/var/micold-local` with `selinuxRelabel: true`; helm gets `hostData.path=/var/micold-local` (FR-003, FR-004)
+- [ ] T009 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: on TERM the cluster is kept and the `kept cluster micold-local ...` message printed; `MICOLD_LOCAL_EPHEMERAL=1` deletes it; `MICOLD_LOCAL_KEEP` is ignored; a reused cluster gets the new images (FR-001, FR-002, FR-007)
+- [ ] T010 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: the lock `${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock` is taken first; a second run while it is held exits 1 with `another local-stack is running; stop it first`, makes no tool call and writes nothing (no data dir created); two runs with different `MICOLD_LOCAL_DATA_DIR` exclude each other; a run after the holder is killed proceeds; a run proceeds after the script exits while a port-forward child is still alive (children start with `9>&-`) (FR-014)
+- [ ] T011 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: a reused cluster whose node `inspect` lacks the mount, or mounts a different source, exits 1 with the `no data mount` message (FR-009)
 - [ ] T012 [US1] Add the `__MICOLD_LOCAL_DATA_DIR__` extraMount (`selinuxRelabel: true`) to `deploy/kind/local.yaml`
-- [ ] T013 [US1] In `scripts/local-stack-kind.sh`: data dir resolution, modes and writability probe (Design 1), `flock -n` lock on fd 9 (Design 2), temp kind config from the placeholder, keep-by-default exit trap with `MICOLD_LOCAL_EPHEMERAL` (Design 3), mount check on reuse (Design 4), `hostData.path` to helm; header comments and the startup hint updated; T007-T011 pass
+- [ ] T013 [US1] In `scripts/local-stack-kind.sh`: data dir resolution, modes and writability probe (Design 1), `flock -n` lock on fd 9 at the fixed path, taken first, background children with `9>&-` (Design 2), temp kind config from the placeholder, keep-by-default exit trap with `MICOLD_LOCAL_EPHEMERAL` (Design 3), mount check on reuse (Design 4), `hostData.path` to helm; header comments and the startup hint updated; T007-T011 pass
 - [ ] T014 [US1] Extend `scripts/local-stack-kind-live.sh`: drop `MICOLD_LOCAL_KEEP`, create a session, stop, rerun, assert the session is still listed (SC-001)
 - [ ] T015 [US1] Update `docs/user-guide/web-client.md`: keep-by-default, data dir and `MICOLD_LOCAL_DATA_DIR`, `MICOLD_LOCAL_EPHEMERAL`, `MICOLD_LOCAL_KEEP` ignored, the `kind delete cluster` interim way to remove it (FR-012); update the `local-stack` description in `mise.toml`
 
@@ -37,7 +37,7 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 
 **Independent test**: quickstart step 3.
 
-- [ ] T016 [P] [US2] Tests in `scripts/tests/local-stack-kind.test.sh`: existing cluster with a stopped node container runs `$RT start micold-local-control-plane` and `kubectl wait node --for=condition=Ready --timeout=120s`; a failed wait exits 1 naming `mise run local-stack-down` and keeps data; a missing cluster with an existing data dir is created with the same mount and data untouched (FR-008)
+- [ ] T016 [US2] Tests in `scripts/tests/local-stack-kind.test.sh`: existing cluster with a stopped node container runs `$RT start micold-local-control-plane` and `kubectl wait node --for=condition=Ready --timeout=120s`; a failed wait exits 1 naming `mise run local-stack-down` and keeps data; a missing cluster with an existing data dir is created with the same mount and data untouched (FR-008)
 - [ ] T017 [US2] Implement the stopped-node restart in `scripts/local-stack-kind.sh` (Design 3) so T016 passes
 - [ ] T018 [US2] Extend `scripts/local-stack-kind-live.sh`: `kind delete cluster --name micold-local`, rerun, assert the session is listed (SC-002)
 - [ ] T019 [US2] Add the reboot/recreation behaviour to `docs/user-guide/web-client.md`
@@ -46,8 +46,8 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 
 **Independent test**: quickstart steps 5-6.
 
-- [ ] T020 [P] [US3] Tests in `scripts/tests/local-stack-kind.test.sh`: `down` takes the lock, deletes the cluster, keeps the data, exits 0 with no cluster; `reset` deletes cluster and data, prints `removed <dir>` / `nothing to remove at <dir>`, exits 0 when absent; reset runs the container `rm -rf` when the host `rm` of container-written files fails; reset refuses `/`, `$HOME` and a path with an empty last component; a held lock refuses both (FR-006, FR-010, FR-015)
-- [ ] T021 [P] [US3] Test in `scripts/tests/local-stack.test.sh`: `scripts/local-stack.sh down|reset` passes the subcommand to `local-stack-kind.sh`
+- [ ] T020 [US3] Tests in `scripts/tests/local-stack-kind.test.sh`: `down` and `reset` take the lock and exit 0 with the data dir absent; `down` deletes the cluster, keeps the data, exits 0 with no cluster; `reset` deletes cluster and data, prints `removed <dir>` / `nothing to remove at <dir>`, exits 0 when absent; reset runs the container `rm -rf` when the host `rm` of container-written files fails; reset refuses `/`, `$HOME` and a path with an empty last component; a held lock refuses both (FR-006, FR-010, FR-015)
+- [ ] T021 [US3] Test in `scripts/tests/local-stack.test.sh`: `scripts/local-stack.sh down|reset` passes the subcommand to `local-stack-kind.sh`
 - [ ] T022 [US3] Implement `down` and `reset` subcommands in `scripts/local-stack-kind.sh` (Design 7) and the pass-through in `scripts/local-stack.sh`; T020-T021 pass
 - [ ] T023 [US3] Add `local-stack-down` and `local-stack-reset` tasks to `mise.toml`; point the kept-cluster message and the FR-009 message at them
 - [ ] T024 [US3] Document down/reset in `docs/user-guide/web-client.md`, replacing the interim `kind delete cluster` text
@@ -89,13 +89,11 @@ Not split although over 10 tasks: chart, seed and script changes are each needed
 - **Depends on**: M1
 - **Tier**: full
 
-### M3 — Down and reset commands
+### M3 — Down and reset commands, docs complete
 
-- **Tasks**: T020–T024
+- **Tasks**: T020–T026
 - **Deliverable**: `mise run local-stack-down` removes the cluster and keeps data; `mise run local-stack-reset` removes both without sudo, idempotently.
-- **Satisfies**: US3 acceptance scenarios 1–2; FR-006, FR-010, FR-015
+- **Satisfies**: US3 acceptance scenarios 1–2; US4 scenario 1; FR-006, FR-010, FR-012, FR-015
 - **Verify**: `bash scripts/tests/local-stack-kind.test.sh`, `bash scripts/tests/local-stack.test.sh`
 - **Depends on**: M1, M2
 - **Tier**: full
-
-T025–T026 (US4 doc check, quickstart results) change no code: left to the close unit.

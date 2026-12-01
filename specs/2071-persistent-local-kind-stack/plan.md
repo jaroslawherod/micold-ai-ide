@@ -12,7 +12,7 @@ directory, `MICOLD_LOCAL_DATA_DIR` (default `${XDG_DATA_HOME:-$HOME/.local/share
 The directory is bind-mounted into the kind node with `extraMounts` at `/var/micold-local`, and the
 chart, through one new opt-in value `hostData.path`, swaps its PVC/emptyDir/volumeClaimTemplate
 volumes for `hostPath` subdirectories of it. Two new tasks, `local-stack-down` and
-`local-stack-reset`, delete the cluster, and the cluster plus the data. An `flock` on `$DATA_DIR/.lock`
+`local-stack-reset`, delete the cluster, and the cluster plus the data. An `flock` on `${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock`
 refuses a second concurrent run. The seed init container stops overwriting an existing daemon catalog, so
 user-made projects and sessions survive. Docs in `docs/user-guide/web-client.md`.
 Design decisions: [research.md](research.md).
@@ -106,12 +106,18 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
    subdirectories (mode 0777, so container UIDs 70 and 65532 can write on rootful docker; the
    0700 parent keeps other host users out); probe writability with a temp file. Any failure exits
    1 naming the directory, before `kind create`.
-2. **Lock (FR-014)**: `exec 9>"$DATA_DIR/.lock"; flock -n 9` (util-linux; the project is Linux only, #1897), held on fd 9 for the
-   script's lifetime; the kernel releases it on exit or crash, so there are no stale locks, PIDs or
-   takeover. `flock` failing: exit 1 "another local-stack is running on <dir>; stop it first",
-   before any tool call. `down` and `reset` take it too (reset keeps `.lock` until last). Tests: a
-   second run while one holds the lock refuses and changes nothing; a run after a killed holder
-   proceeds.
+2. **Lock (FR-014)**: the script's first step, before the data dir is resolved or created:
+   `exec 9>"${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock"; flock -n 9` (util-linux; Linux only, #1897). The path is fixed per cluster
+   (`micold-local`) and outside the data dir, so two runs with different `MICOLD_LOCAL_DATA_DIR`
+   still exclude each other, and `down`/`reset` lock even when the data dir is absent. The file is
+   never unlinked. Held on fd 9 for the script's lifetime; the kernel releases it on exit or crash,
+   so there are no stale locks, PIDs or takeover. Long-lived background children (port-forwards)
+   start with `9>&-` so they never hold it after the script exits. `flock` failing: exit 1
+   "another local-stack is running; stop it first", before any tool call and before writing
+   anything. `down` and `reset` take it too. Tests: a second run while one holds the lock refuses
+   and writes nothing; two runs with different data dirs exclude each other; a run after a killed
+   holder proceeds; a run proceeds after the script exits while a forward child is still alive;
+   `down` and `reset` with the data dir absent exit 0.
 3. **Cluster lifecycle (FR-001, FR-002, FR-007, FR-008)**: create with a temp config made from
    `deploy/kind/local.yaml` by substituting the placeholder; the extraMount sets
    `selinuxRelabel: true` (SELinux hosts such as Fedora deny the node otherwise; R3), and

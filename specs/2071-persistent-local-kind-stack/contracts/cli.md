@@ -20,7 +20,7 @@ Both new tasks run `scripts/local-stack.sh down|reset`, which calls `scripts/loc
 ## Messages (prefix `local-stack: `), asserted by tests
 
 - unwritable: `data directory <dir> is not writable: <reason>` (before any `kind` call)
-- lock held: `another local-stack is running on <dir>; stop it first` (no tool call made)
+- lock held: `another local-stack is running; stop it first` (lock `${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock`, taken first; no tool call, nothing written)
 - no mount: `cluster micold-local has no data mount for <dir>; run mise run local-stack-down, then rerun`
 - exit (kept): `kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes <dir>)`
 - reset: `removed <dir>` / `nothing to remove at <dir>`
