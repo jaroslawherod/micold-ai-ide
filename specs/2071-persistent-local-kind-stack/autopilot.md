@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
 - **Phase**: plan
-- **Next step**: plan unit
+- **Next step**: plan review round 1 (orchestrator), then tasks unit
 
 ## Pull requests
 
@@ -30,6 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 1 | clarify | Data-dir env var name | `MICOLD_LOCAL_DATA_DIR` | agent | MICOLD_LOCAL_* convention in scripts/local-stack-kind.sh |
 | 2 | clarify | down/reset with nothing to remove | idempotent, exit 0 | agent | kind delete cluster semantics; FR-014 guard mechanism deferred to plan |
 | 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
+| 4 | plan | Branch reset skipped again | cloud override; no previous PR | agent | unit prompt |
 
 ## Review rounds
 
@@ -38,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES: 1 MAJOR, 3 MINOR; all fixed |
 | Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES |
 | Spec | 2 | spec.md | 4fe5c63e700400e15d89b2c3be0e46cab6d6d233 | - | CLEAN (scoped, sonnet) |
+| Plan | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | 7eb499dec2475105e3c25e33af8d9243d36402d1 | f211a725604be14de7cacc003fb3f2d91fbfd71d:7eb499dec2475105e3c25e33af8d9243d36402d1 | pending (orchestrator runs review, opus) |
 
 ## Declined review findings
 
