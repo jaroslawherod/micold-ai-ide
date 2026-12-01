@@ -19,7 +19,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2060 | previous run on branch | merged | 2021582 |
 | #2063 | M1a | merged | f22161c |
-| #2064 | M1b | open (draft) | — |
+| #2064 | M1b | merged | 1e70bce |
+| #2065 | M1c | merged | d375596 |
+| #2066 | M2 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -29,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
-| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | (pending PR) | implemented, gate run, reviews pending |
+| M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | implemented, gate run, reviews pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M4 | T044 (provisional) | full | structured agent sessions | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
