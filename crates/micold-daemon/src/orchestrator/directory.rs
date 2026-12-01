@@ -1360,4 +1360,42 @@ mod tests {
         assert_eq!(got, [("a1", true), ("a2", false)]);
         assert_eq!(rows[0].agent_type.as_deref(), Some("Explore"));
     }
+
+    /// A directory that serves only the required methods.
+    struct ListOnly;
+
+    impl LinkDirectory for ListOnly {
+        fn list(&self) -> BoxFuture<'_, Snapshot> {
+            async { Snapshot::default() }.boxed()
+        }
+        fn read_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+        ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
+            async { Ok(Vec::new()) }.boxed()
+        }
+        fn changed(&self) -> BoxFuture<'_, ()> {
+            futures_util::future::pending().boxed()
+        }
+    }
+
+    fn assert_unsupported<T: std::fmt::Debug>(got: Result<T, ApiError>) {
+        let err = got.expect_err("a directory without the request refuses it");
+        assert_eq!(err.code, ErrorCode::Refused);
+        assert_eq!(err.reason.as_deref(), Some("unsupported"));
+    }
+
+    #[tokio::test]
+    async fn project_requests_a_directory_does_not_serve_are_refused_as_unsupported() {
+        let d = ListOnly;
+        assert_unsupported(d.add_project("d", "/repo").await);
+        assert_unsupported(d.forget_project("d", "p").await);
+        assert_unsupported(d.list_branches("d", "p").await);
+        assert_unsupported(
+            d.create_worktree("d", "p", "feat", &BranchSource::New)
+                .await,
+        );
+    }
 }

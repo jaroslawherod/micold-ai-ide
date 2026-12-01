@@ -160,3 +160,5 @@ None.
 - Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
 
+
+- M4a CI red (diff coverage 78.9%): added default-refusal test for M4a LinkDirectory methods.
