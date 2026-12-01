@@ -567,6 +567,7 @@ impl InProcess {
         let request = ClientMsg::ReadStructuredEvents {
             project: found.path.clone(),
             session: summary.id,
+            follow: false,
         };
         let answer = list::converse(&self.shared, &id, Some(request), |msg| match msg {
             DaemonMsg::StructuredEvents { events, .. } => Some(Ok(events)),

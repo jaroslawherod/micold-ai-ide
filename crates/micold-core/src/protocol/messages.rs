@@ -1116,6 +1116,10 @@ pub enum ClientMsg {
         project: PathBuf,
         /// The session.
         session: SessionId,
+        /// #2061 (contracts/structured-ws.md): after the history, push each later event to this
+        /// connection as a `live: true` message until it ends or follows the session again.
+        #[serde(default)]
+        follow: bool,
     },
     /// Serve a PTY process's output log to this connection (#2061, research R1/R5): the retained
     /// bytes from `from` (from the oldest retained byte when `None`), then every later byte as it
