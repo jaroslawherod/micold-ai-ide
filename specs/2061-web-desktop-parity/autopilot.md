@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7v825u
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: open the M3e PR (body written; gh unauthenticated, orchestrator opens it), then CI and merge
+- **Next step**: M4 milestone unit (T043, projects and worktrees); new thread runs `/speckit-autopilot resume`. Handover: M3e merged #2073 af03aee; review B CLEAN (sonnet). Non-blocking from B: `busy` text "Try again in a moment" no longer fits (terminal closes; needs en+pl terminal-specific string); `apps/client/package.json` web:export lacks EXPO_PUBLIC_E2E.
 
 ## Pull requests
 
@@ -26,6 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2068 | M3b | merged | 84e149b |
 | #2069 | M3c | merged | 3fe3a70 |
 | #2070 | M3d | merged | cba3ffd |
+| #2073 | M3e | merged | af03aee |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -40,7 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
-| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | implemented (base cba3ffd) |
+| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
