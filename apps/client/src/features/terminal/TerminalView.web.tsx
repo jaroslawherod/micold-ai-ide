@@ -102,12 +102,15 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
         if (disposed || handle !== next) return;
         if (event.type === "refused") {
           setRefusal(refusalMessage(event.reason));
-          // The orchestrator closed a terminal whose input it could not pass on: open it again
-          // from where it was (M3e).
+          // The orchestrator closed a terminal whose input it could not pass on (M3e): take no
+          // more input, so none reaches the process past the lost one; showing it again reopens
+          // it from where it was.
           if (event.reason === "busy" && state.connection === "live") {
-            const again = reopen(state);
-            state = again.state;
-            open(again.from);
+            off();
+            off = () => undefined;
+            handle?.close();
+            handle = null;
+            state = { ...state, connection: "disconnected" };
           }
           return;
         }

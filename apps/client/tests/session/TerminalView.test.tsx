@@ -135,12 +135,15 @@ describe("TerminalView (web)", () => {
     expect(opens).toEqual([undefined, { epoch: 1, pos: 3 }]);
   });
 
-  it("opens the terminal again from where it was when the orchestrator closed it as busy (M3e)", async () => {
-    const { send, opens } = await mount();
+  it("takes no more input once the orchestrator closed it as busy, and says so (M3e)", async () => {
+    const { send, sent, opens } = await mount();
     await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
     await send({ type: "output", epoch: 1, pos: 0, data: bytes("ab") });
     await send({ type: "refused", reason: "busy" });
-    expect(opens).toEqual([undefined, { epoch: 1, pos: 2 }]);
+    await act(async () => mockTerm.dataCb("x"));
+    expect(sent).toEqual([]);
+    expect(opens).toEqual([undefined]);
+    expect(screen.getByText("The daemon is busy. Try again in a moment.")).toBeTruthy();
   });
 
   it("says the connection is lost when mounted while its daemon is offline (M3e)", async () => {

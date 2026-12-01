@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7v825u
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3e verify, reviews, gate, PR (tasks done)
+- **Next step**: M3e PR (reviews done; orchestrator opens it from the body file if gh cannot)
 
 ## Pull requests
 
@@ -81,6 +81,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c A (code-review medium) | 3 | M3c fix diff | 83f2d2939 | b12732039:83f2d2939 | CHANGES: early resolutions cap must keep the newest (fixed, reverting round 2's nit); 2 nits declined. Round limit reached |
 | M3e A (code-review high) | 1 | M3e diff | 913d01876 | cba3ffd:913d01876 | CHANGES: F1 log gone before reader saw close now follows the respawn or ends; F2 terminal closes while its daemon is offline and resumes from `next` when back (client); F3 full control queue waits 2 s then closes the terminal (`busy`), no spliced input; F4 respawn wait follows `Restarting` (up to 60 s); F6 dead terminals pruned before the cap; F7 poll helper shared. F5 (transcripts keyed by raw string) pre-existing, logged |
 | M3e A (code-review medium) | 2 | fix diff | 26eab2835 | 913d01876:26eab2835 | CHANGES: F1+F2 control send no longer waits on the socket loop (try_send; full queue closes the terminal `busy`, the client reopens from `next`); F3 offline note shown at mount and when shown offline; F5, F7 comment fixes. Declined: F4 (60 s wait while Restarting: a failed respawn is re-counted each 250 ms tick and gives up within the budget, which drops the primary and ends the stream), F6 (only `online` can stream; offline/needs-update cannot) |
+| M3e A (code-review medium) | 3 | fix diff | b26885529 | 26eab2835:b26885529 | CHANGES: F1+F3+F4 client no longer reopens on `busy`: it closes the stream, takes no more input (no splice, no reopen loop) and the busy note stays; showing the session again reopens from `next`. Declined: F2 (try_send at 256 queued controls; waiting blocks the socket loop, round 2). Logged: F5 needs-update daemon shows the connection-lost note. Round limit reached |
 
 ## Declined review findings
 
@@ -111,8 +112,9 @@ None.
 
 ## Follow-ups not done
 - M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks; up to 60 s while the session is `Restarting`) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
-- M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one closes the socket's terminal and refuses the input `busy` (no input dropped from the middle); the client reopens it from `next`. The client closes a terminal's stream while its daemon is not online and resumes from `next` when it is back.
+- M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one closes the socket's terminal and refuses the input `busy` (no input dropped from the middle); the client stops taking input and keeps the busy note; showing the session again reopens it from `next`. The client closes a terminal's stream while its daemon is not online and resumes from `next` when it is back.
 - M3e T063: the `.xterm` hook needs `EXPO_PUBLIC_E2E=1` at export: set in ci.yml (stack job) and mise `client-e2e-stack`; `scripts/local-stack.sh`'s own export (when MICOLD_LOCAL_WEB_DIR is unset) does not set it (out of bounds for this run), so a hand-run stack e2e against it needs the variable exported.
+- M3e review A r3 F5 (nit): a terminal on a `needs-update` daemon shows "Connection lost"; a needs-update note like the transcript's would be exact.
 - M3e review A F5 (pre-existing): `Terminals.transcripts` is still keyed by the raw session string; key it by SessionId as terminals now are.
 - M3e: the web-view report (attention clears from the web) not done: needs a per-socket `WindowView` from the orchestrator; still open.
 - M3d: the web client does not report what it has in view (daemon `WindowView`), so a session's `attention` (daemon `unread`) clears only when a desktop window reports it; the client hides the session open in its pane. Clearing it from the web needs the orchestrator to send a view report per socket (M5 or a follow-up).
