@@ -2,7 +2,8 @@
 import type { TerminalEvent } from "@micold/protocol";
 import { initialStream, onEvent, reopen, takeSerial, type StreamState } from "../../src/features/terminal/stream";
 
-const bytes = (s: string) => new TextEncoder().encode(s);
+// ASCII only: jsdom has no TextEncoder.
+const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const out = (pos: number, s: string, epoch = 3): TerminalEvent => ({ type: "output", epoch, pos, data: bytes(s) });
 
 function live(pos = 0, epoch = 3): StreamState {
