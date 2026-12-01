@@ -73,7 +73,7 @@ async fn providers_are_listed_and_sessions_created_and_ended() {
     let upsert = change_where(&mut watcher, upsert_of(&session)).await;
     assert_eq!(upsert["entity"]["value"]["kind"], "terminal", "{upsert}");
 
-    let refused = ws
+    let beside = ws
         .ask(create(
             3,
             &project,
@@ -81,17 +81,21 @@ async fn providers_are_listed_and_sessions_created_and_ended() {
             json!({"provider":"claude_code"}),
         ))
         .await;
-    assert_eq!(refused["type"], "error", "{refused}");
-    assert_eq!(refused["code"], "refused", "{refused}");
     assert_eq!(
-        refused["reason"], "refused",
-        "an occupied location: {refused}"
+        beside["type"], "session_created",
+        "an occupied location takes another session beside it: {beside}"
     );
+    let second = beside["session"].as_str().unwrap().to_owned();
+    assert_ne!(second, session, "{beside}");
+    change_where(&mut watcher, upsert_of(&second)).await;
 
     let end = json!({"id":4,"type":"end_session","daemon":"d1","session":session});
     assert_eq!(ws.ask(end.clone()).await["type"], "ok");
     change_where(&mut watcher, remove_of(&session)).await;
     assert_eq!(ws.ask(end).await["type"], "ok", "ending twice is ok");
+    let end_second = json!({"id":40,"type":"end_session","daemon":"d1","session":second});
+    assert_eq!(ws.ask(end_second).await["type"], "ok");
+    change_where(&mut watcher, remove_of(&second)).await;
 
     let terminal = ws.ask(create(5, &project, &root, json!("terminal"))).await;
     assert_eq!(terminal["type"], "session_created", "{terminal}");

@@ -22,7 +22,35 @@ export function errorMessageId(code: ApiErrorCode): MessageId {
   return KEYS[code];
 }
 
-/** The catalog key for whatever a read threw; anything that is not an `ApiError` is `unavailable`. */
+// A refusal's `reason` (#2061 contracts/terminal-ws.md): the daemon's `ErrorKind`, snake_case, or one
+// of the orchestrator's own. The client shows its own text for it, never the server's `message`.
+const REFUSALS: Readonly<Record<string, MessageId>> = {
+  not_found: "refusal.notFound",
+  already_exists: "refusal.alreadyExists",
+  invalid_input: "refusal.invalidInput",
+  busy: "refusal.busy",
+  git_failed: "refusal.gitFailed",
+  io_failed: "refusal.ioFailed",
+  refused: "refusal.refused",
+  internal: "refusal.internal",
+  needs_confirmation: "refusal.needsConfirmation",
+  session_ended: "refusal.sessionEnded",
+  not_authorized: "refusal.notAuthorized",
+  no_daemon: "refusal.noDaemon",
+  unknown_provider: "refusal.unknownProvider",
+  unsupported: "refusal.unsupported",
+};
+
+export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);
+
+/** The catalog key for a refusal reason; an unknown one gets the generic refusal. */
+export function refusalMessage(reason: string): MessageId {
+  return Object.hasOwn(REFUSALS, reason) ? REFUSALS[reason]! : "refusal.unknown";
+}
+
+/** The catalog key for whatever a request threw; anything that is not an `ApiError` is `unavailable`. */
 export function errorKeyOf(err: unknown): MessageId {
-  return errorMessageId(err instanceof ApiError ? err.code : "unavailable");
+  if (!(err instanceof ApiError)) return errorMessageId("unavailable");
+  if (err.code === "refused" && err.reason !== undefined) return refusalMessage(err.reason);
+  return errorMessageId(err.code);
 }

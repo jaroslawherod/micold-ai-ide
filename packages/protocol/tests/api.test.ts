@@ -12,6 +12,10 @@ function stubApi(): Api {
     onSnapshot: () => () => undefined,
     readSession: async () => [],
     retry: () => undefined,
+    listProviders: async () => [],
+    createSession: () => Promise.reject(new ApiError("unavailable")),
+    endSession: async () => undefined,
+    openTerminal: () => ({ write: () => undefined, resize: () => undefined, close: () => undefined, onOutput: () => () => undefined }),
     connection: { get: () => state, subscribe: () => () => undefined },
   };
   const auth: AuthService = {

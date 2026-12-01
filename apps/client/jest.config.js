@@ -11,7 +11,7 @@ const transformIgnorePatterns = [
 ];
 const shared = {
   rootDir: __dirname,
-  moduleNameMapper: { "\\.ttf$": "<rootDir>/tests/support/fileStub.js" },
+  moduleNameMapper: { "\\.(ttf|css)$": "<rootDir>/tests/support/fileStub.js" },
   transformIgnorePatterns,
 };
 

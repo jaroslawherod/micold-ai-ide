@@ -1,0 +1,49 @@
+// #2061 T022: every daemon refusal reason has a translation in every shipped locale.
+import { ApiError } from "@micold/protocol";
+import en from "../../src/i18n/en.json";
+import pl from "../../src/i18n/pl.json";
+import { errorKeyOf, REFUSAL_REASONS, refusalMessage } from "../../src/features/session/errors";
+
+// The daemon's `ErrorKind`, snake_case (crates/micold-core/src/protocol/messages.rs), plus the
+// orchestrator's own reasons (contracts/terminal-ws.md).
+const REASONS = [
+  "not_found",
+  "already_exists",
+  "invalid_input",
+  "busy",
+  "git_failed",
+  "io_failed",
+  "refused",
+  "internal",
+  "needs_confirmation",
+  "session_ended",
+  "not_authorized",
+  "no_daemon",
+  // What the orchestrator itself sends (crates/micold-daemon/src/orchestrator/directory.rs).
+  "unknown_provider",
+  "unsupported",
+];
+
+describe("refusal reasons", () => {
+  it.each(REASONS)("%s has a key with text in en and pl", (reason) => {
+    const key = refusalMessage(reason);
+    expect(key).not.toBe(refusalMessage("no_such_reason_ever"));
+    expect((en as Record<string, string>)[key]).toBeTruthy();
+    expect((pl as Record<string, string>)[key]).toBeTruthy();
+  });
+
+  it("lists exactly the known reasons", () => {
+    expect([...REFUSAL_REASONS].sort()).toEqual([...REASONS].sort());
+  });
+
+  it("falls back to a translated generic refusal for an unknown reason", () => {
+    const key = refusalMessage("brand_new_reason");
+    expect((en as Record<string, string>)[key]).toBeTruthy();
+    expect((pl as Record<string, string>)[key]).toBeTruthy();
+  });
+
+  it("maps a refused ApiError by its reason", () => {
+    expect(errorKeyOf(new ApiError("refused", "session_ended"))).toBe(refusalMessage("session_ended"));
+    expect(errorKeyOf(new ApiError("refused"))).toBe("error.refused");
+  });
+});

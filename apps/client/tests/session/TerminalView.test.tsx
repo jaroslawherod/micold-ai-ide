@@ -1,0 +1,103 @@
+// #2061 T026: the web terminal view with xterm mocked: output written in order, typed data sent,
+// mockFit resizes the session, the ended state blocks input and shows the exit status; en and pl.
+import React from "react";
+import { act, screen } from "@testing-library/react-native";
+import { daemonId, type TerminalEvent, type TerminalHandle } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { TerminalView } from "../../src/features/terminal/TerminalView.web";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+const mockTerm = {
+  cols: 80,
+  rows: 24,
+  written: [] as string[],
+  dataCb: (() => undefined) as (data: string) => void,
+  open: jest.fn(),
+  write(data: Uint8Array | string) {
+    this.written.push(typeof data === "string" ? data : String.fromCharCode(...data));
+  },
+  reset: jest.fn(),
+  dispose: jest.fn(),
+  loadAddon: jest.fn(),
+  focus: jest.fn(),
+  unicode: { activeVersion: "6" },
+  options: {} as Record<string, unknown>,
+  onBinary: () => ({ dispose: jest.fn() }),
+  onData(cb: (d: string) => void) {
+    mockTerm.dataCb = cb;
+    return { dispose: jest.fn() };
+  },
+};
+const mockFit = { fit: jest.fn(() => Object.assign(mockTerm, { cols: 120, rows: 40 })) };
+jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => mockTerm) }));
+jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => mockFit) }));
+jest.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: jest.fn(() => ({})) }));
+
+const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+
+async function mount() {
+  mockTerm.written = [];
+  const mock = createMockApi();
+  const sent: { data: string; serial: number }[] = [];
+  const resized: [number, number][] = [];
+  let emit: (e: TerminalEvent) => void = () => undefined;
+  const handle: TerminalHandle = {
+    write: (data, serial) => sent.push({ data: String.fromCharCode(...data), serial }),
+    resize: (cols, rows) => resized.push([cols, rows]),
+    close: jest.fn(),
+    onOutput: (cb) => {
+      emit = cb;
+      return () => undefined;
+    },
+  };
+  mock.api.orchestrator.openTerminal = () => handle;
+  const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} />, mock);
+  await view;
+  const send = (e: TerminalEvent) => act(async () => emit(e));
+  return { sent, resized, send };
+}
+
+describe("TerminalView (web)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("writes output in order, with 10 000 lines of scrollback", async () => {
+    const { send } = await mount();
+    const { Terminal } = jest.requireMock("@xterm/xterm") as { Terminal: jest.Mock };
+    expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ scrollback: 10_000 }));
+    await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+    await send({ type: "output", epoch: 1, pos: 0, data: bytes("one ") });
+    await send({ type: "output", epoch: 1, pos: 4, data: bytes("two") });
+    expect(mockTerm.written).toEqual(["one ", "two"]);
+  });
+
+  it("sends typed data with a rising serial once live, and the fitted size", async () => {
+    const { send, sent, resized } = await mount();
+    await act(async () => mockTerm.dataCb("x"));
+    expect(sent).toEqual([]);
+    await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+    expect(resized.at(-1)).toEqual([120, 40]);
+    await act(async () => mockTerm.dataCb("ls\r"));
+    await act(async () => mockTerm.dataCb("y"));
+    expect(sent).toEqual([
+      { data: "ls\r", serial: 1 },
+      { data: "y", serial: 2 },
+    ]);
+  });
+
+  it("blocks input once ended and shows the exit status", async () => {
+    const { send, sent } = await mount();
+    await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+    await send({ type: "ended", exitStatus: 3 });
+    await act(async () => mockTerm.dataCb("x"));
+    expect(sent).toEqual([]);
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Session ended. Exit status 3.");
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const { send } = await mount();
+    await send({ type: "ended", exitStatus: 0 });
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Sesja zakończona. Kod wyjścia 0.");
+  });
+});

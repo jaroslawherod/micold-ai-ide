@@ -24,3 +24,32 @@ test("the pseudo-locale transforms every string and clips no indicator", async (
   );
   expect(clipped).toBe(0);
 });
+
+// #2061 T028 (SC-005 for this slice): the new-session dialog, the terminal view and the end dialog
+// show no untransformed catalog string.
+test("the pseudo-locale transforms the new-session dialog, the terminal view and the end dialog", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  const plainIn = (testId: string) =>
+    page.getByTestId(testId).evaluate((root) => {
+      const texts: string[] = [];
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push((n.textContent ?? "").trim());
+      // Catalog strings carry an accented letter; data (names, ids, glyphs) does not look like a sentence.
+      return texts.filter((t) => /^[A-Z][a-z]+( [a-z]+)+[.?]?$/.test(t));
+    });
+  await page.getByTestId("sidebar").getByRole("button").first().click();
+  await expect(page.getByTestId("new-session-dialog")).toBeVisible();
+  expect(await plainIn("new-session-dialog")).toEqual([]);
+  await page.getByTestId("new-session-dialog").getByRole("button").last().click();
+  await expect(page.getByTestId("terminal-view")).toBeVisible();
+  await page.getByTestId("terminal-screen").click();
+  await page.keyboard.type("echo hello");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".xterm-rows")).toContainText("echo hello");
+  await page.getByTestId("end-session-action").click();
+  await expect(page.getByTestId("end-session-dialog")).toBeVisible();
+  expect(await plainIn("end-session-dialog")).toEqual([]);
+  await page.getByTestId("end-session-dialog").getByRole("button").last().click();
+  await expect(page.getByTestId("terminal-view")).toHaveCount(0);
+});

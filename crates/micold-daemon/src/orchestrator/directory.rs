@@ -269,7 +269,9 @@ impl InProcess {
                 project: found.path.clone(),
                 worktree_dir: dir.to_owned(),
                 provider,
-                allow_additional_session: false,
+                // The web client's "New session" is an explicit request (FR-015): it adds a session
+                // beside one already at the location instead of being refused as `occupied`.
+                allow_additional_session: true,
                 kind: micold_core::session::SessionKind::Terminal,
                 permission_mode: micold_core::session::PermissionMode::default(),
             })

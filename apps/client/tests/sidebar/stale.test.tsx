@@ -18,7 +18,7 @@ async function shown() {
   await act(async () => {});
   return mock;
 }
-const labels = () => screen.getAllByRole("button").map((b) => b.props.accessibilityLabel as string);
+const labels = () => screen.getAllByTestId("location-row").map((b) => b.props.accessibilityLabel as string);
 
 describe("stale marking", () => {
   beforeEach(() => {

@@ -40,7 +40,7 @@ export default function Index() {
           <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
             {t("overview.title")}
           </Button>
-          <SessionContent sessionId={open} />
+          <SessionContent sessionId={open} onEnded={() => setOpen(undefined)} />
         </View>
       ) : (
         <Overview wide={wide} estimatedWidth={estimatedWidth} />

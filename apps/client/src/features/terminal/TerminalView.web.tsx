@@ -1,0 +1,154 @@
+// A terminal session's live terminal (#2061 US1 scenarios 2-4): xterm with fit and unicode11, 10 000
+// lines of scrollback. On open it replays the retained output, then continues live; after a lost
+// connection it resumes from the next unseen position (stream.ts). Input goes out only while live.
+import "@xterm/xterm/css/xterm.css";
+import React, { useEffect, useRef, useState } from "react";
+import { View } from "react-native";
+import { Text, useTheme } from "react-native-paper";
+import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { Terminal } from "@xterm/xterm";
+import type { TerminalHandle, TerminalPosition } from "@micold/protocol";
+import { useApi } from "../../api/ApiProvider";
+import { useT, useTranslator } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
+import { spacing } from "../../theme/tokens.generated";
+import { refusalMessage } from "../session/errors";
+import { initialStream, onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
+import type { TerminalViewProps } from "./TerminalView";
+
+export type { TerminalViewProps } from "./TerminalView";
+
+export const SCROLLBACK_LINES = 10_000;
+
+type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
+
+export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
+  const t = useT();
+  const { t: translate } = useTranslator();
+  const theme = useTheme();
+  const { orchestrator } = useApi();
+  const container = useRef<HTMLElement | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "open" });
+  const [refusal, setRefusal] = useState<MessageId | null>(null);
+  // The translator changes with the locale; the stream effect must not restart for it.
+  const gapText = useRef(translate);
+  gapText.current = translate;
+  const terminal = useRef<Terminal | null>(null);
+  const colors = { background: theme.colors.surface, foreground: theme.colors.onSurface, cursor: theme.colors.primary };
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
+
+  useEffect(() => {
+    const term = new Terminal({
+      scrollback: SCROLLBACK_LINES,
+      allowProposedApi: true,
+      fontFamily: "'Fira Mono', monospace",
+      theme: colorsRef.current,
+    });
+    terminal.current = term;
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
+    if (container.current) term.open(container.current);
+
+    let state: StreamState = initialStream();
+    let handle: TerminalHandle | null = null;
+    let off: () => void = () => undefined;
+    let disposed = false;
+
+    const sendSize = () => {
+      fit.fit();
+      if (state.connection === "live") handle?.resize(term.cols, term.rows);
+    };
+    const run = (actions: StreamAction[]) => {
+      for (const action of actions) {
+        if (action.type === "write") term.write(action.data);
+        else if (action.type === "clear") term.reset();
+        else if (action.type === "gap") term.write(`\r\n${gapText.current("terminal.gap", { count: action.to - action.from })}\r\n`);
+        else open(action.from);
+      }
+    };
+    const open = (from?: TerminalPosition) => {
+      off();
+      handle?.close();
+      const next = orchestrator.openTerminal({ daemon, session: sessionId }, from);
+      handle = next;
+      off = next.onOutput((event) => {
+        if (disposed || handle !== next) return;
+        if (event.type === "refused") {
+          setRefusal(refusalMessage(event.reason));
+          return;
+        }
+        const wasLive = state.connection === "live";
+        const step = onEvent(state, event);
+        state = step.state;
+        if (event.type === "opened") {
+          setStatus({ kind: "open" });
+          setRefusal(null);
+          if (!wasLive) sendSize();
+        }
+        if (event.type === "disconnected" && state.connection === "disconnected") setStatus({ kind: "reconnecting" });
+        if (event.type === "ended") setStatus({ kind: "ended", exitStatus: event.exitStatus });
+        run(step.actions);
+      });
+    };
+    open();
+
+    const send = (data: Uint8Array) => {
+      const next = takeSerial(state);
+      if (!next || !handle) return;
+      state = next.state;
+      handle.write(data, next.serial);
+    };
+    const typed = term.onData((data) => send(new TextEncoder().encode(data)));
+    // Legacy mouse reports arrive as binary: one byte per character.
+    const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+    const offConnection = orchestrator.connection.subscribe((c) => {
+      if (c.kind !== "connected" || state.connection !== "disconnected") return;
+      const again = reopen(state);
+      state = again.state;
+      open(again.from);
+    });
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => sendSize()) : null;
+    if (observer && container.current) observer.observe(container.current);
+    term.focus();
+
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      offConnection();
+      typed.dispose();
+      binary.dispose();
+      terminal.current = null;
+      off();
+      handle?.close();
+      term.dispose();
+    };
+  }, [orchestrator, daemon, sessionId]);
+
+  // A theme switch recolours the open terminal; the stream stays open.
+  useEffect(() => {
+    if (terminal.current) terminal.current.options.theme = colors;
+  }, [colors.background, colors.foreground, colors.cursor]);
+
+  let note: string | null = null;
+  if (status.kind === "ended") note = status.exitStatus === null ? t("terminal.endedNoStatus") : t("terminal.ended", { status: status.exitStatus });
+  else if (status.kind === "reconnecting") note = t("terminal.reconnecting");
+  return (
+    <View testID="terminal-view" accessibilityLabel={t("terminal.label")} role="region" style={{ flex: 1, gap: spacing.sm, minHeight: 320 }}>
+      {note ? (
+        <Text testID="terminal-status" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+          {note}
+        </Text>
+      ) : null}
+      {refusal ? (
+        <Text accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t(refusal)}
+        </Text>
+      ) : null}
+      <View ref={(node) => void (container.current = node as unknown as HTMLElement | null)} testID="terminal-screen" style={{ flex: 1, minHeight: 320 }} />
+    </View>
+  );
+}

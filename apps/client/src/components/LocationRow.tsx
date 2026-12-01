@@ -76,6 +76,7 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession }: Loca
   return (
     <View style={{ opacity: stale ? 0.6 : 1 }}>
       <Pressable
+        testID="location-row"
         accessibilityRole="button"
         accessibilityLabel={t(stale ? "sidebar.locationStale" : "sidebar.location", values)}
         accessibilityState={{ selected }}

@@ -16,7 +16,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `apps/client/tests/` | Jest (component and unit tests) |
 | `apps/client/e2e/` | Playwright: smoke, pseudo-locale and screenshot specs, and the static server they use |
 | `packages/protocol/` | `@micold/protocol`: the API types and interface, and the mock under `@micold/protocol/mock` |
-| `scripts/client/bundle-check.mjs` | fails on the mock or a terminal emulator in the export or `pnpm-lock.yaml` |
+| `scripts/client/bundle-check.mjs` | fails on the mock, or a terminal emulator other than the reviewed xterm.js pins (#2061), in the export or `pnpm-lock.yaml` |
 
 ## Tasks
 

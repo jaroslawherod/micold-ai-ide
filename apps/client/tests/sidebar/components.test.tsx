@@ -154,7 +154,7 @@ describe("Sidebar", () => {
     await flush();
     expect(screen.getAllByTestId("daemon-header")).toHaveLength(2);
     expect(screen.getAllByTestId("project-header")).toHaveLength(6);
-    expect(screen.getAllByRole("button")).toHaveLength(30);
+    expect(screen.getAllByTestId("location-row")).toHaveLength(30);
     expect(screen.getAllByTestId("session-row")).toHaveLength(60);
     expect(screen.getByText("workstation")).toBeTruthy();
   });
@@ -167,9 +167,9 @@ describe("Sidebar", () => {
     );
     await view;
     await flush();
-    const second = screen.getAllByRole("button")[1]!;
+    const second = screen.getAllByTestId("location-row")[1]!;
     await fireEvent.press(second);
-    expect(screen.getAllByRole("button")[1]!.props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getAllByTestId("location-row")[1]!.props.accessibilityState).toMatchObject({ selected: true });
   });
 
   it("shows a loading message, then a message for an empty list", async () => {

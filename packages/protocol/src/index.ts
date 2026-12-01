@@ -3,3 +3,4 @@ export * from "./api";
 export * from "./connection";
 export * from "./order";
 export * from "./wire";
+export * from "./terminalBytes";

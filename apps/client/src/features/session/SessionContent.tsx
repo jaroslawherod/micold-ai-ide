@@ -4,12 +4,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type ContentEntry, type SessionId } from "@micold/protocol";
+import { assertNever, type ContentEntry, type DaemonId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { TerminalView } from "../terminal/TerminalView";
+import { EndSessionDialog } from "./EndSessionDialog";
 import { errorKeyOf } from "./errors";
 
 type Load = { status: "loading" } | { status: "ready"; entries: ContentEntry[] } | { status: "failed"; reason: MessageId };
@@ -57,7 +59,34 @@ function Entry({ entry }: { entry: ContentEntry }) {
   );
 }
 
-export function SessionContent({ sessionId }: { sessionId: SessionId }) {
+/** The session header's "End session" action and its confirmation (#2061 US1 scenario 6). */
+export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?: DaemonId; sessionId: SessionId; name: string; onEnded?: () => void }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (!daemon) return null;
+  return (
+    <>
+      <Button testID="end-session-action" mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.end.action")}>
+        {t("session.end.action")}
+      </Button>
+      {asking ? (
+        <EndSessionDialog
+          visible
+          daemon={daemon}
+          session={sessionId}
+          name={name}
+          onDismiss={() => setAsking(false)}
+          onEnded={() => {
+            setAsking(false);
+            onEnded?.();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; onEnded?: () => void }) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -69,9 +98,10 @@ export function SessionContent({ sessionId }: { sessionId: SessionId }) {
   const project = snapshot?.projects.find((p) => p.id === location?.projectId);
   const daemon = project?.daemonId;
   const projectId = project?.id;
+  const terminal = session?.kind === "terminal";
 
   const read = useCallback(() => {
-    if (!daemon || !projectId) return () => undefined;
+    if (!daemon || !projectId || terminal) return () => undefined;
     let current = true;
     setLoad({ status: "loading" });
     orchestrator.readSession({ daemon, project: projectId, session: sessionId }).then(
@@ -81,13 +111,13 @@ export function SessionContent({ sessionId }: { sessionId: SessionId }) {
     return () => {
       current = false;
     };
-  }, [orchestrator, daemon, projectId, sessionId]);
+  }, [orchestrator, daemon, projectId, sessionId, terminal]);
   useEffect(read, [read]);
 
   return (
     <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+        <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
           {session?.name ?? ""}
         </Text>
         {session?.reachable === false ? (
@@ -95,10 +125,23 @@ export function SessionContent({ sessionId }: { sessionId: SessionId }) {
             {t("session.unreachable")}
           </Text>
         ) : null}
-        <Button mode="outlined" compact onPress={read} accessibilityLabel={t("session.refresh")}>
-          {t("session.refresh")}
-        </Button>
+        {terminal ? null : (
+          <Button mode="outlined" compact onPress={read} accessibilityLabel={t("session.refresh")}>
+            {t("session.refresh")}
+          </Button>
+        )}
+        <EndSessionAction daemon={daemon} sessionId={sessionId} name={session?.name ?? ""} onEnded={onEnded} />
       </View>
+      {terminal && daemon ? <TerminalView key={sessionId} daemon={daemon} sessionId={sessionId} /> : null}
+      {terminal ? null : <StructuredBody load={load} />}
+    </View>
+  );
+}
+
+function StructuredBody({ load }: { load: Load }) {
+  const t = useT();
+  return (
+    <>
       {load.status === "loading" ? <Text>{t("session.content.loading")}</Text> : null}
       {load.status === "failed" ? (
         <View accessible accessibilityRole="alert" style={{ gap: spacing.xs }}>
@@ -108,6 +151,6 @@ export function SessionContent({ sessionId }: { sessionId: SessionId }) {
       ) : null}
       {load.status === "ready" && load.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
       {load.status === "ready" ? load.entries.map((e) => <Entry key={e.seq} entry={e} />) : null}
-    </View>
+    </>
   );
 }

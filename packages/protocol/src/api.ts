@@ -1,7 +1,7 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ContentEntry, ErrorCode } from "./generated/client-api";
-import type { AuthProvider, Change, ConnectionState, DaemonId, ProjectId, SessionId, Snapshot } from "./types";
+import type { AuthProvider, Change, ConnectionState, DaemonId, LocationId, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
 
@@ -18,6 +18,58 @@ export interface OrchestratorApi {
   connection: { get(): ConnectionState; subscribe(cb: (s: ConnectionState) => void): Unsubscribe };
   /** Leave `offline` and connect again now. */
   retry(): void;
+  /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
+  listProviders(daemon: DaemonId): Promise<string[]>;
+  /** Starts a session; resolves with its id once the daemon started it (the feed upserts it). */
+  createSession(where: LocationRef, kind: NewSessionKind): Promise<SessionId>;
+  /** Stops a session on its daemon; an ended or unknown one resolves too. */
+  endSession(ref: TerminalRef): Promise<void>;
+  /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
+  openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle;
+}
+
+/** What a new session runs: a login shell, or an AI CLI by provider id. */
+export type NewSessionKind = "terminal" | { provider: string };
+
+/** Where a new session starts. */
+export interface LocationRef {
+  daemon: DaemonId;
+  project: ProjectId;
+  location: LocationId;
+}
+
+/** A terminal session's address on the terminal API. */
+export interface TerminalRef {
+  daemon: DaemonId;
+  session: SessionId;
+}
+
+/** A position in a terminal's output: its process's epoch and a byte offset. */
+export interface TerminalPosition {
+  epoch: number;
+  pos: number;
+}
+
+/** What one open terminal stream delivers, in order (contracts/terminal-ws.md). */
+export type TerminalEvent =
+  | { type: "opened"; epoch: number; start: number; pos: number }
+  | { type: "output"; epoch: number; pos: number; data: Uint8Array }
+  | { type: "gap"; epoch: number; from: number; to: number }
+  | { type: "reset"; epoch: number; pos: number }
+  | { type: "ended"; exitStatus: number | null }
+  /** A request on this stream was refused; `reason` is the daemon's snake_case kind. */
+  | { type: "refused"; reason: string }
+  /** The socket was lost: the stream is over; open again with `from` once connected. */
+  | { type: "disconnected" };
+
+/** One open terminal stream. Input, resize and close are fire-and-forget. */
+export interface TerminalHandle {
+  /** Sends bytes; `serial` is monotonic per session per socket (the caller keeps it). */
+  write(data: Uint8Array, serial: number): void;
+  resize(cols: number, rows: number): void;
+  /** Stops the stream; no event follows. */
+  close(): void;
+  onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
 export type { ContentEntry };
@@ -68,9 +120,15 @@ export function createAuthSession(accessToken: string, identity: { name: string 
 export type ApiErrorCode = "unauthenticated" | "unavailable" | "timeout" | ErrorCode;
 
 export class ApiError extends Error {
-  constructor(readonly code: ApiErrorCode) {
+  /** For `refused`: the daemon's refusal kind, snake_case (#2061); the client translates it. */
+  readonly reason?: string;
+  constructor(
+    readonly code: ApiErrorCode,
+    reason?: string,
+  ) {
     super(`orchestrator API: ${code}`);
     this.name = "ApiError";
+    if (reason !== undefined) this.reason = reason;
   }
 }
 
