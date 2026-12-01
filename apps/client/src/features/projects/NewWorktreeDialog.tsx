@@ -9,6 +9,8 @@ import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import type { MessageId } from "../../i18n/catalog";
+import { errorKeyOf } from "../session/errors";
 import { useRequest } from "./useRequest";
 
 /** At most this many branches are listed; typing narrows them. */
@@ -28,6 +30,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [branches, setBranches] = useState<BranchRow[]>([]);
+  const [listFailure, setListFailure] = useState<MessageId | null>(null);
   const [picked, setPicked] = useState<BranchRow | undefined>(undefined);
   const { busy, failure, run } = useRequest();
 
@@ -35,7 +38,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
     let current = true;
     orchestrator.listBranches(project.daemonId, project.id).then(
       (rows) => current && setBranches(rows),
-      () => current && setBranches([]),
+      (err: unknown) => current && setListFailure(errorKeyOf(err)),
     );
     return () => {
       current = false;
@@ -43,13 +46,15 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   }, [orchestrator, project]);
 
   const shown = useMemo(() => matchBranches(branches, query), [branches, query]);
-  const ready = existing ? picked !== undefined : name.trim() !== "";
+  // Only a branch the user can see is the one sent: typing it out of the list unpicks it.
+  const chosen = picked && shown.some((b) => branchKey(b) === branchKey(picked)) ? picked : undefined;
+  const ready = existing ? chosen !== undefined : name.trim() !== "";
   const dismiss = () => {
     if (!busy) onDismiss();
   };
   const create = () => {
     if (busy || !ready) return;
-    const [branch, from]: [string, WorktreeSource] = existing && picked ? [picked.name, picked.remote ? { remote: picked.remote } : "local"] : [name.trim(), "new"];
+    const [branch, from]: [string, WorktreeSource] = existing && chosen ? [chosen.name, chosen.remote ? { remote: chosen.remote } : "local"] : [name.trim(), "new"];
     run(() => orchestrator.createWorktree(project.daemonId, project.id, branch, from), onCreated);
   };
   return (
@@ -81,7 +86,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                     return (
                       <Choice
                         key={branchKey(b)}
-                        checked={picked !== undefined && branchKey(picked) === branchKey(b)}
+                        checked={chosen !== undefined && branchKey(chosen) === branchKey(b)}
                         disabled={b.blocked || busy}
                         onPress={() => setPicked(b)}
                         label={b.blocked ? t("worktree.new.blocked", { name: label }) : label}
@@ -89,7 +94,13 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                     );
                   })}
                 </View>
-                {shown.length === 0 ? <Text variant="bodySmall">{t("worktree.new.noMatch")}</Text> : null}
+                {listFailure ? (
+                  <Text accessibilityRole="alert" variant="bodySmall">
+                    {t(listFailure)}
+                  </Text>
+                ) : shown.length === 0 ? (
+                  <Text variant="bodySmall">{t("worktree.new.noMatch")}</Text>
+                ) : null}
               </>
             ) : (
               <TextInput

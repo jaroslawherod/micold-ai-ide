@@ -184,7 +184,7 @@
   "attention.notifyBody": "{name} czeka na ciebie.",
   "refusal.notARepository": "Ten folder nie jest katalogiem głównym repozytorium git.",
   "refusal.invalidPath": "Podaj ścieżkę bezwzględną, bez „..”.",
-  "refusal.invalidBranch": "Podaj nazwę gałęzi.",
+  "refusal.invalidBranch": "Z tej nazwy gałęzi nie da się nazwać worktree.",
   "project.add.action": "Dodaj projekt",
   "project.add.title": "Dodaj projekt",
   "project.add.daemon": "Demon",
@@ -212,5 +212,7 @@
   "worktree.status.missing": "brak folderu",
   "worktree.status.locked": "zablokowany",
   "worktree.status.prunable": "do wyczyszczenia",
-  "sidebar.locationStatus": "{name}, gałąź {branch}, {status}"
+  "sidebar.locationStatus": "{name}, gałąź {branch}, {status}",
+  "session.new.waitingLocation": "Czekam, aż nowy worktree się pojawi…",
+  "sidebar.locationStaleStatus": "{name}, gałąź {branch}, {status}, ostatni znany stan"
 }

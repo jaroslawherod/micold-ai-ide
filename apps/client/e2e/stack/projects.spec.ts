@@ -50,7 +50,7 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   const session = page.getByTestId("new-session-dialog");
   await expect(session).toBeVisible({ timeout: 120_000 });
   await expect(session.getByRole("radio", { name: `${name} / e2e-wt` })).toBeVisible({ timeout: 30_000 });
-  await expect(session.getByRole("radio", { name: `${name} / e2e-wt` })).toHaveAttribute("aria-checked", "true");
+  await expect(session.getByRole("radio", { name: `${name} / e2e-wt` })).toContainText("◉"); // the checked glyph (Choice)
   await session.getByRole("radio", { name: "Terminal" }).click();
   await session.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 10_000 });

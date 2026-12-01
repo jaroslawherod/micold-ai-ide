@@ -2,8 +2,9 @@
 // branch and starting a session in it, and a worktree's state in the sidebar; en and pl.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { locationId, type SessionId } from "@micold/protocol";
+import { ApiError, locationId, type SessionId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
+import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { matchBranches } from "../../src/features/projects/NewWorktreeDialog";
@@ -94,6 +95,36 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     expect(calls).toEqual([["release", { remote: "origin" }]]);
     await act(async () => {});
     expect(screen.getByTestId("new-session-dialog")).toBeTruthy();
+  });
+
+  it("unpicks a branch the typeahead hides, and says when the branches could not be listed", async () => {
+    const mock = createMockApi();
+    await sidebar(mock);
+    await press(screen.getByRole("button", { name: "New worktree in project-11" }));
+    await press(screen.getByRole("radio", { name: "Existing branch" }));
+    await press(screen.getByRole("radio", { name: "develop" }));
+    const create = within(screen.getByTestId("new-worktree-dialog")).getByRole("button", { name: "Create" });
+    expect(create).not.toBeDisabled();
+    await act(async () => fireEvent.changeText(screen.getByTestId("worktree-branch-search"), "rel"));
+    expect(within(screen.getByTestId("new-worktree-dialog")).getByRole("button", { name: "Create" })).toBeDisabled();
+    await press(screen.getByTestId("new-worktree-cancel"));
+    mock.api.orchestrator.listBranches = () => Promise.reject(new ApiError("timeout"));
+    await press(screen.getByRole("button", { name: "New worktree in project-11" }));
+    await press(screen.getByRole("radio", { name: "Existing branch" }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("No branch matches.")).toBeNull();
+  });
+
+  it("waits for a preselected worktree the feed has not shown yet, instead of starting elsewhere", async () => {
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <NewSessionDialog visible locationId={locationId("d1-p1#not-yet")} onDismiss={() => undefined} onCreated={() => undefined} />
+      </SnapshotProvider>,
+    );
+    await view;
+    await act(async () => {});
+    expect(screen.getByText("Waiting for the new worktree to appear…")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
   });
 
   it("shows a worktree's state beside its name, and in its label", async () => {

@@ -84,7 +84,7 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession }: Loca
   const { location } = row;
   const status = location.status ? t(`worktree.status.${location.status}`) : undefined;
   const values = { name: location.name, branch: location.branch, status };
-  const label = status && !stale ? t("sidebar.locationStatus", values) : t(stale ? "sidebar.locationStale" : "sidebar.location", values);
+  const label = t(status ? (stale ? "sidebar.locationStaleStatus" : "sidebar.locationStatus") : stale ? "sidebar.locationStale" : "sidebar.location", values);
   return (
     <View style={{ opacity: stale ? 0.6 : 1 }}>
       <Pressable

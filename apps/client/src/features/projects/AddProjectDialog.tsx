@@ -17,14 +17,15 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
   const snapshot = useSnapshot((s) => s.snapshot);
   const daemons = useMemo(() => snapshot?.daemons.filter((d) => d.status === "online") ?? [], [snapshot]);
   const [picked, setPicked] = useState<string | undefined>(undefined);
-  const daemon = daemons.find((d) => d.id === picked) ?? daemons[0];
+  // A picked daemon that went offline is not swapped for another: the path belongs to its machine.
+  const daemon = picked === undefined ? daemons[0] : daemons.find((d) => d.id === picked);
   const [path, setPath] = useState("");
   const { busy, failure, run } = useRequest();
   const dismiss = () => {
     if (!busy) onDismiss();
   };
   const add = () => {
-    if (!daemon || busy) return;
+    if (!daemon || busy || path.trim() === "") return;
     run(() => orchestrator.addProject(daemon.id, path.trim()), onAdded);
   };
   return (

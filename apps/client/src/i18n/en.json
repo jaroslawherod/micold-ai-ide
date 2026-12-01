@@ -184,7 +184,7 @@
   "attention.notifyBody": "{name} is waiting for you.",
   "refusal.notARepository": "That folder is not the root of a git repository.",
   "refusal.invalidPath": "Give an absolute path, without “..”.",
-  "refusal.invalidBranch": "Give the branch a name.",
+  "refusal.invalidBranch": "No worktree can be named from that branch name.",
   "project.add.action": "Add project",
   "project.add.title": "Add project",
   "project.add.daemon": "Daemon",
@@ -212,5 +212,7 @@
   "worktree.status.missing": "folder missing",
   "worktree.status.locked": "locked",
   "worktree.status.prunable": "can be pruned",
-  "sidebar.locationStatus": "{name}, branch {branch}, {status}"
+  "sidebar.locationStatus": "{name}, branch {branch}, {status}",
+  "session.new.waitingLocation": "Waiting for the new worktree to appear…",
+  "sidebar.locationStaleStatus": "{name}, branch {branch}, {status}, last known state"
 }

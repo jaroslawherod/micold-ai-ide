@@ -8,9 +8,8 @@ import type { LocationId, NewSessionKind, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
+import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { errorKeyOf } from "./errors";
 
 const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
@@ -37,14 +36,15 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     });
   }, [snapshot]);
   const [picked, setPicked] = useState<string | undefined>(locationId);
-  const choice = choices.find((c) => c.location.id === picked) ?? choices[0];
+  // A preselected location not in the feed yet (a worktree just created) is waited for, never swapped
+  // for another one.
+  const choice = picked === undefined ? choices[0] : choices.find((c) => c.location.id === picked);
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
   const [kind, setKind] = useState<string>(TERMINAL);
   const [structured, setStructured] = useState(false);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MessageId | null>(null);
+  const { busy, failure, run } = useRequest();
 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
@@ -66,19 +66,7 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     if (!choice) return;
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id };
-    setBusy(true);
-    setFailure(null);
-    const created = offersStructured && structured ? orchestrator.createSession(where, chosen, { structured: true }) : orchestrator.createSession(where, chosen);
-    created.then(
-      (id) => {
-        setBusy(false);
-        onCreated(id);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setFailure(errorKeyOf(err));
-      },
-    );
+    run(() => (offersStructured && structured ? orchestrator.createSession(where, chosen, { structured: true }) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
   return (
@@ -87,7 +75,8 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
         <Dialog.Title>{t("session.new.title")}</Dialog.Title>
         <Dialog.ScrollArea>
           <ScrollView style={{ maxHeight: 360 }}>
-            {choice ? null : <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>}
+            {choices.length === 0 ? <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text> : null}
+            {choices.length > 0 && !choice ? <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text> : null}
             {choices.length > 0 ? (
               <>
                 <Text variant="labelLarge">{t("session.new.kind")}</Text>
