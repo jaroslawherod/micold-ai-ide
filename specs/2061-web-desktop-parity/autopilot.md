@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-a71vuc
+- **Worktree branch**: claude/project-thread-4zx4rf
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3c PR CI and merge, then M3d milestone unit (T058–T060)
+- **Next step**: M3d milestone unit (T058–T060)
 
 ## Pull requests
 
@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2066 | M2 | merged | ea1c114 |
 | #2067 | M3a | merged | 8bfb855 |
 | #2068 | M3b | merged | 84e149b |
-| #2069 | M3c | open (draft) | — |
+| #2069 | M3c | merged | 3fe3a70 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -37,7 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
-| M3c | T055–T057 | full | permission prompts and effort | #2069 | review A done; review B not run (no subagent dispatch) |
+| M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
