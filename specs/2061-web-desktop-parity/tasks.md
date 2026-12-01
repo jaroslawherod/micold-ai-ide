@@ -88,10 +88,10 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M3b: transcript and composer in the web client
 
-- [ ] T051 [US3] Red then green: `features/transcript/stream.ts` (pure): merge `transcript_opened`/`transcript_entries` by `seq`, drop repeats, reset on `transcript_reset` and reconnect
-- [ ] T052 [US3] Red then green: `TranscriptView` renders text (markdown), tool calls and results collapsed, status lines; `Composer` sends on Ctrl/Cmd+Enter, disabled while disconnected; `RealOrchestratorApi`/mock gain `openTranscript`, `sendPrompt`
-- [ ] T053 [US3] Red then green: New session offers "Structured" for providers that support it; `SessionContent` shows the transcript for a structured session; en+pl strings
-- [ ] T054 [US3] Stack e2e `e2e/stack/structured.spec.ts` with a fake stream-json CLI: start structured, send a prompt, reply appears without reload; pseudo-locale run; user guide section
+- [x] T051 [US3] Red then green: `features/transcript/stream.ts` (pure): merge `transcript_opened`/`transcript_entries` by `seq`, drop repeats, reset on `transcript_reset` and reconnect
+- [x] T052 [US3] Red then green: `TranscriptView` renders text (markdown), tool calls and results collapsed, status lines; `Composer` sends on Ctrl/Cmd+Enter, disabled while disconnected; `RealOrchestratorApi`/mock gain `openTranscript`, `sendPrompt`
+- [x] T053 [US3] Red then green: New session offers "Structured" for providers that support it; `SessionContent` shows the transcript for a structured session; en+pl strings
+- [x] T054 [US3] Stack e2e `e2e/stack/structured.spec.ts` with a fake stream-json CLI: start structured, send a prompt, reply appears without reload; pseudo-locale run; user guide section
 
 ### M3c: permission prompts and effort
 

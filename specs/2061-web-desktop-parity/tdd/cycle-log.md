@@ -50,3 +50,13 @@ named test to reproduce the failure).
 | T048 | `client_api::messages` `the_structured_contract_round_trips` | run before the types: `panicked at messages.rs:768` (unknown variant `open_transcript`; 1 failed, 36 passed) | `cargo test -p micold-core --lib client_api` |
 | T049/T050 | `orchestrator/ws_structured.rs` (2 tests) | test committed before the relay (the server answers `unknown_type` for `open_transcript`/`send_prompt`; not run red, the JSON test compiles against either tree) | `cargo test -p micold-daemon --test orchestrator ws_structured` (2 passed) |
 | T050 | `transcript::tests::entries_are_numbered_on_and_a_resent_snapshot_is_refused` | written with the relay | lib test |
+
+## M3b (T051–T054)
+
+| Tasks | Test | Red evidence | Green run |
+|---|---|---|---|
+| T051 | `apps/client/tests/transcript/stream.test.ts` (7) | e889066: `Cannot find module '../../src/features/transcript/stream'` | f776a56, `jest --testPathPatterns transcript` (7 passed) |
+| T052 | `packages/protocol/tests/real/transcript.test.ts` (9) | c1ea525: `TypeError: c.api.openTranscript is not a function` (9 failed) | 143090e, `jest --testPathPatterns protocol/tests/real` (42 passed) |
+| T052 | `apps/client/tests/transcript/TranscriptView.test.tsx` (10) | 9ac54ec: module missing (not run red separately) | 43f95cd (10 passed) |
+| T053 | `NewSessionDialog.test.tsx` Structured choice (2), `SessionContent.test.tsx` transcript (1) | 99cff5c: 3 failed, 6 passed | 945d7df, full client jest 325 passed |
+| T054 | `e2e/stack/structured.spec.ts`, `e2e/pseudo.spec.ts` structured walk | e2e (no red phase) | local Chrome: stack suite 11 passed (chromium), mock suite 19 passed (chromium) |
