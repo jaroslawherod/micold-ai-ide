@@ -10,6 +10,7 @@ import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { TerminalView } from "../terminal/TerminalView";
 import { TranscriptView } from "../transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
+import { type KeptTerminal, showTerminal } from "./keptTerminals";
 import { sessionLabel } from "./label";
 import { RenameDialog } from "./RenameDialog";
 
@@ -61,11 +62,12 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
-  // Every terminal session shown since this view opened stays mounted, hidden, so switching back
-  // keeps its screen; only the shown one's stream is open (US1 scenario 7).
-  const [visited, setVisited] = useState<{ id: SessionId; daemon: DaemonId }[]>([]);
+  // The terminal sessions shown since this view opened stay mounted, hidden, so switching back keeps
+  // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
+  const [visited, setVisited] = useState<KeptTerminal[]>([]);
 
-  const session = snapshot?.sessions.find((s) => s.id === sessionId);
+  const sessions = snapshot?.sessions;
+  const session = sessions?.find((s) => s.id === sessionId);
   const location = snapshot?.locations.find((l) => l.id === session?.locationId);
   const project = snapshot?.projects.find((p) => p.id === location?.projectId);
   const daemon = project?.daemonId;
@@ -77,7 +79,9 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
 
   useEffect(() => {
     if (!terminal || !daemon) return;
-    setVisited((v) => (v.some((x) => x.id === sessionId) ? v : [...v, { id: sessionId, daemon }]));
+    const live = new Set(sessions?.map((s) => s.id));
+    setVisited((v) => showTerminal(v, sessionId, daemon, (id) => live.has(id)));
+    // Pruned when another session is shown; until then a gone one is only left out at render.
   }, [terminal, daemon, sessionId]);
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
 
@@ -96,7 +100,13 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
       {kept.map((v) => (
-        <TerminalView key={v.id} daemon={v.daemon} sessionId={v.id} active={terminal && v.id === sessionId} />
+        <TerminalView
+          key={v.id}
+          daemon={v.daemon}
+          sessionId={v.id}
+          active={terminal && v.id === sessionId}
+          online={snapshot?.daemons.find((d) => d.id === v.daemon)?.status === "online"}
+        />
       ))}
       {!terminal && daemon && projectId && session ? (
         online ? (

@@ -4,7 +4,7 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { daemonId, type TerminalEvent, type TerminalHandle, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { pasteBytes, TerminalView } from "../../src/features/terminal/TerminalView.web";
+import { exposeTerminal, pasteBytes, TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -104,6 +104,58 @@ describe("TerminalView (web)", () => {
     expect(screen.getByTestId("terminal-status")).toHaveTextContent("Session ended. Exit status 3.");
   });
 
+  it("closes the stream while its daemon is offline and resumes from where it was when it is back (M3e)", async () => {
+    mockTerm.written = [];
+    const mock = createMockApi();
+    let emit: (e: TerminalEvent) => void = () => undefined;
+    const close = jest.fn();
+    const opens: (TerminalPosition | undefined)[] = [];
+    mock.api.orchestrator.openTerminal = (_ref, from) => {
+      opens.push(from);
+      return {
+        write: jest.fn(),
+        resize: jest.fn(),
+        close,
+        onOutput: (cb) => {
+          emit = cb;
+          return () => undefined;
+        },
+      };
+    };
+    const view = (online: boolean) => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} online={online} />;
+    const rendered = renderWithApi(view(true), mock);
+    await rendered.view;
+    const { rerender } = rendered;
+    await act(async () => emit({ type: "opened", epoch: 1, start: 0, pos: 0 }));
+    await act(async () => emit({ type: "output", epoch: 1, pos: 0, data: bytes("abc") }));
+    await act(async () => rerender(view(false)));
+    expect(close).toHaveBeenCalled();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+    await act(async () => rerender(view(true)));
+    expect(opens).toEqual([undefined, { epoch: 1, pos: 3 }]);
+  });
+
+  it("takes no more input once the orchestrator closed it as busy, and says so (M3e)", async () => {
+    const { send, sent, opens } = await mount();
+    await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+    await send({ type: "output", epoch: 1, pos: 0, data: bytes("ab") });
+    await send({ type: "refused", reason: "busy" });
+    await act(async () => mockTerm.dataCb("x"));
+    expect(sent).toEqual([]);
+    expect(opens).toEqual([undefined]);
+    expect(screen.getByText("The daemon is busy. Try again in a moment.")).toBeTruthy();
+  });
+
+  it("says the connection is lost when mounted while its daemon is offline (M3e)", async () => {
+    const mock = createMockApi();
+    const opened = jest.fn();
+    mock.api.orchestrator.openTerminal = opened;
+    const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} online={false} />, mock);
+    await view;
+    expect(opened).not.toHaveBeenCalled();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { send } = await mount();
@@ -197,6 +249,24 @@ describe("TerminalView (web)", () => {
       await send({ type: "opened", epoch: 1, start: 10, pos: 10 });
       expect(mockTerm.written.join("")).toMatch(/7 bajtów/);
     });
+  });
+});
+
+describe("exposeTerminal (T063)", () => {
+  it("exposes the terminal as el.xterm only in an e2e build", () => {
+    const term = {};
+    const production: { xterm?: unknown } = {};
+    exposeTerminal(production, term, false);
+    expect("xterm" in production).toBe(false);
+    const e2e: { xterm?: unknown } = {};
+    exposeTerminal(e2e, term, true);
+    expect(e2e.xterm).toBe(term);
+  });
+
+  it("is off when EXPO_PUBLIC_E2E is unset", () => {
+    const el = {};
+    exposeTerminal(el, {});
+    expect("xterm" in el).toBe(false);
   });
 });
 

@@ -36,9 +36,10 @@ use tokio_tungstenite::WebSocketStream;
 use super::authz;
 use super::directory::{ApiError, LinkDirectory};
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
-use super::terminal::{Control, TerminalHandle};
+use super::terminal::{Control, Sent, TerminalHandle};
 use super::transcript::TranscriptHandle;
 use micold_core::client_api::attach::prompt_images;
+use micold_core::session::SessionId;
 
 /// The only path served.
 pub const PATH: &str = "/api/ws";
@@ -182,7 +183,8 @@ const TERMINAL_QUEUE: usize = 64;
 /// One socket's open terminals (#2061): the requests that name no daemon are served only for
 /// these, each opened by an `open_terminal` that passed [`authz::may_drive`].
 struct Terminals {
-    open: HashMap<String, TerminalHandle>,
+    /// Keyed by the parsed session id, so two spellings of one id name one terminal.
+    open: HashMap<SessionId, TerminalHandle>,
     /// The structured transcripts this socket follows (#2061 M3a), each opened by an
     /// `open_transcript` that passed [`authz::may_drive`].
     transcripts: HashMap<String, TranscriptHandle>,
@@ -407,7 +409,9 @@ impl Connection {
                 ServerBody::SessionCreated { session }
             }
             RequestBody::EndSession { daemon, session } => {
-                terminals.open.remove(&session);
+                if let Some(key) = session_key(&session) {
+                    terminals.open.remove(&key);
+                }
                 terminals.transcripts.remove(&session);
                 self.directory
                     .end_session(&daemon, &session)
@@ -420,17 +424,23 @@ impl Connection {
                 session,
                 from,
             } => {
-                terminals.open.remove(&session);
+                let key = session_key(&session);
+                if let Some(key) = key {
+                    terminals.open.remove(&key);
+                }
                 let (opened, handle) = self
                     .directory
                     .open_terminal(&daemon, &session, from, terminals.sink.clone())
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
-                terminals.open.insert(session, handle);
+                // The daemon's answer named this session, so its id parsed.
+                if let Some(key) = key {
+                    terminals.open.insert(key, handle);
+                }
                 opened
             }
             RequestBody::CloseTerminal { session } => {
-                return match terminals.open.remove(&session) {
+                return match session_key(&session).and_then(|key| terminals.open.remove(&key)) {
                     Some(_) => Ok(Ok(Vec::new())),
                     None => Err(Box::new(not_open(id))),
                 };
@@ -445,18 +455,14 @@ impl Connection {
                             format!("data is not base64: {e}"),
                         ))
                     })?;
-                return drive(id, terminals.open.get(&session), Control::Input(bytes));
+                return drive(id, terminals, &session, Control::Input(bytes));
             }
             RequestBody::TerminalResize {
                 session,
                 cols,
                 rows,
             } => {
-                return drive(
-                    id,
-                    terminals.open.get(&session),
-                    Control::Resize { cols, rows },
-                );
+                return drive(id, terminals, &session, Control::Resize { cols, rows });
             }
             RequestBody::OpenTranscript {
                 daemon,
@@ -620,6 +626,18 @@ impl Connection {
     }
 }
 
+/// The terminal key of a session named on the wire; `None` for a string that is no session id.
+fn session_key(session: &str) -> Option<SessionId> {
+    session.parse().ok().map(SessionId)
+}
+
+impl Terminals {
+    /// The open terminal of the session named `session`.
+    fn get(&self, session: &str) -> Option<&TerminalHandle> {
+        self.open.get(&session_key(session)?)
+    }
+}
+
 /// `refused {reason: "terminal_not_open"}`: the socket has no open terminal for the session.
 fn not_open(id: u64) -> ServerMessage {
     ServerMessage::refused(
@@ -633,20 +651,38 @@ fn not_open(id: u64) -> ServerMessage {
 /// terminal is not open or its session ended (FR-007).
 fn drive(
     id: u64,
-    terminal: Option<&TerminalHandle>,
+    terminals: &mut Terminals,
+    session: &str,
     control: Control,
 ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
-    let Some(terminal) = terminal else {
+    let Some(terminal) = terminals.get(session) else {
         return Err(Box::new(not_open(id)));
     };
-    if terminal.is_ended() || !terminal.send(control) {
-        return Err(Box::new(ServerMessage::refused(
-            id,
-            "session_ended",
-            "the session's process has ended",
-        )));
+    if terminal.is_ended() {
+        return Err(Box::new(ended(id)));
     }
-    Ok(Ok(Vec::new()))
+    match terminal.send(control) {
+        Sent::Taken => Ok(Ok(Vec::new())),
+        // Dropping this one input while later ones go through would splice the stream the
+        // process reads: the terminal is closed instead, so nothing after it is taken either; the
+        // client opens it again from where it was.
+        Sent::Full => {
+            if let Some(key) = session_key(session) {
+                terminals.open.remove(&key);
+            }
+            Err(Box::new(ServerMessage::refused(
+                id,
+                "busy",
+                "the session is not taking input; its terminal was closed, open it again",
+            )))
+        }
+        Sent::Gone => Err(Box::new(ended(id))),
+    }
+}
+
+/// `refused {reason: "session_ended"}` (FR-007).
+fn ended(id: u64) -> ServerMessage {
+    ServerMessage::refused(id, "session_ended", "the session's process has ended")
 }
 
 /// `text` as a request, or the typed error naming what is wrong with it (FR-008).
