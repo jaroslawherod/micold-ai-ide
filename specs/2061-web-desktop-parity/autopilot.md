@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2060 | previous run on branch | merged | 2021582 |
 | #2063 | M1a | merged | f22161c |
 | #2064 | M1b | merged | 1e70bce |
-| PR_TBD | M1c | open | — |
+| #2065 | M1c | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | merged 1e70bce |
-| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | PR_TBD | open |
+| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | open |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M4 | T044 (provisional) | full | structured agent sessions | — | pending |
@@ -54,7 +54,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
 | A | 1 | full | 3ee44aca48e19acc0df162801c545d87992475b9 | 52349dae8b95f5a56dd87beab43d65c0ebf0cf23:3ee44aca48e19acc0df162801c545d87992475b9 | CLEAN |
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
-| M1c diff A | 1 | origin/main...HEAD (code-review high) | 2b1d1a8 | — | 8 findings: 5 important fixed (gap on clamped resume, provider reset per daemon, end-dialog cancel while busy, theme without reopen, replaced stream ends the first), 3 nits fixed (unknown_provider/unsupported keys, refusal cleared on open, onBinary) |
+| M1c diff A | 1 | origin/main...HEAD (code-review high) | 6f3c65e1d | — | 8 findings: 5 important fixed (gap on clamped resume, provider reset per daemon, end-dialog cancel while busy, theme without reopen, replaced stream ends the first), 3 nits fixed (unknown_provider/unsupported keys, refusal cleared on open, onBinary) |
 
 ## Declined review findings
 
