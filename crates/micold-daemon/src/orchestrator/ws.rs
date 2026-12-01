@@ -34,10 +34,11 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
-use super::directory::LinkDirectory;
+use super::directory::{ApiError, LinkDirectory};
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, TerminalHandle};
 use super::transcript::TranscriptHandle;
+use micold_core::client_api::attach::prompt_images;
 
 /// The only path served.
 pub const PATH: &str = "/api/ws";
@@ -485,9 +486,13 @@ impl Connection {
                 daemon,
                 session,
                 text,
+                images,
             } => {
+                let images = prompt_images(&images).map_err(|why| {
+                    Box::new(ApiError::refused("attachment_refused", why).to_message(id))
+                })?;
                 self.directory
-                    .send_prompt(&daemon, &session, &text)
+                    .send_prompt(&daemon, &session, &text, images)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok

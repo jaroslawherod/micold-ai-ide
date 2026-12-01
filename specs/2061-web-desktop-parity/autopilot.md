@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-4zx4rf
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3d milestone unit (T058–T060)
+- **Next step**: M3d review (A code-review, B conformance) on the M3d PR, then merge
 
 ## Pull requests
 
@@ -38,6 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
+| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | PR_M3D | implemented, review pending |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
@@ -104,6 +105,9 @@ None.
 None.
 
 ## Follow-ups not done
+- M3d: the web client does not report what it has in view (daemon `WindowView`), so a session's `attention` (daemon `unread`) clears only when a desktop window reports it; the client hides the session open in its pane. Clearing it from the web needs the orchestrator to send a view report per socket (M5 or a follow-up).
+- M3d: deferred M3c A r1 (card draft state lifted into TranscriptState) still not done: out of M3d's tasks; rare ordering, no answer lost.
+- M3d local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace green except pre-existing root/env failures (settings unreadable-file, leftover cleanup, signed commit, worktree unremovable path); scripts/tests green except container-runtime and local-stack-kind (fail on main too); client lint, typecheck, jest 366; Playwright chromium (installed Chrome): mock 19 passed, stack structured.spec 4 passed incl. new US3-3 attention case. Firefox and WebKit left to CI.
 - M3b: review B (conformance) not run: this unit has no Agent tool to dispatch a fresh reviewer; review A ran three rounds (code-review high, forked) and ended MINOR-ONLY. Run B on M3b's diff in the next unit if wanted.
 - M3b done: M3a review B F1 (refusal of open_transcript/send_prompt for a daemon the viewer may not drive) and F2 (send_prompt to a terminal session refused `not_structured`) were already covered by ws_drive.rs and ws_structured.rs; F3 pointer added to specs/1732-client-ws-api/contracts/ws-protocol.md.
 - M3b done: the client closes a transcript when its session leaves the feed (`remove`) or its daemon is no longer online (M3a review-A F2 note), RealOrchestratorApi.closeGoneTranscripts.

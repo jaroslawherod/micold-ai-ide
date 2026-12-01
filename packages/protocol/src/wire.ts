@@ -38,6 +38,8 @@ const session = (s: Wire.Session): Session => ({
   reachable: s.reachable,
   ...(s.display_name ? { displayName: s.display_name } : {}),
   ...(s.effort ? { effort: s.effort } : {}),
+  ...(s.attention ? { attention: true } : {}),
+  ...(s.agents?.length ? { agents: s.agents.map((a) => ({ id: a.id, running: a.running, ...(a.agent_type ? { agentType: a.agent_type } : {}) })) } : {}),
 });
 
 function entity(e: Wire.Entity): Entity {

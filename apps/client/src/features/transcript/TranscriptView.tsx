@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import { assertNever, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
+import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -15,6 +15,8 @@ import { Composer } from "./Composer";
 import { EffortPicker } from "./EffortPicker";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
+import { TranscriptHeader } from "./TranscriptHeader";
+import { usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 
 const ROLE: Record<ContentEntry["role"], MessageId> = {
@@ -107,9 +109,13 @@ export interface TranscriptViewProps {
   sessionId: SessionId;
   /** The session row's effort level; absent is the agent's default (#2061 T057). */
   effort?: string;
+  /** The session row's subagent runs (#2061 T059). */
+  agents?: readonly AgentRow[];
 }
 
-export function TranscriptView({ daemon, project, sessionId, effort }: TranscriptViewProps) {
+const NO_AGENTS: readonly AgentRow[] = [];
+
+export function TranscriptView({ daemon, project, sessionId, effort, agents = NO_AGENTS }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -162,6 +168,7 @@ export function TranscriptView({ daemon, project, sessionId, effort }: Transcrip
   return (
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
       <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
+      <TranscriptHeader usage={usageOf(state.entries)} agents={agents} />
       {state.entries.map((e) => (
         <React.Fragment key={e.seq}>
           <Entry entry={e} />

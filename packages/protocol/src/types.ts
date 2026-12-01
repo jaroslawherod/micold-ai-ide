@@ -49,6 +49,17 @@ export interface Session {
   effort?: string;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
+  /** It asked for the user while no window had it in view (#2061 M3d); absent means not. */
+  attention?: boolean;
+  /** Its subagent runs (#2061 M3d); absent when none. */
+  agents?: AgentRow[];
+}
+/** One subagent run of a session (#2061 M3d). */
+export interface AgentRow {
+  id: string;
+  /** The kind of agent, such as `Explore`, when reported. */
+  agentType?: string;
+  running: boolean;
 }
 export interface AuthProvider {
   id: string;

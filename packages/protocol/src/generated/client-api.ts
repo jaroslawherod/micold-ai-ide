@@ -181,6 +181,11 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * Pictures sent with it, in order; refused `attachment_refused` past the daemon's
+       * limits (#2061 M3d).
+       */
+      images?: PromptImage[];
+      /**
        * The session's id.
        */
       session: string;
@@ -711,6 +716,20 @@ export interface TerminalPosition {
   pos: number;
 }
 /**
+ * A picture sent with a prompt (#2061 M3d): its file name and its bytes as base64. Its format is
+ * read from the bytes.
+ */
+export interface PromptImage {
+  /**
+   * The bytes, standard base64.
+   */
+  data: string;
+  /**
+   * The file name, no directory.
+   */
+  name: string;
+}
+/**
  * The answer to one question: chosen labels, a free answer, or both.
  */
 export interface PromptAnswer {
@@ -744,6 +763,15 @@ export interface Daemon {
  * A session.
  */
 export interface Session {
+  /**
+   * The subagent runs it started (#2061 M3d).
+   */
+  agents?: AgentRow[];
+  /**
+   * Whether it asked for the user while no window had it in view and has not been seen since
+   * (#2061 M3d, FR-030).
+   */
+  attention?: boolean;
   /**
    * The name the user gave it, shown instead of `name` (#2061, FR-013).
    */
@@ -782,6 +810,23 @@ export interface Session {
   state: SessionState;
 }
 /**
+ * One subagent run of a session (#2061 M3d).
+ */
+export interface AgentRow {
+  /**
+   * The kind of agent (for example `Explore`), when reported.
+   */
+  agent_type?: string | null;
+  /**
+   * The provider's id for the run.
+   */
+  id: string;
+  /**
+   * Whether the run is still going.
+   */
+  running: boolean;
+}
+/**
  * One entry of a structured session's content. No terminal bytes (FR-006).
  */
 export interface ContentEntry {
@@ -809,6 +854,27 @@ export interface ContentEntry {
    * Whether `text` was cut.
    */
   truncated?: boolean;
+  /**
+   * A turn outcome's usage (#2061 M3d).
+   */
+  usage?: TurnUsage | null;
+}
+/**
+ * What a finished turn used (#2061 M3d), as far as the agent reported it.
+ */
+export interface TurnUsage {
+  /**
+   * The session's cost so far, in US dollars.
+   */
+  cost_usd?: number | null;
+  /**
+   * Input tokens, cache reads and writes included.
+   */
+  input_tokens?: number | null;
+  /**
+   * Output tokens.
+   */
+  output_tokens?: number | null;
 }
 /**
  * Everything the client shows, in the orchestrator's stable order (FR-012).

@@ -162,8 +162,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
           onEvent: (cb) => listen(listeners, cb),
         };
       },
-      async sendPrompt(ref, text) {
-        const said = addEntry(ref.session, "user", "text", text);
+      async sendPrompt(ref, text, images = []) {
+        const said = addEntry(ref.session, "user", "text", images.length ? `${text} [${images.map((i) => i.name).join(", ")}]` : text);
         if (/permission/i.test(text)) {
           const id = nextPrompt++;
           const toolUseId = `toolu_mock_${id}`;
@@ -177,7 +177,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
           return;
         }
         const echo = addEntry(ref.session, "assistant", "text", `Echo: ${text}`);
-        queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, echo] }));
+        const done = addEntry(ref.session, "system", "status", "Done.");
+        done.usage = { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 };
+        queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, echo, done] }));
+        // "attention" asks for the user a moment later, as an agent that stops on a question does (#2061 M3d).
+        if (/attention/i.test(text)) {
+          setTimeout(() => {
+            const found = snap.sessions.find((s) => s.id === ref.session);
+            if (found) pushBatch([{ kind: "upsert", entity: { type: "session", value: { ...found, state: "waiting", attention: true } } }]);
+          }, 1500);
+        }
       },
       async answerPermission(ref, id, choice) {
         const pending = prompts.get(ref.session) ?? [];

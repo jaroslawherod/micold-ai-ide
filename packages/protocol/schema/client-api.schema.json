@@ -9,6 +9,31 @@
     }
   ],
   "definitions": {
+    "AgentRow": {
+      "description": "One subagent run of a session (#2061 M3d).",
+      "properties": {
+        "agent_type": {
+          "description": "The kind of agent (for example `Explore`), when reported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The provider's id for the run.",
+          "type": "string"
+        },
+        "running": {
+          "description": "Whether the run is still going.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "running"
+      ],
+      "type": "object"
+    },
     "Change": {
       "description": "One change of the feed.",
       "oneOf": [
@@ -506,6 +531,13 @@
               "description": "The daemon's id.",
               "type": "string"
             },
+            "images": {
+              "description": "Pictures sent with it, in order; refused `attachment_refused` past the daemon's\nlimits (#2061 M3d).",
+              "items": {
+                "$ref": "#/definitions/PromptImage"
+              },
+              "type": "array"
+            },
             "session": {
               "description": "The session's id.",
               "type": "string"
@@ -650,6 +682,17 @@
           "default": false,
           "description": "Whether `text` was cut.",
           "type": "boolean"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TurnUsage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A turn outcome's usage (#2061 M3d)."
         }
       },
       "required": [
@@ -1326,6 +1369,24 @@
           "type": "object"
         }
       ]
+    },
+    "PromptImage": {
+      "description": "A picture sent with a prompt (#2061 M3d): its file name and its bytes as base64. Its format is\nread from the bytes.",
+      "properties": {
+        "data": {
+          "description": "The bytes, standard base64.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The file name, no directory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data"
+      ],
+      "type": "object"
     },
     "PromptOption": {
       "description": "One option of a [`PromptQuestion`].",
@@ -2023,6 +2084,17 @@
     "Session": {
       "description": "A session.",
       "properties": {
+        "agents": {
+          "description": "The subagent runs it started (#2061 M3d).",
+          "items": {
+            "$ref": "#/definitions/AgentRow"
+          },
+          "type": "array"
+        },
+        "attention": {
+          "description": "Whether it asked for the user while no window had it in view and has not been seen since\n(#2061 M3d, FR-030).",
+          "type": "boolean"
+        },
         "display_name": {
           "description": "The name the user gave it, shown instead of `name` (#2061, FR-013).",
           "type": [
@@ -2207,6 +2279,38 @@
         "epoch",
         "pos"
       ],
+      "type": "object"
+    },
+    "TurnUsage": {
+      "description": "What a finished turn used (#2061 M3d), as far as the agent reported it.",
+      "properties": {
+        "cost_usd": {
+          "description": "The session's cost so far, in US dollars.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "description": "Input tokens, cache reads and writes included.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "description": "Output tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     }
   },

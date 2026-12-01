@@ -6,10 +6,11 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
+use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
-    ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, NewSessionKind, Project, ServerBody,
-    ServerMessage, Session, SessionKind, SessionState, Snapshot, TerminalPosition,
+    AgentRow, ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, NewSessionKind, Project,
+    ServerBody, ServerMessage, Session, SessionKind, SessionState, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::orchestrator::{DaemonRecord, Health};
@@ -20,6 +21,7 @@ use micold_core::protocol::messages::{
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
+use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
 use tokio::sync::mpsc;
 
@@ -160,8 +162,9 @@ pub trait LinkDirectory: Send + Sync {
         daemon: &'a str,
         session: &'a str,
         text: &'a str,
+        images: Vec<ImageAttachment>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        let _ = (daemon, session, text);
+        let _ = (daemon, session, text, images);
         async { Err(unsupported()) }.boxed()
     }
     /// Answer a structured session's pending permission prompt (#2061 M3c).
@@ -654,13 +657,19 @@ impl InProcess {
         Ok((opened, handle))
     }
 
-    async fn prompt(&self, daemon: &str, session: &str, text: &str) -> Result<(), ApiError> {
+    async fn prompt(
+        &self,
+        daemon: &str,
+        session: &str,
+        text: &str,
+        images: Vec<ImageAttachment>,
+    ) -> Result<(), ApiError> {
         self.operate(daemon, session, true, LIST_DEADLINE, |session| {
             ClientMsg::SessionUserMessage {
                 req: REQ,
                 session,
                 text: text.to_owned(),
-                images: Vec::new(),
+                images,
             }
         })
         .await
@@ -903,8 +912,9 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         session: &'a str,
         text: &'a str,
+        images: Vec<ImageAttachment>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.prompt(daemon, session, text).boxed()
+        self.prompt(daemon, session, text, images).boxed()
     }
 
     fn answer_permission<'a>(
@@ -1074,8 +1084,21 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 EffortChoice::Level(level) => Some(level.as_str().to_owned()),
             },
             reachable: true,
+            attention: session.unread,
+            agents: agent_rows(&session.agents),
         });
     }
+}
+
+/// A session's subagent runs as its row shows them (#2061 M3d).
+fn agent_rows(runs: &[AgentRun]) -> Vec<AgentRow> {
+    runs.iter()
+        .map(|run| AgentRow {
+            id: run.agent_id.clone(),
+            agent_type: run.agent_type.clone(),
+            running: matches!(run.state, AgentRunState::Running),
+        })
+        .collect()
 }
 
 /// The display name set on the location `dir` (R7): `None` when it is still named by its directory.
@@ -1114,4 +1137,27 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
     );
     out.projects.extend(projects);
     out.locations.extend(locations);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_runs_become_rows_with_their_type_and_whether_they_run() {
+        let run = |id: &str, state| AgentRun {
+            agent_id: id.into(),
+            agent_type: Some("Explore".into()),
+            transcript: None,
+            state,
+            provider: AiCli::ClaudeCode,
+        };
+        let rows = agent_rows(&[
+            run("a1", AgentRunState::Running),
+            run("a2", AgentRunState::Stopped),
+        ]);
+        let got: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.running)).collect();
+        assert_eq!(got, [("a1", true), ("a2", false)]);
+        assert_eq!(rows[0].agent_type.as_deref(), Some("Explore"));
+    }
 }

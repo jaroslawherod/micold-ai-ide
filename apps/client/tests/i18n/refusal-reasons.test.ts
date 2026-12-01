@@ -27,6 +27,7 @@ const REASONS = [
   "not_structured",
   "not_a_terminal",
   "invalid_effort",
+  "attachment_refused",
 ];
 
 describe("refusal reasons", () => {

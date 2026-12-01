@@ -86,3 +86,21 @@ test("FR-030: the effort is switched and the session keeps it", async ({ page })
   // The label follows the session row the feed upserts, so the daemon kept the choice.
   await expect(picker.getByTestId("effort-current")).toHaveText("Effort: High", { timeout: 30_000 });
 });
+
+test("US3-3: a session that asks for the user while elsewhere is listed in the attention list", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  const rows = page.getByTestId("attention-row");
+  const before = await rows.count();
+  // The prompt makes the agent stop on a permission request; the user goes to the Overview meanwhile.
+  await page.getByLabel("Prompt").fill("run the tests, ask permission first");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Overview" }).first().click();
+  await expect(page.getByTestId("transcript-view")).toHaveCount(0);
+  await expect(page.getByTestId("attention-list")).toBeVisible({ timeout: 30_000 });
+  await expect(rows).toHaveCount(before + 1, { timeout: 30_000 });
+  await expect(page.getByTestId("session-attention")).toHaveCount(before + 1);
+  // Opening it from the list shows the question that waits for the user.
+  await rows.last().click();
+  await expect(page.getByTestId("permission-card").last()).toBeVisible({ timeout: 30_000 });
+});

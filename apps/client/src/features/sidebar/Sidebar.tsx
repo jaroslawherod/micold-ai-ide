@@ -9,6 +9,7 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { NewSessionDialog } from "../session/NewSessionDialog";
+import { AttentionList } from "../attention/AttentionList";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "./SnapshotProvider";
 import { isStale, sidebarTree, type DaemonGroup } from "./store";
@@ -85,7 +86,7 @@ function DaemonSection({
   );
 }
 
-export function Sidebar({ onOpenSession }: { onOpenSession?: (id: SessionId) => void } = {}) {
+export function Sidebar({ onOpenSession, open }: { onOpenSession?: (id: SessionId) => void; open?: SessionId } = {}) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
@@ -114,6 +115,7 @@ export function Sidebar({ onOpenSession }: { onOpenSession?: (id: SessionId) => 
           {t("session.new.action")}
         </Button>
       ) : null}
+      <AttentionList open={open} onOpenSession={onOpenSession} />
       {creating ? <NewSessionDialog visible onDismiss={() => setCreating(false)} onCreated={created} /> : null}
       {body}
     </View>
