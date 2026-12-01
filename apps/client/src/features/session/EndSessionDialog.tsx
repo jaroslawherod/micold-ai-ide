@@ -37,7 +37,7 @@ export function EndSessionDialog({ visible, daemon, session, name, onDismiss, on
   };
   return (
     <Portal>
-      <Dialog visible={visible} onDismiss={onDismiss} testID="end-session-dialog">
+      <Dialog visible={visible} onDismiss={onDismiss} testID="end-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("session.end.title")}</Dialog.Title>
         <Dialog.Content>
           <Text variant="bodyMedium">{t("session.end.body", { name })}</Text>

@@ -90,13 +90,20 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
 
   return (
     <Portal>
-      <Dialog visible={visible} onDismiss={onDismiss} testID="new-session-dialog">
+      <Dialog visible={visible} onDismiss={onDismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("session.new.title")}</Dialog.Title>
         <Dialog.ScrollArea>
           <ScrollView style={{ maxHeight: 360 }}>
             {choice ? null : <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>}
             {choices.length > 0 ? (
               <>
+                <Text variant="labelLarge">{t("session.new.kind")}</Text>
+                <View accessibilityRole="radiogroup">
+                  <Choice checked={kind === TERMINAL} onPress={() => setKind(TERMINAL)} label={t("session.new.terminal")} />
+                  {providers.map((p) => (
+                    <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
+                  ))}
+                </View>
                 <Text variant="labelLarge">{t("session.new.location")}</Text>
                 <View accessibilityRole="radiogroup">
                   {choices.map(({ location, project }) => (
@@ -106,13 +113,6 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
                       onPress={() => setPicked(location.id)}
                       label={t("session.new.locationOption", { project: project.name, name: location.name })}
                     />
-                  ))}
-                </View>
-                <Text variant="labelLarge">{t("session.new.kind")}</Text>
-                <View accessibilityRole="radiogroup">
-                  <Choice checked={kind === TERMINAL} onPress={() => setKind(TERMINAL)} label={t("session.new.terminal")} />
-                  {providers.map((p) => (
-                    <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
                   ))}
                 </View>
               </>

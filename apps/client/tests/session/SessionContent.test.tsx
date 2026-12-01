@@ -87,4 +87,22 @@ describe("SessionContent", () => {
     await act(async () => {});
     expect(screen.getByTestId("session-unreachable")).toHaveTextContent("Unreachable");
   });
+
+  it("shows a terminal session's terminal, not a content read (#2061 T029)", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "terminal")!;
+    const read = jest.fn(async () => []);
+    mock.api.orchestrator.readSession = read;
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    expect(screen.getByTestId("terminal-view")).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "End session" })).toBeTruthy();
+  });
 });
