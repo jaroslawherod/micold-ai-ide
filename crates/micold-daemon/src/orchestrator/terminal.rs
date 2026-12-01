@@ -159,6 +159,9 @@ impl Outbox {
     }
 }
 
+/// A session's next input serial, shared by its relays on this orchestrator.
+pub(crate) type InputSerial = Arc<std::sync::Mutex<u64>>;
+
 /// Where a relay reads, writes and reports.
 pub(crate) struct Relay {
     /// The conversation the log was opened on.
@@ -167,8 +170,9 @@ pub(crate) struct Relay {
     pub session: SessionId,
     /// Which of its processes is streamed and driven.
     pub process: SessionProcess,
-    /// The next input serial the daemon expects.
-    pub serial: u64,
+    /// The next input serial the daemon expects, shared by every relay of this session so two
+    /// sockets typing into it never reuse a serial (Edge *Concurrency*).
+    pub serial: InputSerial,
     /// The socket's unsolicited messages.
     pub sink: mpsc::Sender<ServerMessage>,
 }
@@ -200,24 +204,30 @@ impl Relay {
                 },
                 control = controls.recv() => {
                     let Some(control) = control else { return };
-                    let msg = match control {
+                    match control {
                         Control::Input(bytes) => {
-                            self.serial += 1;
-                            ClientMsg::SessionInput {
+                            // Taken and sent under the lock, so serials reach the daemon in order.
+                            let mut next = self
+                                .serial
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let _ = self.conversation.send(&ClientMsg::SessionInput {
                                 session: self.session,
-                                serial: self.serial - 1,
+                                serial: *next,
                                 bytes,
                                 process: Some(self.process),
-                            }
+                            });
+                            *next += 1;
                         }
-                        Control::Resize { cols, rows } => ClientMsg::SessionResize {
-                            session: self.session,
-                            cols,
-                            rows,
-                            process: Some(self.process),
-                        },
-                    };
-                    let _ = self.conversation.send(&msg);
+                        Control::Resize { cols, rows } => {
+                            let _ = self.conversation.send(&ClientMsg::SessionResize {
+                                session: self.session,
+                                cols,
+                                rows,
+                                process: Some(self.process),
+                            });
+                        }
+                    }
                 }
                 permit = self.sink.reserve(), if !outbox.is_empty() => {
                     let Ok(permit) = permit else { return };

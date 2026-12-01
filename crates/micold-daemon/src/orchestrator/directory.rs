@@ -18,11 +18,11 @@ use micold_core::protocol::messages::{
     WireLifecycle,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
-use micold_core::session::{AiCli, ShellInstanceId};
+use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
-use super::terminal::{Relay, TerminalHandle};
+use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::Shared;
 
 /// A request the directory could not answer, as the client sees it.
@@ -186,6 +186,10 @@ pub struct InProcess {
     shared: Arc<Shared>,
     /// The last list, so a daemon that goes offline keeps its rows, marked unreachable (FR-014a).
     last: Mutex<Snapshot>,
+    /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
+    serials: Mutex<
+        std::collections::HashMap<(String, SessionId), std::sync::Weak<std::sync::Mutex<u64>>>,
+    >,
 }
 
 impl InProcess {
@@ -194,6 +198,7 @@ impl InProcess {
         Self {
             shared,
             last: Mutex::default(),
+            serials: Mutex::default(),
         }
     }
 
@@ -213,6 +218,28 @@ impl InProcess {
             return Err(missing(MissingReason::Offline));
         }
         Ok(id)
+    }
+
+    /// The input serial `session`'s open relays share; a first relay starts it at `expected`, the
+    /// daemon's next, and a later one never moves it back.
+    fn input_serial(&self, daemon: &str, session: SessionId, expected: u64) -> InputSerial {
+        let mut serials = self
+            .serials
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serials.retain(|_, lane| lane.strong_count() > 0);
+        let key = (daemon.to_owned(), session);
+        if let Some(lane) = serials.get(&key).and_then(std::sync::Weak::upgrade) {
+            let mut next = lane
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *next = (*next).max(expected);
+            drop(next);
+            return lane;
+        }
+        let lane = Arc::new(std::sync::Mutex::new(expected));
+        serials.insert(key, Arc::downgrade(&lane));
+        lane
     }
 
     /// A conversation with online `daemon` and the catalogue its `Welcome` carried.
@@ -342,7 +369,7 @@ impl InProcess {
         let Ok(uuid) = uuid::Uuid::parse_str(session) else {
             return Ok(());
         };
-        let session = micold_core::session::SessionId(uuid);
+        let session = SessionId(uuid);
         let (mut conversation, _) = self.welcome(daemon).await?;
         for msg in [
             ClientMsg::SessionKill { session },
@@ -473,7 +500,7 @@ impl InProcess {
             conversation,
             session: id,
             process,
-            serial,
+            serial: self.input_serial(daemon, id, serial),
             sink,
         }
         .spawn();
