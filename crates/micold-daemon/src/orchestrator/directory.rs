@@ -412,40 +412,26 @@ impl InProcess {
                     ApiError::refused("unknown_provider", format!("no provider {name}"))
                 })?,
         };
-        conversation
-            .send(&ClientMsg::SessionCreate {
-                req: REQ,
-                project: found.path.clone(),
-                worktree_dir: dir.to_owned(),
-                provider,
-                // The web client's "New session" is an explicit request (FR-015): it adds a session
-                // beside one already at the location instead of being refused as `occupied`.
-                allow_additional_session: true,
-                kind: if structured {
-                    micold_core::session::SessionKind::Structured
-                } else {
-                    micold_core::session::SessionKind::Terminal
-                },
-                permission_mode: micold_core::session::PermissionMode::default(),
-            })
-            .map_err(missing)?;
-        let created = within(
-            CREATE_DEADLINE,
-            answer(&mut conversation, |msg| match msg {
-                DaemonMsg::OperationOk {
-                    req: REQ,
-                    result: OperationResult::SessionCreated { session },
-                } => Some(Ok(session)),
-                DaemonMsg::OperationError {
-                    req: REQ,
-                    kind,
-                    message,
-                    ..
-                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
-                _ => None,
-            }),
-        )
-        .await??;
+        let request = ClientMsg::SessionCreate {
+            req: REQ,
+            project: found.path.clone(),
+            worktree_dir: dir.to_owned(),
+            provider,
+            // The web client's "New session" is an explicit request (FR-015): it adds a session
+            // beside one already at the location instead of being refused as `occupied`.
+            allow_additional_session: true,
+            kind: if structured {
+                micold_core::session::SessionKind::Structured
+            } else {
+                micold_core::session::SessionKind::Terminal
+            },
+            permission_mode: micold_core::session::PermissionMode::default(),
+        };
+        let OperationResult::SessionCreated { session: created } =
+            Self::operation(&mut conversation, &request, CREATE_DEADLINE).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no session created"));
+        };
         if *kind == NewSessionKind::Terminal {
             // Research R3: no message creates a shell-primary session, so the provider's CLI the
             // create started is killed and a login shell opened in its place.
@@ -536,28 +522,14 @@ impl InProcess {
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .map_or_else(|| dir.clone(), str::to_owned);
-        conversation
-            .send(&ClientMsg::WorktreeRename {
-                req: REQ,
-                project: project.path.clone(),
-                dir_name: dir,
-                display_name,
-            })
-            .map_err(missing)?;
-        within(
-            LIST_DEADLINE,
-            answer(&mut conversation, |msg| match msg {
-                DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
-                DaemonMsg::OperationError {
-                    req: REQ,
-                    kind,
-                    message,
-                    ..
-                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
-                _ => None,
-            }),
-        )
-        .await?
+        let request = ClientMsg::WorktreeRename {
+            req: REQ,
+            project: project.path.clone(),
+            dir_name: dir,
+            display_name,
+        };
+        Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
+        Ok(())
     }
 
     async fn terminal(
@@ -779,21 +751,8 @@ impl InProcess {
                 "a terminal session takes no prompt or permission answer; open_terminal streams its input",
             ));
         }
-        conversation.send(&request(summary.id)).map_err(missing)?;
-        within(
-            deadline,
-            answer(&mut conversation, |msg| match msg {
-                DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
-                DaemonMsg::OperationError {
-                    req: REQ,
-                    kind,
-                    message,
-                    ..
-                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
-                _ => None,
-            }),
-        )
-        .await?
+        Self::operation(&mut conversation, &request(summary.id), deadline).await?;
+        Ok(())
     }
 
     /// Send `request` on `conversation` and wait up to `deadline` for its `OperationOk`; an
@@ -839,8 +798,14 @@ impl InProcess {
     /// The desktop's open-project gate (FR-001a): the daemon's git must call `path` a repository
     /// root, because `ProjectAdd` itself takes any folder.
     async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
-        let (mut conversation, _) = self.welcome(daemon).await?;
         let path = std::path::PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err(ApiError::refused(
+                "invalid_path",
+                format!("{} is not an absolute path", path.display()),
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
         let not_a_repository = || {
             ApiError::refused(
                 "not_a_repository",
@@ -851,14 +816,16 @@ impl InProcess {
             req: REQ,
             path: path.clone(),
         };
-        match Self::operation(&mut conversation, &query, LIST_DEADLINE).await? {
+        // `git rev-parse` and the worktree scan `ProjectAdd` runs are slow on a cold or network
+        // mount: allow for them as for a session's create.
+        match Self::operation(&mut conversation, &query, CREATE_DEADLINE).await? {
             OperationResult::RepoRoot {
                 is_repo_root: true, ..
             } => {}
             _ => return Err(not_a_repository()),
         }
         let add = ClientMsg::ProjectAdd { req: REQ, path };
-        Self::operation(&mut conversation, &add, LIST_DEADLINE).await?;
+        Self::operation(&mut conversation, &add, CREATE_DEADLINE).await?;
         Ok(())
     }
 

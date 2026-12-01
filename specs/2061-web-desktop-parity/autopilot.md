@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-wena1w
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4 milestone unit (T043, projects and worktrees); new thread runs `/speckit-autopilot resume`. Handover: M3e merged #2073 af03aee; review B CLEAN (sonnet). Non-blocking from B: `busy` text "Try again in a moment" no longer fits (terminal closes; needs en+pl terminal-specific string); `apps/client/package.json` web:export lacks EXPO_PUBLIC_E2E.
+- **Next step**: M4a PR open (gate, review A done); orchestrator waits on CI and merges, then the M4b milestone unit.
 
 ## Pull requests
 
@@ -42,7 +42,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
-| M4 | T043 (provisional) | full | projects and worktrees | — | pending |
+| M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | — | in progress |
+| M4b | T068–T071 | full | projects and worktrees in the web client | — | pending |
+| M4c | T072 (provisional) | full | issues, tickets, PR/CI status (design pass first) | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -53,6 +55,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 | D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
 | D5 | M3 | Which epic goes next, and how big is it? | Structured agent sessions are M3 (US3), projects and worktrees move to M4; M3 split into M3a-M3e (milestones.md rule 3) | coordinator | plan.md *M3 plan* |
+| D6 | M4 | How is M4 split, and where do issues, tickets and PR/CI status go? | M4a backend, M4b client, M4c issue/ticket/PR-CI with its own design pass (the desktop ran `gh`/Jira on the user's machine) | unit | plan.md *M4 plan* |
 | D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 
 ## Review rounds
@@ -83,6 +86,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3e A (code-review high) | 1 | M3e diff | 913d01876 | cba3ffd:913d01876 | CHANGES: F1 log gone before reader saw close now follows the respawn or ends; F2 terminal closes while its daemon is offline and resumes from `next` when back (client); F3 full control queue waits 2 s then closes the terminal (`busy`), no spliced input; F4 respawn wait follows `Restarting` (up to 60 s); F6 dead terminals pruned before the cap; F7 poll helper shared. F5 (transcripts keyed by raw string) pre-existing, logged |
 | M3e A (code-review medium) | 2 | fix diff | 26eab2835 | 913d01876:26eab2835 | CHANGES: F1+F2 control send no longer waits on the socket loop (try_send; full queue closes the terminal `busy`, the client reopens from `next`); F3 offline note shown at mount and when shown offline; F5, F7 comment fixes. Declined: F4 (60 s wait while Restarting: a failed respawn is re-counted each 250 ms tick and gives up within the budget, which drops the primary and ends the stream), F6 (only `online` can stream; offline/needs-update cannot) |
 | M3e A (code-review medium) | 3 | fix diff | b26885529 | 26eab2835:b26885529 | CHANGES: F1+F3+F4 client no longer reopens on `busy`: it closes the stream, takes no more input (no splice, no reopen loop) and the busy note stays; showing the session again reopens from `next`. Declined: F2 (try_send at 256 queued controls; waiting blocks the socket loop, round 2). Logged: F5 needs-update daemon shows the connection-lost note. Round limit reached |
+| M4a A (code-review high) | 1 | M4a diff | 7181ffe90 | 1190fba01:7181ffe90 | CHANGES: F1 create_worktree answered from its own task (socket keeps serving during the 5 min wait); F2 add_project deadline 30 s; F3 relative path refused `invalid_path`; F4 OperationOk/Error matcher shared (`operation`) by create, rename, operate |
 
 ## Declined review findings
 
@@ -112,6 +116,10 @@ None.
 None.
 
 ## Follow-ups not done
+- M4a: review B (conformance) not run: this unit has no Agent tool to dispatch a fresh reviewer (as M3b). Run B on M4a's diff in the next unit if wanted.
+- M4a: `add_project` stores the path as typed (absolute required); a symlinked path to a known repository adds a second project (the daemon does not canonicalize). Desktop sent picker paths.
+- M4a: `forget_project` stops the project's running sessions (daemon `ProjectRemove`, desktop behaviour); M4b's confirmation must say so (spec US2-4).
+- M4a local checks (cloud, no mise/nextest): see the PR body.
 - M3e local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client lint, typecheck, jest 384. Playwright not run (stack e2e needs the EXPO_PUBLIC_E2E export; CI's job sets it).
 - M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks; up to 60 s while the session is `Restarting`) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
 - M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one closes the socket's terminal and refuses the input `busy` (no input dropped from the middle); the client stops taking input and keeps the busy note; showing the session again reopens it from `next`. The client closes a terminal's stream while its daemon is not online and resumes from `next` when it is back.

@@ -565,12 +565,23 @@ impl Connection {
                 branch,
                 from,
             } => {
-                let location = self
-                    .directory
-                    .create_worktree(&daemon, &project, &branch, &from)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::WorktreeCreated { location }
+                // A worktree's setup can run for minutes: answer from a task of its own, so this
+                // socket keeps reading, answering pings and relaying output meanwhile.
+                let directory = Arc::clone(&self.directory);
+                let sink = terminals.sink.clone();
+                tokio::spawn(async move {
+                    let reply = match directory
+                        .create_worktree(&daemon, &project, &branch, &from)
+                        .await
+                    {
+                        Ok(location) => {
+                            ServerMessage::reply(id, ServerBody::WorktreeCreated { location })
+                        }
+                        Err(e) => e.to_message(id),
+                    };
+                    let _ = sink.send(reply).await;
+                });
+                return Ok(Ok(Vec::new()));
             }
         };
         Ok(Ok(vec![ServerMessage::reply(id, body)]))

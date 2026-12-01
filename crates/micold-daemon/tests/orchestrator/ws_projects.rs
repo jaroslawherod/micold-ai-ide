@@ -50,6 +50,10 @@ async fn a_repository_is_added_and_forgotten_and_its_folder_stays() {
 
     let refused = ws.ask(add(3, plain.path())).await;
     assert_eq!(refused["reason"], "not_a_repository", "{refused}");
+    let relative = ws
+        .ask(json!({"id":30,"type":"add_project","daemon":"d1","path":"added-repo"}))
+        .await;
+    assert_eq!(relative["reason"], "invalid_path", "{relative}");
 
     let forget = json!({"id":4,"type":"forget_project","daemon":"d1","project":project});
     let forgotten = ws.ask(forget).await;
