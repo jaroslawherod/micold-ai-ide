@@ -112,5 +112,19 @@
   "refusal.notRenamable": "Nie można zmienić nazwy sesji w katalogu głównym projektu.",
   "terminal.paste": "Wklej",
   "terminal.pasteRefused": "Przeglądarka nie pozwoliła odczytać schowka. Zezwól na to dla tej strony albo naciśnij Ctrl+V.",
-  "terminal.inputRefused": "Brak połączenia: to, co piszesz, nie jest wysyłane."
+  "terminal.inputRefused": "Brak połączenia: to, co piszesz, nie jest wysyłane.",
+  "transcript.label": "Transkrypcja",
+  "transcript.opening": "Otwieranie transkrypcji…",
+  "transcript.disconnected": "Utracono połączenie. Transkrypcja będzie kontynuowana po jego przywróceniu.",
+  "transcript.refused": "Nie udało się otworzyć transkrypcji.",
+  "transcript.closed": "Ta transkrypcja się zakończyła.",
+  "transcript.expand": "Pokaż szczegóły",
+  "transcript.collapse": "Ukryj szczegóły",
+  "composer.label": "Polecenie",
+  "composer.placeholder": "Napisz polecenie. Ctrl+Enter lub Cmd+Enter je wysyła.",
+  "composer.send": "Wyślij",
+  "composer.disconnected": "Nie można wysyłać poleceń bez połączenia.",
+  "composer.failed": "Polecenie nie zostało wysłane.",
+  "session.new.structured": "Transkrypcja strukturalna",
+  "session.new.structuredHint": "Pokaż agenta jako transkrypcję na żywo z polem polecenia zamiast terminala."
 }

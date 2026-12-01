@@ -1,0 +1,166 @@
+// A structured session's live transcript and its prompt composer (#2061 T052, US3 scenario 1). It
+// follows the transcript while shown (stream.ts merges), opens again after a reset or a reconnect,
+// and says when it is opening, refused, lost or ended. Tool calls and results start collapsed.
+import React, { useEffect, useState } from "react";
+import { Pressable, View } from "react-native";
+import { Text, useTheme } from "react-native-paper";
+import { assertNever, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
+import { useApi } from "../../api/ApiProvider";
+import { useT } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
+import { monoFamily } from "../../platform/fonts";
+import { spacing } from "../../theme/tokens.generated";
+import { refusalMessage } from "../session/errors";
+import { Composer } from "./Composer";
+import { Markdown } from "./Markdown";
+import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
+
+const ROLE: Record<ContentEntry["role"], MessageId> = {
+  user: "session.role.user",
+  assistant: "session.role.assistant",
+  system: "session.role.system",
+};
+
+function kindLabel(kind: ContentEntry["kind"]): MessageId | null {
+  switch (kind) {
+    case "text":
+      return null;
+    case "tool_call":
+      return "session.entry.toolCall";
+    case "tool_result":
+      return "session.entry.toolResult";
+    case "status":
+      return "session.entry.status";
+    default:
+      return assertNever(kind);
+  }
+}
+
+function Entry({ entry }: { entry: ContentEntry }) {
+  const t = useT();
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const kind = kindLabel(entry.kind);
+  const tool = entry.kind === "tool_call" || entry.kind === "tool_result";
+  const muted = { color: theme.colors.onSurfaceVariant };
+  const truncated = entry.truncated ? (
+    <Text variant="bodySmall" style={muted}>
+      {t("session.content.truncated")}
+    </Text>
+  ) : null;
+  if (entry.kind === "status") {
+    return (
+      <View testID="transcript-entry" accessible style={{ gap: spacing.xs }}>
+        <Text variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
+          {entry.text}
+        </Text>
+        {truncated}
+      </View>
+    );
+  }
+  return (
+    <View testID="transcript-entry" style={{ gap: spacing.xs }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+        <Text variant="labelSmall" style={muted}>
+          {t(ROLE[entry.role])}
+          {kind ? ` · ${t(kind)}` : ""}
+        </Text>
+        {tool ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={t(open ? "transcript.collapse" : "transcript.expand")}
+            onPress={() => setOpen((o) => !o)}
+          >
+            <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
+              {t(open ? "transcript.collapse" : "transcript.expand")}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {tool ? (
+        open ? (
+          <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
+            {entry.text}
+          </Text>
+        ) : null
+      ) : (
+        <Markdown source={entry.text} />
+      )}
+      {truncated}
+    </View>
+  );
+}
+
+const NOTICE: Partial<Record<TranscriptState["connection"], MessageId>> = {
+  opening: "transcript.opening",
+  disconnected: "transcript.disconnected",
+  refused: "transcript.refused",
+  closed: "transcript.closed",
+};
+
+export interface TranscriptViewProps {
+  daemon: DaemonId;
+  project: ProjectId;
+  sessionId: SessionId;
+}
+
+export function TranscriptView({ daemon, project, sessionId }: TranscriptViewProps) {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const [state, setState] = useState<TranscriptState>(initialTranscript);
+  const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
+
+  useEffect(() => {
+    let current = initialTranscript();
+    let handle: ReturnType<typeof orchestrator.openTranscript> | null = null;
+    let off: (() => void) | null = null;
+    const apply = (next: TranscriptState) => {
+      current = next;
+      setState(next);
+    };
+    const open = () => {
+      off?.();
+      handle?.close();
+      const h = orchestrator.openTranscript({ daemon, project, session: sessionId });
+      handle = h;
+      off = h.onEvent((event) => {
+        if (handle !== h) return;
+        const step = onTranscriptEvent(current, event);
+        apply(step.state);
+        if (step.reopen) open();
+      });
+    };
+    apply(initialTranscript());
+    open();
+    const offConnection = orchestrator.connection.subscribe((c) => {
+      setConnected(c.kind === "connected");
+      if (c.kind !== "connected" || current.connection !== "disconnected") return;
+      apply(reopenTranscript(current));
+      open();
+    });
+    return () => {
+      offConnection();
+      off?.();
+      handle?.close();
+      handle = null;
+    };
+  }, [orchestrator, daemon, project, sessionId]);
+
+  const notice = NOTICE[state.connection];
+  return (
+    <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
+      {state.entries.map((e) => (
+        <Entry key={e.seq} entry={e} />
+      ))}
+      {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
+      {notice ? (
+        <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>
+          <Text>{t(notice)}</Text>
+          {state.refused ? <Text variant="bodySmall">{t(refusalMessage(state.refused))}</Text> : null}
+        </View>
+      ) : null}
+      <Composer daemon={daemon} sessionId={sessionId} enabled={connected && state.connection !== "closed"} connected={connected} />
+    </View>
+  );
+}

@@ -2,7 +2,7 @@
 // and results collapsed, status lines; the composer sends on Ctrl/Cmd+Enter and not while disconnected.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { daemonId, projectId, sessionId, type ContentEntry, type TranscriptEvent } from "@micold/protocol";
+import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -35,6 +35,12 @@ async function show(mock = createMockApi()) {
   await view;
   await act(async () => {});
 }
+
+/** Lets a settled prompt's handlers run. */
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
 
 const e = (seq: number, kind: ContentEntry["kind"], text: string, role: ContentEntry["role"] = "assistant"): ContentEntry => ({ seq, role, kind, text });
 
@@ -100,15 +106,15 @@ describe("TranscriptView", () => {
     const { mock, state, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [] });
-    const box = screen.getByLabelText("Prompt");
-    fireEvent.changeText(box, "fix the test");
-    await act(async () => fireEvent(box, "keyPress", { nativeEvent: { key: "Enter" } }));
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "fix the test"));
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter" } }));
     expect(state.prompts).toEqual([]);
-    await act(async () => fireEvent(box, "keyPress", { nativeEvent: { key: "Enter", ctrlKey: true }, preventDefault: () => undefined }));
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: true }, preventDefault: () => undefined }));
     expect(state.prompts).toEqual(["fix the test"]);
-    expect(box.props.value).toBe("");
-    fireEvent.changeText(box, "again");
-    await act(async () => fireEvent(box, "keyPress", { nativeEvent: { key: "Enter", metaKey: true }, preventDefault: () => undefined }));
+    await settle();
+    expect(screen.getByLabelText("Prompt").props.value).toBe("");
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "again"));
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", metaKey: true }, preventDefault: () => undefined }));
     expect(state.prompts).toEqual(["fix the test", "again"]);
   });
 
@@ -117,7 +123,7 @@ describe("TranscriptView", () => {
     await show(mock);
     await send({ type: "opened", entries: [] });
     await act(async () => mock.control.dropConnection());
-    fireEvent.changeText(screen.getByLabelText("Prompt"), "hello");
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "hello"));
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.getByText("Prompts cannot be sent while disconnected.")).toBeTruthy();
     await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: true } }));
@@ -127,13 +133,13 @@ describe("TranscriptView", () => {
   it("shows a translated line when a prompt is refused, and keeps the text", async () => {
     const { mock, send } = scripted();
     mock.api.orchestrator.sendPrompt = async () => {
-      const { ApiError } = await import("@micold/protocol");
       throw new ApiError("refused", "session_ended");
     };
     await show(mock);
     await send({ type: "opened", entries: [] });
-    fireEvent.changeText(screen.getByLabelText("Prompt"), "late");
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "late"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    await settle();
     expect(screen.getByText("The prompt was not sent.")).toBeTruthy();
     expect(screen.getByLabelText("Prompt").props.value).toBe("late");
   });
@@ -144,8 +150,9 @@ describe("TranscriptView", () => {
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
     await view;
     await act(async () => {});
-    fireEvent.changeText(screen.getByLabelText("Prompt"), "ping");
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "ping"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    await settle();
     expect(screen.getByText("Echo: ping")).toBeTruthy();
   });
 

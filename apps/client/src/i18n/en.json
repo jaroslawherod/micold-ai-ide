@@ -112,5 +112,19 @@
   "refusal.notRenamable": "A session at the project root cannot be renamed.",
   "terminal.paste": "Paste",
   "terminal.pasteRefused": "The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V.",
-  "terminal.inputRefused": "Not connected: what you type is not sent."
+  "terminal.inputRefused": "Not connected: what you type is not sent.",
+  "transcript.label": "Transcript",
+  "transcript.opening": "Opening the transcript…",
+  "transcript.disconnected": "Connection lost. The transcript continues when it is back.",
+  "transcript.refused": "The transcript could not be opened.",
+  "transcript.closed": "This transcript has ended.",
+  "transcript.expand": "Show details",
+  "transcript.collapse": "Hide details",
+  "composer.label": "Prompt",
+  "composer.placeholder": "Write a prompt. Ctrl+Enter or Cmd+Enter sends it.",
+  "composer.send": "Send",
+  "composer.disconnected": "Prompts cannot be sent while disconnected.",
+  "composer.failed": "The prompt was not sent.",
+  "session.new.structured": "Structured transcript",
+  "session.new.structuredHint": "Show the agent as a live transcript with a prompt box instead of a terminal."
 }
