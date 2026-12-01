@@ -101,16 +101,22 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
 
 ## Design
 
-1. **Data dir resolution and checks (FR-005, FR-013)**: resolve `MICOLD_LOCAL_DATA_DIR` to an
-   absolute path; `mkdir -p` it (mode 0700) and its `postgres`, `orchestrator`, `daemon-<i>`
+1. **Data dir resolution and checks (FR-005, FR-013)**: resolve `MICOLD_LOCAL_DATA_DIR`, create
+   it, then canonicalise it with `cd "$dir" && pwd -P` (symlinks resolved) before writing the kind
+   config and before the mount comparison; `mkdir -p` it (mode 0700) and its `postgres`, `orchestrator`, `daemon-<i>`
    subdirectories (mode 0777, so container UIDs 70 and 65532 can write on rootful docker; the
    0700 parent keeps other host users out); probe writability with a temp file. Any failure exits
    1 naming the directory, before `kind create`.
 2. **Lock (FR-014)**: `mkdir "$DATA_DIR/.lock"` (atomic, portable, no `flock` on macOS) with the
-   PID written inside. Held: if that PID is alive, exit 1 "another local-stack (pid N) is running";
-   if dead, take over the stale lock. Released in the EXIT trap. `down` and `reset` take it too.
+   PID written inside. A failed `mkdir` means held. Held with a live PID: exit 1 "another
+   local-stack (pid N) is running". A missing or empty pid file counts as held for a 5 s grace
+   period (the holder may be between `mkdir` and writing the pid), re-checked once after it. A dead
+   PID (or still no pid after the grace): take over with `rm -rf .lock && mkdir .lock`; a failed
+   `mkdir` there again means another process won, so exit 1 as held. Released in the EXIT trap. `down` and `reset` take it too.
 3. **Cluster lifecycle (FR-001, FR-002, FR-007, FR-008)**: create with a temp config made from
-   `deploy/kind/local.yaml` by substituting the placeholder. Existing cluster: if the node
+   `deploy/kind/local.yaml` by substituting the placeholder; the extraMount sets
+   `selinuxRelabel: true` (SELinux hosts such as Fedora deny the node otherwise; R3), and
+   `local-stack-kind.test.sh` asserts the generated config contains it. Existing cluster: if the node
    container `micold-local-control-plane` is not running, `$RT start` it and `kubectl wait
    node --for=condition=Ready --timeout=120s`; failure prints `mise run local-stack-down` and
    exits 1 (data kept). Exit trap deletes the cluster only when `MICOLD_LOCAL_EPHEMERAL=1`;
@@ -127,14 +133,18 @@ and reset are subcommands of `local-stack-kind.sh`, reached via `scripts/local-s
    `volumeClaimTemplates`; orchestrator `data` = `{path}/orchestrator`; `daemon-<i>` =
    `{path}/daemon-<i>`; no PVC. `type: Directory` makes a missing directory a visible pod error
    rather than a silent root-owned create.
-6. **Seed (US1)**: `seed-catalog.sh` writes `daemon/projects.json` and `daemon.toml` only when
-   absent; the git repo was already guarded. Process mode uses a fresh temp dir, so it is
+6. **Seed (US1)**: `seed-catalog.sh` writes `daemon/projects.json` only when absent, so user
+   projects and sessions survive; `daemon.toml` is still regenerated on every start (it carries
+   config, not user state, and must follow chart changes); the git repo was already guarded. Process mode uses a fresh temp dir, so it is
    unaffected.
 7. **down / reset (FR-006, FR-010, FR-015)**: `down` = lock, `kind delete cluster --name
-   micold-local` (exit 0 when absent). `reset` = `down`, then `rm -rf` the data dir; if that fails
-   with EACCES (files owned by container UIDs on rootful docker), run
+   micold-local` (exit 0 when absent). `reset` = `down`, then, on both docker and podman, remove the
+   container-written subdirectories with
    `$RT run --rm -v "$DIR:/d" <node image from local.yaml> rm -rf /d/postgres /d/orchestrator /d/daemon-*`
-   (the image is already local after a run), then remove the rest. Absent dir: exit 0. Safety:
+   (pod UIDs 70 and 65532 are foreign host UIDs on rootful docker and subuids on rootless podman, so
+   a host `rm` fails on both; the container's root can remove them; the image is already local
+   after a run), then host `rm -rf` the rest. A stub test asserts reset invokes the container
+   removal when the host `rm` of those files fails. Absent dir: exit 0. Safety:
    refuse to remove a path that is `/`, `$HOME`, or does not end with a non-empty last component
    (guards a bad `MICOLD_LOCAL_DATA_DIR`).
 8. **Helm failure**: diagnostics as today; with keep-by-default nothing is deleted.
