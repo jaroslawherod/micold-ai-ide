@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-7v825u
+- **Worktree branch**: claude/project-thread-wena1w
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M4 milestone unit (T043, projects and worktrees); new thread runs `/speckit-autopilot resume`. Handover: M3e merged #2073 af03aee; review B CLEAN (sonnet). Non-blocking from B: `busy` text "Try again in a moment" no longer fits (terminal closes; needs en+pl terminal-specific string); `apps/client/package.json` web:export lacks EXPO_PUBLIC_E2E.
