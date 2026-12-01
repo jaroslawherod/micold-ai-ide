@@ -492,6 +492,29 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::AnswerPermission {
+                daemon,
+                session,
+                prompt,
+                choice,
+            } => {
+                self.directory
+                    .answer_permission(&daemon, &session, prompt, choice)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::SetEffort {
+                daemon,
+                session,
+                effort,
+            } => {
+                self.directory
+                    .set_effort(&daemon, &session, effort.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::RenameSession {
                 daemon,
                 session,

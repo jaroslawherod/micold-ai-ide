@@ -189,9 +189,19 @@ impl Conversation {
 
     /// The catalogue the daemon's `Welcome` carries; the first thing to read after opening.
     pub(crate) async fn welcome(&mut self) -> Result<CatalogSnapshot, MissingReason> {
+        self.welcome_keeping(|_| {}).await
+    }
+
+    /// As [`Self::welcome`], each message before it given to `keep` (the pending prompts the
+    /// daemon replays to a new client, #2061 M3c).
+    pub(crate) async fn welcome_keeping(
+        &mut self,
+        mut keep: impl FnMut(DaemonMsg),
+    ) -> Result<CatalogSnapshot, MissingReason> {
         loop {
-            if let DaemonMsg::Welcome { catalog, .. } = self.recv().await? {
-                return Ok(catalog);
+            match self.recv().await? {
+                DaemonMsg::Welcome { catalog, .. } => return Ok(catalog),
+                other => keep(other),
             }
         }
     }

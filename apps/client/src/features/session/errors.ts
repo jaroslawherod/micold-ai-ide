@@ -43,6 +43,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_permitted: "refusal.notPermitted",
   not_structured: "refusal.notStructured",
   not_a_terminal: "refusal.notATerminal",
+  invalid_effort: "refusal.invalidEffort",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

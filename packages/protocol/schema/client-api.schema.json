@@ -526,6 +526,75 @@
             "text"
           ],
           "type": "object"
+        },
+        {
+          "description": "Answer a pending permission prompt; answered `ok` once it reached the agent, or `refused`\nwhen it is no longer pending or the choice does not fit it (#2061 M3c).",
+          "properties": {
+            "choice": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PermissionChoice"
+                }
+              ],
+              "description": "The answer."
+            },
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "prompt": {
+              "description": "The prompt's id, from `permission_requested`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "answer_permission",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "prompt",
+            "choice"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set a structured session's reasoning effort: a level name, or absent for the agent's\ndefault; answered `ok`, or `refused` with the daemon's reason (#2061 M3c).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "effort": {
+              "description": "The level (`low`, `medium`, `high`, ...); absent or `null` is the default.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_effort",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -569,6 +638,13 @@
         "text": {
           "description": "The text, at most [`MAX_ENTRY_TEXT`] bytes.",
           "type": "string"
+        },
+        "tool_use_id": {
+          "description": "A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "truncated": {
           "default": false,
@@ -908,6 +984,226 @@
         }
       ]
     },
+    "PermissionChoice": {
+      "description": "The user's answer to a [`PermissionPrompt`].",
+      "oneOf": [
+        {
+          "description": "Run the tool call.",
+          "properties": {
+            "kind": {
+              "const": "allow",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run it, and this session's later identical calls.",
+          "properties": {
+            "kind": {
+              "const": "always_allow",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Do not run it; the agent is told `message`, or a standard one.",
+          "properties": {
+            "kind": {
+              "const": "deny",
+              "type": "string"
+            },
+            "message": {
+              "description": "What the agent is told.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Approve the plan, for Accept edits (`true`) or Default.",
+          "properties": {
+            "accept_edits": {
+              "description": "Leave plan mode for Accept edits.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "approve_plan",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "accept_edits"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stay in plan mode; the agent is told `note`, or a standard one.",
+          "properties": {
+            "kind": {
+              "const": "keep_planning",
+              "type": "string"
+            },
+            "note": {
+              "description": "What the agent is told.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One answer per question, in order.",
+          "properties": {
+            "answers": {
+              "description": "The answers.",
+              "items": {
+                "$ref": "#/definitions/PromptAnswer"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "answer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "answers"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answer no question.",
+          "properties": {
+            "kind": {
+              "const": "decline_question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PermissionPrompt": {
+      "description": "A pending permission prompt, shown under its tool call.",
+      "properties": {
+        "always_allow": {
+          "description": "The rule Always allow would add, as a sentence; absent when it is not offered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ask": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PromptAsk"
+            }
+          ],
+          "description": "What is asked."
+        },
+        "id": {
+          "description": "The prompt's id on its daemon, named by `answer_permission`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input_preview": {
+          "description": "The tool's input as JSON text, perhaps cut.",
+          "type": "string"
+        },
+        "input_truncated": {
+          "description": "Whether `input_preview` was cut.",
+          "type": "boolean"
+        },
+        "tool_name": {
+          "description": "The tool asking.",
+          "type": "string"
+        },
+        "tool_use_id": {
+          "description": "The tool call it belongs to: the transcript entry it is shown under.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "tool_name",
+        "input_preview",
+        "ask"
+      ],
+      "type": "object"
+    },
+    "PermissionResolution": {
+      "description": "How a permission prompt ended.",
+      "oneOf": [
+        {
+          "const": "allowed",
+          "description": "Allowed once.",
+          "type": "string"
+        },
+        {
+          "const": "allowed_always",
+          "description": "Allowed, and later identical calls too.",
+          "type": "string"
+        },
+        {
+          "const": "denied",
+          "description": "Denied.",
+          "type": "string"
+        },
+        {
+          "const": "plan_approved",
+          "description": "The plan was approved.",
+          "type": "string"
+        },
+        {
+          "const": "kept_planning",
+          "description": "The agent stays in plan mode.",
+          "type": "string"
+        },
+        {
+          "const": "answered",
+          "description": "The questions were answered.",
+          "type": "string"
+        },
+        {
+          "const": "declined",
+          "description": "The questions were declined.",
+          "type": "string"
+        },
+        {
+          "const": "withdrawn",
+          "description": "It could no longer be answered (the turn, process or session ended).",
+          "type": "string"
+        }
+      ]
+    },
     "Position": {
       "description": "A position in the change feed: the orchestrator's epoch and a sequence number in it.",
       "properties": {
@@ -950,6 +1246,133 @@
         "id",
         "daemon_id",
         "name"
+      ],
+      "type": "object"
+    },
+    "PromptAnswer": {
+      "description": "The answer to one question: chosen labels, a free answer, or both.",
+      "properties": {
+        "labels": {
+          "default": [],
+          "description": "The chosen options' labels.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "other": {
+          "description": "A free answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PromptAsk": {
+      "description": "What a [`PermissionPrompt`] asks.",
+      "oneOf": [
+        {
+          "description": "May this tool call run? Allow, Always allow or Deny.",
+          "properties": {
+            "kind": {
+              "const": "tool",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Leave plan mode with this plan?",
+          "properties": {
+            "kind": {
+              "const": "plan_approval",
+              "type": "string"
+            },
+            "plan": {
+              "description": "The plan, markdown.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "plan"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answer these questions.",
+          "properties": {
+            "kind": {
+              "const": "question",
+              "type": "string"
+            },
+            "questions": {
+              "description": "The questions, in order.",
+              "items": {
+                "$ref": "#/definitions/PromptQuestion"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "questions"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PromptOption": {
+      "description": "One option of a [`PromptQuestion`].",
+      "properties": {
+        "description": {
+          "description": "Empty when there is none.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The label, sent back as the answer.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "description"
+      ],
+      "type": "object"
+    },
+    "PromptQuestion": {
+      "description": "One question of a question prompt.",
+      "properties": {
+        "header": {
+          "description": "A short heading.",
+          "type": "string"
+        },
+        "multi_select": {
+          "description": "Several options may be chosen.",
+          "type": "boolean"
+        },
+        "options": {
+          "description": "The options' labels and descriptions.",
+          "items": {
+            "$ref": "#/definitions/PromptOption"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "The question.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header",
+        "text",
+        "options",
+        "multi_select"
       ],
       "type": "object"
     },
@@ -1414,6 +1837,13 @@
               },
               "type": "array"
             },
+            "prompts": {
+              "description": "Its permission prompts pending now, oldest first (#2061 M3c).",
+              "items": {
+                "$ref": "#/definitions/PermissionPrompt"
+              },
+              "type": "array"
+            },
             "session": {
               "description": "The session.",
               "type": "string"
@@ -1475,6 +1905,74 @@
           "type": "object"
         },
         {
+          "description": "A followed session's agent asks the user, unsolicited (#2061 M3c).",
+          "properties": {
+            "prompt": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PermissionPrompt"
+                }
+              ],
+              "description": "What is asked."
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "permission_requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "prompt"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A permission prompt of a followed session ended, unsolicited (#2061 M3c).",
+          "properties": {
+            "prompt": {
+              "description": "The prompt's id.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "resolution": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PermissionResolution"
+                }
+              ],
+              "description": "How it ended."
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "tool_use_id": {
+              "description": "The tool call it belonged to.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "permission_resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "prompt",
+            "resolution"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A typed error; the connection stays open (FR-008).",
           "properties": {
             "code": {
@@ -1527,6 +2025,13 @@
       "properties": {
         "display_name": {
           "description": "The name the user gave it, shown instead of `name` (#2061, FR-013).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "description": "The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).",
           "type": [
             "string",
             "null"

@@ -1,6 +1,7 @@
 //! #2061 T049 (US3 scenario 1, contracts/structured-ws.md): over `/api/ws` a client creates a
 //! structured session, follows its transcript live and sends it a prompt; a terminal session is
-//! refused, and closing a transcript the socket never opened is `not_found`.
+//! refused, and closing a transcript the socket never opened is `not_found`. #2061 T055/T056 (US3
+//! scenario 2): a followed session's permission prompts are pushed and answered, and its effort set.
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
@@ -12,7 +13,10 @@ use micold_core::terminal::LaunchMode;
 use serde_json::{json, Value};
 
 use crate::history::catalog;
-use crate::structured::{fake_stream_cli, stdin_lines, stream_script, structured_session};
+use crate::structured::{
+    fake_stream_cli, prompt_answers, prompt_call_file, stdin_lines, stream_script,
+    structured_session,
+};
 use crate::ws_session_control::{change_where, project_and_root};
 use crate::ws_support::{Api, Ws};
 
@@ -35,12 +39,7 @@ fn texts(entries: &Value) -> Vec<String> {
 
 /// The next unsolicited `transcript_entries` message.
 async fn pushed(ws: &mut Ws) -> Value {
-    loop {
-        let message = ws.next().await;
-        if message["type"] == "transcript_entries" {
-            return message;
-        }
-    }
+    pushed_of(ws, "transcript_entries").await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -204,4 +203,169 @@ async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
     .expect("a reset once the follower lagged");
     assert_eq!(reset["session"], id.as_str(), "{reset}");
     burst.abort();
+}
+
+/// The next unsolicited message of `kind`, within 15 s.
+async fn pushed_of(ws: &mut Ws, kind: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let message = ws.next().await;
+            if message["type"] == kind {
+                return message;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {kind} pushed"))
+}
+
+/// The stand-in's directive: wait for `gate` in `dir`, then ask permission for `npm test` as
+/// tool call `toolu_<name>`.
+fn gated_prompt(dir: &std::path::Path, gate: &str, name: &str) -> String {
+    let input = json!({"command": "npm test"});
+    let file = prompt_call_file(dir, name, "Bash", input, &format!("toolu_{name}"));
+    format!(
+        "await-file {}\nprompt {}\n",
+        dir.join(gate).display(),
+        file.display()
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_prompt_is_pushed_answered_and_resolved() {
+    let dir = tempfile::tempdir().unwrap();
+    let bindings = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    crate::mcp::log();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    crate::mcp::serve_tool_server(&daemon.state, bindings.path().to_path_buf()).await;
+    let script = gated_prompt(dir.path(), "gate1", "p1") + &gated_prompt(dir.path(), "gate2", "p2");
+    stream_script(dir.path(), &script);
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let opened = ws
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(opened["type"], "transcript_opened", "{opened}");
+    assert!(
+        opened.get("prompts").is_none(),
+        "none pending yet: {opened}"
+    );
+
+    std::fs::write(dir.path().join("gate1"), "").unwrap();
+    let requested = pushed_of(&mut ws, "permission_requested").await;
+    assert_eq!(requested["session"], id.as_str(), "{requested}");
+    let prompt = &requested["prompt"];
+    assert_eq!(prompt["tool_use_id"], "toolu_p1", "{requested}");
+    assert_eq!(prompt["tool_name"], "Bash", "{requested}");
+    assert_eq!(prompt["ask"]["kind"], "tool", "{requested}");
+    let first = prompt["id"].as_u64().expect("an id");
+
+    let answered = ws
+        .ask(
+            json!({"id":2,"type":"answer_permission","daemon":"d1","session":id,
+            "prompt":first,"choice":{"kind":"allow"}}),
+        )
+        .await;
+    assert_eq!(answered["type"], "ok", "{answered}");
+    let resolved = pushed_of(&mut ws, "permission_resolved").await;
+    assert_eq!(
+        (
+            &resolved["prompt"],
+            &resolved["resolution"],
+            &resolved["tool_use_id"]
+        ),
+        (&json!(first), &json!("allowed"), &json!("toolu_p1")),
+        "{resolved}"
+    );
+    assert_eq!(prompt_answers(dir.path(), 1)[0]["behavior"], "allow");
+    let again = ws
+        .ask(
+            json!({"id":3,"type":"answer_permission","daemon":"d1","session":id,
+            "prompt":first,"choice":{"kind":"allow"}}),
+        )
+        .await;
+    assert_eq!(again["code"], "refused", "{again}");
+
+    // A socket opening the transcript while a prompt is pending is given it with the entries.
+    std::fs::write(dir.path().join("gate2"), "").unwrap();
+    let second = pushed_of(&mut ws, "permission_requested").await;
+    let second_id = second["prompt"]["id"].as_u64().expect("an id");
+    let mut late = api.client().await;
+    let reopened = late
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(reopened["prompts"][0]["id"], second_id, "{reopened}");
+    assert_eq!(
+        reopened["prompts"][0]["tool_use_id"], "toolu_p2",
+        "{reopened}"
+    );
+    let denied = late
+        .ask(
+            json!({"id":2,"type":"answer_permission","daemon":"d1","session":id,
+            "prompt":second_id,"choice":{"kind":"deny","message":"use the test db"}}),
+        )
+        .await;
+    assert_eq!(denied["type"], "ok", "{denied}");
+    let resolved = pushed_of(&mut ws, "permission_resolved").await;
+    assert_eq!(resolved["resolution"], "denied", "{resolved}");
+    let answers = prompt_answers(dir.path(), 2);
+    assert_eq!(answers[1]["behavior"], "deny", "{answers:?}");
+    assert_eq!(answers[1]["message"], "use the test db", "{answers:?}");
+    daemon.state.stop_session(sid);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sessions_effort_is_set_and_carried_on_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let structured = structured_session(SessionLocation::Default);
+    let id = structured.id.to_string();
+    let api = Api::start().await;
+    let _daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    let mut ws = api.client().await;
+    let _ = project_and_root(&mut ws).await;
+
+    let set = ws
+        .ask(json!({"id":2,"type":"set_effort","daemon":"d1","session":id,"effort":"high"}))
+        .await;
+    assert_eq!(set["type"], "ok", "{set}");
+    let upsert = change_where(&mut ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == id.as_str()
+            && c["entity"]["value"]["effort"] == "high"
+    })
+    .await;
+    assert_eq!(upsert["entity"]["value"]["effort"], "high", "{upsert}");
+
+    let bogus = ws
+        .ask(json!({"id":3,"type":"set_effort","daemon":"d1","session":id,"effort":"--max"}))
+        .await;
+    assert_eq!(bogus["reason"], "invalid_effort", "{bogus}");
+    let default = ws
+        .ask(json!({"id":4,"type":"set_effort","daemon":"d1","session":id}))
+        .await;
+    assert_eq!(default["type"], "ok", "{default}");
+    let cleared = change_where(&mut ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == id.as_str()
+            && c["entity"]["value"].get("effort").is_none()
+    })
+    .await;
+    assert_eq!(
+        cleared["entity"]["value"]["kind"], "structured",
+        "{cleared}"
+    );
 }

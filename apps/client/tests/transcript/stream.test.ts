@@ -1,14 +1,16 @@
 // The transcript stream's pure merge (#2061 T051, contracts/structured-ws.md): history on open,
 // live entries in `seq` order with repeats dropped, and a clean start on reset and reconnect.
-import type { ContentEntry } from "@micold/protocol";
+import type { ContentEntry, PermissionPrompt } from "@micold/protocol";
 import { initialTranscript, onTranscriptEvent, reopenTranscript } from "../../src/features/transcript/stream";
 
 const entry = (seq: number, text = `e${seq}`): ContentEntry => ({ seq, role: "assistant", kind: "text", text });
 const texts = (s: { entries: ContentEntry[] }) => s.entries.map((e) => e.text);
+const prompt = (id: number): PermissionPrompt => ({ id, tool_use_id: `toolu_${id}`, tool_name: "Bash", input_preview: "{}", ask: { kind: "tool" } });
+const held = (s: { prompts: { prompt: PermissionPrompt; resolution: string | null }[] }) => s.prompts.map((h) => [h.prompt.id, h.resolution]);
 
 describe("transcript stream", () => {
   it("starts opening and empty", () => {
-    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [] });
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [] });
   });
 
   it("takes the history on open, then appends live entries by seq", () => {
@@ -70,5 +72,39 @@ describe("transcript stream", () => {
     s = onTranscriptEvent(s, { type: "closed" }).state;
     expect(s.connection).toBe("closed");
     expect(onTranscriptEvent(s, { type: "entries", entries: [entry(2)] }).state).toBe(s);
+  });
+
+  // #2061 T057: permission prompts.
+  it("holds the open's pending prompts, adds a pushed one once, and marks a resolved one", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [], prompts: [prompt(1)] }).state;
+    s = onTranscriptEvent(s, { type: "permission_requested", prompt: prompt(2) }).state;
+    s = onTranscriptEvent(s, { type: "permission_requested", prompt: prompt(2) }).state;
+    s = onTranscriptEvent(s, { type: "permission_resolved", prompt: 1, resolution: "allowed" }).state;
+    expect(held(s)).toEqual([
+      [1, "allowed"],
+      [2, null],
+    ]);
+    const unknown = onTranscriptEvent(s, { type: "permission_resolved", prompt: 9, resolution: "denied" }).state;
+    expect(unknown).toBe(s);
+  });
+
+  it("applies prompt pushes that come before the history over its list", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "permission_requested", prompt: prompt(2) }).state;
+    s = onTranscriptEvent(s, { type: "permission_resolved", prompt: 1, resolution: "withdrawn" }).state;
+    expect(s.prompts).toEqual([]);
+    s = onTranscriptEvent(s, { type: "opened", entries: [], prompts: [prompt(1)] }).state;
+    expect(held(s)).toEqual([
+      [1, "withdrawn"],
+      [2, null],
+    ]);
+    expect(s.earlyPrompts).toEqual([]);
+    expect(s.earlyResolutions).toEqual([]);
+  });
+
+  it("drops its prompts on reset, and ignores prompt pushes while disconnected", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [], prompts: [prompt(1)] }).state;
+    expect(onTranscriptEvent(s, { type: "reset" }).state.prompts).toEqual([]);
+    s = onTranscriptEvent(s, { type: "disconnected" }).state;
+    expect(onTranscriptEvent(s, { type: "permission_requested", prompt: prompt(2) }).state).toBe(s);
   });
 });

@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ContentEntry, ErrorCode } from "./generated/client-api";
+import type { ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, LocationId, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -33,12 +33,20 @@ export interface OrchestratorApi {
   openTranscript(ref: SessionRef): TranscriptHandle;
   /** Delivers a prompt to a structured session; resolves once the daemon took it. */
   sendPrompt(ref: TerminalRef, text: string): Promise<void>;
+  /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
+  answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
+  /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
+  setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
 }
 
 /** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
 export type TranscriptEvent =
-  /** The history so far; it replaces whatever the view held. */
-  | { type: "opened"; entries: ContentEntry[] }
+  /** The history so far and the prompts pending now; they replace whatever the view held. */
+  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[] }
+  /** The agent asks the user (#2061 M3c). */
+  | { type: "permission_requested"; prompt: PermissionPrompt }
+  /** A prompt ended: answered here or elsewhere, or withdrawn. */
+  | { type: "permission_resolved"; prompt: number; resolution: PermissionResolution }
   /** Later entries, in `seq` order. */
   | { type: "entries"; entries: ContentEntry[] }
   /** The relay fell behind: drop what is held and open again. */
@@ -100,7 +108,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ContentEntry };
+export type { ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer };
 
 /** Where a session lives: what `read_session` needs. */
 export interface SessionRef {

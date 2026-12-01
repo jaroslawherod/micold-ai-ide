@@ -53,6 +53,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         state,
         display_name: None,
         exit_status: None,
+        effort: None,
         reachable: true,
     }
 }

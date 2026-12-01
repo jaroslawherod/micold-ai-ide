@@ -26,6 +26,7 @@ const REASONS = [
   "not_permitted",
   "not_structured",
   "not_a_terminal",
+  "invalid_effort",
 ];
 
 describe("refusal reasons", () => {

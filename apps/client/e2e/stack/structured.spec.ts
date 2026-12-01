@@ -60,3 +60,29 @@ test("US3-1: a prompt's reply streams into the transcript without a reload", asy
   await page.getByTestId("session-row").filter({ hasText: name }).click({ timeout: 60_000 });
   await expect(page.getByTestId("transcript-view")).toContainText("Echo: second", { timeout: 30_000 });
 });
+
+test("US3-2: a permission prompt under its tool call is approved and the agent continues", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  const transcript = page.getByTestId("transcript-view");
+  const box = page.getByLabel("Prompt");
+  await box.fill("run the tests, ask permission first");
+  await page.getByRole("button", { name: "Send" }).click();
+  const card = page.getByTestId("permission-card");
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(card).toContainText("Bash asks for permission");
+  await expect(card).toContainText("npm test");
+  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(card.getByTestId("permission-resolution")).toHaveText("Allowed.", { timeout: 30_000 });
+  await expect(transcript).toContainText("Echo: permission allow", { timeout: 30_000 });
+  await expect(card.getByRole("button", { name: "Allow", exact: true })).toHaveCount(0);
+});
+
+test("FR-030: the effort is switched and the session keeps it", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  const picker = page.getByTestId("effort-picker");
+  await picker.getByRole("button", { name: "High", exact: true }).click();
+  // The label follows the session row the feed upserts, so the daemon kept the choice.
+  await expect(picker.getByTestId("effort-current")).toHaveText("Effort: High", { timeout: 30_000 });
+});

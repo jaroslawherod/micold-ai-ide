@@ -11,14 +11,16 @@ use micold_core::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, NewSessionKind, Project, ServerBody,
     ServerMessage, Session, SessionKind, SessionState, Snapshot, TerminalPosition,
 };
+use micold_core::client_api::permission::PermissionChoice;
 use micold_core::orchestrator::{DaemonRecord, Health};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, ErrorKind, ListRows, OperationResult,
-    ProjectSnapshot, SessionProcess, SessionSummary, StructuredReadRefusal, TerminalLogCursor,
-    WireLifecycle,
+    ProjectSnapshot, PromptId, SessionProcess, SessionSummary, StructuredReadRefusal,
+    TerminalLogCursor, WireLifecycle,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
+use micold_core::structured::effort::{EffortChoice, EffortLevel};
 use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
@@ -160,6 +162,28 @@ pub trait LinkDirectory: Send + Sync {
         text: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, session, text);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Answer a structured session's pending permission prompt (#2061 M3c).
+    fn answer_permission<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        prompt: u64,
+        choice: PermissionChoice,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, prompt, choice);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Set a session's reasoning effort: a level name, or `None` for the agent's default (#2061
+    /// M3c).
+    fn set_effort<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        effort: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, effort);
         async { Err(unsupported()) }.boxed()
     }
 }
@@ -564,7 +588,16 @@ impl InProcess {
         sink: mpsc::Sender<ServerMessage>,
     ) -> Result<OpenedTranscript, ApiError> {
         let not_found = || ApiError::new(ErrorCode::NotFound, format!("no session {session}"));
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        // The daemon replays its pending permission requests before the welcome; each one
+        // seen before the history is answered is kept, and later ones are the relay's.
+        let mut seen = Vec::new();
+        let id = self.online(daemon)?;
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let catalog = within(
+            LIST_DEADLINE,
+            conversation.welcome_keeping(|msg| seen.push(msg)),
+        )
+        .await?;
         let (found, summary) = find_session(&catalog, session)
             .filter(|(p, _)| project_id(p) == project)
             .ok_or_else(not_found)?;
@@ -585,6 +618,11 @@ impl InProcess {
                 DaemonMsg::StructuredEvents {
                     session: s, events, ..
                 } if s == id => Some(Ok(events)),
+                msg @ (DaemonMsg::PermissionRequested { .. }
+                | DaemonMsg::PermissionResolved { .. }) => {
+                    seen.push(msg);
+                    None
+                }
                 DaemonMsg::StructuredEventsRefused { session: s, reason } if s == id => {
                     Some(Err(match reason {
                         StructuredReadRefusal::TerminalSession => terminal(),
@@ -597,6 +635,10 @@ impl InProcess {
         .await??;
         let mut cursor = transcript::Cursor::default();
         let entries = cursor.next(&history).unwrap_or_default();
+        let mut prompts = transcript::Pending::default();
+        for msg in &seen {
+            prompts.apply(id, msg);
+        }
         let handle = transcript::Relay {
             conversation,
             session: id,
@@ -607,30 +649,87 @@ impl InProcess {
         let opened = ServerBody::TranscriptOpened {
             session: session.to_owned(),
             entries,
+            prompts: prompts.into_prompts(),
         };
         Ok((opened, handle))
     }
 
     async fn prompt(&self, daemon: &str, session: &str, text: &str) -> Result<(), ApiError> {
+        self.operate(daemon, session, true, LIST_DEADLINE, |session| {
+            ClientMsg::SessionUserMessage {
+                req: REQ,
+                session,
+                text: text.to_owned(),
+                images: Vec::new(),
+            }
+        })
+        .await
+    }
+
+    async fn permission(
+        &self,
+        daemon: &str,
+        session: &str,
+        prompt: u64,
+        choice: PermissionChoice,
+    ) -> Result<(), ApiError> {
+        // An approved plan is answered once the CLI took the mode change: allow for its wait.
+        self.operate(daemon, session, true, CREATE_DEADLINE, |session| {
+            ClientMsg::PermissionDecision {
+                req: REQ,
+                session,
+                id: PromptId(prompt),
+                choice: choice.into(),
+            }
+        })
+        .await
+    }
+
+    async fn effort(
+        &self,
+        daemon: &str,
+        session: &str,
+        effort: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let effort = match effort.map(EffortLevel::parse).transpose() {
+            Ok(level) => level.map_or(EffortChoice::Default, EffortChoice::Level),
+            Err(e) => return Err(ApiError::refused("invalid_effort", e.to_string())),
+        };
+        // An idle session's CLI is asked first: allow for its answer. A terminal session's choice
+        // goes to the daemon too, which keeps it for the next launch and answers it refused.
+        self.operate(daemon, session, false, CREATE_DEADLINE, |session| {
+            ClientMsg::SetSessionEffort {
+                req: REQ,
+                session,
+                effort,
+            }
+        })
+        .await
+    }
+
+    /// Send the one operation `request` builds for session `session` and wait up to `deadline`
+    /// for its `OperationOk`; an `OperationError` is `refused` with the daemon's reason. With
+    /// `structured_only`, a terminal session is refused `not_structured` without asking.
+    async fn operate(
+        &self,
+        daemon: &str,
+        session: &str,
+        structured_only: bool,
+        deadline: std::time::Duration,
+        request: impl FnOnce(SessionId) -> ClientMsg,
+    ) -> Result<(), ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (_, summary) = find_session(&catalog, session)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
-        if summary.kind.is_terminal() {
+        if structured_only && summary.kind.is_terminal() {
             return Err(ApiError::refused(
                 "not_structured",
-                "a terminal session takes no prompt; open_terminal streams its input",
+                "a terminal session takes no prompt or permission answer; open_terminal streams its input",
             ));
         }
-        conversation
-            .send(&ClientMsg::SessionUserMessage {
-                req: REQ,
-                session: summary.id,
-                text: text.to_owned(),
-                images: Vec::new(),
-            })
-            .map_err(missing)?;
+        conversation.send(&request(summary.id)).map_err(missing)?;
         within(
-            LIST_DEADLINE,
+            deadline,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::OperationOk { req: REQ, .. } => Some(Ok(())),
                 DaemonMsg::OperationError {
@@ -807,6 +906,25 @@ impl LinkDirectory for InProcess {
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.prompt(daemon, session, text).boxed()
     }
+
+    fn answer_permission<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        prompt: u64,
+        choice: PermissionChoice,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.permission(daemon, session, prompt, choice).boxed()
+    }
+
+    fn set_effort<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        effort: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.effort(daemon, session, effort).boxed()
+    }
 }
 
 /// `fut` within `deadline`, a timeout and a lost conversation as the client sees them.
@@ -951,6 +1069,10 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             state: state(session),
             display_name: renamed(project, session.worktree_dir.as_deref()),
             exit_status: None,
+            effort: match &session.effort {
+                EffortChoice::Default => None,
+                EffortChoice::Level(level) => Some(level.as_str().to_owned()),
+            },
             reachable: true,
         });
     }

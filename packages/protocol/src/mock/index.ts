@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { createAuthSession, type Api, type AuthSession, type ContentEntry, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -59,6 +59,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const transcripts = new Map<SessionId, ContentEntry[]>();
   const followers = new Map<SessionId, Set<(e: TranscriptEvent) => void>>();
   const transcriptOf = (id: SessionId) => transcripts.get(id) ?? mockContent(id);
+  /** Pending permission prompts by session (#2061 M3c): a prompt that mentions "permission" asks one. */
+  const prompts = new Map<SessionId, PermissionPrompt[]>();
+  let nextPrompt = 1;
+  const addEntry = (id: SessionId, role: ContentEntry["role"], kind: ContentEntry["kind"], text: string, toolUseId?: string): ContentEntry => {
+    const held = transcriptOf(id);
+    const entry: ContentEntry = { seq: (held.at(-1)?.seq ?? 0) + 1, role, kind, text, ...(toolUseId ? { tool_use_id: toolUseId } : {}) };
+    transcripts.set(id, [...held, entry]);
+    return entry;
+  };
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
   };
@@ -146,7 +155,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ type: "opened", entries: transcriptOf(ref.session) });
+          else follower({ type: "opened", entries: transcriptOf(ref.session), prompts: prompts.get(ref.session) ?? [] });
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),
@@ -154,14 +163,42 @@ export function createMockApi(): { api: Api; control: MockControl } {
         };
       },
       async sendPrompt(ref, text) {
-        const held = transcriptOf(ref.session);
-        const seq = (held.at(-1)?.seq ?? 0) + 1;
-        const added: ContentEntry[] = [
-          { seq, role: "user", kind: "text", text },
-          { seq: seq + 1, role: "assistant", kind: "text", text: `Echo: ${text}` },
-        ];
-        transcripts.set(ref.session, [...held, ...added]);
-        queueMicrotask(() => tell(ref.session, { type: "entries", entries: added }));
+        const said = addEntry(ref.session, "user", "text", text);
+        if (/permission/i.test(text)) {
+          const id = nextPrompt++;
+          const toolUseId = `toolu_mock_${id}`;
+          const call = addEntry(ref.session, "assistant", "tool_call", 'Bash {"command":"npm test"}', toolUseId);
+          const prompt: PermissionPrompt = { id, tool_use_id: toolUseId, tool_name: "Bash", input_preview: '{"command":"npm test"}', ask: { kind: "tool" }, always_allow: 'Bash: "npm test"' };
+          prompts.set(ref.session, [...(prompts.get(ref.session) ?? []), prompt]);
+          queueMicrotask(() => {
+            tell(ref.session, { type: "entries", entries: [said, call] });
+            tell(ref.session, { type: "permission_requested", prompt });
+          });
+          return;
+        }
+        const echo = addEntry(ref.session, "assistant", "text", `Echo: ${text}`);
+        queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, echo] }));
+      },
+      async answerPermission(ref, id, choice) {
+        const pending = prompts.get(ref.session) ?? [];
+        if (!pending.some((p) => p.id === id)) throw new ApiError("refused", "not_pending");
+        prompts.set(
+          ref.session,
+          pending.filter((p) => p.id !== id),
+        );
+        const allowed = choice.kind === "allow" || choice.kind === "always_allow";
+        const reply = addEntry(ref.session, "assistant", "text", allowed ? "Tests passed." : "Understood, I will not run it.");
+        queueMicrotask(() => {
+          tell(ref.session, { type: "permission_resolved", prompt: id, resolution: choice.kind === "always_allow" ? "allowed_always" : allowed ? "allowed" : "denied" });
+          tell(ref.session, { type: "entries", entries: [reply] });
+        });
+      },
+      async setEffort(ref, effort) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { effort: _old, ...rest } = found;
+        const value = effort ? { ...rest, effort } : rest;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
       },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
     },

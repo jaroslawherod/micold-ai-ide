@@ -2,11 +2,14 @@
 // A stand-in `claude` for the stack e2e (#2061 T054): it speaks stream-json over pipes the way the
 // daemon's structured sessions expect. It answers `initialize` with the recorded answer and each
 // user message with the recorded text turn, its reply text replaced by "Echo: <prompt>". Recorded
-// lines come from crates/micold-core/tests/fixtures/stream-json, the daemon tests' fixtures.
+// lines come from crates/micold-core/tests/fixtures/stream-json, the daemon tests' fixtures. A prompt
+// that mentions "permission" (#2061 T057) makes a Bash tool call, asks the daemon's permission tool
+// (named by --mcp-config) as the real CLI does, and replies with the answer it got.
 "use strict";
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const readline = require("node:readline");
+const http = require("node:http");
 
 const FIXTURES = join(__dirname, "../../../../../crates/micold-core/tests/fixtures/stream-json");
 const args = process.argv.slice(2);
@@ -41,8 +44,61 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
     return;
   }
   if (message.type !== "user") return;
-  const reply = JSON.stringify(`Echo: ${textOf(message)}`).slice(1, -1);
+  if (/permission/i.test(textOf(message))) {
+    askPermission();
+    return;
+  }
+  echo(textOf(message));
+});
+
+/** One recorded text turn whose reply is `Echo: <text>`. */
+function echo(text) {
+  const reply = JSON.stringify(`Echo: ${text}`).slice(1, -1);
   for (const line of turn) {
     write(fill(line).replaceAll(RECORDED, reply).replace('"text":"A clear daytime sky"', `"text":"${reply}"`).replace('"text":" is blue."', '"text":""'));
   }
-});
+}
+
+let calls = 0;
+
+/** A Bash tool call held on the daemon's permission tool; the turn ends with the answer's behavior. */
+function askPermission() {
+  calls += 1;
+  const toolUseId = `toolu_web_${calls}`;
+  const input = { command: "npm test" };
+  const content = [{ type: "tool_use", id: toolUseId, name: "Bash", input }];
+  write(JSON.stringify({ type: "assistant", message: { id: `msg_web_${calls}`, type: "message", role: "assistant", content }, parent_tool_use_id: null, session_id: sessionId }));
+  // `--mcp-config <file>`, or `--additional-mcp-config @<file>` (crates/micold-core/src/mcp/binding.rs).
+  const at = Math.max(args.indexOf("--mcp-config"), args.indexOf("--additional-mcp-config"));
+  let server;
+  try {
+    server = Object.values(JSON.parse(readFileSync(args[at + 1].replace(/^@/, ""), "utf8")).mcpServers)[0];
+  } catch {
+    echo("permission call failed");
+    return;
+  }
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: calls,
+    method: "tools/call",
+    params: { name: "permission_prompt", arguments: { tool_name: "Bash", input, tool_use_id: toolUseId }, _meta: { "claudecode/toolUseId": toolUseId } },
+  });
+  const url = new URL(server.url);
+  const request = http.request(
+    { host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: { ...server.headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream" } },
+    (response) => {
+      let text = "";
+      response.on("data", (chunk) => (text += chunk));
+      response.on("end", () => {
+        const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+        let behavior = "no answer";
+        try {
+          behavior = JSON.parse(JSON.parse(json).result.content[0].text).behavior;
+        } catch {}
+        echo(`permission ${behavior}`);
+      });
+    },
+  );
+  request.on("error", () => echo("permission call failed"));
+  request.end(body);
+}

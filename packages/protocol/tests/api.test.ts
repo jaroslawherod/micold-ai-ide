@@ -19,6 +19,8 @@ function stubApi(): Api {
     openTerminal: () => ({ write: () => undefined, resize: () => undefined, close: () => undefined, onOutput: () => () => undefined }),
     openTranscript: () => ({ close: () => undefined, onEvent: () => () => undefined }),
     sendPrompt: async () => undefined,
+    answerPermission: async () => undefined,
+    setEffort: async () => undefined,
     connection: { get: () => state, subscribe: () => () => undefined },
   };
   const auth: AuthService = {

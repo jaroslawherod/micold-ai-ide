@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-uxpeky
+- **Worktree branch**: claude/project-thread-a71vuc
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3b PR CI and merge (orchestrator), then M3c milestone unit (T055–T057)
+- **Next step**: M3c PR CI and merge, then M3d milestone unit (T058–T060)
 
 ## Pull requests
 
@@ -23,7 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2065 | M1c | merged | d375596 |
 | #2066 | M2 | merged | ea1c114 |
 | #2067 | M3a | merged | 8bfb855 |
-| #2068 | M3b | open (draft) | — |
+| #2068 | M3b | merged | 84e149b |
+| #2069 | M3c | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -35,8 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
 | M2 | T031–T042b | full | rename, paste, switching, lost connection, resume proof | #2066 | merged ea1c114 |
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
-| M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | open (draft) |
-| M3c | T055–T057 | full | permission prompts and effort | — | pending |
+| M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
+| M3c | T055–T057 | full | permission prompts and effort | #2069 | review A done; review B not run (no subagent dispatch) |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
@@ -71,6 +72,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3b A (code-review high) | 1 | M3b | 3d205036cf8ca3d99c1eadf12d19e1e136862bca | f97328c:c5b863f | CHANGES: F1 early entries kept, F3 code-only refusals, F4 offline notice fixed; F6-F9 minors fixed; F2 declined (D1); F5 deferred |
 | M3b A | 2 | M3b | 3d205036cf8ca3d99c1eadf12d19e1e136862bca | - | CHANGES: refusal code/reason split, reopen after refusal on reconnect, stale early entries dropped and capped, needs-update notice, list numbering |
 | M3b A | 3 | M3b | 3d205036cf8ca3d99c1eadf12d19e1e136862bca | e5481cd92d51247559ec1823510ef930d609aeaa:3d205036cf8ca3d99c1eadf12d19e1e136862bca | MINOR-ONLY: unknown code fallback, early cap keeps oldest, nested list numbering fixed; 2 pre-existing and 1 nit logged as follow-ups |
+| M3c A (code-review high) | 1 | M3c | f2046e554 | 84e149b:f2046e554 | CHANGES: F1 2 s deadline for plan approval/effort (fixed: 30 s); nits fixed: answered card stays disabled, picker shows unknown level, earlyPrompts cap, fake CLI --additional-mcp-config, pushed helper reuse; card remount when its tool call arrives late deferred |
+| M3c A (code-review medium) | 2 | M3c fix diff | b12732039 | f2046e554:b12732039 | CHANGES: terminal set_effort must reach the daemon (fixed: per-call structured_only) |
+| M3c A (code-review medium) | 3 | M3c fix diff | 83f2d2939 | b12732039:83f2d2939 | CHANGES: early resolutions cap must keep the newest (fixed, reverting round 2's nit); 2 nits declined. Round limit reached |
 
 ## Declined review findings
 
@@ -86,6 +90,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3b | A | F2 read-only viewers lose structured content (open_transcript is a write request) | D1: every signed-in user may drive sessions; a daemon a user does not see is not in their snapshot at all, so no user can read a session yet be refused its transcript. |
 | M2 | A | F7 `.xterm` test hook in production | Deferred to M3: the stack e2e runs the production build, so gating needs a build flag; hook exposes only the page's own terminal. |
 | M2 | B | F4 M1b review-A F1-F3 still open | Deferred to M3 (see Follow-ups: needs a client "daemon lost" event). |
+| M3c | A r1 | Card remounts (loses typed message) when its tool call entry arrives after the prompt | Deferred to M3d: rare ordering, no answer is lost; needs draft state lifted into TranscriptState. |
+| M3c | A r2 | Early resolutions should keep the oldest like earlyPrompts | Declined in r3: the newest resolutions are the ones that still settle prompts the open lists. |
+| M3c | A r3 | Terminal set_effort answered `refused` though the daemon kept it | Declined: the daemon's own contract (#1554 FR-010); the web picker is shown only for structured sessions. |
+| M3c | A r3 | No ws test for terminal set_effort | Declined: daemon behaviour covered by structured_effort.rs; the relay passes it through unchanged. |
 
 ## Handover
 

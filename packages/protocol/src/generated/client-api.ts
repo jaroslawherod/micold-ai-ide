@@ -189,6 +189,40 @@ export type ClientRequest1 =
        */
       text: string;
       type: "send_prompt";
+    }
+  | {
+      /**
+       * The answer.
+       */
+      choice: PermissionChoice;
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The prompt's id, from `permission_requested`.
+       */
+      prompt: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "answer_permission";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The level (`low`, `medium`, `high`, ...); absent or `null` is the default.
+       */
+      effort?: string | null;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "set_effort";
     };
 /**
  * What a new session runs (#2061): a login shell, or an AI CLI by its provider id.
@@ -197,6 +231,47 @@ export type NewSessionKind =
   | "terminal"
   | {
       provider: string;
+    };
+/**
+ * The user's answer to a [`PermissionPrompt`].
+ */
+export type PermissionChoice =
+  | {
+      kind: "allow";
+    }
+  | {
+      kind: "always_allow";
+    }
+  | {
+      kind: "deny";
+      /**
+       * What the agent is told.
+       */
+      message?: string | null;
+    }
+  | {
+      /**
+       * Leave plan mode for Accept edits.
+       */
+      accept_edits: boolean;
+      kind: "approve_plan";
+    }
+  | {
+      kind: "keep_planning";
+      /**
+       * What the agent is told.
+       */
+      note?: string | null;
+    }
+  | {
+      /**
+       * The answers.
+       */
+      answers: PromptAnswer[];
+      kind: "answer";
+    }
+  | {
+      kind: "decline_question";
     };
 /**
  * A message from the orchestrator: a reply (its request's `id`) or unsolicited (no `id`).
@@ -383,6 +458,10 @@ export type ServerMessage1 =
        */
       entries: ContentEntry[];
       /**
+       * Its permission prompts pending now, oldest first (#2061 M3c).
+       */
+      prompts?: PermissionPrompt[];
+      /**
        * The session.
        */
       session: string;
@@ -405,6 +484,36 @@ export type ServerMessage1 =
        */
       session: string;
       type: "transcript_reset";
+    }
+  | {
+      /**
+       * What is asked.
+       */
+      prompt: PermissionPrompt;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "permission_requested";
+    }
+  | {
+      /**
+       * The prompt's id.
+       */
+      prompt: number;
+      /**
+       * How it ended.
+       */
+      resolution: PermissionResolution;
+      /**
+       * The session.
+       */
+      session: string;
+      /**
+       * The tool call it belonged to.
+       */
+      tool_use_id?: string | null;
+      type: "permission_resolved";
     }
   | {
       /**
@@ -536,6 +645,32 @@ export type EntityRef =
  */
 export type ResyncReason = "epoch_changed" | "too_old" | "ahead";
 /**
+ * What a [`PermissionPrompt`] asks.
+ */
+export type PromptAsk =
+  | {
+      kind: "tool";
+    }
+  | {
+      kind: "plan_approval";
+      /**
+       * The plan, markdown.
+       */
+      plan: string;
+    }
+  | {
+      kind: "question";
+      /**
+       * The questions, in order.
+       */
+      questions: PromptQuestion[];
+    };
+/**
+ * How a permission prompt ended.
+ */
+export type PermissionResolution =
+  "allowed" | "allowed_always" | "denied" | "plan_approved" | "kept_planning" | "answered" | "declined" | "withdrawn";
+/**
  * A typed error (data-model.md *ErrorCode*).
  */
 export type ErrorCode =
@@ -576,6 +711,19 @@ export interface TerminalPosition {
   pos: number;
 }
 /**
+ * The answer to one question: chosen labels, a free answer, or both.
+ */
+export interface PromptAnswer {
+  /**
+   * The chosen options' labels.
+   */
+  labels?: string[];
+  /**
+   * A free answer.
+   */
+  other?: string | null;
+}
+/**
  * A daemon.
  */
 export interface Daemon {
@@ -600,6 +748,10 @@ export interface Session {
    * The name the user gave it, shown instead of `name` (#2061, FR-013).
    */
   display_name?: string | null;
+  /**
+   * The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
+   */
+  effort?: string | null;
   /**
    * How its process ended, once it has (#2061, FR-007).
    */
@@ -649,6 +801,10 @@ export interface ContentEntry {
    * The text, at most [`MAX_ENTRY_TEXT`] bytes.
    */
   text: string;
+  /**
+   * A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).
+   */
+  tool_use_id?: string | null;
   /**
    * Whether `text` was cut.
    */
@@ -724,4 +880,71 @@ export interface Project {
    * Its display name.
    */
   name: string;
+}
+/**
+ * A pending permission prompt, shown under its tool call.
+ */
+export interface PermissionPrompt {
+  /**
+   * The rule Always allow would add, as a sentence; absent when it is not offered.
+   */
+  always_allow?: string | null;
+  /**
+   * What is asked.
+   */
+  ask: PromptAsk;
+  /**
+   * The prompt's id on its daemon, named by `answer_permission`.
+   */
+  id: number;
+  /**
+   * The tool's input as JSON text, perhaps cut.
+   */
+  input_preview: string;
+  /**
+   * Whether `input_preview` was cut.
+   */
+  input_truncated?: boolean;
+  /**
+   * The tool asking.
+   */
+  tool_name: string;
+  /**
+   * The tool call it belongs to: the transcript entry it is shown under.
+   */
+  tool_use_id?: string | null;
+}
+/**
+ * One question of a question prompt.
+ */
+export interface PromptQuestion {
+  /**
+   * A short heading.
+   */
+  header: string;
+  /**
+   * Several options may be chosen.
+   */
+  multi_select: boolean;
+  /**
+   * The options' labels and descriptions.
+   */
+  options: PromptOption[];
+  /**
+   * The question.
+   */
+  text: string;
+}
+/**
+ * One option of a [`PromptQuestion`].
+ */
+export interface PromptOption {
+  /**
+   * Empty when there is none.
+   */
+  description: string;
+  /**
+   * The label, sent back as the answer.
+   */
+  label: string;
 }

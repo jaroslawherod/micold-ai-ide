@@ -12,6 +12,7 @@ import {
   type LocationRef,
   type NewSessionKind,
   type OrchestratorApi,
+  type PermissionChoice,
   type SessionRef,
   type TerminalEvent,
   type TerminalHandle,
@@ -239,6 +240,17 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void> {
+    const reply = await this.request({ type: "answer_permission", daemon: ref.daemon, session: ref.session, prompt, choice });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async setEffort(ref: TerminalRef, effort: string | null): Promise<void> {
+    const request = effort === null ? { type: "set_effort" as const, daemon: ref.daemon, session: ref.session } : { type: "set_effort" as const, daemon: ref.daemon, session: ref.session, effort };
+    const reply = await this.request(request);
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   /** The user's retry from `offline`. */
   retry(): void {
     if (!this.started || this.state.kind !== "offline") return;
@@ -360,13 +372,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
         return;
       case "transcript_opened":
         if (typeof message.id === "number") this.transcriptRequests.delete(message.id);
-        this.toTranscript(message.session, { type: "opened", entries: message.entries });
+        this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
         return;
       case "transcript_entries":
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
         return;
       case "transcript_reset":
         this.toTranscript(message.session, { type: "reset" });
+        return;
+      case "permission_requested":
+        this.toTranscript(message.session, { type: "permission_requested", prompt: message.prompt });
+        return;
+      case "permission_resolved":
+        this.toTranscript(message.session, { type: "permission_resolved", prompt: message.prompt, resolution: message.resolution });
         return;
       default: {
         if (typeof message.id !== "number") return;

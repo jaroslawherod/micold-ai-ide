@@ -123,4 +123,35 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     transport.deliver({ id: lastId(), type: "session_created", session: "s9" });
     await expect(made).resolves.toBe("s9");
   });
+
+  // #2061 T057: permission prompts and the effort.
+  it("delivers the open's prompts and the prompt pushes of that session only", async () => {
+    const { transport, lastId, events } = await opened();
+    const prompt = { id: 7, tool_use_id: "toolu_1", tool_name: "Bash", input_preview: "{}", ask: { kind: "tool" } };
+    transport.deliver({ id: lastId(), type: "transcript_opened", session: "s9", entries: [], prompts: [prompt] });
+    transport.deliver({ type: "permission_requested", session: "s9", prompt: { ...prompt, id: 8 } });
+    transport.deliver({ type: "permission_requested", session: "other", prompt });
+    transport.deliver({ type: "permission_resolved", session: "s9", prompt: 7, tool_use_id: "toolu_1", resolution: "allowed" });
+    expect(events).toEqual([
+      { type: "opened", entries: [], prompts: [prompt] },
+      { type: "permission_requested", prompt: { ...prompt, id: 8 } },
+      { type: "permission_resolved", prompt: 7, resolution: "allowed" },
+    ]);
+  });
+
+  it("answers a prompt and sets the effort, each resolving on ok", async () => {
+    const { api, transport, lastId } = await connected();
+    const answered = api.answerPermission({ daemon: d1, session: s9 }, 7, { kind: "deny", message: "no" });
+    expect(transport.sent.at(-1)).toMatchObject({ type: "answer_permission", daemon: "d1", session: "s9", prompt: 7, choice: { kind: "deny", message: "no" } });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(answered).resolves.toBeUndefined();
+    const set = api.setEffort({ daemon: d1, session: s9 }, "high");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_effort", effort: "high" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(set).resolves.toBeUndefined();
+    const cleared = api.setEffort({ daemon: d1, session: s9 }, null);
+    expect(transport.sent.at(-1)).not.toHaveProperty("effort");
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_effort", message: "x" });
+    await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_effort"));
+  });
 });

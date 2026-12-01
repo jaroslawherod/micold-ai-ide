@@ -2,7 +2,7 @@
 // and results collapsed, status lines; the composer sends on Ctrl/Cmd+Enter and not while disconnected.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type TranscriptEvent } from "@micold/protocol";
+import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -26,9 +26,22 @@ function scripted() {
     };
   };
   mock.api.orchestrator.sendPrompt = async (_ref, text) => void state.prompts.push(text);
+  const answers: { prompt: number; choice: PermissionChoice }[] = [];
+  const efforts: (string | null)[] = [];
+  mock.api.orchestrator.answerPermission = async (_ref, prompt, choice) => void answers.push({ prompt, choice });
+  mock.api.orchestrator.setEffort = async (_ref, effort) => void efforts.push(effort);
   const send = (e: TranscriptEvent) => act(async () => [...listeners].forEach((cb) => cb(e)));
-  return { mock, state, send };
+  return { mock, state, send, answers, efforts };
 }
+
+const toolPrompt = (id: number, toolUseId: string, alwaysAllow?: string): PermissionPrompt => ({
+  id,
+  tool_use_id: toolUseId,
+  tool_name: "Bash",
+  input_preview: '{"command":"npm test"}',
+  ask: { kind: "tool" },
+  ...(alwaysAllow ? { always_allow: alwaysAllow } : {}),
+});
 
 async function show(mock = createMockApi()) {
   const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
@@ -194,5 +207,103 @@ describe("TranscriptView", () => {
     expect(screen.getByRole("button", { name: "Pokaż szczegóły" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Wyślij" })).toBeTruthy();
     expect(screen.getByLabelText("Polecenie")).toBeTruthy();
+  });
+
+  // #2061 T057 (US3 scenario 2): permission prompts and the effort picker.
+  it("shows a pending prompt under its tool call and sends the chosen answer", async () => {
+    const { mock, send, answers } = scripted();
+    await show(mock);
+    const call = { ...e(2, "tool_call", "Bash {}"), tool_use_id: "toolu_1" };
+    await send({ type: "opened", entries: [e(1, "text", "run the tests"), call, e(3, "text", "later")], prompts: [toolPrompt(7, "toolu_1", 'Bash: "npm test"')] });
+    const order = screen.getAllByTestId(/transcript-entry|permission-card/).map((n) => n.props.testID);
+    expect(order).toEqual(["transcript-entry", "transcript-entry", "permission-card", "transcript-entry"]);
+    expect(screen.getByText("Bash asks for permission")).toBeTruthy();
+    expect(screen.getByText('Always allow adds this rule for the session: Bash: "npm test"')).toBeTruthy();
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Message for the agent (optional)"), "use the test db"));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Deny" })));
+    await settle();
+    expect(answers).toEqual([{ prompt: 7, choice: { kind: "deny", message: "use the test db" } }]);
+  });
+
+  it("marks a prompt answered once resolved and offers nothing more", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
+    expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+    await send({ type: "permission_resolved", prompt: 7, resolution: "allowed" });
+    expect(screen.getByTestId("permission-resolution").props.children).toBe("Allowed.");
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  });
+
+  it("answers a plan and a question prompt", async () => {
+    const { mock, send, answers } = scripted();
+    await show(mock);
+    const plan: PermissionPrompt = { id: 1, tool_name: "ExitPlanMode", input_preview: "{}", ask: { kind: "plan_approval", plan: "Fix the login test first." } };
+    const question: PermissionPrompt = {
+      id: 2,
+      tool_name: "AskUserQuestion",
+      input_preview: "{}",
+      ask: { kind: "question", questions: [{ header: "Db", text: "Which one?", multi_select: false, options: [{ label: "pg", description: "" }, { label: "sqlite", description: "" }] }] },
+    };
+    await send({ type: "opened", entries: [], prompts: [plan, question] });
+    expect(screen.getByText("Fix the login test first.")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Approve and accept edits" })));
+    expect(screen.getByRole("button", { name: "Answer" }).props.accessibilityState?.disabled).toBe(true);
+    await act(async () => fireEvent.press(screen.getByLabelText("sqlite")));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Answer" })));
+    await settle();
+    expect(answers).toEqual([
+      { prompt: 1, choice: { kind: "approve_plan", accept_edits: true } },
+      { prompt: 2, choice: { kind: "answer", answers: [{ labels: ["sqlite"] }] } },
+    ]);
+  });
+
+  it("says so when an answer is refused", async () => {
+    const { mock, send } = scripted();
+    mock.api.orchestrator.answerPermission = () => Promise.reject(new ApiError("refused", "not_found"));
+    await show(mock);
+    await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Allow" })));
+    await settle();
+    expect(screen.getByText("The answer was not delivered.")).toBeTruthy();
+  });
+
+  it("switches the effort, and back to the default", async () => {
+    const { mock, send, efforts } = scripted();
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} effort="high" />, mock);
+    await view;
+    await act(async () => {});
+    await send({ type: "opened", entries: [] });
+    await act(async () => fireEvent.press(screen.getByLabelText("Max")));
+    await settle();
+    await act(async () => fireEvent.press(screen.getByLabelText("Default")));
+    await settle();
+    expect(efforts).toEqual(["max", null]);
+    expect(screen.getByTestId("effort-current").props.children).toBe("Effort: High");
+  });
+
+  it("asks for permission and continues once allowed (the mock API end to end)", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
+    await view;
+    await act(async () => {});
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "run tests, ask permission"));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    await settle();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Allow" })));
+    await settle();
+    expect(screen.getByText("Allowed.")).toBeTruthy();
+    expect(screen.getByText("Tests passed.")).toBeTruthy();
+  });
+
+  it("shows the prompt card and effort picker in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
+    expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
+    expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
+    expect(screen.getByLabelText("Domyślny")).toBeTruthy();
   });
 });

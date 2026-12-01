@@ -136,6 +136,29 @@ pub enum RequestBody {
         /// The prompt, delivered unchanged.
         text: String,
     },
+    /// Answer a pending permission prompt; answered `ok` once it reached the agent, or `refused`
+    /// when it is no longer pending or the choice does not fit it (#2061 M3c).
+    AnswerPermission {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The prompt's id, from `permission_requested`.
+        prompt: u64,
+        /// The answer.
+        choice: super::permission::PermissionChoice,
+    },
+    /// Set a structured session's reasoning effort: a level name, or absent for the agent's
+    /// default; answered `ok`, or `refused` with the daemon's reason (#2061 M3c).
+    SetEffort {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The level (`low`, `medium`, `high`, ...); absent or `null` is the default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
 }
 
 impl RequestBody {
@@ -149,7 +172,9 @@ impl RequestBody {
             | Self::RenameSession { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
             | Self::OpenTranscript { daemon, .. }
-            | Self::SendPrompt { daemon, .. } => Some(daemon),
+            | Self::SendPrompt { daemon, .. }
+            | Self::AnswerPermission { daemon, .. }
+            | Self::SetEffort { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
             | Self::ListSessions
@@ -348,6 +373,9 @@ pub enum ServerBody {
         session: String,
         /// Its entries, oldest first.
         entries: Vec<ContentEntry>,
+        /// Its permission prompts pending now, oldest first (#2061 M3c).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        prompts: Vec<super::permission::PermissionPrompt>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -360,6 +388,25 @@ pub enum ServerBody {
     TranscriptReset {
         /// The session.
         session: String,
+    },
+    /// A followed session's agent asks the user, unsolicited (#2061 M3c).
+    PermissionRequested {
+        /// The session.
+        session: String,
+        /// What is asked.
+        prompt: super::permission::PermissionPrompt,
+    },
+    /// A permission prompt of a followed session ended, unsolicited (#2061 M3c).
+    PermissionResolved {
+        /// The session.
+        session: String,
+        /// The prompt's id.
+        prompt: u64,
+        /// The tool call it belonged to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool_use_id: Option<String>,
+        /// How it ended.
+        resolution: super::permission::PermissionResolution,
     },
     /// A typed error; the connection stays open (FR-008).
     Error {
@@ -492,6 +539,9 @@ pub struct Session {
     pub exit_status: Option<i32>,
     /// Structured or terminal.
     pub kind: SessionKind,
+    /// The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// What it is doing.
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
@@ -635,6 +685,9 @@ pub struct ContentEntry {
     /// Whether `text` was cut.
     #[serde(default)]
     pub truncated: bool,
+    /// A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_use_id: Option<String>,
 }
 
 impl ContentEntry {
@@ -654,6 +707,7 @@ impl ContentEntry {
             kind,
             text,
             truncated,
+            tool_use_id: None,
         }
     }
 }
@@ -824,6 +878,34 @@ mod tests {
         round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
     }
 
+    /// #2061 T055/T056: the permission and effort examples of contracts/structured-ws.md.
+    #[test]
+    fn the_permission_and_effort_contract_round_trips() {
+        for value in [
+            json!({"id":5,"type":"answer_permission","daemon":"d1","session":"s9","prompt":7,
+                "choice":{"kind":"deny","message":"use the test db"}}),
+            json!({"id":6,"type":"set_effort","daemon":"d1","session":"s9","effort":"high"}),
+            json!({"id":7,"type":"set_effort","daemon":"d1","session":"s9"}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        round_trips_server(json!({"type":"permission_requested","session":"s9",
+            "prompt":{"id":7,"tool_use_id":"toolu_1","tool_name":"Bash",
+            "input_preview":"{\"command\":\"ls\"}","ask":{"kind":"tool"},
+            "always_allow":"Bash(ls) in this session"}}));
+        round_trips_server(
+            json!({"type":"permission_resolved","session":"s9","prompt":7,
+            "tool_use_id":"toolu_1","resolution":"allowed"}),
+        );
+        round_trips_server(
+            json!({"id":2,"type":"transcript_opened","session":"s9","entries":[],
+            "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
+            "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
+        );
+    }
+
     #[test]
     fn a_session_row_carries_its_display_name_and_exit_status_only_when_set() {
         let row = json!({"id":"s1","location_id":"l1","name":"claude","kind":"terminal",
@@ -838,6 +920,11 @@ mod tests {
             "state":"idle","reachable":true});
         let session: Session = serde_json::from_value(plain.clone()).unwrap();
         assert_eq!(serde_json::to_value(&session).unwrap(), plain);
+        let effort = json!({"id":"s1","location_id":"l1","name":"claude","kind":"structured",
+            "effort":"high","state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(effort.clone()).unwrap();
+        assert_eq!(session.effort.as_deref(), Some("high"));
+        assert_eq!(serde_json::to_value(&session).unwrap(), effort);
     }
 
     #[test]

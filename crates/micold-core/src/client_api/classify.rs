@@ -31,6 +31,8 @@ pub const KINDS: &[&str] = &[
     "open_transcript",
     "close_transcript",
     "send_prompt",
+    "answer_permission",
+    "set_effort",
 ];
 
 /// Whether `request` reads or changes.
@@ -53,7 +55,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::TerminalResize { .. }
         | RequestBody::OpenTranscript { .. }
         | RequestBody::CloseTranscript { .. }
-        | RequestBody::SendPrompt { .. } => Access::Write,
+        | RequestBody::SendPrompt { .. }
+        | RequestBody::AnswerPermission { .. }
+        | RequestBody::SetEffort { .. } => Access::Write,
     }
 }
 
@@ -96,6 +100,10 @@ mod tests {
         let fields = match kind {
             "read_session" | "open_transcript" => r#","daemon":"d","project":"p","session":"s""#,
             "send_prompt" => r#","daemon":"d","session":"s","text":"t""#,
+            "answer_permission" => {
+                r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
+            }
+            "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
             "list_providers" => r#","daemon":"d""#,
             "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
             "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
