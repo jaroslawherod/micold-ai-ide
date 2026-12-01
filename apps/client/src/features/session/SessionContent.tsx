@@ -72,7 +72,8 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
   const projectId = project?.id;
   const terminal = session?.kind === "terminal";
   // A daemon that went away closes the transcript (the client API ends it); back online, a new view opens it.
-  const online = snapshot?.daemons.find((d) => d.id === daemon)?.status === "online";
+  const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
+  const online = status === "online";
 
   useEffect(() => {
     if (!terminal || !daemon) return;
@@ -101,7 +102,7 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
         online ? (
           <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} />
         ) : (
-          <Text testID="transcript-offline">{t("transcript.daemonOffline")}</Text>
+          <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )
       ) : null}
     </View>

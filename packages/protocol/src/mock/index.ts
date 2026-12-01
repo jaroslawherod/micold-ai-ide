@@ -145,7 +145,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         };
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
         queueMicrotask(() => {
-          if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", reason: "not_found" });
+          if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
           else follower({ type: "opened", entries: transcriptOf(ref.session) });
         });
         return {

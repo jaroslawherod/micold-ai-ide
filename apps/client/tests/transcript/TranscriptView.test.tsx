@@ -70,6 +70,24 @@ describe("TranscriptView", () => {
     expect(screen.getAllByTestId("md-list-item")).toHaveLength(2);
   });
 
+  it("numbers a list from its first number", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "1. run\n1. fix\n1. push")] });
+    const items = screen.getAllByTestId("md-list-item");
+    ["1. run", "2. fix", "3. push"].forEach((text, i) => expect(items[i]).toHaveTextContent(text));
+  });
+
+  it("opens again after a refusal once the connection is back", async () => {
+    const { mock, state, send } = scripted();
+    await show(mock);
+    await send({ type: "refused", code: "timeout" });
+    expect(screen.getByText("The orchestrator took too long to answer.")).toBeTruthy();
+    await act(async () => mock.control.dropConnection());
+    await act(async () => mock.control.restoreConnection());
+    expect(state.opens).toBe(2);
+  });
+
   it("shows a tool call and its result collapsed, and a status line", async () => {
     const { mock, send } = scripted();
     await show(mock);
@@ -96,9 +114,9 @@ describe("TranscriptView", () => {
   it("says so when the transcript was refused or ended", async () => {
     const { mock, send } = scripted();
     await show(mock);
-    await send({ type: "refused", reason: "not_authorized" });
+    await send({ type: "refused", code: "refused", reason: "not_authorized" });
     expect(screen.getByText("The transcript could not be opened.")).toBeTruthy();
-    await send({ type: "refused", reason: "daemon_unreachable" });
+    await send({ type: "refused", code: "daemon_unreachable" });
     expect(screen.getByText("The daemon holding this session cannot be reached.")).toBeTruthy();
     await send({ type: "closed" });
     expect(screen.getByText("This transcript has ended.")).toBeTruthy();

@@ -130,5 +130,6 @@
   "refusal.notPermitted": "You may not drive sessions on this daemon.",
   "refusal.notStructured": "This session is not a structured transcript.",
   "refusal.notATerminal": "This session has no terminal.",
-  "transcript.daemonOffline": "The daemon is offline. The transcript returns when it is back."
+  "transcript.daemonOffline": "The daemon is offline. The transcript returns when it is back.",
+  "transcript.daemonNeedsUpdate": "The daemon needs an update before this transcript can be shown."
 }

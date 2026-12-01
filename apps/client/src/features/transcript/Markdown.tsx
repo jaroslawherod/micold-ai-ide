@@ -38,8 +38,12 @@ export function parseBlocks(source: string): Block[] {
       blocks.push({ type: "heading", level: heading[1]!.length, text: heading[2]! });
     } else if (item) {
       flush();
-      // A numbered item keeps its number; a bullet of any kind shows as one.
-      blocks.push({ type: "item", marker: /\d/.test(item[1]!) ? item[1]! : "•", text: item[2]! });
+      // A numbered list counts on from its first number (`1.` `1.` `1.` reads 1, 2, 3); a bullet of
+      // any kind shows as one.
+      const prev = blocks.at(-1);
+      const numbered = /^(\d+)([.)])$/.exec(item[1]!);
+      const marker = !numbered ? "•" : prev?.type === "item" && /^\d/.test(prev.marker) ? `${parseInt(prev.marker, 10) + 1}${numbered[2]}` : item[1]!;
+      blocks.push({ type: "item", marker, text: item[2]! });
     } else if (line.trim() === "") flush();
     else para.push(line);
   }

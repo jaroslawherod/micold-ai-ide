@@ -32,6 +32,12 @@ describe("transcript stream", () => {
     expect(s.early).toEqual([]);
   });
 
+  it("drops early entries that do not continue the history (left over from an earlier relay)", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "entries", entries: [entry(41), entry(42)] }).state;
+    s = onTranscriptEvent(s, { type: "opened", entries: [entry(1), entry(2)] }).state;
+    expect(texts(s)).toEqual(["e1", "e2"]);
+  });
+
   it("takes no entries while disconnected", () => {
     let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1)] }).state;
     s = onTranscriptEvent(s, { type: "disconnected" }).state;
@@ -58,8 +64,8 @@ describe("transcript stream", () => {
   });
 
   it("records a refusal and a close, and takes nothing after a close", () => {
-    const refused = onTranscriptEvent(initialTranscript(), { type: "refused", reason: "not_authorized" }).state;
-    expect(refused).toMatchObject({ connection: "refused", refused: "not_authorized" });
+    const refused = onTranscriptEvent(initialTranscript(), { type: "refused", code: "refused", reason: "not_authorized" }).state;
+    expect(refused).toMatchObject({ connection: "refused", refused: { code: "refused", reason: "not_authorized" } });
     let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1)] }).state;
     s = onTranscriptEvent(s, { type: "closed" }).state;
     expect(s.connection).toBe("closed");

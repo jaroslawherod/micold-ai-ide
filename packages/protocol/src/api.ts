@@ -43,8 +43,8 @@ export type TranscriptEvent =
   | { type: "entries"; entries: ContentEntry[] }
   /** The relay fell behind: drop what is held and open again. */
   | { type: "reset" }
-  /** The open was refused; `reason` is the daemon's snake_case kind, or the error code. */
-  | { type: "refused"; reason: string }
+  /** The open was refused: the error `code`, and for `refused` the daemon's snake_case `reason`. */
+  | { type: "refused"; code: ApiErrorCode; reason?: string }
   /** The session left the feed or its daemon went away: the transcript is over. */
   | { type: "closed" }
   /** The socket was lost: open again once connected. */

@@ -10,7 +10,7 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
-import { refusalOrCodeMessage } from "../session/errors";
+import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
@@ -135,7 +135,8 @@ export function TranscriptView({ daemon, project, sessionId }: TranscriptViewPro
     open();
     const offConnection = orchestrator.connection.subscribe((c) => {
       setConnected(c.kind === "connected");
-      if (c.kind !== "connected" || current.connection !== "disconnected") return;
+      // Back from a drop: open again, also after a refusal that a new connection may clear.
+      if (c.kind !== "connected" || (current.connection !== "disconnected" && current.connection !== "refused")) return;
       apply(reopenTranscript(current));
       open();
     });
@@ -157,7 +158,7 @@ export function TranscriptView({ daemon, project, sessionId }: TranscriptViewPro
       {notice ? (
         <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>
           <Text>{t(notice)}</Text>
-          {state.refused ? <Text variant="bodySmall">{t(refusalOrCodeMessage(state.refused))}</Text> : null}
+          {state.refused ? <Text variant="bodySmall">{t(streamRefusalMessage(state.refused.code, state.refused.reason))}</Text> : null}
         </View>
       ) : null}
       <Composer daemon={daemon} sessionId={sessionId} enabled={connected && state.connection !== "closed"} connected={connected} />

@@ -52,10 +52,9 @@ export function refusalMessage(reason: string): MessageId {
   return Object.hasOwn(REFUSALS, reason) ? REFUSALS[reason]! : "refusal.unknown";
 }
 
-/** The catalog key for a stream's refusal: a daemon reason, else an error code, else the generic one. */
-export function refusalOrCodeMessage(reason: string): MessageId {
-  if (Object.hasOwn(REFUSALS, reason)) return REFUSALS[reason]!;
-  return Object.hasOwn(KEYS, reason) && reason !== "refused" ? KEYS[reason as ApiErrorCode] : "refusal.unknown";
+/** The catalog key for a stream's refusal: its daemon reason when it has one, else its error code. */
+export function streamRefusalMessage(code: ApiErrorCode, reason?: string): MessageId {
+  return reason !== undefined ? refusalMessage(reason) : errorMessageId(code);
 }
 
 /** The catalog key for whatever a request threw; anything that is not an `ApiError` is `unavailable`. */
