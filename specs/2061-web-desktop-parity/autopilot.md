@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kfwdqu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M1b review B fixes pushed; orchestrator runs sonnet re-review of B, waits on CI, merges, then M1c
+- **Next step**: dispatch milestone unit M2 (T031–T042) in a fresh thread
 
 ## Pull requests
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1a | T001–T011 | full | daemon byte log, protocol types, authz (tests only) | #2063 | merged f22161c |
 | M1b | T012–T016 | full | orchestrator session control + terminal over WS (tests only) | #2064 | review B fixes pushed, re-review pending |
-| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | — | pending |
+| M1c | T017–T030 | full | web client UI + e2e: start, type, resize, scrollback, end | #2065 | merged d375596 |
 | M2 | T031–T042 | full | rename, paste, switching, lost connection, resume proof | — | pending |
 | M3 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M4 | T044 (provisional) | full | structured agent sessions | — | pending |
@@ -62,7 +62,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1c merged (PR #2065, d375596). Next: M2 (T031–T042) in a fresh thread via `/speckit-autopilot resume`; open M2 follow-ups are listed below. CI note: one `build + test` failure on 502f25d was a cargo-llvm-cov download checksum mismatch, green on re-run.
 
 ## Open escalation
 
