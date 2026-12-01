@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7v825u
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3e milestone unit (T042a, T061–T063)
+- **Next step**: M3e verify, reviews, gate, PR (tasks done)
 
 ## Pull requests
 
@@ -40,7 +40,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
-| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
+| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | implemented (base cba3ffd) |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
@@ -108,6 +108,10 @@ None.
 None.
 
 ## Follow-ups not done
+- M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
+- M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one refuses input `busy`.
+- M3e T063: the `.xterm` hook needs `EXPO_PUBLIC_E2E=1` at export: set in ci.yml (stack job) and mise `client-e2e-stack`; `scripts/local-stack.sh`'s own export (when MICOLD_LOCAL_WEB_DIR is unset) does not set it (out of bounds for this run), so a hand-run stack e2e against it needs the variable exported.
+- M3e: the web-view report (attention clears from the web) not done: needs a per-socket `WindowView` from the orchestrator; still open.
 - M3d: the web client does not report what it has in view (daemon `WindowView`), so a session's `attention` (daemon `unread`) clears only when a desktop window reports it; the client hides the session open in its pane. Clearing it from the web needs the orchestrator to send a view report per socket (M5 or a follow-up).
 - M3d: deferred M3c A r1 (card draft state lifted into TranscriptState) still not done: out of M3d's tasks; rare ordering, no answer lost.
 - M3d local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace green except pre-existing root/env failures (settings unreadable-file, leftover cleanup, signed commit, worktree unremovable path); scripts/tests green except container-runtime and local-stack-kind (fail on main too); client lint, typecheck, jest 366; Playwright chromium (installed Chrome): mock 19 passed, stack structured.spec 4 passed incl. new US3-3 attention case. Firefox and WebKit left to CI.

@@ -3028,8 +3028,9 @@ fn open_output_log(
         return None;
     };
     let tx = state.frame_sender(id)?;
-    let log = std::sync::Arc::downgrade(pty.output_log());
-    let process_of_log = std::sync::Arc::downgrade(&pty);
+    let mut log = std::sync::Arc::downgrade(pty.output_log());
+    let mut process_of_log = std::sync::Arc::downgrade(&pty);
+    let state = Arc::clone(state);
     let (opening, live) = pty.output_log().open(from);
     drop(pty);
     let send = move |msg| tx.send(Frame::Control(msg)).is_ok();
@@ -3051,6 +3052,18 @@ fn open_output_log(
             };
             if opening.closed {
                 let exit_status = reaped_exit_code(&process_of_log).await;
+                // A supervised primary that crashed comes back as a new process: follow it on its
+                // new epoch, which the reader sees as a `TerminalLogReset` (T042a/T061).
+                if process == SessionProcess::Primary {
+                    if let Some(respawned) = respawned(&state, session, &process_of_log).await {
+                        log = std::sync::Arc::downgrade(respawned.output_log());
+                        process_of_log = std::sync::Arc::downgrade(&respawned);
+                        (opening, live) = respawned
+                            .output_log()
+                            .open(Some(TerminalLogCursor { epoch, pos: next }));
+                        continue;
+                    }
+                }
                 send(DaemonMsg::TerminalLogEnded {
                     session,
                     epoch,
@@ -3079,6 +3092,35 @@ fn open_output_log(
             (opening, live) = log.open(Some(TerminalLogCursor { epoch, pos: next }));
         }
     }))
+}
+
+/// How long a session whose primary ended is given for supervision to respawn it: a few
+/// supervision ticks, so a restart is followed and a final end is reported soon after.
+const RESPAWN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The process that replaced the session's ended primary `dead` (a supervised restart), or `None`
+/// when the session has no primary any more, or none replaced it within [`RESPAWN_WAIT`].
+async fn respawned(
+    state: &Arc<DaemonState>,
+    session: micold_core::session::SessionId,
+    dead: &std::sync::Weak<crate::supervisor::PtySession>,
+) -> Option<Arc<crate::supervisor::PtySession>> {
+    let deadline = tokio::time::Instant::now() + RESPAWN_WAIT;
+    let primary = TerminalRef {
+        session,
+        process: SessionProcess::Primary,
+    };
+    loop {
+        let (pty, _) = state.terminal(primary)?;
+        if !std::ptr::eq(Arc::as_ptr(&pty), dead.as_ptr()) {
+            return Some(pty);
+        }
+        drop(pty);
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 /// How long a closed log's process is given to be reaped, so its end carries an exit code.

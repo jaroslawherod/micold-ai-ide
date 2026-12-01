@@ -109,7 +109,7 @@ dir = "{{config_root}}"
 run = """
 set -euo pipefail
 pnpm install --frozen-lockfile
-EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws pnpm --filter @micold/client web:export
+EXPO_PUBLIC_E2E=1 EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws pnpm --filter @micold/client web:export
 scripts/build-lock.sh cargo build -p micold-daemon
 export MICOLD_LOCAL_DAEMON_BIN="$(scripts/build-lock.sh --print-target-dir)/debug/micold-daemon"
 export MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist"

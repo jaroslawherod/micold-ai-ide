@@ -342,6 +342,8 @@ jobs:
       - name: Web export for ws://127.0.0.1:8730/api/ws
         env:
           EXPO_PUBLIC_ORCHESTRATOR_URL: ws://127.0.0.1:8730/api/ws
+          # The e2e build exposes each terminal's buffer to the tests (TerminalView.web.tsx).
+          EXPO_PUBLIC_E2E: "1"
         run: pnpm --filter @micold/client web:export
       - name: Build the daemon
         run: cargo build -p micold-daemon

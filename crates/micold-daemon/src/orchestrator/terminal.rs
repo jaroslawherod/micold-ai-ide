@@ -22,6 +22,9 @@ use super::list::Conversation;
 pub const CHUNK: usize = 64 * 1024;
 /// The most output bytes held for a socket that has not taken them.
 pub const UNSENT_CAP: usize = 1024 * 1024;
+/// The most inputs and resizes held for a relay that has not passed them on; past it a socket's
+/// input is refused `busy` rather than queued without bound (M1b review A F3).
+pub const CONTROL_QUEUE: usize = 256;
 
 /// What a socket asks of an open terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,9 +40,20 @@ pub enum Control {
     },
 }
 
+/// What became of a [`Control`] handed to a relay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    /// The relay took it.
+    Taken,
+    /// [`CONTROL_QUEUE`] are already waiting.
+    Full,
+    /// The relay is gone.
+    Gone,
+}
+
 /// A socket's open terminal: its relay runs until this is dropped.
 pub struct TerminalHandle {
-    control: mpsc::UnboundedSender<Control>,
+    control: mpsc::Sender<Control>,
     ended: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
@@ -47,7 +61,7 @@ pub struct TerminalHandle {
 impl TerminalHandle {
     /// A handle over a relay `task` that reads `control` and sets `ended`.
     pub fn new(
-        control: mpsc::UnboundedSender<Control>,
+        control: mpsc::Sender<Control>,
         ended: Arc<AtomicBool>,
         task: JoinHandle<()>,
     ) -> Self {
@@ -58,14 +72,19 @@ impl TerminalHandle {
         }
     }
 
-    /// Whether the session's process ended (FR-007): input is refused then.
+    /// Whether the session's process ended, or its daemon's conversation failed (FR-007): input
+    /// is refused then.
     pub fn is_ended(&self) -> bool {
         self.ended.load(Ordering::Acquire)
     }
 
-    /// Hand `control` to the relay; `false` when it is gone.
-    pub fn send(&self, control: Control) -> bool {
-        self.control.send(control).is_ok()
+    /// Hand `control` to the relay, without waiting.
+    pub fn send(&self, control: Control) -> Sent {
+        match self.control.try_send(control) {
+            Ok(()) => Sent::Taken,
+            Err(mpsc::error::TrySendError::Full(_)) => Sent::Full,
+            Err(mpsc::error::TrySendError::Closed(_)) => Sent::Gone,
+        }
     }
 }
 
@@ -180,13 +199,13 @@ pub(crate) struct Relay {
 impl Relay {
     /// Relay until the socket's handle drops: daemon output to `sink`, `control` to the daemon.
     pub(crate) fn spawn(self) -> TerminalHandle {
-        let (control, controls) = mpsc::unbounded_channel();
+        let (control, controls) = mpsc::channel(CONTROL_QUEUE);
         let ended = Arc::new(AtomicBool::new(false));
         let task = tokio::spawn(self.run(controls, Arc::clone(&ended)));
         TerminalHandle::new(control, ended, task)
     }
 
-    async fn run(mut self, mut controls: mpsc::UnboundedReceiver<Control>, ended: Arc<AtomicBool>) {
+    async fn run(mut self, mut controls: mpsc::Receiver<Control>, ended: Arc<AtomicBool>) {
         let name = self.session.0.to_string();
         let mut outbox = Outbox::new(name.clone());
         let mut reading = true;
@@ -200,7 +219,12 @@ impl Relay {
                             reading = false;
                         }
                     }
-                    Err(_) => reading = false,
+                    // The daemon's conversation failed (its link went): nothing more reaches
+                    // the process, so input is refused from here (M1b review A F1).
+                    Err(_) => {
+                        ended.store(true, Ordering::Release);
+                        reading = false;
+                    }
                 },
                 control = controls.recv() => {
                     let Some(control) = control else { return };
@@ -294,6 +318,24 @@ mod tests {
             )),
             _ => None,
         }
+    }
+
+    /// T062 (M1b review A F3): a relay that does not keep up refuses more than
+    /// [`CONTROL_QUEUE`] waiting controls as `Full`, and a gone one as `Gone`.
+    #[tokio::test]
+    async fn controls_past_the_queue_are_refused_full() {
+        let (control, controls) = mpsc::channel(CONTROL_QUEUE);
+        let handle = TerminalHandle::new(
+            control,
+            Arc::new(AtomicBool::new(false)),
+            tokio::spawn(std::future::pending()),
+        );
+        for _ in 0..CONTROL_QUEUE {
+            assert_eq!(handle.send(Control::Input(b"x".to_vec())), Sent::Taken);
+        }
+        assert_eq!(handle.send(Control::Input(b"x".to_vec())), Sent::Full);
+        drop(controls);
+        assert_eq!(handle.send(Control::Input(b"x".to_vec())), Sent::Gone);
     }
 
     #[test]

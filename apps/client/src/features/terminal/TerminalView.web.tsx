@@ -70,8 +70,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
     term.unicode.activeVersion = "11";
     if (container.current) {
       term.open(container.current);
-      // The end-to-end tests read the whole buffer (SC-004): the DOM holds only the visible rows.
-      Object.defineProperty(container.current, "xterm", { value: term, configurable: true });
+      exposeTerminal(container.current, term);
     }
 
     let state: StreamState = initialStream();
@@ -244,4 +243,12 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
       <View ref={(node) => void (container.current = node as unknown as HTMLElement | null)} testID="terminal-screen" style={{ flex: 1, minHeight: 320 }} />
     </View>
   );
+}
+
+/**
+ * The end-to-end tests read the whole buffer (SC-004) as `el.xterm`: the DOM holds only the visible
+ * rows. Only an e2e build (`EXPO_PUBLIC_E2E=1`, inlined at export) exposes it (M1b review).
+ */
+export function exposeTerminal(el: object, term: unknown, e2e: boolean = process.env.EXPO_PUBLIC_E2E === "1"): void {
+  if (e2e) Object.defineProperty(el, "xterm", { value: term, configurable: true });
 }

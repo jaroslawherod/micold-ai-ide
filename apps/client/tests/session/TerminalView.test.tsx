@@ -4,7 +4,7 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { daemonId, type TerminalEvent, type TerminalHandle, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { pasteBytes, TerminalView } from "../../src/features/terminal/TerminalView.web";
+import { exposeTerminal, pasteBytes, TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -197,6 +197,24 @@ describe("TerminalView (web)", () => {
       await send({ type: "opened", epoch: 1, start: 10, pos: 10 });
       expect(mockTerm.written.join("")).toMatch(/7 bajtów/);
     });
+  });
+});
+
+describe("exposeTerminal (T063)", () => {
+  it("exposes the terminal as el.xterm only in an e2e build", () => {
+    const term = {};
+    const production: { xterm?: unknown } = {};
+    exposeTerminal(production, term, false);
+    expect("xterm" in production).toBe(false);
+    const e2e: { xterm?: unknown } = {};
+    exposeTerminal(e2e, term, true);
+    expect(e2e.xterm).toBe(term);
+  });
+
+  it("is off when EXPO_PUBLIC_E2E is unset", () => {
+    const el = {};
+    exposeTerminal(el, {});
+    expect("xterm" in el).toBe(false);
   });
 });
 
