@@ -62,7 +62,19 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   reuse=1
   say "reusing cluster $CLUSTER"
 else
-  kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/local.yaml"
+  # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
+  if ! kind create cluster --retain --name "$CLUSTER" --config "$ROOT/deploy/kind/local.yaml"; then
+    node="$CLUSTER-control-plane"
+    say "kind could not start the node $node; its last log lines:" >&2
+    "$CONTAINER_RT" logs --tail 40 "$node" >&2 2>&1 || true
+    if [ "$CONTAINER_RT" = podman ] && [ "$(id -u)" != 0 ]; then
+      say "rootless podman: kind needs the cpu, memory and pids cgroup controllers delegated to your user." >&2
+      say "  delegated now: $(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>/dev/null || echo unknown)" >&2
+      say "  fix once: https://kind.sigs.k8s.io/docs/user/rootless/ (Delegate=yes), or run: systemd-run --scope --user -p Delegate=yes mise run local-stack" >&2
+    fi
+    kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+    exit 1
+  fi
 fi
 
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT"
