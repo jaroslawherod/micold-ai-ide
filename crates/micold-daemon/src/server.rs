@@ -19,8 +19,8 @@ use micold_core::protocol::codec::{DaemonCodec, Frame};
 use micold_core::protocol::handshake;
 use micold_core::protocol::messages::{
     BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, LogSink, MergedBranchQuery,
-    OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal, TerminalRef,
-    WindowView,
+    OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal, TerminalLogCursor,
+    TerminalRef, WindowView,
 };
 use micold_core::setup::SetupStart;
 use micold_core::terminal::LaunchMode;
@@ -2953,7 +2953,7 @@ fn open_output_log(
     id: crate::state::ClientId,
     session: micold_core::session::SessionId,
     process: SessionProcess,
-    from: Option<micold_core::protocol::messages::TerminalLogCursor>,
+    from: Option<TerminalLogCursor>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let Some((pty, _)) = state.terminal(TerminalRef { session, process }) else {
         state.send(
@@ -2961,67 +2961,97 @@ fn open_output_log(
             DaemonMsg::SessionRequestRefused {
                 session,
                 request: RefusedRequest::TerminalLog,
-                reason: "the session's process is not running, so it has no output to stream"
-                    .into(),
+                reason: "the session has no running terminal process with output to stream".into(),
             },
         );
         return None;
     };
     let tx = state.frame_sender(id)?;
-    let (opening, mut live) = pty.output_log().open(from);
+    let log = std::sync::Arc::downgrade(pty.output_log());
+    let (opening, live) = pty.output_log().open(from);
     drop(pty);
-    let epoch = opening.epoch;
     let send = move |msg| tx.send(Frame::Control(msg)).is_ok();
-    let replay = opening.replay;
-    let mut first = vec![DaemonMsg::TerminalLogOpened {
+    let first = DaemonMsg::TerminalLogOpened {
         session,
-        epoch,
+        epoch: opening.epoch,
         start: opening.start,
-        pos: replay.from,
-    }];
-    if opening.reset {
-        first.push(DaemonMsg::TerminalLogReset {
+        pos: opening.replay.from,
+    };
+    Some(tokio::spawn(async move {
+        if !send(first) {
+            return;
+        }
+        let (mut opening, mut live) = (opening, live);
+        loop {
+            let epoch = opening.epoch;
+            let Some(mut next) = replay_messages(session, &opening, &send) else {
+                return;
+            };
+            if opening.closed {
+                return;
+            }
+            while let Some((pos, bytes)) = live.recv().await {
+                next = pos + bytes.len() as u64;
+                let msg = DaemonMsg::TerminalLogBytes {
+                    session,
+                    epoch,
+                    pos,
+                    bytes: bytes.to_vec(),
+                };
+                if !send(msg) {
+                    return;
+                }
+            }
+            // Closed, or this reader fell behind: reopen from where it is, which sends a gap
+            // for what the ring evicted meanwhile. A closed log answers the rest, then ends.
+            let Some(log) = log.upgrade() else {
+                return;
+            };
+            (opening, live) = log.open(Some(TerminalLogCursor { epoch, pos: next }));
+        }
+    }))
+}
+
+/// Sends an opening's reset, gap and replayed bytes; the position after them, or `None` when the
+/// client is gone.
+fn replay_messages(
+    session: micold_core::session::SessionId,
+    opening: &crate::output_log::Opening,
+    send: &impl Fn(DaemonMsg) -> bool,
+) -> Option<u64> {
+    let (epoch, replay) = (opening.epoch, &opening.replay);
+    if opening.reset
+        && !send(DaemonMsg::TerminalLogReset {
             session,
             epoch,
             pos: replay.from,
-        });
+        })
+    {
+        return None;
     }
-    if let Some(gap) = replay.gap {
-        first.push(DaemonMsg::TerminalLogGap {
+    if let Some(gap) = &replay.gap {
+        if !send(DaemonMsg::TerminalLogGap {
             session,
             epoch,
             from: gap.start,
             to: gap.end,
-        });
+        }) {
+            return None;
+        }
     }
     let mut pos = replay.from;
     for chunk in replay.bytes.chunks(LOG_CHUNK_BYTES) {
-        first.push(DaemonMsg::TerminalLogBytes {
+        if !send(DaemonMsg::TerminalLogBytes {
             session,
             epoch,
             pos,
             bytes: chunk.to_vec(),
-        });
+        }) {
+            return None;
+        }
         pos += chunk.len() as u64;
     }
-    Some(tokio::spawn(async move {
-        for msg in first {
-            if !send(msg) {
-                return;
-            }
-        }
-        while let Some((pos, bytes)) = live.recv().await {
-            let msg = DaemonMsg::TerminalLogBytes {
-                session,
-                epoch,
-                pos,
-                bytes: bytes.to_vec(),
-            };
-            if !send(msg) {
-                return;
-            }
-        }
-    }))
+    Some(pos)
 }
 
 /// The most bytes one `TerminalLogBytes` of a replay carries (the client API's 64 KiB, contracts).

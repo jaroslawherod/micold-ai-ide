@@ -13,7 +13,22 @@ use micold_core::terminal_log::{Replay, TerminalLog};
 use tokio::sync::mpsc;
 
 /// The epoch counter: one value per PTY process this daemon process started (research R4).
-static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
+static NEXT_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Where this daemon process's epochs start: its start time in microseconds, so a restarted
+/// daemon never reuses an epoch a client still holds (review A).
+fn epoch_base() -> u64 {
+    static BASE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BASE.get_or_init(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_micros() as u64)
+    })
+}
+
+/// Live chunks a reader may fall behind by before it is dropped; it then reopens from its
+/// position and gets a gap for what the ring evicted (at most 8 KiB each, so about 2 MiB).
+pub const LIVE_QUEUE: usize = 256;
 
 /// A live chunk: its position and its bytes.
 pub type LogChunk = (u64, Arc<[u8]>);
@@ -27,7 +42,9 @@ pub struct OutputLog {
 #[derive(Debug)]
 struct Inner {
     log: TerminalLog,
-    readers: Vec<mpsc::UnboundedSender<LogChunk>>,
+    readers: Vec<mpsc::Sender<LogChunk>>,
+    /// The PTY reached end of file: no reader is added, every open one ends.
+    closed: bool,
 }
 
 /// What a reader opening the log gets before the live chunks.
@@ -41,6 +58,15 @@ pub struct Opening {
     pub reset: bool,
     /// The retained bytes from the reader's position, and the range it lost.
     pub replay: Replay,
+    /// The process's output is complete: nothing follows the replay.
+    pub closed: bool,
+}
+
+impl OutputLog {
+    /// Whether the process's output is complete.
+    pub fn is_closed(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).closed
+    }
 }
 
 impl Default for OutputLog {
@@ -52,7 +78,8 @@ impl Default for OutputLog {
 impl OutputLog {
     /// An empty log for a process that starts now, with the next epoch.
     pub fn new() -> Self {
-        Self::from_log(TerminalLog::new(NEXT_EPOCH.fetch_add(1, Ordering::Relaxed)))
+        let epoch = epoch_base() + NEXT_EPOCH.fetch_add(1, Ordering::Relaxed);
+        Self::from_log(TerminalLog::new(epoch))
     }
 
     /// A log over `log` (tests choose the capacity).
@@ -61,12 +88,20 @@ impl OutputLog {
             inner: Mutex::new(Inner {
                 log,
                 readers: Vec::new(),
+                closed: false,
             }),
         }
     }
 
-    /// Appends `bytes` and hands them to every open reader; a reader whose receiver is gone is
-    /// dropped.
+    /// Ends every reader: the process's output is complete.
+    pub fn close(&self) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.closed = true;
+        inner.readers.clear();
+    }
+
+    /// Appends `bytes` and hands them to every open reader; a reader whose receiver is gone or
+    /// that fell [`LIVE_QUEUE`] chunks behind is dropped.
     pub fn append(&self, bytes: &[u8]) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let pos = inner.log.append(bytes);
@@ -76,15 +111,13 @@ impl OutputLog {
         let chunk: Arc<[u8]> = Arc::from(bytes);
         inner
             .readers
-            .retain(|reader| reader.send((pos, Arc::clone(&chunk))).is_ok());
+            .retain(|reader| reader.try_send((pos, Arc::clone(&chunk))).is_ok());
     }
 
     /// Opens a reader at `from` (the oldest retained byte when `None` or of another epoch): the
-    /// replay, and a receiver of every later chunk.
-    pub fn open(
-        &self,
-        from: Option<TerminalLogCursor>,
-    ) -> (Opening, mpsc::UnboundedReceiver<LogChunk>) {
+    /// replay, and a receiver of every later chunk. The receiver ends when the log closes or the
+    /// reader falls behind; [`Opening::closed`] says which.
+    pub fn open(&self, from: Option<TerminalLogCursor>) -> (Opening, mpsc::Receiver<LogChunk>) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let epoch = inner.log.epoch();
         let start = inner.log.start();
@@ -94,14 +127,18 @@ impl OutputLog {
             None => (false, start),
         };
         let replay = inner.log.read_from(position);
-        let (tx, rx) = mpsc::unbounded_channel();
-        inner.readers.push(tx);
+        let (tx, rx) = mpsc::channel(LIVE_QUEUE);
+        let closed = inner.closed;
+        if !closed {
+            inner.readers.push(tx);
+        }
         (
             Opening {
                 epoch,
                 start,
                 reset,
                 replay,
+                closed,
             },
             rx,
         )
@@ -151,6 +188,37 @@ mod tests {
             (opening.replay.from, opening.replay.bytes),
             (0, b"xyz".to_vec())
         );
+    }
+
+    #[test]
+    fn a_reader_that_falls_behind_is_dropped() {
+        let log = OutputLog::from_log(TerminalLog::new(1));
+        let (_, mut rx) = log.open(None);
+        for _ in 0..=LIVE_QUEUE {
+            log.append(b"a");
+        }
+        assert!(log.inner.lock().unwrap().readers.is_empty());
+        let mut got = 0;
+        while rx.try_recv().is_ok() {
+            got += 1;
+        }
+        assert_eq!(got, LIVE_QUEUE);
+    }
+
+    #[test]
+    fn closing_ends_every_reader_and_a_later_open_says_so() {
+        let log = OutputLog::from_log(TerminalLog::new(1));
+        let (_, mut rx) = log.open(None);
+        log.append(b"x");
+        log.close();
+        assert!(rx.try_recv().is_ok());
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+        let (opening, _) = log.open(None);
+        assert!(opening.closed);
+        assert_eq!(opening.replay.bytes, b"x".to_vec());
     }
 
     #[test]

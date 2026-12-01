@@ -804,6 +804,7 @@ impl PtySession {
                     }
                 }
                 done_flag.store(true, Ordering::Release);
+                reader_log.close();
                 reader_dirty.mark_dirty();
             })?;
 

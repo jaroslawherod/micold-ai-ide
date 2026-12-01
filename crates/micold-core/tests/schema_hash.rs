@@ -350,8 +350,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 78 → 79 for #1530's retired grant messages; 79 → 80 for #1723's project rows; 80 → 81 for #1724's
 /// `LinkPing`/`LinkPong`; 81 → 82 for #1859's `WorktreeSnapshot.parent`; 82 → 83 for #1726's client
 /// routing (`OrchList`, `OrchListed`, `StreamEnded`, `OutcomeUnknown`); 83 → 84 for #1732's
-/// `ReadStructuredEvents`.
-const FEATURE_026_PROTOCOL_VERSION: u32 = 84;
+/// `ReadStructuredEvents`; 84 → 85 for #2061's terminal output log (`TerminalLog*`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 85;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

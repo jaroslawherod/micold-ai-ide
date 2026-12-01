@@ -70,19 +70,20 @@ impl TerminalLog {
     /// the capacity.
     pub fn append(&mut self, bytes: &[u8]) -> u64 {
         let pos = self.end();
-        self.ring.extend(bytes);
-        let excess = self.ring.len().saturating_sub(self.capacity);
-        if excess > 0 {
-            self.ring.drain(..excess);
-            self.start += excess as u64;
-        }
+        // Evict before extending, so the ring never grows past its capacity (a `VecDeque` keeps
+        // whatever it grew to).
+        let kept = &bytes[bytes.len().saturating_sub(self.capacity)..];
+        let excess = (self.ring.len() + kept.len()).saturating_sub(self.capacity);
+        self.ring.drain(..excess);
+        self.start += (excess + bytes.len() - kept.len()) as u64;
+        self.ring.extend(kept);
         pos
     }
 
     /// The retained bytes from position `r`. `r` before [`Self::start`] reports the evicted range as
     /// a gap; `r` past [`Self::end`] is clamped to the end (nothing to replay).
     pub fn read_from(&self, r: u64) -> Replay {
-        let gap = (r < self.start).then(|| r..self.start);
+        let gap = (r < self.start).then_some(r..self.start);
         let from = r.clamp(self.start, self.end());
         let skip = (from - self.start) as usize;
         Replay {
@@ -183,7 +184,7 @@ mod tests {
                 next = pos + chunk.len() as u64;
             }
             assert_eq!(replay.from, r.clamp(28, 60), "r={r}");
-            assert_eq!(replay.gap, (r < 28).then(|| r..28), "r={r}");
+            assert_eq!(replay.gap, (r < 28).then_some(r..28), "r={r}");
             assert_eq!(seen, source[replay.from as usize..].to_vec(), "r={r}");
         }
     }

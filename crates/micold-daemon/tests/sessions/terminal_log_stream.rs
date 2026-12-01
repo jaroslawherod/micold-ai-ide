@@ -1,6 +1,7 @@
 //! #2061 T008 (FR-005, FR-012, research R1/R4): a PTY process's output is served to a connection by
 //! `TerminalLogOpen` — from the oldest retained byte, from a mid position, with a gap past the ring,
 //! and with a reset for a position of another epoch — then live, each byte once.
+// unix-only: drives real PTY processes through `sh`, `head` and `tr`.
 #![cfg(unix)]
 
 use std::time::Duration;

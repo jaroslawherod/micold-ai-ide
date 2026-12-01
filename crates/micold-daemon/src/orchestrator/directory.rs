@@ -309,8 +309,6 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
             .iter()
             .filter(|s| locations.iter().any(|l| l.id == s.location_id))
             .map(|s| Session {
-                display_name: None,
-                exit_status: None,
                 reachable: false,
                 ..s.clone()
             }),

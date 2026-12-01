@@ -371,8 +371,10 @@ impl Connection {
     }
 
     /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
-    /// [`authz::may_drive`]); `None` when it may. A request that names no daemon addresses a
-    /// stream this socket opened, which was checked when it was opened.
+    /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
+    /// (`terminal_input`, `terminal_resize`, `close_terminal`) addresses a stream this socket
+    /// opened; M1b (T014) serves it only for a session in the socket's set of checked
+    /// `open_terminal`s, and until then it is refused as unsupported below.
     async fn refuse_drive(
         &self,
         id: u64,
