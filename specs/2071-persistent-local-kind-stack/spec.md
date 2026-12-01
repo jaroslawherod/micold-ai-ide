@@ -65,7 +65,7 @@ stack, and check the session is listed.
 ### User Story 3 - Reset to a clean state on purpose (Priority: P2)
 
 The developer wants a clean slate (or to free disk). They run one explicit command that deletes the
-cluster and, when asked, the persisted host data.
+cluster (`mise run local-stack-down`) or the cluster and the persisted host data (`mise run local-stack-reset`).
 
 **Why this priority**: Keeping state by default needs a deliberate way out.
 
@@ -74,12 +74,10 @@ projects or sessions.
 
 **Acceptance Scenarios**:
 
-1. **Given** a kept cluster and persisted data, **When** the developer runs the teardown command
-   without the data option, **Then** the cluster is deleted and the host data directory stays.
-2. **Given** the same, **When** the developer runs the reset command that removes data, **Then**
+1. **Given** a kept cluster and persisted data, **When** the developer runs `mise run local-stack-down`, **Then** the cluster is deleted and the host data directory stays.
+2. **Given** the same, **When** the developer runs `mise run local-stack-reset`, **Then**
    the cluster and the host data directory are both removed, and the next run starts empty.
-3. **Given** the developer wants the old throwaway behaviour, **When** they set an opt-out (e.g.
-   an ephemeral mode variable), **Then** the cluster is deleted at exit as before.
+3. **Given** the developer wants the old throwaway behaviour, **When** they set `MICOLD_LOCAL_EPHEMERAL=1`, **Then** the cluster is deleted at exit as before.
 
 ---
 
@@ -130,27 +128,34 @@ that survives a rerun.
 
 - **FR-001**: `mise run local-stack` (kind mode) MUST keep the kind cluster when it exits
   (Ctrl+C, a forward exiting, or an error) by default, and print the command that removes it.
-- **FR-002**: An opt-out MUST restore the old ephemeral behaviour (cluster deleted at exit).
+- **FR-002**: `MICOLD_LOCAL_EPHEMERAL=1` MUST restore the old ephemeral behaviour (cluster deleted at exit).
 - **FR-003**: Postgres data MUST be stored in a host directory mounted into the kind node, so it
   survives cluster deletion and recreation.
 - **FR-004**: Daemon data (worktrees, sessions and their history) MUST be stored in the same
-  host directory tree, so it survives pod restarts, cluster deletion and recreation.
+  host directory tree, so it survives pod restarts, cluster deletion and recreation. Postgres and each daemon MUST write to separate
+  subdirectories of the host data directory.
 - **FR-005**: The host data directory MUST have a documented default location (under the user's
   data directory, not the repository) and be overridable by an environment variable.
-- **FR-006**: A teardown command MUST delete the kind cluster and keep the host data; a reset
-  command (or teardown option) MUST also delete the host data. Both MUST be `mise` tasks.
+- **FR-006**: `mise run local-stack-down` MUST delete the kind cluster and keep the host data;
+  `mise run local-stack-reset` MUST delete the cluster and the host data.
 - **FR-007**: A rerun against an existing cluster MUST keep its state and run the newly built
   images (as today).
 - **FR-008**: A rerun after the cluster is gone or stopped MUST bring the stack up with the
   previous state from the host directory.
 - **FR-009**: When the existing cluster lacks the host mount, the script MUST stop with a message
-  telling the developer to run the teardown command, rather than running without persistence.
-- **FR-010**: The script MUST never delete host data except through the reset command.
+  telling the developer to run `mise run local-stack-down`, rather than running without persistence.
+- **FR-010**: The script MUST never delete host data except through `mise run local-stack-reset`.
 - **FR-011**: The chart MUST keep its current defaults for non-local installs (emptyDir/PVC
   behaviour unchanged unless a value opts in), so production and CI values are unaffected.
 - **FR-012**: Documentation MUST describe starting the kind stack with the web client, its URLs,
   where state lives, how it persists, how to reset or tear down, the opt-out and the data-location
   variable.
+- **FR-013**: Before creating the cluster, the script MUST stop with a message naming the host
+  data directory when that directory is not writable.
+- **FR-014**: A second `mise run local-stack` started while one is running on the same host MUST
+  refuse with a clear message and change nothing.
+- **FR-015**: `mise run local-stack-reset` MUST remove all persisted files without `sudo`, on
+  docker and on rootless podman.
 
 ### Key Entities
 
@@ -166,8 +171,8 @@ that survives a rerun.
 - **SC-001**: After stop and rerun, 100% of projects, worktrees and sessions created before the
   stop are shown in the web client.
 - **SC-002**: After deleting the cluster and rerunning, 100% of that state is shown again.
-- **SC-003**: A rerun with a kept cluster reaches a usable web client faster than a run that
-  creates the cluster (no cluster creation step).
+- **SC-003**: Timed from command start to the first HTTP 200 from the web client, a rerun with a
+  kept cluster and cached images takes at least 30% less time than a run that creates the cluster.
 - **SC-004**: A developer resets to an empty state with one command.
 - **SC-005**: A new developer gets from the docs to a web client with persistent state in one
   documented command.
