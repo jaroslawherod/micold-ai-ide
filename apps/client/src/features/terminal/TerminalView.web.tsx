@@ -66,7 +66,11 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
-    if (container.current) term.open(container.current);
+    if (container.current) {
+      term.open(container.current);
+      // The end-to-end tests read the whole buffer (SC-004): the DOM holds only the visible rows.
+      Object.defineProperty(container.current, "xterm", { value: term, configurable: true });
+    }
 
     let state: StreamState = initialStream();
     let handle: TerminalHandle | null = null;
