@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2071
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
-- **Phase**: spec
-- **Next step**: clarify unit
+- **Phase**: plan
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -27,6 +27,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 1 | clarify | Data-dir env var name | `MICOLD_LOCAL_DATA_DIR` | agent | MICOLD_LOCAL_* convention in scripts/local-stack-kind.sh |
+| 2 | clarify | down/reset with nothing to remove | idempotent, exit 0 | agent | kind delete cluster semantics; FR-014 guard mechanism deferred to plan |
+| 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
 
 ## Review rounds
 
@@ -34,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES: 1 MAJOR, 3 MINOR; all fixed |
 | Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES |
+| Spec | 2 | spec.md | 4fe5c63e700400e15d89b2c3be0e46cab6d6d233 | - | CLEAN (scoped, sonnet) |
 
 ## Declined review findings
 

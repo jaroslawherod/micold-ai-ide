@@ -13,6 +13,13 @@ command), and store Postgres and daemon data (worktrees, sessions) in a host dir
 kind extraMounts, so state survives reruns, reboots and cluster recreation. Document how to start
 kind with the web client and work there with persistent state.
 
+## Clarifications
+
+### Session 2026-12-01
+
+- Q: What is the data-location environment variable called? → A: `MICOLD_LOCAL_DATA_DIR`, following the script's `MICOLD_LOCAL_*` convention (`MICOLD_LOCAL_MODE`, `MICOLD_LOCAL_EPHEMERAL`). _(agent-resolved: scripts/local-stack-kind.sh#mode-and-tool-checks)_
+- Q: Are `local-stack-down` and `local-stack-reset` safe to run when no cluster or data directory exists? → A: Yes, both are idempotent and exit 0 when there is nothing to remove, like `kind delete cluster`. Mechanism of the FR-014 single-run guard is a plan decision. _(agent-resolved: scripts/local-stack-kind.sh#stop)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Work survives stopping and rerunning the stack (Priority: P1)
@@ -135,9 +142,10 @@ that survives a rerun.
   host directory tree, so it survives pod restarts, cluster deletion and recreation. Postgres and each daemon MUST write to separate
   subdirectories of the host data directory.
 - **FR-005**: The host data directory MUST have a documented default location (under the user's
-  data directory, not the repository) and be overridable by an environment variable.
+  data directory, not the repository) and be overridable by `MICOLD_LOCAL_DATA_DIR`.
 - **FR-006**: `mise run local-stack-down` MUST delete the kind cluster and keep the host data;
-  `mise run local-stack-reset` MUST delete the cluster and the host data.
+  `mise run local-stack-reset` MUST delete the cluster and the host data. Both MUST succeed
+  when there is nothing to remove.
 - **FR-007**: A rerun against an existing cluster MUST keep its state and run the newly built
   images (as today).
 - **FR-008**: A rerun after the cluster is gone or stopped MUST bring the stack up with the
