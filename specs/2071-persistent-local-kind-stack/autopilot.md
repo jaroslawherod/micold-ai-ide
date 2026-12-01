@@ -1,0 +1,52 @@
+# Autopilot ledger — #2071 persistent-local-kind-stack
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2071 "Local kind stack with the web client keeps its state across restarts" — "where I can start kind with web client and work there with persistent state"; labels: enhancement, flow:feature
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2071
+- **Worktree branch**: claude/project-thread-ldd729
+- **Started**: 2026-12-01
+- **Phase**: spec
+- **Next step**: clarify unit
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+| Spec | 1 | spec.md | not run | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | not run: unit had no Agent tool; orchestrator to dispatch |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.
