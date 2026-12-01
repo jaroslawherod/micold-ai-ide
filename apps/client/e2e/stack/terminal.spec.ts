@@ -216,6 +216,10 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
     data.setData("text/plain", "echo pasted-$((1+1))\necho pasted-$((2+1))\n");
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   });
+  // Bash turns on bracketed paste (mode 2004): the paste lands in the line as one block and waits
+  // for Enter, as in a desktop terminal; Enter then runs both lines.
+  await expect(screenText(page)).toContainText("echo pasted-$((2+1))", { timeout: 10_000 });
+  await page.keyboard.press("Enter");
   await expect(screenText(page)).toContainText("pasted-2", { timeout: 10_000 });
   await expect(screenText(page)).toContainText("pasted-3", { timeout: 10_000 });
 
