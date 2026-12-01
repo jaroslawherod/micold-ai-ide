@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2061
 - **Worktree branch**: claude/project-thread-d4uyd2
 - **Started**: 2026-12-01
-- **Phase**: spec
-- **Next step**: clarify unit on specs/2061-web-desktop-parity/spec.md
+- **Phase**: tasks
+- **Next step**: orchestrator: plan review (rubrics/plan.md) and tasks review (rubrics/tasks.md), speckit-analyze, then gate + design PR
 
 ## Pull requests
 
@@ -23,22 +23,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | tbd | full | create, drive (live terminal I/O) and end sessions | — | pending |
-| M2 | tbd | full | projects and worktrees | — | pending |
-| M3 | tbd | full | structured agent sessions | — | pending |
-| M4 | tbd | full | review, navigation, settings | — | pending |
+| M1 | T001–T028 | full | start, type, resize, end a terminal session (xterm.js) | — | pending |
+| M2 | T029–T035 | full | rename, paste, switching, lost connection, resume proof | — | pending |
+| M3 | T036 (provisional) | full | projects and worktrees | — | pending |
+| M4 | T037 (provisional) | full | structured agent sessions | — | pending |
+| M5 | T038 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
-| D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | PENDING jaro decision; recommended yes | — | spec.md Assumptions |
+| D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | proceeding on recommended yes, still pending jaro; isolated in orchestrator/authz.rs (research R8) | orchestrator | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| spec | 2 | spec.md | dce70d1 | — | passed (per orchestrator) |
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
 
 ## Declined review findings
@@ -56,5 +58,7 @@ None.
 
 ## Follow-ups not done
 
-- Spec review round 1 done; findings F1-F6 applied in the fix round (FR-012/013, SC-002/004/005/006, inventory section, US2-US4 provisional). Round 2 (sonnet) next.
+- US1 split into M1+M2 (milestones.md rule 3: ~35 tasks, well over 800 lines); epic milestones renumbered M3-M5 in spec.md and here.
+- Plan and tasks written by one unit without reviews (no Agent tool): plan review and tasks review still owed, then speckit-analyze and checklist closing.
+- Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 confirms shell-primary create (R3).
 

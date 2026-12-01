@@ -27,7 +27,7 @@ None yet.
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Start, drive and end a session from the browser (Priority: P1, milestone M1)
+### User Story 1 - Start, drive and end a session from the browser (Priority: P1, milestones M1-M2)
 
 A signed-in user picks a project location on a connected daemon, starts an agent session (any
 provider the daemon offers) or a regular terminal, types into its live terminal, sees the output as
@@ -60,18 +60,18 @@ session, and see it leave the session list. No other milestone is needed.
    running.
 7. **Given** two sessions started from the web client, **When** the user switches between them,
    **Then** each shows its own output and input goes only to the shown session.
-8. **Given** a user whose locale is Polish, **When** they use any M1 screen, **Then** every label,
+8. **Given** a user whose locale is Polish, **When** they use any M1-M2 screen, **Then** every label,
    confirmation and error is shown in Polish.
 
 ---
 
-### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M2)
+### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M3)
 
 The user adds and forgets projects, sees each project's worktrees with their state, PR/CI status and
 issue links, and creates a worktree from a new branch, an existing branch, a GitHub issue or a Jira
 ticket, then starts a session in it.
 
-**Why this priority**: Worktree-per-task is the product's core workflow (Principle III); after M1 a
+**Why this priority**: Worktree-per-task is the product's core workflow (Principle III); after M1-M2 a
 user can only start sessions in locations that already exist.
 
 **Independent Test**: Add a git repository as a project, create a worktree on a new branch, see it
@@ -91,13 +91,13 @@ in the sidebar with its state icon, start a session in it, forget the project.
 
 ---
 
-### User Story 3 - Work with structured agent sessions (PROVISIONAL, Priority: P3, milestone M3)
+### User Story 3 - Work with structured agent sessions (PROVISIONAL, Priority: P3, milestone M4)
 
 The user follows an agent session as a live structured transcript, writes prompts in a composer with
 attachments, answers permission prompts, switches effort, and sees usage, subagents and attention
 signals.
 
-**Why this priority**: It is the richer way to drive agents; the live terminal of M1 already makes
+**Why this priority**: It is the richer way to drive agents; the live terminal of M1-M2 already makes
 agents usable.
 
 **Independent Test**: Start a structured agent session, send a prompt with an attached file, approve
@@ -115,13 +115,13 @@ a permission prompt, and see the reply stream into the transcript.
 
 ---
 
-### User Story 4 - Review changes, navigate fast, configure daemons (PROVISIONAL, Priority: P4, milestone M4)
+### User Story 4 - Review changes, navigate fast, configure daemons (PROVISIONAL, Priority: P4, milestone M5)
 
 The user reviews a worktree's diff and its PR comments, replies and marks files reviewed; moves
 around with keyboard navigation, a quick switcher and back/forward; and edits daemon, provider and
 orchestrator settings.
 
-**Why this priority**: These complete parity; each is useful but none blocks daily work once M1-M3
+**Why this priority**: These complete parity; each is useful but none blocks daily work once M1-M4
 exist.
 
 **Independent Test**: Open a worktree's review tab, comment on a changed line, reply to a PR
@@ -138,8 +138,8 @@ comment, then jump to another session with the quick switcher.
 
 ### Edge Cases
 
-- **Empty**: a daemon with no projects offers "New session" only after a project exists (M2) or in a
-  project the daemon already has (M1); the new-session form with no online daemon explains why it is
+- **Empty**: a daemon with no projects offers "New session" only after a project exists (M3) or in a
+  project the daemon already has (M1-M2); the new-session form with no online daemon explains why it is
   disabled. Sending empty input is allowed (Enter alone reaches the terminal).
 - **Failure**: the daemon refuses to start a session (provider missing, location gone): the form
   stays open and shows the daemon's reason, translated. A session that exits on its own shows "ended"
@@ -163,7 +163,7 @@ comment, then jump to another session with the quick switcher.
 
 ### Functional Requirements
 
-M1 - drive sessions:
+M1-M2 - drive sessions:
 
 - **FR-001**: Users MUST be able to start a session on an online daemon in a chosen project location,
   choosing a kind among the agent providers that daemon offers and "Terminal".
@@ -197,9 +197,9 @@ M1 - drive sessions:
   the stream starts at the oldest retained position and says so with a gap marker carrying the
   skipped range. Replay of retained output up to P followed by live output from P (the next
   unseen byte) delivers each byte exactly once.
-- **FR-013**: Session rename (name and untitled labels) MUST be available in M1 (#2061 M1).
+- **FR-013**: Session rename (name and untitled labels) MUST be available in US1 (milestone M2; #2061 inventory M1).
 
-M2 to M4 (provisional until each milestone's own spec pass; detailed in each milestone's own spec pass when it starts):
+M3 to M5 (provisional until each milestone's own spec pass; detailed in each milestone's own spec pass when it starts):
 
 - **FR-020**: Users MUST be able to add, list and forget projects, and create worktrees from a new
   branch, an existing branch, a GitHub issue or a Jira ticket (User Story 2).
@@ -236,12 +236,12 @@ M2 to M4 (provisional until each milestone's own spec pass; detailed in each mil
   position range, while the client attaches mid-stream and again after a forced reconnect), the
   records the client displays are exactly the contiguous sequence from the first retained position:
   none repeated, none missing (a gap marker is the only allowed hole), in 100% of end-to-end runs.
-- **SC-005**: Every M1 screen shows no untranslated string in the test pseudo-locale: a locale
+- **SC-005**: Every US1 (M1-M2) screen shows no untranslated string in the test pseudo-locale: a locale
   generated from the English catalog by mapping every message to a visibly marked form (for
   example, each message wrapped in brackets with accented letters), so any string not read from
-  the catalog appears unmarked and fails an end-to-end check that walks every M1 screen. The catalog
+  the catalog appears unmarked and fails an end-to-end check that walks every US1 screen. The catalog
   check also fails when a key is missing from any shipped locale.
-- **SC-006**: After M4, every item in the #2061 inventory (the Inventory by milestone section) is
+- **SC-006**: After M5, every item in the #2061 inventory (the Inventory by milestone section) is
   either delivered in the web client or listed as dropped with jaro's sign-off (assumed
   permitted: dropping a desktop item needs that sign-off, recorded in the ledger).
 
@@ -250,18 +250,18 @@ M2 to M4 (provisional until each milestone's own spec pass; detailed in each mil
 Checkable against the issue body; each line is an inventory item and must end as delivered or
 dropped (SC-006).
 
-- **M1**: create session (providers, terminal); live terminal (stream, keys, paste, resize,
+- **M1-M2**: create session (providers, terminal); live terminal (stream, keys, paste, resize,
   scrollback on attach); send prompt/text input; end with confirmation; several sessions and
   switching; session names, untitled labels and rename; errors and lost connection, i18n'd.
-- **M2**: add/list/forget projects; create worktree (new branch, existing branch typeahead, GitHub
+- **M3**: add/list/forget projects; create worktree (new branch, existing branch typeahead, GitHub
   issue, Jira ticket, worktree parent); sidebar (state icons, groups, filter, stable order, hide
   agent worktrees, refresh, copy name, tooltips); start/env-include scripts and sandbox project
   setup; PR/CI status, issue references, Jira status; overview of worktrees and cards.
-- **M3**: structured transcript (rich rendering, selection, raw events); prompt composer
+- **M4**: structured transcript (rich rendering, selection, raw events); prompt composer
   (large editor, attachments/drop, default template); permission prompts, commands fallback,
   effort switch; usage, subagents, spawn tree, plan usage; attention, notifications, attention
   list.
-- **M4**: diff/changes review, PR review comments and replies, review tab and drawer, file tree,
+- **M5**: diff/changes review, PR review comments and replies, review tab and drawer, file tree,
   reviewed marks; navigation (keyboard, quick switcher, back/forward, breadcrumb, status bar,
   session header); settings (daemon, providers, orchestrator config, GitHub API base, container
   name); daemon connection management (add, remove, reconnect daemons); terminal extras (clickable
