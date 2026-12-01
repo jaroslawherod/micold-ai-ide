@@ -163,6 +163,64 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
     },
+    /// Add a git repository root on a daemon as a project; answered `ok`, or refused
+    /// `not_a_repository` (#2061 M4a, contracts/projects-ws.md).
+    AddProject {
+        /// The daemon's id.
+        daemon: String,
+        /// The repository's path on the daemon's host.
+        path: String,
+    },
+    /// Remove a project from its daemon's list; no file is touched, its sessions stop; answered
+    /// `ok` (#2061 M4a).
+    ForgetProject {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+    },
+    /// A project's local and remote-tracking branches; answered `branches` (#2061 M4a).
+    ListBranches {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+    },
+    /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
+    CreateWorktree {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The branch.
+        branch: String,
+        /// Where the branch comes from.
+        from: BranchSource,
+    },
+}
+
+/// Where a new worktree's branch comes from (#2061 M4a).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BranchSource {
+    /// A fresh branch at the project's HEAD.
+    New,
+    /// An existing local branch.
+    Local,
+    /// A local branch tracking the branch of this name on `remote`.
+    Remote(String),
+}
+
+/// One branch a worktree can be created on (#2061 M4a).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Branch {
+    /// Its short name.
+    pub name: String,
+    /// The remote it is on; absent for a local branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    /// Checked out somewhere, so no new worktree can take it.
+    pub blocked: bool,
 }
 
 impl RequestBody {
@@ -178,7 +236,11 @@ impl RequestBody {
             | Self::OpenTranscript { daemon, .. }
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
-            | Self::SetEffort { daemon, .. } => Some(daemon),
+            | Self::SetEffort { daemon, .. }
+            | Self::AddProject { daemon, .. }
+            | Self::ForgetProject { daemon, .. }
+            | Self::ListBranches { daemon, .. }
+            | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
             | Self::ListSessions
@@ -412,6 +474,16 @@ pub enum ServerBody {
         /// How it ended.
         resolution: super::permission::PermissionResolution,
     },
+    /// The answer to `list_branches` (#2061 M4a).
+    Branches {
+        /// Local branches first, as the daemon orders them.
+        rows: Vec<Branch>,
+    },
+    /// The answer to `create_worktree`: the new location's id (#2061 M4a).
+    WorktreeCreated {
+        /// The location.
+        location: String,
+    },
     /// A typed error; the connection stays open (FR-008).
     Error {
         /// What went wrong, for the client to map to its own copy.
@@ -524,6 +596,31 @@ pub struct Location {
     pub branch: String,
     /// Whether this is the project root.
     pub is_default: bool,
+    /// The worktree's state on disk; absent when clean (#2061 M4a, FR-021).
+    #[serde(default, skip_serializing_if = "LocationStatus::is_clean")]
+    pub status: LocationStatus,
+}
+
+/// A worktree's state on disk (#2061 M4a).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationStatus {
+    /// Present and healthy.
+    #[default]
+    Clean,
+    /// Its directory is gone.
+    Missing,
+    /// Locked by git.
+    Locked,
+    /// git would prune it.
+    Prunable,
+}
+
+impl LocationStatus {
+    /// Whether it is [`LocationStatus::Clean`].
+    pub fn is_clean(&self) -> bool {
+        *self == Self::Clean
+    }
 }
 
 /// A session.
@@ -966,6 +1063,44 @@ mod tests {
             "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
             "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
         );
+    }
+
+    /// #2061 T064: each JSON example of contracts/projects-ws.md parses and serializes exactly.
+    #[test]
+    fn the_projects_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"add_project","daemon":"d1","path":"/home/u/src/app"}),
+            json!({"id":2,"type":"forget_project","daemon":"d1","project":"d1:p1"}),
+            json!({"id":3,"type":"list_branches","daemon":"d1","project":"d1:p1"}),
+            json!({"id":4,"type":"create_worktree","daemon":"d1","project":"d1:p1",
+                "branch":"fix-login","from":"new"}),
+            json!({"id":5,"type":"create_worktree","daemon":"d1","project":"d1:p1",
+                "branch":"feature/x","from":"local"}),
+            json!({"id":6,"type":"create_worktree","daemon":"d1","project":"d1:p1",
+                "branch":"feature/y","from":{"remote":"origin"}}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"), "{value}");
+        }
+        round_trips_server(json!({"id":1,"type":"ok"}));
+        round_trips_server(json!({"id":3,"type":"branches","rows":[
+            {"name":"main","blocked":true},
+            {"name":"feature/y","remote":"origin","blocked":false}]}));
+        round_trips_server(json!({"id":4,"type":"worktree_created","location":"d1:p1#fix-login"}));
+        round_trips_server(json!({"id":1,"type":"error","code":"refused",
+            "reason":"not_a_repository","message":"..."}));
+        let missing = json!({"id":"d1:p1#fix-login","project_id":"d1:p1","name":"fix-login",
+            "branch":"fix-login","is_default":false,"status":"missing"});
+        let location: Location = serde_json::from_value(missing.clone()).unwrap();
+        assert_eq!(location.status, LocationStatus::Missing);
+        assert_eq!(serde_json::to_value(&location).unwrap(), missing);
+        let clean = json!({"id":"d1:p1#","project_id":"d1:p1","name":"app","branch":"",
+            "is_default":true});
+        let location: Location = serde_json::from_value(clean.clone()).unwrap();
+        assert_eq!(location.status, LocationStatus::Clean);
+        assert_eq!(serde_json::to_value(&location).unwrap(), clean);
     }
 
     #[test]

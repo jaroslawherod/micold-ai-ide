@@ -537,6 +537,41 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::AddProject { daemon, path } => {
+                self.directory
+                    .add_project(&daemon, &path)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ForgetProject { daemon, project } => {
+                self.directory
+                    .forget_project(&daemon, &project)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ListBranches { daemon, project } => {
+                let rows = self
+                    .directory
+                    .list_branches(&daemon, &project)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Branches { rows }
+            }
+            RequestBody::CreateWorktree {
+                daemon,
+                project,
+                branch,
+                from,
+            } => {
+                let location = self
+                    .directory
+                    .create_worktree(&daemon, &project, &branch, &from)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::WorktreeCreated { location }
+            }
         };
         Ok(Ok(vec![ServerMessage::reply(id, body)]))
     }

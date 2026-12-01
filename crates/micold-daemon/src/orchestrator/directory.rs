@@ -9,15 +9,16 @@ use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
-    AgentRow, ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, NewSessionKind, Project,
-    ServerBody, ServerMessage, Session, SessionKind, SessionState, Snapshot, TerminalPosition,
+    AgentRow, Branch, BranchSource, ContentEntry, Daemon, DaemonStatus, ErrorCode, Location,
+    LocationStatus, NewSessionKind, Project, ServerBody, ServerMessage, Session, SessionKind,
+    SessionState, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::orchestrator::{DaemonRecord, Health};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, ErrorKind, ListRows, OperationResult,
     ProjectSnapshot, PromptId, SessionProcess, SessionSummary, StructuredReadRefusal,
-    TerminalLogCursor, WireLifecycle,
+    TerminalLogCursor, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
@@ -187,6 +188,44 @@ pub trait LinkDirectory: Send + Sync {
         effort: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, session, effort);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Add the git repository root `path` on `daemon` as a project (#2061 M4a).
+    fn add_project<'a>(
+        &'a self,
+        daemon: &'a str,
+        path: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, path);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Remove `project` from its daemon's list; no file is touched (#2061 M4a).
+    fn forget_project<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, project);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// The branches a worktree of `project` can be created on (#2061 M4a).
+    fn list_branches<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Branch>, ApiError>> {
+        let _ = (daemon, project);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
+    fn create_worktree<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        branch: &'a str,
+        from: &'a BranchSource,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        let _ = (daemon, project, branch, from);
         async { Err(unsupported()) }.boxed()
     }
 }
@@ -990,6 +1029,15 @@ fn location_id(project: &str, worktree: Option<&str>) -> String {
     format!("{project}#{}", worktree.unwrap_or(""))
 }
 
+fn location_status(status: WorktreeStatus) -> LocationStatus {
+    match status {
+        WorktreeStatus::Clean => LocationStatus::Clean,
+        WorktreeStatus::Missing => LocationStatus::Missing,
+        WorktreeStatus::Locked => LocationStatus::Locked,
+        WorktreeStatus::Prunable => LocationStatus::Prunable,
+    }
+}
+
 fn status(health: Health) -> DaemonStatus {
     match health {
         Health::Online => DaemonStatus::Online,
@@ -1052,6 +1100,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         name: project.display_name.clone(),
         branch: String::new(),
         is_default: true,
+        status: LocationStatus::Clean,
     });
     for worktree in &project.worktrees {
         out.locations.push(Location {
@@ -1060,6 +1109,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             name: worktree.display_name.clone(),
             branch: worktree.branch.clone().unwrap_or_default(),
             is_default: false,
+            status: location_status(worktree.status),
         });
     }
     for session in &project.sessions {

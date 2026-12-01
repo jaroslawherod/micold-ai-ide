@@ -87,7 +87,8 @@ in the sidebar with its state icon, start a session in it, forget the project.
 3. **Given** a worktree with an open PR, **When** the user views the sidebar or overview, **Then** the
    PR number, CI status and issue reference are shown.
 4. **Given** a project, **When** the user forgets it and confirms, **Then** it leaves the list and no
-   files on disk are removed.
+   files on disk are removed; its running sessions stop, and the confirmation says so (desktop
+   behaviour, plan.md *M4 plan*).
 
 ---
 
