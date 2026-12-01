@@ -135,6 +135,24 @@ describe("TerminalView (web)", () => {
     expect(opens).toEqual([undefined, { epoch: 1, pos: 3 }]);
   });
 
+  it("opens the terminal again from where it was when the orchestrator closed it as busy (M3e)", async () => {
+    const { send, opens } = await mount();
+    await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+    await send({ type: "output", epoch: 1, pos: 0, data: bytes("ab") });
+    await send({ type: "refused", reason: "busy" });
+    expect(opens).toEqual([undefined, { epoch: 1, pos: 2 }]);
+  });
+
+  it("says the connection is lost when mounted while its daemon is offline (M3e)", async () => {
+    const mock = createMockApi();
+    const opened = jest.fn();
+    mock.api.orchestrator.openTerminal = opened;
+    const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} online={false} />, mock);
+    await view;
+    expect(opened).not.toHaveBeenCalled();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { send } = await mount();

@@ -81,7 +81,7 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
     if (!terminal || !daemon) return;
     const live = new Set(sessions?.map((s) => s.id));
     setVisited((v) => showTerminal(v, sessionId, daemon, (id) => live.has(id)));
-    // Only a newly shown session re-ranks; a list change alone is filtered at render.
+    // Pruned when another session is shown; until then a gone one is only left out at render.
   }, [terminal, daemon, sessionId]);
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
 

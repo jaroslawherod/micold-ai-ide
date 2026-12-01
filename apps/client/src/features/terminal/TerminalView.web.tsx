@@ -102,6 +102,13 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
         if (disposed || handle !== next) return;
         if (event.type === "refused") {
           setRefusal(refusalMessage(event.reason));
+          // The orchestrator closed a terminal whose input it could not pass on: open it again
+          // from where it was (M3e).
+          if (event.reason === "busy" && state.connection === "live") {
+            const again = reopen(state);
+            state = again.state;
+            open(again.from);
+          }
           return;
         }
         const wasLive = state.connection === "live";
@@ -198,10 +205,11 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
 
   useEffect(() => {
     activeRef.current = active;
+    // Shown while the daemon is away (also at mount): say so; the next `opened` clears it.
+    if (active && !online) setStatus((s) => (s.kind === "ended" ? s : { kind: "reconnecting" }));
     if (streamingRef.current === streaming) return;
     streamingRef.current = streaming;
     shown.current(streaming);
-    if (active && !online) setStatus((s) => (s.kind === "ended" ? s : { kind: "reconnecting" }));
   }, [active, online, streaming]);
 
   // A theme switch recolours the open terminal; the stream stays open.

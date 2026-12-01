@@ -455,14 +455,14 @@ impl Connection {
                             format!("data is not base64: {e}"),
                         ))
                     })?;
-                return drive(id, terminals, &session, Control::Input(bytes)).await;
+                return drive(id, terminals, &session, Control::Input(bytes));
             }
             RequestBody::TerminalResize {
                 session,
                 cols,
                 rows,
             } => {
-                return drive(id, terminals, &session, Control::Resize { cols, rows }).await;
+                return drive(id, terminals, &session, Control::Resize { cols, rows });
             }
             RequestBody::OpenTranscript {
                 daemon,
@@ -649,7 +649,7 @@ fn not_open(id: u64) -> ServerMessage {
 
 /// Hand `control` to `terminal`: no reply when it is taken (fire-and-forget), a refusal when the
 /// terminal is not open or its session ended (FR-007).
-async fn drive(
+fn drive(
     id: u64,
     terminals: &mut Terminals,
     session: &str,
@@ -661,10 +661,11 @@ async fn drive(
     if terminal.is_ended() {
         return Err(Box::new(ended(id)));
     }
-    match terminal.send(control).await {
+    match terminal.send(control) {
         Sent::Taken => Ok(Ok(Vec::new())),
         // Dropping this one input while later ones go through would splice the stream the
-        // process reads: the terminal is closed instead, so nothing after it is taken either.
+        // process reads: the terminal is closed instead, so nothing after it is taken either; the
+        // client opens it again from where it was.
         Sent::Full => {
             if let Some(key) = session_key(session) {
                 terminals.open.remove(&key);
@@ -672,7 +673,7 @@ async fn drive(
             Err(Box::new(ServerMessage::refused(
                 id,
                 "busy",
-                "the session is not taking input; its terminal was closed",
+                "the session is not taking input; its terminal was closed, open it again",
             )))
         }
         Sent::Gone => Err(Box::new(ended(id))),
