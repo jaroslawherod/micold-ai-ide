@@ -1,28 +1,12 @@
 // The content view: a structured session's live transcript (#2061 T053), a terminal session's
 // terminal, and the unreachable marker.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ApiError, sessionId, type ContentEntry } from "@micold/protocol";
+import { act, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
-
-async function open(read: (n: number) => Promise<ContentEntry[]>, id = "s0-0-0") {
-  const mock = createMockApi();
-  let calls = 0;
-  mock.api.orchestrator.readSession = () => read(++calls);
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SessionContent sessionId={sessionId(id)} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 
 describe("SessionContent", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));

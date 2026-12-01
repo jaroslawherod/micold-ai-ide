@@ -1,7 +1,7 @@
 // The prompt box under a transcript (#2061 T052): Ctrl+Enter or Cmd+Enter sends, Enter alone makes a
 // new line. Nothing is sent while disconnected (FR-009); a refused prompt keeps its text and says so.
 import React, { useState } from "react";
-import { View, type NativeSyntheticEvent, type TextInputKeyPressEventData } from "react-native";
+import { View, type TextInputKeyPressEvent } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
@@ -10,7 +10,8 @@ import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 
-type KeyPress = NativeSyntheticEvent<TextInputKeyPressEventData & { ctrlKey?: boolean; metaKey?: boolean }> & { preventDefault?(): void };
+/** On the web the key event carries its modifiers. */
+type KeyPress = TextInputKeyPressEvent & { nativeEvent: { ctrlKey?: boolean; metaKey?: boolean }; preventDefault?(): void };
 
 export interface ComposerProps {
   daemon: DaemonId;
