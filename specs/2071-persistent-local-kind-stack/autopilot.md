@@ -31,8 +31,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
-| Spec | 1 | spec.md | HEADX | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES: 1 MAJOR, 3 MINOR; all fixed |
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES: 1 MAJOR, 3 MINOR; all fixed |
+| Spec | 1 | spec.md | 4025314c1435249831737d36eae2fc11f129ade6 | 278035eb590e824eb2ccc07b248fbc75c1811f95:3fe3a7044ca73301d3b480438e903a6705102064 | CHANGES |
 
 ## Declined review findings
 
