@@ -113,14 +113,14 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
     assert_eq!(texts(&more["entries"]), ["line 1"], "{more}");
 
     let sent = ws
-        .ask(json!({"id":2,"type":"send_prompt","daemon":"d1","session":id,"text":"fix the login test"}))
+        .ask(json!({"id":2,"type":"send_prompt","daemon":"d1","session":id,"text":"fix the login test","images":[{"name":"a.png","data":"iVBORw0KGgowMDAw"}]}))
         .await;
     assert_eq!(sent["type"], "ok", "{sent}");
     let delivered = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             if stdin_lines(dir.path())
                 .iter()
-                .any(|l| l.contains("fix the login test"))
+                .any(|l| l.contains("fix the login test") && l.contains("iVBORw0KGgowMDAw"))
             {
                 return;
             }
@@ -128,7 +128,17 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
         }
     })
     .await;
-    assert!(delivered.is_ok(), "the CLI never got the prompt");
+    assert!(
+        delivered.is_ok(),
+        "the CLI never got the prompt and its picture"
+    );
+
+    // #2061 M3d: the prompt above carried a picture; a file that is not one is refused.
+    let refused = ws
+        .ask(json!({"id":20,"type":"send_prompt","daemon":"d1","session":id,"text":"see","images":[{"name":"notes.txt","data":"aGVsbG8="}]}))
+        .await;
+    assert_eq!(refused["code"], "refused", "{refused}");
+    assert_eq!(refused["reason"], "attachment_refused", "{refused}");
 
     let closed = ws
         .ask(json!({"id":3,"type":"close_transcript","session":"nope"}))

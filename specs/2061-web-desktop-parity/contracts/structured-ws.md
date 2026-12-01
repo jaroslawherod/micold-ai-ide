@@ -63,3 +63,23 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   `invalid_effort`; otherwise the daemon's answer is passed on. The session row carries `effort`
   (absent for the default), so every client sees the change through the feed.
 - `answer_permission` and `set_effort` are write requests (D1 `may_drive`).
+
+## Attention, usage, subagents and pictures (#2061 M3d)
+
+```json
+{"id":8,"type":"send_prompt","daemon":"d1","session":"s9","text":"what is wrong here?","images":[{"name":"shot.png","data":"iVBORw0KGgo..."}]}
+{"id":8,"type":"error","code":"refused","reason":"attachment_refused","message":"notes.txt was not attached: ..."}
+{"seq":9,"role":"system","kind":"status","text":"done","usage":{"input_tokens":1110,"output_tokens":5,"cost_usd":0.25}}
+{"id":"s9","location_id":"l1","name":"fix","kind":"structured","state":"waiting","reachable":true,"attention":true,"agents":[{"id":"a1","agent_type":"Explore","running":true}]}
+```
+
+- `send_prompt.images` (absent when none): each picture's file name and standard base64 bytes; the
+  format is read from the bytes. The orchestrator checks the daemon's limits
+  (`structured::attachment`: PNG, JPEG, GIF or WebP, 3.75 MB each, 20 per prompt, 9 MiB in all)
+  and refuses `attachment_refused` before anything is sent; the client checks the same limits first.
+- A turn outcome (`status` entry) carries `usage` when the agent reported any: `input_tokens`
+  counts cache reads and writes, `cost_usd` is the session's running total.
+- The session row carries `attention: true` (the daemon's `unread`: it waited for the user while no
+  window had it in view) and `agents`, its subagent runs. The web client does not report what it
+  has in view, so the flag clears only when a desktop window reports it; the client leaves the
+  session open in its content pane out of the attention list.

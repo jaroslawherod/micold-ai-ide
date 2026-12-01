@@ -30,7 +30,7 @@ export default function Index() {
   );
   const sidebar = (
     <View testID="sidebar-pane" style={wide ? { width: SIDEBAR_WIDTH, flexShrink: 0 } : { alignSelf: "stretch" }}>
-      <Sidebar onOpenSession={setOpen} />
+      <Sidebar onOpenSession={setOpen} open={open} />
     </View>
   );
   const overview = (estimatedWidth: number) => (

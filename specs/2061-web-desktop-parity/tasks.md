@@ -101,9 +101,9 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M3d: attention, usage, attachments
 
-- [ ] T058 [US3] Red then green: attention flag on the session row and an attention list in the sidebar; browser notification when permitted and the session is not in view
-- [ ] T059 [US3] Red then green: usage (tokens, cost) and subagent rows in the transcript header
-- [ ] T060 [US3] Red then green: composer attachments (pick and drop pictures) sent as `images` within the daemon's limits; translated refusal
+- [X] T058 [US3] Red then green: attention flag on the session row and an attention list in the sidebar; browser notification when permitted and the session is not in view
+- [X] T059 [US3] Red then green: usage (tokens, cost) and subagent rows in the transcript header
+- [X] T060 [US3] Red then green: composer attachments (pick and drop pictures) sent as `images` within the daemon's limits; translated refusal
 
 ### M3e: terminal carry-overs
 
