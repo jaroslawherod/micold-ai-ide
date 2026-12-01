@@ -8,7 +8,7 @@ const texts = (s: { entries: ContentEntry[] }) => s.entries.map((e) => e.text);
 
 describe("transcript stream", () => {
   it("starts opening and empty", () => {
-    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null });
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [] });
   });
 
   it("takes the history on open, then appends live entries by seq", () => {
@@ -24,16 +24,25 @@ describe("transcript stream", () => {
     expect(texts(s)).toEqual(["e1", "e2", "e3", "e4"]);
   });
 
-  it("ignores entries before the stream opened", () => {
-    const s = onTranscriptEvent(initialTranscript(), { type: "entries", entries: [entry(5)] }).state;
+  it("keeps live entries that arrive before the history, and merges them once it comes", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "entries", entries: [entry(5)] }).state;
     expect(s.entries).toEqual([]);
+    s = onTranscriptEvent(s, { type: "opened", entries: [entry(3), entry(4), entry(5)] }).state;
+    expect(texts(s)).toEqual(["e3", "e4", "e5"]);
+    expect(s.early).toEqual([]);
+  });
+
+  it("takes no entries while disconnected", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1)] }).state;
+    s = onTranscriptEvent(s, { type: "disconnected" }).state;
+    expect(onTranscriptEvent(s, { type: "entries", entries: [entry(2)] }).state).toBe(s);
   });
 
   it("on reset drops what it holds and asks to open again", () => {
     const s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [entry(1)] }).state;
     const step = onTranscriptEvent(s, { type: "reset" });
     expect(step.reopen).toBe(true);
-    expect(step.state).toEqual({ entries: [], connection: "opening", refused: null });
+    expect(step.state).toEqual(initialTranscript());
   });
 
   it("keeps the entries while disconnected; the history on reconnect replaces them", () => {

@@ -373,7 +373,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
         const transcript = this.transcriptRequests.get(message.id);
         if (transcript && message.type === "error") {
           this.transcriptRequests.delete(message.id);
-          if (this.transcripts.get(transcript.session) === transcript) emitTo(transcript.listeners, { type: "refused", reason: message.reason ?? message.code });
+          if (this.transcripts.get(transcript.session) !== transcript) return;
+          // Never opened on the server: nothing to close, and nothing to reopen after a drop.
+          this.dropTranscript(transcript);
+          emitTo(transcript.listeners, { type: "refused", reason: message.reason ?? message.code });
           return;
         }
         const stream = this.terminalRequests.get(message.id);

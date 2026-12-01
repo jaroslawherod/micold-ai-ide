@@ -129,5 +129,6 @@
   "session.new.structuredHint": "Pokaż agenta jako transkrypcję na żywo z polem polecenia zamiast terminala.",
   "refusal.notPermitted": "Nie możesz sterować sesjami na tym daemonie.",
   "refusal.notStructured": "Ta sesja nie jest transkrypcją strukturalną.",
-  "refusal.notATerminal": "Ta sesja nie ma terminala."
+  "refusal.notATerminal": "Ta sesja nie ma terminala.",
+  "transcript.daemonOffline": "Daemon jest offline. Transkrypcja wróci, gdy będzie dostępny."
 }

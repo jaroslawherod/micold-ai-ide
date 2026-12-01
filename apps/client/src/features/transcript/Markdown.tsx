@@ -10,7 +10,7 @@ import { spacing } from "../../theme/tokens.generated";
 export type Block =
   | { type: "heading"; level: number; text: string }
   | { type: "code"; text: string }
-  | { type: "item"; text: string }
+  | { type: "item"; marker: string; text: string }
   | { type: "paragraph"; text: string };
 
 /** Splits markdown into blocks; an unclosed fence runs to the end. */
@@ -32,13 +32,14 @@ export function parseBlocks(source: string): Block[] {
       continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    const item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
     if (heading) {
       flush();
       blocks.push({ type: "heading", level: heading[1]!.length, text: heading[2]! });
     } else if (item) {
       flush();
-      blocks.push({ type: "item", text: item[1]! });
+      // A numbered item keeps its number; a bullet of any kind shows as one.
+      blocks.push({ type: "item", marker: /\d/.test(item[1]!) ? item[1]! : "•", text: item[2]! });
     } else if (line.trim() === "") flush();
     else para.push(line);
   }
@@ -114,7 +115,7 @@ export function Markdown({ source }: { source: string }) {
           case "item":
             return (
               <Text key={i} testID="md-list-item" variant="bodyMedium" selectable>
-                {"• "}
+                {`${b.marker} `}
                 <Inline text={b.text} />
               </Text>
             );

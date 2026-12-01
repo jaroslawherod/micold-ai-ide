@@ -129,5 +129,6 @@
   "session.new.structuredHint": "Show the agent as a live transcript with a prompt box instead of a terminal.",
   "refusal.notPermitted": "You may not drive sessions on this daemon.",
   "refusal.notStructured": "This session is not a structured transcript.",
-  "refusal.notATerminal": "This session has no terminal."
+  "refusal.notATerminal": "This session has no terminal.",
+  "transcript.daemonOffline": "The daemon is offline. The transcript returns when it is back."
 }

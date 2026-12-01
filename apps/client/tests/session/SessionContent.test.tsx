@@ -31,6 +31,27 @@ describe("SessionContent", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  it("says the daemon is offline instead of opening its transcript, and opens it once it is back", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const s = snap.sessions.find((x) => x.kind === "structured")!;
+    const daemon = snap.projects.find((p) => p.id === snap.locations.find((l) => l.id === s.locationId)!.projectId)!.daemonId;
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemon, status: "offline" }));
+    expect(screen.getByText("The daemon is offline. The transcript returns when it is back.")).toBeTruthy();
+    expect(screen.queryByTestId("transcript-view")).toBeNull();
+    await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemon, status: "online" }));
+    await act(async () => {});
+    expect(screen.getByText(`Hello from ${s.id}`)).toBeTruthy();
+  });
+
   it("marks a session whose daemon is unreachable", async () => {
     const mock = createMockApi();
     const snap = await mock.api.orchestrator.getSnapshot();

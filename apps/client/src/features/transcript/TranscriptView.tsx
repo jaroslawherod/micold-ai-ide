@@ -10,7 +10,7 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
-import { refusalMessage } from "../session/errors";
+import { refusalOrCodeMessage } from "../session/errors";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
@@ -157,7 +157,7 @@ export function TranscriptView({ daemon, project, sessionId }: TranscriptViewPro
       {notice ? (
         <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>
           <Text>{t(notice)}</Text>
-          {state.refused ? <Text variant="bodySmall">{t(refusalMessage(state.refused))}</Text> : null}
+          {state.refused ? <Text variant="bodySmall">{t(refusalOrCodeMessage(state.refused))}</Text> : null}
         </View>
       ) : null}
       <Composer daemon={daemon} sessionId={sessionId} enabled={connected && state.connection !== "closed"} connected={connected} />

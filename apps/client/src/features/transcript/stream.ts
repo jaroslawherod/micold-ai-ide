@@ -10,6 +10,8 @@ export interface TranscriptState {
   connection: TranscriptConnection;
   /** The refusal's reason, while `connection` is `refused`. */
   refused: string | null;
+  /** Live entries that arrived before the history: the relay may push before the open is answered. */
+  early: ContentEntry[];
 }
 
 export interface TranscriptStep {
@@ -19,7 +21,7 @@ export interface TranscriptStep {
 }
 
 export function initialTranscript(): TranscriptState {
-  return { entries: [], connection: "opening", refused: null };
+  return { entries: [], connection: "opening", refused: null, early: [] };
 }
 
 const bySeq = (a: ContentEntry, b: ContentEntry) => a.seq - b.seq;
@@ -36,8 +38,9 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
   if (state.connection === "closed") return step(state);
   switch (event.type) {
     case "opened":
-      return step({ entries: merge([], event.entries), connection: "live", refused: null });
+      return step({ entries: merge(merge([], event.entries), state.early), connection: "live", refused: null, early: [] });
     case "entries":
+      if (state.connection === "opening") return step({ ...state, early: [...state.early, ...event.entries] });
       if (state.connection !== "live") return step(state);
       return step({ ...state, entries: merge(state.entries, event.entries) });
     case "reset":
@@ -53,5 +56,5 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
 
 /** Open again after a loss; the entries stay shown until the history replaces them. */
 export function reopenTranscript(state: TranscriptState): TranscriptState {
-  return { ...state, connection: "opening", refused: null };
+  return { ...state, connection: "opening", refused: null, early: [] };
 }

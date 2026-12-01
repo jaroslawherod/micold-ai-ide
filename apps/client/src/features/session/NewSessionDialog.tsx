@@ -16,35 +16,20 @@ const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
 const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
 
-/** One option of a single choice: a radio with its label. */
-function Choice({ label, checked, onPress }: { label: string; checked: boolean; onPress(): void }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ checked }}
-      onPress={onPress}
-      style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}
-    >
-      <Text style={{ color: theme.colors.primary }}>{checked ? "◉" : "○"}</Text>
-      <Text variant="bodyMedium">{label}</Text>
-    </Pressable>
-  );
-}
+const GLYPHS = { radio: ["◉", "○"], checkbox: ["☑", "☐"] } as const;
 
-/** A yes/no option: a checkbox with its label. */
-function Toggle({ label, checked, onPress }: { label: string; checked: boolean; onPress(): void }) {
+/** One option: a radio of a single choice (the default), or a yes/no checkbox, with its label. */
+function Choice({ label, checked, onPress, role = "radio" }: { label: string; checked: boolean; onPress(): void; role?: "radio" | "checkbox" }) {
   const theme = useTheme();
   return (
     <Pressable
-      accessibilityRole="checkbox"
+      accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ checked }}
       onPress={onPress}
       style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}
     >
-      <Text style={{ color: theme.colors.primary }}>{checked ? "☑" : "☐"}</Text>
+      <Text style={{ color: theme.colors.primary }}>{GLYPHS[role][checked ? 0 : 1]}</Text>
       <Text variant="bodyMedium">{label}</Text>
     </Pressable>
   );
@@ -84,6 +69,7 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     // Another daemon offers other providers: forget the old list and choice until it answers.
     setProviders([]);
     setKind(TERMINAL);
+    setStructured(false);
     if (!visible || !daemon) return;
     let current = true;
     orchestrator.listProviders(daemon).then(
@@ -132,7 +118,7 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
                 </View>
                 {offersStructured ? (
                   <View>
-                    <Toggle checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
+                    <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
                     <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
                   </View>
                 ) : null}

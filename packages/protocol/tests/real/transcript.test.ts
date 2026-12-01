@@ -45,11 +45,28 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     ]);
   });
 
-  it("passes a reset on, and a refusal with its reason", async () => {
+  it("passes a refusal on with its reason", async () => {
     const { transport, lastId, events } = await opened();
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_authorized", message: "no" });
     transport.deliver({ type: "transcript_reset", session: "s9" });
-    expect(events).toEqual([{ type: "refused", reason: "not_authorized" }, { type: "reset" }]);
+    expect(events).toEqual([{ type: "refused", reason: "not_authorized" }]);
+  });
+
+  it("passes a reset on", async () => {
+    const { transport, lastId, events } = await opened();
+    transport.deliver({ id: lastId(), type: "transcript_opened", session: "s9", entries: [] });
+    transport.deliver({ type: "transcript_reset", session: "s9" });
+    expect(events.at(-1)).toEqual({ type: "reset" });
+  });
+
+  it("forgets a refused transcript: no close is sent for it, and a drop does not reach it", async () => {
+    const { transport, lastId, events, handle } = await opened();
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_structured", message: "no" });
+    const sent = transport.sent.length;
+    handle.close();
+    expect(transport.sent).toHaveLength(sent);
+    transport.drop();
+    expect(events).toEqual([{ type: "refused", reason: "not_structured" }]);
   });
 
   it("a refusal without a reason carries its code", async () => {

@@ -98,6 +98,8 @@ describe("TranscriptView", () => {
     await show(mock);
     await send({ type: "refused", reason: "not_authorized" });
     expect(screen.getByText("The transcript could not be opened.")).toBeTruthy();
+    await send({ type: "refused", reason: "daemon_unreachable" });
+    expect(screen.getByText("The daemon holding this session cannot be reached.")).toBeTruthy();
     await send({ type: "closed" });
     expect(screen.getByText("This transcript has ended.")).toBeTruthy();
   });
