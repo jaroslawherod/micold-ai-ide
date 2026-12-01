@@ -70,5 +70,18 @@
   "error.projectBusy": "Projekt jest zajęty. Spróbuj za chwilę.",
   "error.refused": "Orkiestrator odrzucił żądanie.",
   "error.unavailable": "Orkiestrator jest teraz niedostępny.",
-  "error.unauthenticated": "Wylogowano. Zaloguj się ponownie."
+  "error.unauthenticated": "Wylogowano. Zaloguj się ponownie.",
+  "refusal.notFound": "Daemon odmówił: ten element już nie istnieje.",
+  "refusal.alreadyExists": "Daemon odmówił: to już istnieje.",
+  "refusal.invalidInput": "Daemon odmówił: żądanie było nieprawidłowe.",
+  "refusal.busy": "Daemon jest zajęty. Spróbuj ponownie za chwilę.",
+  "refusal.gitFailed": "Daemon odmówił: polecenie git się nie powiodło.",
+  "refusal.ioFailed": "Daemon odmówił: operacja na plikach się nie powiodła.",
+  "refusal.refused": "Daemon odrzucił żądanie.",
+  "refusal.internal": "Daemon napotkał błąd wewnętrzny.",
+  "refusal.needsConfirmation": "Daemon wymaga najpierw potwierdzenia: trwająca praca zostałaby przerwana.",
+  "refusal.sessionEnded": "Sesja się zakończyła; nie przyjmuje już danych.",
+  "refusal.notAuthorized": "Nie masz uprawnień do tego daemona.",
+  "refusal.noDaemon": "Ten daemon nie jest połączony.",
+  "refusal.unknown": "Żądanie zostało odrzucone."
 }

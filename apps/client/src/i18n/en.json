@@ -70,5 +70,18 @@
   "error.projectBusy": "The project is busy. Try again in a moment.",
   "error.refused": "The orchestrator refused the request.",
   "error.unavailable": "The orchestrator is not reachable right now.",
-  "error.unauthenticated": "You are signed out. Sign in again."
+  "error.unauthenticated": "You are signed out. Sign in again.",
+  "refusal.notFound": "The daemon refused: that item no longer exists.",
+  "refusal.alreadyExists": "The daemon refused: it already exists.",
+  "refusal.invalidInput": "The daemon refused: the request was not valid.",
+  "refusal.busy": "The daemon is busy. Try again in a moment.",
+  "refusal.gitFailed": "The daemon refused: a git command failed.",
+  "refusal.ioFailed": "The daemon refused: a file operation failed.",
+  "refusal.refused": "The daemon refused the request.",
+  "refusal.internal": "The daemon hit an internal error.",
+  "refusal.needsConfirmation": "The daemon needs a confirmation first: work in progress would end.",
+  "refusal.sessionEnded": "The session has ended; it takes no more input.",
+  "refusal.notAuthorized": "You may not use this daemon.",
+  "refusal.noDaemon": "That daemon is not connected.",
+  "refusal.unknown": "The request was refused."
 }
