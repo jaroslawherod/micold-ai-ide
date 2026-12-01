@@ -8,6 +8,7 @@ import { TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
+type KeyHandler = (e: { type: string; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => boolean;
 const mockTerm = {
   cols: 80,
   rows: 24,
@@ -24,8 +25,8 @@ const mockTerm = {
   unicode: { activeVersion: "6" },
   options: {} as Record<string, unknown>,
   modes: { bracketedPasteMode: false },
-  keyCb: (() => true) as (e: { type: string; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => boolean,
-  attachCustomKeyEventHandler(cb: typeof mockTerm.keyCb) {
+  keyCb: (() => true) as KeyHandler,
+  attachCustomKeyEventHandler(cb: KeyHandler) {
     mockTerm.keyCb = cb;
   },
   onBinary: () => ({ dispose: jest.fn() }),

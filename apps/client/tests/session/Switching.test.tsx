@@ -18,7 +18,6 @@ jest.mock("@xterm/xterm", () => ({
       cols: 80,
       rows: 24,
       written: [] as string[],
-      onData: (_: string) => undefined as void,
       open: jest.fn(),
       write(data: Uint8Array | string) {
         term.written.push(typeof data === "string" ? data : String.fromCharCode(...data));
@@ -113,7 +112,7 @@ describe("switching sessions", () => {
     await act(async () => mockTerms[1]!.onData("y"));
     expect(first.sent).toEqual([]);
     expect(second.sent).toEqual(["y"]);
-    expect(screen.getAllByTestId("terminal-view")).toHaveLength(2);
+    expect(screen.getAllByTestId("terminal-view", { includeHiddenElements: true })).toHaveLength(2);
   });
 
   it("resumes from the next unseen position when switched back", async () => {

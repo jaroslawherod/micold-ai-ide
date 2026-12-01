@@ -111,6 +111,9 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  // Every terminal session shown since this view opened stays mounted, hidden, so switching back
+  // keeps its screen; only the shown one's stream is open (US1 scenario 7).
+  const [visited, setVisited] = useState<{ id: SessionId; daemon: DaemonId }[]>([]);
 
   const session = snapshot?.sessions.find((s) => s.id === sessionId);
   const location = snapshot?.locations.find((l) => l.id === session?.locationId);
@@ -132,6 +135,11 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
     };
   }, [orchestrator, daemon, projectId, sessionId, terminal]);
   useEffect(read, [read]);
+  useEffect(() => {
+    if (!terminal || !daemon) return;
+    setVisited((v) => (v.some((x) => x.id === sessionId) ? v : [...v, { id: sessionId, daemon }]));
+  }, [terminal, daemon, sessionId]);
+  const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
 
   return (
     <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
@@ -152,7 +160,9 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
         {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
-      {terminal && daemon ? <TerminalView key={sessionId} daemon={daemon} sessionId={sessionId} /> : null}
+      {kept.map((v) => (
+        <TerminalView key={v.id} daemon={v.daemon} sessionId={v.id} active={terminal && v.id === sessionId} />
+      ))}
       {terminal ? null : <StructuredBody load={load} />}
     </View>
   );

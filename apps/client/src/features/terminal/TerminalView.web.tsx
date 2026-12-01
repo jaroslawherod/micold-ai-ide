@@ -31,7 +31,7 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -41,6 +41,9 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
   const [refusal, setRefusal] = useState<MessageId | null>(null);
   const [pasteRefused, setPasteRefused] = useState(false);
   const pasteRef = useRef<() => void>(() => undefined);
+  // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
+  const activeRef = useRef(active);
+  const shown = useRef<(active: boolean) => void>(() => undefined);
   // The translator changes with the locale; the stream effect must not restart for it.
   const gapText = useRef(translate);
   gapText.current = translate;
@@ -104,7 +107,22 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
         run(step.actions);
       });
     };
-    open();
+    if (activeRef.current) open();
+    else state = { ...state, connection: "disconnected" };
+    shown.current = (now: boolean) => {
+      if (!now) {
+        off();
+        off = () => undefined;
+        handle?.close();
+        handle = null;
+        if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
+        return;
+      }
+      if (state.connection !== "disconnected") return;
+      const again = reopen(state);
+      state = again.state;
+      open(again.from);
+    };
 
     const send = (data: Uint8Array) => {
       const next = takeSerial(state);
@@ -138,16 +156,17 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
     // Legacy mouse reports arrive as binary: one byte per character.
     const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     const offConnection = orchestrator.connection.subscribe((c) => {
-      if (c.kind !== "connected" || state.connection !== "disconnected") return;
+      if (c.kind !== "connected" || state.connection !== "disconnected" || !activeRef.current) return;
       const again = reopen(state);
       state = again.state;
       open(again.from);
     });
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => sendSize()) : null;
     if (observer && container.current) observer.observe(container.current);
-    term.focus();
+    if (activeRef.current) term.focus();
 
     return () => {
+      shown.current = () => undefined;
       disposed = true;
       observer?.disconnect();
       offConnection();
@@ -160,6 +179,12 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
     };
   }, [orchestrator, daemon, sessionId]);
 
+  useEffect(() => {
+    if (activeRef.current === active) return;
+    activeRef.current = active;
+    shown.current(active);
+  }, [active]);
+
   // A theme switch recolours the open terminal; the stream stays open.
   useEffect(() => {
     if (terminal.current) terminal.current.options.theme = colors;
@@ -169,7 +194,13 @@ export function TerminalView({ daemon, sessionId }: TerminalViewProps) {
   if (status.kind === "ended") note = status.exitStatus === null ? t("terminal.endedNoStatus") : t("terminal.ended", { status: status.exitStatus });
   else if (status.kind === "reconnecting") note = t("terminal.reconnecting");
   return (
-    <View testID="terminal-view" accessibilityLabel={t("terminal.label")} role="region" style={{ flex: 1, gap: spacing.sm, minHeight: 320 }}>
+    <View
+      testID="terminal-view"
+      accessibilityLabel={t("terminal.label")}
+      role="region"
+      aria-hidden={!active}
+      style={active ? { flex: 1, gap: spacing.sm, minHeight: 320 } : { display: "none" }}
+    >
       {note ? (
         <Text testID="terminal-status" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
           {note}

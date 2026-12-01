@@ -10,6 +10,8 @@ import { spacing } from "../../theme/tokens.generated";
 export interface TerminalViewProps {
   daemon: DaemonId;
   sessionId: SessionId;
+  /** False while another session is shown: the stream is closed and input refused (US1 scenario 7). */
+  active?: boolean;
 }
 
 // The props are the web view's; the note does not need them.
