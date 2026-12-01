@@ -25,6 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2067 | M3a | merged | 8bfb855 |
 | #2068 | M3b | merged | 84e149b |
 | #2069 | M3c | merged | 3fe3a70 |
+| #2070 | M3d | open | |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -38,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
-| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | PR_M3D | implemented, review pending |
+| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | open, review pending |
 | M3d | T058–T060 | full | attention, usage, attachments | — | pending |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
