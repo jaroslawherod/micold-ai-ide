@@ -40,6 +40,8 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
   const [status, setStatus] = useState<Status>({ kind: "open" });
   const [refusal, setRefusal] = useState<MessageId | null>(null);
   const [pasteRefused, setPasteRefused] = useState(false);
+  // Typing while the connection is down is not sent (FR-009); say so until the stream is live again.
+  const [inputRefused, setInputRefused] = useState(false);
   const pasteRef = useRef<() => void>(() => undefined);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
@@ -100,6 +102,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
         if (event.type === "opened") {
           setStatus({ kind: "open" });
           setRefusal(null);
+          setInputRefused(false);
           if (!wasLive) sendSize();
         }
         if (event.type === "disconnected" && state.connection === "disconnected") setStatus({ kind: "reconnecting" });
@@ -126,7 +129,10 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
 
     const send = (data: Uint8Array) => {
       const next = takeSerial(state);
-      if (!next || !handle) return;
+      if (!next || !handle) {
+        if (state.connection === "disconnected" && activeRef.current) setInputRefused(true);
+        return;
+      }
       state = next.state;
       handle.write(data, next.serial);
     };
@@ -211,6 +217,11 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
           {t("terminal.paste")}
         </Button>
       </View>
+      {inputRefused && status.kind === "reconnecting" ? (
+        <Text testID="terminal-input-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t("terminal.inputRefused")}
+        </Text>
+      ) : null}
       {pasteRefused ? (
         <Text testID="terminal-paste-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
           {t("terminal.pasteRefused")}

@@ -111,5 +111,6 @@
   "session.rename.hint": "Leave it empty to go back to the session's own label.",
   "refusal.notRenamable": "A session at the project root cannot be renamed.",
   "terminal.paste": "Paste",
-  "terminal.pasteRefused": "The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V."
+  "terminal.pasteRefused": "The browser did not allow reading the clipboard. Allow it for this site, or press Ctrl+V.",
+  "terminal.inputRefused": "Not connected: what you type is not sent."
 }
