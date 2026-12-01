@@ -214,3 +214,100 @@ async fn two_sockets_typing_into_one_session_both_reach_it() {
     seen.until(&mut ws, "three4").await;
     also.until(&mut other, "three4").await;
 }
+
+/// #2061 T042a/T061 (FR-009): a terminal session's primary that crashes is restarted by
+/// supervision; the open terminal follows it, reset to the new process's epoch, then live again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_supervised_restart_resets_the_terminal_then_streams_the_new_process() {
+    use micold_core::session::{AiCli, Session, SessionLabel, SessionLocation, TerminalMode};
+    use micold_core::terminal::LaunchMode;
+
+    let dir = tempfile::tempdir().unwrap();
+    let shell = Session::restored(
+        micold_core::session::SessionId::new(),
+        SessionLocation::Default,
+        SessionLabel::Named("Shell".into()),
+        TerminalMode::Regular,
+        AiCli::ClaudeCode,
+    );
+    let id = shell.id;
+    let api = Api::start().await;
+    let daemon = api.daemon("d1", catalog(dir.path(), vec![shell])).await;
+    daemon
+        .state
+        .start_session(id, LaunchMode::Fresh)
+        .expect("starts");
+    let session = id.to_string();
+    let mut ws = api.client().await;
+    project_and_root(&mut ws).await;
+    let opened = ws.ask(open(2, &session, None)).await;
+    assert_eq!(opened["type"], "terminal_opened", "{opened}");
+    let epoch = opened["epoch"].as_u64().unwrap();
+    let mut stream = Stream {
+        next: opened["pos"].as_u64().unwrap(),
+        text: String::new(),
+    };
+    input(&mut ws, 3, &session, "echo before$((1+1))\r").await;
+    stream.until(&mut ws, "before2").await;
+
+    input(&mut ws, 4, &session, "exit 7\r").await;
+    // Supervision ticks until the crash is seen and the shell respawned.
+    let ticking = {
+        let state = std::sync::Arc::clone(&daemon.state);
+        tokio::spawn(async move {
+            loop {
+                micold_daemon::server::supervisor_tick(&state).await;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+    };
+    let reset = loop {
+        let message = ws.next().await;
+        match message["type"].as_str() {
+            Some("terminal_reset") => break message,
+            Some("terminal_ended") => panic!("ended instead of restarting: {message}"),
+            _ => {}
+        }
+    };
+    ticking.abort();
+    let new_epoch = reset["epoch"].as_u64().unwrap();
+    assert!(new_epoch > epoch, "{reset}");
+    let mut after = Stream {
+        next: reset["pos"].as_u64().unwrap(),
+        text: String::new(),
+    };
+    input(&mut ws, 5, &session, "echo after$((2+1))\r").await;
+    after.until(&mut ws, "after3").await;
+}
+
+/// #2061 T062 (M1b review A F2): an open terminal is keyed by the session id, not its spelling, so
+/// input naming it in upper case reaches it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_found_by_its_session_id_in_any_spelling() {
+    let (_api, _daemon, _dir, mut ws, session) = terminal_session().await;
+    let opened = ws.ask(open(2, &session, None)).await;
+    let mut stream = Stream {
+        next: opened["pos"].as_u64().unwrap(),
+        text: String::new(),
+    };
+    input(&mut ws, 3, &session.to_uppercase(), "echo upper$((1+1))\r").await;
+    stream.until(&mut ws, "upper2").await;
+}
+
+/// #2061 T062 (M1b review A F1): when the daemon's link goes, the open terminal counts as ended
+/// and input to it is refused `session_ended`.
+#[tokio::test(flavor = "multi_thread")]
+async fn input_after_the_daemon_link_went_is_refused_as_ended() {
+    let (_api, daemon, _dir, mut ws, session) = terminal_session().await;
+    ws.ask(open(2, &session, None)).await;
+    daemon.drop_link();
+    for n in 3.. {
+        input(&mut ws, n, &session, "echo hi\r").await;
+        let reply = tokio::time::timeout(std::time::Duration::from_millis(200), ws.reply(n)).await;
+        if let Ok(refused) = reply {
+            assert_eq!(refused["reason"], "session_ended", "{refused}");
+            break;
+        }
+        assert!(n < 100, "input was never refused");
+    }
+}

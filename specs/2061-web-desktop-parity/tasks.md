@@ -69,7 +69,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
 - [ ] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
 - [x] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
-- [ ] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
+- [x] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
 - [x] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
 
 ## Phase 4+: Later stories (provisional)
@@ -107,9 +107,9 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M3e: terminal carry-overs
 
-- [ ] T061 [US1] Red then green: daemon lifecycle `restarting` signal; the orchestrator re-opens the primary's log on the new epoch and the client gets `terminal_reset` (T042a)
-- [ ] T062 [US1] Red then green: M1b review-A items: a daemon error sets `ended`; `Terminals.open` keyed by a parsed session id; the relay control channel bounded
-- [ ] T063 [US1] Red then green: LRU cap on hidden terminals in the client; the `.xterm` test hook only in e2e builds
+- [x] T061 [US1] Red then green: daemon lifecycle `restarting` signal; the orchestrator re-opens the primary's log on the new epoch and the client gets `terminal_reset` (T042a)
+- [x] T062 [US1] Red then green: M1b review-A items: a daemon error sets `ended`; `Terminals.open` keyed by a parsed session id; the relay control channel bounded
+- [x] T063 [US1] Red then green: LRU cap on hidden terminals in the client; the `.xterm` test hook only in e2e builds
 
 ## Dependencies
 

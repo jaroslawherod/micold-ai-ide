@@ -135,14 +135,21 @@ does not yet report what it shows, so it stays flagged until then.
   **Paste** in the session's header. The pasted text reaches the session as one write; programs that
   ask for bracketed paste get it bracketed. If the browser refuses clipboard access, the client says so.
 - **Switching sessions**: choosing another session in the list shows it at once; a session you
-  return to continues from where it was, with no output repeated.
+  return to continues from where it was, with no output repeated. The last eight terminals you
+  viewed are kept ready; an older one is opened again from the daemon's retained output.
 - **Rename worktree**: choose **Rename worktree** on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
   sessions in the same worktree share it, as on the desktop. A session at the project root cannot
   be renamed.
 - **Lost connection**: the terminal says it is reconnecting, and typing while the connection is
   down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
-  off, or shows how many bytes were dropped if the daemon no longer holds them.
+  off, or shows how many bytes were dropped if the daemon no longer holds them. The same happens
+  while the session's daemon is offline.
+- **Process restarted**: when a session's process crashes and the daemon restarts it, the terminal
+  clears and shows the new process; it does not end.
+- **Busy**: if the daemon stops taking a session's input, the terminal says the daemon is busy and
+  takes no more input, so no command arrives with part of it missing. Switch to another session and
+  back to reopen it.
 - **End**: choose **End session** in the session's header and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
   input and shows its exit status.

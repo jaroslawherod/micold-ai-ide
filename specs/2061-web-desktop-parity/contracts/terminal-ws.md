@@ -54,8 +54,11 @@ not offered on this API" is removed from the 1732 contract.
   one session on one socket are contiguous unless a `terminal_gap` or `terminal_reset` sits between
   them (FR-012, SC-004).
 - `terminal_input`, `terminal_resize`, `close_terminal` are fire-and-forget: no reply on success;
-  an `error` (with `id`) on refusal. Input to an ended session: `error {code: "refused", reason:
-  "session_ended"}`.
+  an `error` (with `id`) on refusal. Input to an ended session, or after the daemon's link went:
+  `error {code: "refused", reason: "session_ended"}`; input while 256 earlier inputs still wait for
+  the daemon: `reason: "busy"` (M3e).
+- A supervised restart of the session's process (a crash the daemon restarts) is not an end: the
+  open stream gets `terminal_reset` on the new process's epoch, then its output (M3e, T061).
 - Unsolicited output stops on `close_terminal`, on `end_session`, and when the socket closes.
 - `data` is standard base64 of raw bytes. Max 64 KiB of decoded bytes per `terminal_output`.
 

@@ -33,7 +33,7 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId, active = true }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true, online = true }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -47,6 +47,9 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
   const pasteRef = useRef<() => void>(() => undefined);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
+  // The stream is open only while shown and the daemon is online.
+  const streaming = active && online;
+  const streamingRef = useRef(streaming);
   const shown = useRef<(active: boolean) => void>(() => undefined);
   // The translator changes with the locale; the stream effect must not restart for it.
   const gapText = useRef(translate);
@@ -70,8 +73,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
     term.unicode.activeVersion = "11";
     if (container.current) {
       term.open(container.current);
-      // The end-to-end tests read the whole buffer (SC-004): the DOM holds only the visible rows.
-      Object.defineProperty(container.current, "xterm", { value: term, configurable: true });
+      exposeTerminal(container.current, term);
     }
 
     let state: StreamState = initialStream();
@@ -100,6 +102,16 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
         if (disposed || handle !== next) return;
         if (event.type === "refused") {
           setRefusal(refusalMessage(event.reason));
+          // The orchestrator closed a terminal whose input it could not pass on (M3e): take no
+          // more input, so none reaches the process past the lost one; showing it again reopens
+          // it from where it was.
+          if (event.reason === "busy" && state.connection === "live") {
+            off();
+            off = () => undefined;
+            handle?.close();
+            handle = null;
+            state = { ...state, connection: "disconnected" };
+          }
           return;
         }
         const wasLive = state.connection === "live";
@@ -116,7 +128,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
         run(step.actions);
       });
     };
-    if (activeRef.current) open();
+    if (streamingRef.current) open();
     else state = { ...state, connection: "disconnected" };
     shown.current = (now: boolean) => {
       if (!now) {
@@ -171,7 +183,7 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
     // Legacy mouse reports arrive as binary: one byte per character.
     const binary = term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     const offConnection = orchestrator.connection.subscribe((c) => {
-      if (c.kind !== "connected" || state.connection !== "disconnected" || !activeRef.current) return;
+      if (c.kind !== "connected" || state.connection !== "disconnected" || !streamingRef.current) return;
       const again = reopen(state);
       state = again.state;
       open(again.from);
@@ -195,10 +207,13 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
   }, [orchestrator, daemon, sessionId]);
 
   useEffect(() => {
-    if (activeRef.current === active) return;
     activeRef.current = active;
-    shown.current(active);
-  }, [active]);
+    // Shown while the daemon is away (also at mount): say so; the next `opened` clears it.
+    if (active && !online) setStatus((s) => (s.kind === "ended" ? s : { kind: "reconnecting" }));
+    if (streamingRef.current === streaming) return;
+    streamingRef.current = streaming;
+    shown.current(streaming);
+  }, [active, online, streaming]);
 
   // A theme switch recolours the open terminal; the stream stays open.
   useEffect(() => {
@@ -244,4 +259,12 @@ export function TerminalView({ daemon, sessionId, active = true }: TerminalViewP
       <View ref={(node) => void (container.current = node as unknown as HTMLElement | null)} testID="terminal-screen" style={{ flex: 1, minHeight: 320 }} />
     </View>
   );
+}
+
+/**
+ * The end-to-end tests read the whole buffer (SC-004) as `el.xterm`: the DOM holds only the visible
+ * rows. Only an e2e build (`EXPO_PUBLIC_E2E=1`, inlined at export) exposes it (M1b review).
+ */
+export function exposeTerminal(el: object, term: unknown, e2e: boolean = process.env.EXPO_PUBLIC_E2E === "1"): void {
+  if (e2e) Object.defineProperty(el, "xterm", { value: term, configurable: true });
 }

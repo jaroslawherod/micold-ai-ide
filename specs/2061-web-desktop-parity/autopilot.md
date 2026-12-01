@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-4zx4rf
+- **Worktree branch**: claude/project-thread-7v825u
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M3d review (A code-review, B conformance) on the M3d PR, then merge
+- **Next step**: open the M3e PR (body written; gh unauthenticated, orchestrator opens it), then CI and merge
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2067 | M3a | merged | 8bfb855 |
 | #2068 | M3b | merged | 84e149b |
 | #2069 | M3c | merged | 3fe3a70 |
-| #2070 | M3d | open | |
+| #2070 | M3d | merged | cba3ffd |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -39,8 +39,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | T044, T046–T050 | full | structured backend: create, follow transcript, send prompt (tests only) | #2067 | merged 8bfb855 |
 | M3b | T051–T054 | full | client transcript and composer, e2e | #2068 | merged 84e149b (review B CLEAN) |
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
-| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | open, review pending |
-| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | pending |
+| M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
+| M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | — | implemented (base cba3ffd) |
 | M4 | T043 (provisional) | full | projects and worktrees | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
@@ -69,6 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
 | M3d A (code-review) | 1 | M3d diff | 85f8d81 | - | CLEAN; 3 MINOR fixed: base64 size checked before decoding, Composer attach reads current pictures, attention visible-page test |
 | M3d B (conformance) | 1 | M3d diff | 85f8d81 | - | CHANGES: cycle log (M3d section), user guide (attention, usage, pictures), duplicate ledger row fixed; web diff coverage 77.6% fixed with files/notify/close tests |
+| M3d B | 2 | fix diff | 23f6e12 | - | CLEAN |
 | M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 | M3a B (conformance, sonnet) | 1 | M3a diff | 0b1fc03 | ea1c114:0b1fc03 | CLEAN; minors F1-F3 carried to M3b follow-ups |
@@ -78,6 +79,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c A (code-review high) | 1 | M3c | f2046e554 | 84e149b:f2046e554 | CHANGES: F1 2 s deadline for plan approval/effort (fixed: 30 s); nits fixed: answered card stays disabled, picker shows unknown level, earlyPrompts cap, fake CLI --additional-mcp-config, pushed helper reuse; card remount when its tool call arrives late deferred |
 | M3c A (code-review medium) | 2 | M3c fix diff | b12732039 | f2046e554:b12732039 | CHANGES: terminal set_effort must reach the daemon (fixed: per-call structured_only) |
 | M3c A (code-review medium) | 3 | M3c fix diff | 83f2d2939 | b12732039:83f2d2939 | CHANGES: early resolutions cap must keep the newest (fixed, reverting round 2's nit); 2 nits declined. Round limit reached |
+| M3e A (code-review high) | 1 | M3e diff | 913d01876 | cba3ffd:913d01876 | CHANGES: F1 log gone before reader saw close now follows the respawn or ends; F2 terminal closes while its daemon is offline and resumes from `next` when back (client); F3 full control queue waits 2 s then closes the terminal (`busy`), no spliced input; F4 respawn wait follows `Restarting` (up to 60 s); F6 dead terminals pruned before the cap; F7 poll helper shared. F5 (transcripts keyed by raw string) pre-existing, logged |
+| M3e A (code-review medium) | 2 | fix diff | 26eab2835 | 913d01876:26eab2835 | CHANGES: F1+F2 control send no longer waits on the socket loop (try_send; full queue closes the terminal `busy`, the client reopens from `next`); F3 offline note shown at mount and when shown offline; F5, F7 comment fixes. Declined: F4 (60 s wait while Restarting: a failed respawn is re-counted each 250 ms tick and gives up within the budget, which drops the primary and ends the stream), F6 (only `online` can stream; offline/needs-update cannot) |
+| M3e A (code-review medium) | 3 | fix diff | b26885529 | 26eab2835:b26885529 | CHANGES: F1+F3+F4 client no longer reopens on `busy`: it closes the stream, takes no more input (no splice, no reopen loop) and the busy note stays; showing the session again reopens from `next`. Declined: F2 (try_send at 256 queued controls; waiting blocks the socket loop, round 2). Logged: F5 needs-update daemon shows the connection-lost note. Round limit reached |
 
 ## Declined review findings
 
@@ -107,6 +111,13 @@ None.
 None.
 
 ## Follow-ups not done
+- M3e local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client lint, typecheck, jest 384. Playwright not run (stack e2e needs the EXPO_PUBLIC_E2E export; CI's job sets it).
+- M3e T042a/T061 design: no new wire message. The daemon's log stream of a Primary, at PTY EOF, waits up to 3 s (RESPAWN_WAIT, about 12 supervision ticks; up to 60 s while the session is `Restarting`) for supervision to swap in a respawned primary and then continues on the new log from the old cursor, so the reader gets `TerminalLogReset` (relayed as `terminal_reset`) and the new output; no respawn → `TerminalLogEnded` as before (a final end is reported up to 3 s later). Shell instances are not supervised, so they end at once.
+- M3e T062: a failed daemon conversation sets the relay's `ended` (input refused `session_ended`); no client "daemon lost" event is sent (the feed reports the daemon offline). Control channel bounded at 256; a full one closes the socket's terminal and refuses the input `busy` (no input dropped from the middle); the client stops taking input and keeps the busy note; showing the session again reopens it from `next`. The client closes a terminal's stream while its daemon is not online and resumes from `next` when it is back.
+- M3e T063: the `.xterm` hook needs `EXPO_PUBLIC_E2E=1` at export: set in ci.yml (stack job) and mise `client-e2e-stack`; `scripts/local-stack.sh`'s own export (when MICOLD_LOCAL_WEB_DIR is unset) does not set it (out of bounds for this run), so a hand-run stack e2e against it needs the variable exported.
+- M3e review A r3 F5 (nit): a terminal on a `needs-update` daemon shows "Connection lost"; a needs-update note like the transcript's would be exact.
+- M3e review A F5 (pre-existing): `Terminals.transcripts` is still keyed by the raw session string; key it by SessionId as terminals now are.
+- M3e: the web-view report (attention clears from the web) not done: needs a per-socket `WindowView` from the orchestrator; still open.
 - M3d: the web client does not report what it has in view (daemon `WindowView`), so a session's `attention` (daemon `unread`) clears only when a desktop window reports it; the client hides the session open in its pane. Clearing it from the web needs the orchestrator to send a view report per socket (M5 or a follow-up).
 - M3d: deferred M3c A r1 (card draft state lifted into TranscriptState) still not done: out of M3d's tasks; rare ordering, no answer lost.
 - M3d local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace green except pre-existing root/env failures (settings unreadable-file, leftover cleanup, signed commit, worktree unremovable path); scripts/tests green except container-runtime and local-stack-kind (fail on main too); client lint, typecheck, jest 366; Playwright chromium (installed Chrome): mock 19 passed, stack structured.spec 4 passed incl. new US3-3 attention case. Firefox and WebKit left to CI.
