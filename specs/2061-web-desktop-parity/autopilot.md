@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-wena1w
+- **Worktree branch**: claude/project-thread-4cv2br
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4a PR #2076 open (draft; review A done, B not run); orchestrator waits on CI and merges, then the M4b milestone unit (T068–T071).
+- **Next step**: M4b milestone unit (T068–T071); new thread runs `/speckit-autopilot resume`. Handover: M4a merged #2076 570d239 (CI green; review B not run on M4a, run it in M4b if wanted).
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2069 | M3c | merged | 3fe3a70 |
 | #2070 | M3d | merged | cba3ffd |
 | #2073 | M3e | merged | af03aee |
-| #2076 | M4a | open | — |
+| #2076 | M4a | merged | 570d239 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -43,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c | T055–T057 | full | permission prompts and effort | #2069 | merged 3fe3a70 (review B CLEAN) |
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
-| M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | open |
+| M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
 | M4b | T068–T071 | full | projects and worktrees in the web client | — | pending |
 | M4c | T072 (provisional) | full | issues, tickets, PR/CI status (design pass first) | — | pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
