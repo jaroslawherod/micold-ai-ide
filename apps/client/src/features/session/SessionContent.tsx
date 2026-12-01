@@ -65,7 +65,7 @@ export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?
   if (!daemon) return null;
   return (
     <>
-      <Button mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.end.action")}>
+      <Button testID="end-session-action" mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.end.action")}>
         {t("session.end.action")}
       </Button>
       {asking ? (
@@ -115,7 +115,7 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
   return (
     <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+        <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
           {session?.name ?? ""}
         </Text>
         {session?.reachable === false ? (
