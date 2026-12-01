@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Self-test of scripts/client/bundle-check.mjs (#1735, SC-006, SC-007): an export carrying the mock
-# sentinel or a terminal emulator fails, a lockfile listing a terminal emulator fails, a clean one
-# passes, and a missing directory is a usage error, so the check cannot pass vacuously.
+# sentinel or a terminal emulator fails, a lockfile listing a terminal emulator fails, the reviewed
+# xterm.js packages pass (#2061), a clean one passes, and a missing directory is a usage error, so the
+# check cannot pass vacuously.
 
 set -euo pipefail
 
@@ -26,12 +27,19 @@ echo 'var s="__MICOLD_MOCK__";' >"$tmp/dirty/_expo/static/js/web/mock-chunk.js"
 
 printf 'packages:\n\n  react@19.3.1:\n    resolution: {integrity: sha512-x}\n' >"$tmp/clean.yaml"
 cp "$tmp/clean.yaml" "$tmp/xterm.yaml"
-printf "\n  '@xterm/xterm@5.5.0':\n    resolution: {integrity: sha512-y}\n" >>"$tmp/xterm.yaml"
+printf "\n  '@xterm/xterm@6.0.0':\n    resolution: {integrity: sha512-y}\n  '@xterm/addon-fit@0.11.0':\n    resolution: {integrity: sha512-y}\n" >>"$tmp/xterm.yaml"
+cp "$tmp/clean.yaml" "$tmp/oldxterm.yaml"
+printf '\n  xterm@5.3.0:\n    resolution: {integrity: sha512-y}\n' >>"$tmp/oldxterm.yaml"
+cp "$tmp/clean.yaml" "$tmp/otheraddon.yaml"
+printf "\n  '@xterm/addon-webgl@0.19.0':\n    resolution: {integrity: sha512-y}\n" >>"$tmp/otheraddon.yaml"
 cp "$tmp/clean.yaml" "$tmp/pty.yaml"
 printf '\n  node-pty@1.0.0:\n    resolution: {integrity: sha512-z}\n' >>"$tmp/pty.yaml"
 mkdir -p "$tmp/term"
 cp -r "$tmp/clean/." "$tmp/term/"
-echo 'var t=document.querySelector(".xterm-helper-textarea");' >"$tmp/term/_expo/static/js/web/term-chunk.js"
+echo 'var t=require("hterm");' >"$tmp/term/_expo/static/js/web/term-chunk.js"
+mkdir -p "$tmp/xtermjs"
+cp -r "$tmp/clean/." "$tmp/xtermjs/"
+echo 'var t=document.querySelector(".xterm-helper-textarea");' >"$tmp/xtermjs/_expo/static/js/web/xterm-chunk.js"
 
 mkdir -p "$tmp/near"
 cp -r "$tmp/clean/." "$tmp/near/"
@@ -56,7 +64,9 @@ else
   fail "an export with the mock sentinel: exit $status, $(cat "$tmp/out")"
 fi
 
-refused "a lockfile with @xterm/xterm" "@xterm/xterm" "$tmp/clean" --lock "$tmp/xterm.yaml"
+if check "$tmp/xtermjs" --lock "$tmp/xterm.yaml"; then pass "the reviewed xterm.js packages pass, in the lockfile and the export"; else fail "the reviewed xterm.js packages were refused: $(cat "$tmp/out")"; fi
+refused "a lockfile with the unscoped xterm" "xterm" "$tmp/clean" --lock "$tmp/oldxterm.yaml"
+refused "a lockfile with an unreviewed @xterm addon" "@xterm/addon-webgl" "$tmp/clean" --lock "$tmp/otheraddon.yaml"
 refused "a lockfile with node-pty" "node-pty" "$tmp/clean" --lock "$tmp/pty.yaml"
 refused "an export with a terminal emulator" "term-chunk.js" "$tmp/term" --lock "$tmp/clean.yaml"
 
