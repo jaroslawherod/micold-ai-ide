@@ -33,8 +33,9 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
       <Dialog visible onDismiss={dismiss} testID="add-project-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("project.add.title")}</Dialog.Title>
         <Dialog.Content style={{ gap: spacing.sm }}>
-          {daemon ? null : <Text variant="bodyMedium">{t("project.add.noDaemon")}</Text>}
-          {daemons.length > 1 ? (
+          {daemons.length === 0 ? <Text variant="bodyMedium">{t("project.add.noDaemon")}</Text> : null}
+          {daemons.length > 0 && !daemon ? <Text variant="bodyMedium">{t("project.add.daemonGone")}</Text> : null}
+          {daemons.length > 1 || (daemons.length > 0 && !daemon) ? (
             <>
               <Text variant="labelLarge">{t("project.add.daemon")}</Text>
               <View accessibilityRole="radiogroup">

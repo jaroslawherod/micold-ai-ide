@@ -38,7 +38,8 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const [picked, setPicked] = useState<string | undefined>(locationId);
   // A preselected location not in the feed yet (a worktree just created) is waited for, never swapped
   // for another one.
-  const choice = picked === undefined ? choices[0] : choices.find((c) => c.location.id === picked);
+  const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
+  const choice = choices.find((c) => c.location.id === picked) ?? (pending ? undefined : choices[0]);
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
   const [kind, setKind] = useState<string>(TERMINAL);
@@ -62,6 +63,10 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     };
   }, [orchestrator, daemon, visible]);
 
+  // Closing while a start runs would drop the new session unopened.
+  const dismiss = () => {
+    if (!busy) onDismiss();
+  };
   const start = () => {
     if (!choice) return;
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
@@ -71,12 +76,11 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
 
   return (
     <Portal>
-      <Dialog visible={visible} onDismiss={onDismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
+      <Dialog visible={visible} onDismiss={dismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("session.new.title")}</Dialog.Title>
         <Dialog.ScrollArea>
           <ScrollView style={{ maxHeight: 360 }}>
-            {choices.length === 0 ? <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text> : null}
-            {choices.length > 0 && !choice ? <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text> : null}
+            {pending ? <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text> : choices.length === 0 ? <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text> : null}
             {choices.length > 0 ? (
               <>
                 <Text variant="labelLarge">{t("session.new.kind")}</Text>
@@ -113,7 +117,7 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
           </ScrollView>
         </Dialog.ScrollArea>
         <Dialog.Actions>
-          <Button onPress={onDismiss} accessibilityLabel={t("common.cancel")}>
+          <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
             {t("common.cancel")}
           </Button>
           <Button onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>

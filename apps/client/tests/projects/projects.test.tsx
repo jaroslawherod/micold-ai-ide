@@ -2,7 +2,7 @@
 // branch and starting a session in it, and a worktree's state in the sidebar; en and pl.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { ApiError, locationId, type SessionId } from "@micold/protocol";
+import { ApiError, daemonId, locationId, type SessionId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
@@ -47,6 +47,17 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     await press(within(dialog).getByRole("button", { name: "Add" }));
     expect(screen.queryByTestId("add-project-dialog")).toBeNull();
     expect(screen.getAllByTestId("project-header").map((h) => h.props.children)).toContain("shop");
+  });
+
+  it("never swaps a picked daemon that went offline for another", async () => {
+    const { mock } = await sidebar();
+    await press(screen.getByRole("button", { name: "Add project" }));
+    await press(screen.getByRole("radio", { name: "build-box" }));
+    await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemonId("d2"), status: "offline" }));
+    expect(screen.getByText("The daemon you picked is offline. Pick another, or cancel.")).toBeTruthy();
+    expect(within(screen.getByTestId("add-project-dialog")).getByRole("button", { name: "Add" })).toBeDisabled();
+    await press(screen.getByRole("radio", { name: "workstation" }));
+    expect(screen.queryByText("The daemon you picked is offline. Pick another, or cancel.")).toBeNull();
   });
 
   it("forgets a project after a confirmation that says its sessions stop and files stay", async () => {

@@ -90,7 +90,7 @@ function DaemonSection({
             <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
               {project.project.name}
             </Text>
-            {onDialog && group.daemon.status === "online" ? (
+            {onDialog && group.daemon.status === "online" && !stale ? (
               <>
                 <Button compact testID="new-worktree-action" onPress={() => onDialog({ kind: "new-worktree", project: project.project })} accessibilityLabel={t("worktree.new.label", { project: project.project.name })}>
                   {t("worktree.new.action")}

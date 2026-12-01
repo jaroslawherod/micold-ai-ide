@@ -35,6 +35,9 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   const { busy, failure, run } = useRequest();
 
   useEffect(() => {
+    // Each switch to Existing branch lists again, so a failed list can be retried.
+    setListFailure(null);
+    if (!existing) return;
     let current = true;
     orchestrator.listBranches(project.daemonId, project.id).then(
       (rows) => current && setBranches(rows),
@@ -43,10 +46,11 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
     return () => {
       current = false;
     };
-  }, [orchestrator, project]);
+  }, [orchestrator, project, existing]);
 
   const shown = useMemo(() => matchBranches(branches, query), [branches, query]);
-  // Only a branch the user can see is the one sent: typing it out of the list unpicks it.
+  // Only a branch the user can see is the one sent: typing it out of the list unpicks it, and a
+  // branch past the shown cap is not sent either.
   const chosen = picked && shown.some((b) => branchKey(b) === branchKey(picked)) ? picked : undefined;
   const ready = existing ? chosen !== undefined : name.trim() !== "";
   const dismiss = () => {
@@ -75,7 +79,10 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                   label={t("worktree.new.search")}
                   accessibilityLabel={t("worktree.new.search")}
                   value={query}
-                  onChangeText={setQuery}
+                  onChangeText={(next) => {
+                    setQuery(next);
+                    if (picked && !matchBranches([picked], next).length) setPicked(undefined);
+                  }}
                   disabled={busy}
                   autoCapitalize="none"
                   autoCorrect={false}

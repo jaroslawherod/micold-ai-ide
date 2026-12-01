@@ -214,5 +214,6 @@
   "worktree.status.prunable": "do wyczyszczenia",
   "sidebar.locationStatus": "{name}, gałąź {branch}, {status}",
   "session.new.waitingLocation": "Czekam, aż nowy worktree się pojawi…",
-  "sidebar.locationStaleStatus": "{name}, gałąź {branch}, {status}, ostatni znany stan"
+  "sidebar.locationStaleStatus": "{name}, gałąź {branch}, {status}, ostatni znany stan",
+  "project.add.daemonGone": "Wybrany demon jest niedostępny. Wybierz inny albo anuluj."
 }
