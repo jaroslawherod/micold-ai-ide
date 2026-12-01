@@ -11,14 +11,16 @@ pass() { printf 'ok    %s\n' "$1"; }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/base" "$tmp/both" "$tmp/podman" "$tmp/none"
-for t in bash env mktemp rm cat; do ln -s "$(command -v "$t")" "$tmp/base/$t"; done
+mkdir "$tmp/base" "$tmp/both" "$tmp/podman" "$tmp/none" "$tmp/shim"
+for t in bash env mktemp rm cat grep; do ln -s "$(command -v "$t")" "$tmp/base/$t"; done
 mkstub() { # <dir> <name>
   printf '#!/usr/bin/env bash\necho "%s $*" >>"$STUB_LOG"\nif [ "%s" != kind ] && [ "$1" = save ]; then : >"$3"; fi\n' "$2" "$2" >"$1/$2"
   chmod +x "$1/$2"
 }
 for t in docker podman kind; do mkstub "$tmp/both" "$t"; done
 for t in podman kind; do mkstub "$tmp/podman" "$t"; done
+for t in podman kind; do mkstub "$tmp/shim" "$t"; done
+printf '#!/usr/bin/env bash\necho "podman version 5.7.0"\n' >"$tmp/shim/docker"; chmod +x "$tmp/shim/docker"
 
 # probe <path-dirs> <env...>: prints "<runtime> <provider>" or the error.
 probe() {
@@ -32,6 +34,7 @@ check "docker wins when both are installed" "docker " "$(probe "$tmp/both")"
 check "podman when docker is absent, with the kind provider" "podman podman" "$(probe "$tmp/podman")"
 check "MICOLD_CONTAINER_RUNTIME overrides" "podman podman" "$(probe "$tmp/both" MICOLD_CONTAINER_RUNTIME=podman)"
 check "an existing provider is kept" "podman docker" "$(probe "$tmp/podman" KIND_EXPERIMENTAL_PROVIDER=docker)"
+check "a docker that is podman (podman-docker) counts as podman" "podman podman" "$(probe "$tmp/shim")"
 out="$(probe "$tmp/none")"
 case "$out" in *"no container runtime"*) pass "none installed is refused" ;; *) fail "none installed: $out" ;; esac
 out="$(probe "$tmp/podman" MICOLD_CONTAINER_RUNTIME=docker)"
