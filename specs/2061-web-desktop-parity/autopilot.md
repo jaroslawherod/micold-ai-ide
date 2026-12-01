@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-c630wm
+- **Worktree branch**: claude/project-thread-kfwdqu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: dispatch milestone unit M1b (T012–T016) in a fresh thread
+- **Next step**: milestone unit M1b (T012–T016) running
 
 ## Pull requests
 
