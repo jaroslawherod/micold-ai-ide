@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2067 | M3a | merged | 8bfb855 |
 | #2068 | M3b | merged | 84e149b |
 | #2069 | M3c | merged | 3fe3a70 |
-| #2070 | M3d | open | |
+| #2070 | M3d | merged | cba3ffd |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
