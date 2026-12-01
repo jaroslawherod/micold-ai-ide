@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { createAuthSession, type Api, type AuthSession, type TerminalEvent, type Unsubscribe } from "../api";
+import { createAuthSession, type Api, type AuthSession, type ContentEntry, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -55,6 +55,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     output.set(id, [...chunks, data]);
     emit(id, { type: "output", epoch: 1, pos, data });
   };
+  // The echo agent: each structured session's transcript, and its open transcripts' listeners.
+  const transcripts = new Map<SessionId, ContentEntry[]>();
+  const followers = new Map<SessionId, Set<(e: TranscriptEvent) => void>>();
+  const transcriptOf = (id: SessionId) => transcripts.get(id) ?? mockContent(id);
+  const tell = (id: SessionId, e: TranscriptEvent) => {
+    for (const cb of [...(followers.get(id) ?? [])]) cb(e);
+  };
   const echo = (data: Uint8Array) => new TextEncoder().encode(new TextDecoder().decode(data).replace(/\r/g, "\r\n"));
 
   const setConnection = (s: ConnectionState) => {
@@ -95,6 +102,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
         emit(ref.session, { type: "ended", exitStatus: 0 });
         terminals.delete(ref.session);
         output.delete(ref.session);
+        tell(ref.session, { type: "closed" });
+        followers.delete(ref.session);
+        transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
       },
       async renameSession(ref, name) {
@@ -127,6 +137,31 @@ export function createMockApi(): { api: Api; control: MockControl } {
           },
           onOutput: (cb) => listen(listeners, cb),
         };
+      },
+      openTranscript(ref) {
+        const listeners = new Set<(e: TranscriptEvent) => void>();
+        const follower = (e: TranscriptEvent) => {
+          for (const cb of [...listeners]) cb(e);
+        };
+        followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
+        queueMicrotask(() => {
+          if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", reason: "not_found" });
+          else follower({ type: "opened", entries: transcriptOf(ref.session) });
+        });
+        return {
+          close: () => followers.get(ref.session)?.delete(follower),
+          onEvent: (cb) => listen(listeners, cb),
+        };
+      },
+      async sendPrompt(ref, text) {
+        const held = transcriptOf(ref.session);
+        const seq = (held.at(-1)?.seq ?? 0) + 1;
+        const added: ContentEntry[] = [
+          { seq, role: "user", kind: "text", text },
+          { seq: seq + 1, role: "assistant", kind: "text", text: `Echo: ${text}` },
+        ];
+        transcripts.set(ref.session, [...held, ...added]);
+        queueMicrotask(() => tell(ref.session, { type: "entries", entries: added }));
       },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
     },

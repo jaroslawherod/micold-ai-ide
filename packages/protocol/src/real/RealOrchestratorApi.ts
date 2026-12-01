@@ -17,6 +17,8 @@ import {
   type TerminalHandle,
   type TerminalPosition,
   type TerminalRef,
+  type TranscriptEvent,
+  type TranscriptHandle,
   type Transport,
   type Unsubscribe,
 } from "../api";
@@ -51,6 +53,13 @@ interface TerminalStream {
   listeners: Set<(e: TerminalEvent) => void>;
 }
 
+/** One open transcript's listeners (#2061 M3b). */
+interface TranscriptStream {
+  session: string;
+  daemon: string;
+  listeners: Set<(e: TranscriptEvent) => void>;
+}
+
 interface Pending {
   resolve(message: Wire.ServerMessage): void;
   reject(err: ApiError): void;
@@ -69,6 +78,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private terminals = new Map<string, TerminalStream>();
   /** Fire-and-forget request ids whose refusal goes to a terminal stream. */
   private terminalRequests = new Map<number, TerminalStream>();
+  /** Open transcripts by session id; one per session per socket. */
+  private transcripts = new Map<string, TranscriptStream>();
+  /** `open_transcript` request ids, for their refusal. */
+  private transcriptRequests = new Map<number, TranscriptStream>();
   private snapshot: Snapshot | null = null;
   private epoch: number | null = null;
   private lastSeq = 0;
@@ -139,8 +152,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind): Promise<SessionId> {
-    const reply = await this.request({ type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind });
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean } = {}): Promise<SessionId> {
+    const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
+    const reply = await this.request(options.structured ? { ...body, structured: true } : body);
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -190,6 +204,39 @@ export class RealOrchestratorApi implements OrchestratorApi {
         return () => stream.listeners.delete(cb);
       },
     };
+  }
+
+  openTranscript(ref: SessionRef): TranscriptHandle {
+    this.start();
+    const stream: TranscriptStream = { session: ref.session, daemon: ref.daemon, listeners: new Set() };
+    if (this.state.kind === "connected") {
+      // One transcript per session per socket: an older one for this session ends here.
+      const replaced = this.transcripts.get(ref.session);
+      this.transcripts.set(ref.session, stream);
+      if (replaced) {
+        this.dropTranscript(replaced);
+        emitTo(replaced.listeners, { type: "disconnected" });
+      }
+      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session }), stream);
+    } else {
+      queueMicrotask(() => emitTo(stream.listeners, { type: "disconnected" }));
+    }
+    return {
+      close: () => {
+        if (this.transcripts.get(ref.session) !== stream) return;
+        this.send({ type: "close_transcript", session: ref.session });
+        this.dropTranscript(stream);
+      },
+      onEvent: (cb) => {
+        stream.listeners.add(cb);
+        return () => stream.listeners.delete(cb);
+      },
+    };
+  }
+
+  async sendPrompt(ref: TerminalRef, text: string): Promise<void> {
+    const reply = await this.request({ type: "send_prompt", daemon: ref.daemon, session: ref.session, text });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   /** The user's retry from `offline`. */
@@ -311,8 +358,24 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "terminal_ended":
         this.toTerminal(message.session, { type: "ended", exitStatus: message.exit_status ?? null });
         return;
+      case "transcript_opened":
+        if (typeof message.id === "number") this.transcriptRequests.delete(message.id);
+        this.toTranscript(message.session, { type: "opened", entries: message.entries });
+        return;
+      case "transcript_entries":
+        this.toTranscript(message.session, { type: "entries", entries: message.entries });
+        return;
+      case "transcript_reset":
+        this.toTranscript(message.session, { type: "reset" });
+        return;
       default: {
         if (typeof message.id !== "number") return;
+        const transcript = this.transcriptRequests.get(message.id);
+        if (transcript && message.type === "error") {
+          this.transcriptRequests.delete(message.id);
+          if (this.transcripts.get(transcript.session) === transcript) emitTo(transcript.listeners, { type: "refused", reason: message.reason ?? message.code });
+          return;
+        }
         const stream = this.terminalRequests.get(message.id);
         if (stream && message.type === "error") {
           this.terminalRequests.delete(message.id);
@@ -347,6 +410,35 @@ export class RealOrchestratorApi implements OrchestratorApi {
       const batch = fresh.filter((c) => c.seq > since);
       if (batch.length > 0) cb(batch);
     }
+    this.closeGoneTranscripts(fresh);
+  }
+
+  /** A transcript whose session left the feed, or whose daemon is no longer online, is over. */
+  private closeGoneTranscripts(changes: Change[]): void {
+    for (const c of changes) {
+      const gone =
+        c.kind === "remove" && c.entity.type === "session"
+          ? (t: TranscriptStream) => t.session === c.entity.id
+          : c.kind === "daemon-status" && c.status !== "online"
+            ? (t: TranscriptStream) => t.daemon === c.daemonId
+            : null;
+      if (!gone) continue;
+      for (const t of [...this.transcripts.values()].filter(gone)) {
+        this.send({ type: "close_transcript", session: t.session });
+        this.dropTranscript(t);
+        emitTo(t.listeners, { type: "closed" });
+      }
+    }
+  }
+
+  private toTranscript(session: string, event: TranscriptEvent): void {
+    const stream = this.transcripts.get(session);
+    if (stream) emitTo(stream.listeners, event);
+  }
+
+  private dropTranscript(stream: TranscriptStream): void {
+    if (this.transcripts.get(stream.session) === stream) this.transcripts.delete(stream.session);
+    for (const [id, s] of this.transcriptRequests) if (s === stream) this.transcriptRequests.delete(id);
   }
 
   private toTerminal(session: string, event: TerminalEvent): void {
@@ -355,7 +447,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   }
 
   private emit(stream: TerminalStream, event: TerminalEvent): void {
-    for (const cb of [...stream.listeners]) cb(event);
+    emitTo(stream.listeners, event);
   }
 
   private dropTerminal(stream: TerminalStream): void {
@@ -369,6 +461,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.terminals.clear();
     this.terminalRequests.clear();
     for (const stream of streams) this.emit(stream, { type: "disconnected" });
+    const transcripts = [...this.transcripts.values()];
+    this.transcripts.clear();
+    this.transcriptRequests.clear();
+    for (const t of transcripts) emitTo(t.listeners, { type: "disconnected" });
   }
 
   private send(body: Record<string, unknown>): number {
@@ -411,4 +507,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.state = next;
     for (const cb of this.stateListeners) cb(next);
   }
+}
+
+function emitTo<E>(listeners: Set<(e: E) => void>, event: E): void {
+  for (const cb of [...listeners]) cb(event);
 }
