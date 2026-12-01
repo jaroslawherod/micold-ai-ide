@@ -48,6 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 2 | fix diff (scoped, sonnet) | 46f60bfa906aceedd7f718fe6f39f901f7b5b95c | e795effd11d3090e8d16fc21ed323e8226c6a784:3482fd7c0a169ced47d8e6cda34e5f26edfa4fe3 | CHANGES: 1 MAJOR, 1 MINOR; all fixed |
 | Plan | 3 | fix diff (scoped, sonnet) | 992d321085aadb57af037da8a7fd7fb6e7f3224c | 3842ac46638b20535324029de728775cd826596b:46f60bfa906aceedd7f718fe6f39f901f7b5b95c | CHANGES: 1 MAJOR; fixed by redesign (Decision 5) |
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES: 3 MAJOR, 2 MINOR; all fixed (lock moved to fixed per-cluster path, plan+research updated) |
+| Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES |
 
 ## Declined review findings
 
