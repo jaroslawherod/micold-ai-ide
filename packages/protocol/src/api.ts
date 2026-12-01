@@ -20,14 +20,40 @@ export interface OrchestratorApi {
   retry(): void;
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
   listProviders(daemon: DaemonId): Promise<string[]>;
-  /** Starts a session; resolves with its id once the daemon started it (the feed upserts it). */
-  createSession(where: LocationRef, kind: NewSessionKind): Promise<SessionId>;
+  /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
+   * `structured`: run the provider's CLI as a structured session (#2061 M3b). */
+  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
   renameSession(ref: TerminalRef, name: string | null): Promise<void>;
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
   openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle;
+  /** Follows a structured session's transcript: its history, then each new entry (contracts/structured-ws.md). */
+  openTranscript(ref: SessionRef): TranscriptHandle;
+  /** Delivers a prompt to a structured session; resolves once the daemon took it. */
+  sendPrompt(ref: TerminalRef, text: string): Promise<void>;
+}
+
+/** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
+export type TranscriptEvent =
+  /** The history so far; it replaces whatever the view held. */
+  | { type: "opened"; entries: ContentEntry[] }
+  /** Later entries, in `seq` order. */
+  | { type: "entries"; entries: ContentEntry[] }
+  /** The relay fell behind: drop what is held and open again. */
+  | { type: "reset" }
+  /** The open was refused: the error `code`, and for `refused` the daemon's snake_case `reason`. */
+  | { type: "refused"; code: ApiErrorCode; reason?: string }
+  /** The session left the feed or its daemon went away: the transcript is over. */
+  | { type: "closed" }
+  /** The socket was lost: open again once connected. */
+  | { type: "disconnected" };
+
+/** One open transcript. `close` stops it; no event follows. */
+export interface TranscriptHandle {
+  close(): void;
+  onEvent(cb: (event: TranscriptEvent) => void): Unsubscribe;
 }
 
 /** What a new session runs: a login shell, or an AI CLI by provider id. */

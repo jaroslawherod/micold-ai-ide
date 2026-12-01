@@ -27,3 +27,18 @@ scripts/local-stack.sh && mise run client-start   # local stack + web client
 mise run client-e2e-stack          # e2e/stack/terminal.spec.ts: SC-001, SC-002, SC-003, SC-004
 pnpm --filter @micold/client e2e   # pseudo-locale walk of M1 screens (SC-005)
 ```
+
+## D. Structured sessions (M3b)
+
+```sh
+mise run client-test               # transcript stream.ts, TranscriptView, Composer, New session
+mise run client-e2e-stack          # e2e/stack/structured.spec.ts: a stand-in claude (e2e/stack/fake-cli)
+pnpm --filter @micold/client e2e   # pseudo-locale walk of the transcript and composer
+```
+
+1. With `claude` on the daemon's `PATH`, choose **New session**, pick **claude_code**, tick
+   **Structured transcript**, Start. The transcript opens with the prompt box.
+2. Write a prompt, press Ctrl+Enter (Cmd+Enter on a Mac): the prompt and then the reply appear
+   without a reload. Tool calls show collapsed; **Show details** opens one.
+3. Stop the orchestrator: the box says prompts cannot be sent. Start it: the transcript returns.
+4. Switch the locale to Polish: the transcript, composer and the Structured choice are Polish.

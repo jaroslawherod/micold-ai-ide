@@ -13,19 +13,23 @@ import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { errorKeyOf } from "./errors";
 
 const TERMINAL = "terminal";
+/** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
+const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
 
-/** One option of a single choice: a radio with its label. */
-function Choice({ label, checked, onPress }: { label: string; checked: boolean; onPress(): void }) {
+const GLYPHS = { radio: ["◉", "○"], checkbox: ["☑", "☐"] } as const;
+
+/** One option: a radio of a single choice (the default), or a yes/no checkbox, with its label. */
+function Choice({ label, checked, onPress, role = "radio" }: { label: string; checked: boolean; onPress(): void; role?: "radio" | "checkbox" }) {
   const theme = useTheme();
   return (
     <Pressable
-      accessibilityRole="radio"
+      accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ checked }}
       onPress={onPress}
       style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}
     >
-      <Text style={{ color: theme.colors.primary }}>{checked ? "◉" : "○"}</Text>
+      <Text style={{ color: theme.colors.primary }}>{GLYPHS[role][checked ? 0 : 1]}</Text>
       <Text variant="bodyMedium">{label}</Text>
     </Pressable>
   );
@@ -56,6 +60,8 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
   const [kind, setKind] = useState<string>(TERMINAL);
+  const [structured, setStructured] = useState(false);
+  const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
 
@@ -63,6 +69,7 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     // Another daemon offers other providers: forget the old list and choice until it answers.
     setProviders([]);
     setKind(TERMINAL);
+    setStructured(false);
     if (!visible || !daemon) return;
     let current = true;
     orchestrator.listProviders(daemon).then(
@@ -77,9 +84,11 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const start = () => {
     if (!choice) return;
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
+    const where = { daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id };
     setBusy(true);
     setFailure(null);
-    orchestrator.createSession({ daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id }, chosen).then(
+    const created = offersStructured && structured ? orchestrator.createSession(where, chosen, { structured: true }) : orchestrator.createSession(where, chosen);
+    created.then(
       (id) => {
         setBusy(false);
         onCreated(id);
@@ -107,6 +116,12 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
                     <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
                   ))}
                 </View>
+                {offersStructured ? (
+                  <View>
+                    <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
+                    <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
+                  </View>
+                ) : null}
                 <Text variant="labelLarge">{t("session.new.location")}</Text>
                 <View accessibilityRole="radiogroup">
                   {choices.map(({ location, project }) => (

@@ -42,6 +42,32 @@ describe("NewSessionDialog", () => {
     expect(created).toHaveLength(1);
   });
 
+  it("offers Structured only for a provider that supports it, and starts it structured (#2061 T053)", async () => {
+    const { mock, created } = await open();
+    const calls: unknown[] = [];
+    mock.api.orchestrator.createSession = async (_where, kind, options) => {
+      calls.push([kind, options]);
+      return "s-new" as SessionId;
+    };
+    expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "codex" })));
+    expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    const box = screen.getByRole("checkbox", { name: "Structured transcript" });
+    expect(box.props.accessibilityState).toMatchObject({ checked: false });
+    await act(async () => fireEvent.press(box));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+    expect(calls).toEqual([[{ provider: "claude_code" }, { structured: true }]]);
+    expect(created).toEqual(["s-new"]);
+  });
+
+  it("names the Structured choice in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await open();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    expect(screen.getByRole("checkbox", { name: "Transkrypcja strukturalna" })).toBeTruthy();
+  });
+
   it("is disabled with a reason when no daemon is online", async () => {
     const mock = createMockApi();
     const snap = await mock.api.orchestrator.getSnapshot();

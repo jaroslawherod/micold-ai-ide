@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// A stand-in `claude` for the stack e2e (#2061 T054): it speaks stream-json over pipes the way the
+// daemon's structured sessions expect. It answers `initialize` with the recorded answer and each
+// user message with the recorded text turn, its reply text replaced by "Echo: <prompt>". Recorded
+// lines come from crates/micold-core/tests/fixtures/stream-json, the daemon tests' fixtures.
+"use strict";
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const readline = require("node:readline");
+
+const FIXTURES = join(__dirname, "../../../../../crates/micold-core/tests/fixtures/stream-json");
+const args = process.argv.slice(2);
+const at = Math.max(args.indexOf("--session-id"), args.indexOf("--resume"));
+const sessionId = at >= 0 ? args[at + 1] : "00000000-0000-4000-8000-000000000000";
+const fill = (line) => line.replaceAll("<SESSION_ID>", sessionId).replaceAll("<CWD>", JSON.stringify(process.cwd()).slice(1, -1));
+const write = (line) => process.stdout.write(line.endsWith("\n") ? line : `${line}\n`);
+const lines = (name) => readFileSync(join(FIXTURES, name), "utf8").split("\n").filter((l) => l.trim() !== "");
+
+const initialize = lines("command-initialize.jsonl").find((l) => l.includes('"control_response"') && l.includes('"commands"'));
+const turn = lines("text-turn.jsonl");
+const RECORDED = "A clear daytime sky is blue.";
+
+function textOf(message) {
+  const content = message?.message?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.filter((c) => c?.type === "text").map((c) => c.text).join("");
+  return "";
+}
+
+readline.createInterface({ input: process.stdin }).on("line", (raw) => {
+  let message;
+  try {
+    message = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (message.type === "control_request") {
+    const id = message.request_id;
+    if (message.request?.subtype === "initialize") write(fill(initialize).replace('"request_id":"micold-1"', `"request_id":${JSON.stringify(id)}`));
+    else write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: id, response: {} } }));
+    return;
+  }
+  if (message.type !== "user") return;
+  const reply = JSON.stringify(`Echo: ${textOf(message)}`).slice(1, -1);
+  for (const line of turn) {
+    write(fill(line).replaceAll(RECORDED, reply).replace('"text":"A clear daytime sky"', `"text":"${reply}"`).replace('"text":" is blue."', '"text":""'));
+  }
+});

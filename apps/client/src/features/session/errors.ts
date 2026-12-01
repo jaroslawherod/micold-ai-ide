@@ -40,6 +40,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   unknown_provider: "refusal.unknownProvider",
   unsupported: "refusal.unsupported",
   not_renamable: "refusal.notRenamable",
+  not_permitted: "refusal.notPermitted",
+  not_structured: "refusal.notStructured",
+  not_a_terminal: "refusal.notATerminal",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);
@@ -47,6 +50,13 @@ export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);
 /** The catalog key for a refusal reason; an unknown one gets the generic refusal. */
 export function refusalMessage(reason: string): MessageId {
   return Object.hasOwn(REFUSALS, reason) ? REFUSALS[reason]! : "refusal.unknown";
+}
+
+/** The catalog key for a stream's refusal: its daemon reason when it has one, else its error code. */
+export function streamRefusalMessage(code: ApiErrorCode, reason?: string): MessageId {
+  if (reason !== undefined) return refusalMessage(reason);
+  // The wire is not validated: a code this client does not know gets the generic refusal.
+  return Object.hasOwn(KEYS, code) ? KEYS[code] : "refusal.unknown";
 }
 
 /** The catalog key for whatever a request threw; anything that is not an `ApiError` is `unavailable`. */

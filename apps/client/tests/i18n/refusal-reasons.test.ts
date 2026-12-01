@@ -23,6 +23,9 @@ const REASONS = [
   "unknown_provider",
   "unsupported",
   "not_renamable",
+  "not_permitted",
+  "not_structured",
+  "not_a_terminal",
 ];
 
 describe("refusal reasons", () => {

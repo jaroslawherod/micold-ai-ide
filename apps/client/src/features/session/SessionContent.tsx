@@ -1,65 +1,17 @@
-// An opened session's structured content (FR-014b): a snapshot read when the session is opened, with
-// a translated refresh action; nothing streams. Loading, empty, failed (translated by error code)
-// and truncated entries each have their own line.
-import React, { useCallback, useEffect, useState } from "react";
+// An opened session: a structured session's live transcript and composer (#2061 T053), or a terminal
+// session's terminal, under a header with the session's name and actions.
+import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type ContentEntry, type DaemonId, type SessionId } from "@micold/protocol";
-import { useApi } from "../../api/ApiProvider";
+import type { DaemonId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { TerminalView } from "../terminal/TerminalView";
+import { TranscriptView } from "../transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
 import { sessionLabel } from "./label";
 import { RenameDialog } from "./RenameDialog";
-import { errorKeyOf } from "./errors";
-
-type Load = { status: "loading" } | { status: "ready"; entries: ContentEntry[] } | { status: "failed"; reason: MessageId };
-
-const ROLE: Record<ContentEntry["role"], MessageId> = {
-  user: "session.role.user",
-  assistant: "session.role.assistant",
-  system: "session.role.system",
-};
-
-function kindLabel(kind: ContentEntry["kind"]): MessageId | null {
-  switch (kind) {
-    case "text":
-      return null;
-    case "tool_call":
-      return "session.entry.toolCall";
-    case "tool_result":
-      return "session.entry.toolResult";
-    case "status":
-      return "session.entry.status";
-    default:
-      return assertNever(kind);
-  }
-}
-
-function Entry({ entry }: { entry: ContentEntry }) {
-  const t = useT();
-  const theme = useTheme();
-  const kind = kindLabel(entry.kind);
-  return (
-    <View testID="content-entry" accessible style={{ gap: spacing.xs }}>
-      <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-        {t(ROLE[entry.role])}
-        {kind ? ` · ${t(kind)}` : ""}
-      </Text>
-      <Text variant="bodyMedium" selectable>
-        {entry.text}
-      </Text>
-      {entry.truncated ? (
-        <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-          {t("session.content.truncated")}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
 
 /** The session header's "End session" action and its confirmation (#2061 US1 scenario 6). */
 export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?: DaemonId; sessionId: SessionId; name: string; onEnded?: () => void }) {
@@ -108,9 +60,7 @@ export function RenameAction({ daemon, sessionId, current }: { daemon?: DaemonId
 export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; onEnded?: () => void }) {
   const t = useT();
   const theme = useTheme();
-  const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
-  const [load, setLoad] = useState<Load>({ status: "loading" });
   // Every terminal session shown since this view opened stays mounted, hidden, so switching back
   // keeps its screen; only the shown one's stream is open (US1 scenario 7).
   const [visited, setVisited] = useState<{ id: SessionId; daemon: DaemonId }[]>([]);
@@ -121,20 +71,10 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
   const daemon = project?.daemonId;
   const projectId = project?.id;
   const terminal = session?.kind === "terminal";
+  // A daemon that went away closes the transcript (the client API ends it); back online, a new view opens it.
+  const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
+  const online = status === "online";
 
-  const read = useCallback(() => {
-    if (!daemon || !projectId || terminal) return () => undefined;
-    let current = true;
-    setLoad({ status: "loading" });
-    orchestrator.readSession({ daemon, project: projectId, session: sessionId }).then(
-      (entries) => current && setLoad({ status: "ready", entries }),
-      (err: unknown) => current && setLoad({ status: "failed", reason: errorKeyOf(err) }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, daemon, projectId, sessionId, terminal]);
-  useEffect(read, [read]);
   useEffect(() => {
     if (!terminal || !daemon) return;
     setVisited((v) => (v.some((x) => x.id === sessionId) ? v : [...v, { id: sessionId, daemon }]));
@@ -152,35 +92,19 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
             {t("session.unreachable")}
           </Text>
         ) : null}
-        {terminal ? null : (
-          <Button mode="outlined" compact onPress={read} accessibilityLabel={t("session.refresh")}>
-            {t("session.refresh")}
-          </Button>
-        )}
         {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
       {kept.map((v) => (
         <TerminalView key={v.id} daemon={v.daemon} sessionId={v.id} active={terminal && v.id === sessionId} />
       ))}
-      {terminal ? null : <StructuredBody load={load} />}
-    </View>
-  );
-}
-
-function StructuredBody({ load }: { load: Load }) {
-  const t = useT();
-  return (
-    <>
-      {load.status === "loading" ? <Text>{t("session.content.loading")}</Text> : null}
-      {load.status === "failed" ? (
-        <View accessible accessibilityRole="alert" style={{ gap: spacing.xs }}>
-          <Text>{t("session.content.failed")}</Text>
-          <Text variant="bodySmall">{t(load.reason)}</Text>
-        </View>
+      {!terminal && daemon && projectId && session ? (
+        online ? (
+          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} />
+        ) : (
+          <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
+        )
       ) : null}
-      {load.status === "ready" && load.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
-      {load.status === "ready" ? load.entries.map((e) => <Entry key={e.seq} entry={e} />) : null}
-    </>
+    </View>
   );
 }

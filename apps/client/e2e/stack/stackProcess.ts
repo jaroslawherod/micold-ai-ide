@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 export const STACK_API_PORT = Number(process.env.MICOLD_LOCAL_API_PORT ?? 8730);
 export const STACK_WEB_PORT = Number(process.env.MICOLD_LOCAL_WEB_PORT ?? 8731);
@@ -48,14 +48,20 @@ async function stackUp(child: ChildProcess, log: () => string): Promise<void> {
   throw new Error(`the stack did not come up in 60 s:\n${log()}`);
 }
 
+export interface StackOptions {
+  /** A directory put first on the daemon's `PATH`, e.g. one holding a stand-in agent CLI. */
+  pathFirst?: string;
+}
+
 /** Starts the stack on `dir` (a fresh directory when unset) and waits for the web server and the API. */
-export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-stack-"))): Promise<Stack> {
+export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-stack-")), options: StackOptions = {}): Promise<Stack> {
   let out = "";
   const child = spawn(join(ROOT, "scripts/local-stack.sh"), [], {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...process.env,
+      ...(options.pathFirst ? { PATH: `${options.pathFirst}${delimiter}${process.env.PATH ?? ""}` } : {}),
       MICOLD_LOCAL_MODE: "process",
       MICOLD_LOCAL_DIR: dir,
       MICOLD_LOCAL_API_PORT: String(STACK_API_PORT),

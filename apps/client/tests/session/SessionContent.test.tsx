@@ -1,74 +1,55 @@
-// The content view (FR-014b, FR-014a): a snapshot read on open, translated empty / failed /
-// truncated / refresh states, and the unreachable marker, in English and Polish.
+// The content view: a structured session's live transcript (#2061 T053), a terminal session's
+// terminal, and the unreachable marker.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ApiError, sessionId, type ContentEntry } from "@micold/protocol";
+import { act, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
-async function open(read: (n: number) => Promise<ContentEntry[]>, id = "s0-0-0") {
-  const mock = createMockApi();
-  let calls = 0;
-  mock.api.orchestrator.readSession = () => read(++calls);
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SessionContent sessionId={sessionId(id)} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
-
 describe("SessionContent", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
   const first = async (api: ReturnType<typeof createMockApi>) => (await api.api.orchestrator.getSnapshot()).sessions[0]!.id;
 
-  it("shows the entries it read, and says when one was shortened", async () => {
-    const id = await first(createMockApi());
-    await open(async () => [
-      { seq: 1, role: "user", kind: "text", text: "hello" },
-      { seq: 2, role: "assistant", kind: "tool_call", text: "ls", truncated: true },
-    ], id);
-    expect(screen.getAllByTestId("content-entry")).toHaveLength(2);
-    expect(screen.getByText("hello")).toBeTruthy();
-    expect(screen.getByText("You")).toBeTruthy();
-    expect(screen.getByText("Assistant · Tool call")).toBeTruthy();
-    expect(screen.getByText("Shortened: the full text is not shown.")).toBeTruthy();
+  it("shows a structured session's live transcript and composer (#2061 T053)", async () => {
+    const mock = createMockApi();
+    const id = await first(mock);
+    const read = jest.fn(async () => []);
+    mock.api.orchestrator.readSession = read;
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    expect(screen.getByTestId("transcript-view")).toBeTruthy();
+    expect(screen.getByText(`Hello from ${id}`)).toBeTruthy();
+    expect(screen.getByLabelText("Prompt")).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
   });
 
-  it("says so when there is no content", async () => {
-    const id = await first(createMockApi());
-    await open(async () => [], id);
-    expect(screen.getByText("This session has no content yet.")).toBeTruthy();
-  });
-
-  it("shows a translated reason from the error code, never the server's text, and refresh retries", async () => {
-    const id = await first(createMockApi());
-    await open(async (n) => {
-      if (n === 1) throw new ApiError("daemon_unreachable");
-      return [{ seq: 1, role: "system", kind: "status", text: "back" }];
-    }, id);
-    expect(screen.getByText("The session content could not be loaded.")).toBeTruthy();
-    expect(screen.getByText("The daemon holding this session cannot be reached.")).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Refresh" })));
-    expect(screen.getByText("back")).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("speaks Polish", async () => {
-    localeStore.getState().setLocale("pl");
-    const id = await first(createMockApi());
-    await open(async () => {
-      throw new ApiError("not_found");
-    }, id);
-    expect(screen.getByText("Nie udało się wczytać treści sesji.")).toBeTruthy();
-    expect(screen.getByText("Ta sesja już nie istnieje.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Odśwież" })).toBeTruthy();
+  it("says the daemon is offline instead of opening its transcript, and opens it once it is back", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const s = snap.sessions.find((x) => x.kind === "structured")!;
+    const daemon = snap.projects.find((p) => p.id === snap.locations.find((l) => l.id === s.locationId)!.projectId)!.daemonId;
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemon, status: "offline" }));
+    expect(screen.getByText("The daemon is offline. The transcript returns when it is back.")).toBeTruthy();
+    expect(screen.queryByTestId("transcript-view")).toBeNull();
+    await act(async () => mock.control.pushChange({ kind: "daemon-status", daemonId: daemon, status: "online" }));
+    await act(async () => {});
+    expect(screen.getByText(`Hello from ${s.id}`)).toBeTruthy();
   });
 
   it("marks a session whose daemon is unreachable", async () => {
