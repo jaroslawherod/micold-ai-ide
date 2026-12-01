@@ -2,12 +2,13 @@
 // by daemon and project in the orchestrator's order. An offline daemon stays listed, marked stale.
 import React, { useCallback, useState } from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { assertNever, type DaemonStatus, type RowKey, type SessionId } from "@micold/protocol";
 import { LocationRow } from "../../components/LocationRow";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
+import { NewSessionDialog } from "../session/NewSessionDialog";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "./SnapshotProvider";
 import { isStale, sidebarTree, type DaemonGroup } from "./store";
@@ -90,6 +91,14 @@ export function Sidebar({ onOpenSession }: { onOpenSession?: (id: SessionId) => 
   const failed = useSnapshot((s) => s.failed);
   const [selected, setSelectedState] = useState<RowKey | undefined>(undefined);
   const setSelected = useCallback((key: RowKey) => setSelectedState(key), []);
+  const [creating, setCreating] = useState(false);
+  const created = useCallback(
+    (id: SessionId) => {
+      setCreating(false);
+      onOpenSession?.(id);
+    },
+    [onOpenSession],
+  );
   let body: React.ReactNode;
   if (failed) body = <Notice id="sidebar.loadFailed" alert />;
   else if (!snapshot) body = <Notice id="sidebar.loading" />;
@@ -100,6 +109,12 @@ export function Sidebar({ onOpenSession }: { onOpenSession?: (id: SessionId) => 
     ));
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>
+      {snapshot ? (
+        <Button mode="contained-tonal" onPress={() => setCreating(true)} accessibilityLabel={t("session.new.action")} style={{ alignSelf: "flex-start" }}>
+          {t("session.new.action")}
+        </Button>
+      ) : null}
+      {creating ? <NewSessionDialog visible onDismiss={() => setCreating(false)} onCreated={created} /> : null}
       {body}
     </View>
   );

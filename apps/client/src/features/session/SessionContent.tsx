@@ -4,12 +4,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type ContentEntry, type SessionId } from "@micold/protocol";
+import { assertNever, type ContentEntry, type DaemonId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { EndSessionDialog } from "./EndSessionDialog";
 import { errorKeyOf } from "./errors";
 
 type Load = { status: "loading" } | { status: "ready"; entries: ContentEntry[] } | { status: "failed"; reason: MessageId };
@@ -57,7 +58,34 @@ function Entry({ entry }: { entry: ContentEntry }) {
   );
 }
 
-export function SessionContent({ sessionId }: { sessionId: SessionId }) {
+/** The session header's "End session" action and its confirmation (#2061 US1 scenario 6). */
+export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?: DaemonId; sessionId: SessionId; name: string; onEnded?: () => void }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (!daemon) return null;
+  return (
+    <>
+      <Button mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.end.action")}>
+        {t("session.end.action")}
+      </Button>
+      {asking ? (
+        <EndSessionDialog
+          visible
+          daemon={daemon}
+          session={sessionId}
+          name={name}
+          onDismiss={() => setAsking(false)}
+          onEnded={() => {
+            setAsking(false);
+            onEnded?.();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; onEnded?: () => void }) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -98,6 +126,7 @@ export function SessionContent({ sessionId }: { sessionId: SessionId }) {
         <Button mode="outlined" compact onPress={read} accessibilityLabel={t("session.refresh")}>
           {t("session.refresh")}
         </Button>
+        <EndSessionAction daemon={daemon} sessionId={sessionId} name={session?.name ?? ""} onEnded={onEnded} />
       </View>
       {load.status === "loading" ? <Text>{t("session.content.loading")}</Text> : null}
       {load.status === "failed" ? (

@@ -12,12 +12,13 @@ import { renderWithApi } from "../support/renderWithApi";
 async function open(mock = createMockApi()) {
   const created: SessionId[] = [];
   const dismissed = jest.fn();
-  renderWithApi(
+  const { view } = renderWithApi(
     <SnapshotProvider>
       <NewSessionDialog visible onDismiss={dismissed} onCreated={(id) => created.push(id)} />
     </SnapshotProvider>,
     mock,
   );
+  await view;
   await act(async () => {});
   return { mock, created, dismissed };
 }
@@ -35,7 +36,7 @@ describe("NewSessionDialog", () => {
     };
     expect(screen.getByRole("radio", { name: "Terminal" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "claude_code" })).toBeTruthy();
-    fireEvent.press(screen.getByRole("radio", { name: "codex" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "codex" }));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
     expect(calls).toEqual([{ provider: "codex" }]);
     expect(created).toHaveLength(1);

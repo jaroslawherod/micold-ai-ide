@@ -83,5 +83,17 @@
   "refusal.sessionEnded": "Sesja się zakończyła; nie przyjmuje już danych.",
   "refusal.notAuthorized": "Nie masz uprawnień do tego daemona.",
   "refusal.noDaemon": "Ten daemon nie jest połączony.",
-  "refusal.unknown": "Żądanie zostało odrzucone."
+  "refusal.unknown": "Żądanie zostało odrzucone.",
+  "common.cancel": "Anuluj",
+  "session.new.action": "Nowa sesja",
+  "session.new.title": "Nowa sesja",
+  "session.new.location": "Lokalizacja",
+  "session.new.locationOption": "{project} / {name}",
+  "session.new.kind": "Rodzaj",
+  "session.new.terminal": "Terminal",
+  "session.new.start": "Uruchom",
+  "session.new.noDaemon": "Żaden daemon nie jest online. Uruchom go, aby utworzyć sesję.",
+  "session.end.action": "Zakończ sesję",
+  "session.end.title": "Zakończyć sesję?",
+  "session.end.body": "Zakończyć „{name}”? Jej proces zostanie zatrzymany, a sesja usunięta."
 }

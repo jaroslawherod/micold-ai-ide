@@ -83,5 +83,17 @@
   "refusal.sessionEnded": "The session has ended; it takes no more input.",
   "refusal.notAuthorized": "You may not use this daemon.",
   "refusal.noDaemon": "That daemon is not connected.",
-  "refusal.unknown": "The request was refused."
+  "refusal.unknown": "The request was refused.",
+  "common.cancel": "Cancel",
+  "session.new.action": "New session",
+  "session.new.title": "New session",
+  "session.new.location": "Location",
+  "session.new.locationOption": "{project} / {name}",
+  "session.new.kind": "Kind",
+  "session.new.terminal": "Terminal",
+  "session.new.start": "Start",
+  "session.new.noDaemon": "No daemon is online. Start one to create a session.",
+  "session.end.action": "End session",
+  "session.end.title": "End session?",
+  "session.end.body": "End “{name}”? Its process stops and the session is removed."
 }
