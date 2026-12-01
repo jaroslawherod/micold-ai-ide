@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xz5nvu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4c milestone unit (issues, tickets, PR/CI status; design pass first); new thread runs `/speckit-autopilot resume`. Handover: M4b merged #2078 46e80de (review B CLEAN for M4a+M4b).
+- **Next step**: answer D7 (Open escalation), then write M4c1 tasks and implement M4c1. M4b merged #2078 46e80de.
 
 ## Pull requests
 
@@ -46,7 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
-| M4c | T072 (provisional) | full | issues, tickets, PR/CI status (design pass first) | — | pending |
+| M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | blocked on D7 |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -58,6 +58,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
 | D5 | M3 | Which epic goes next, and how big is it? | Structured agent sessions are M3 (US3), projects and worktrees move to M4; M3 split into M3a-M3e (milestones.md rule 3) | coordinator | plan.md *M3 plan* |
 | D6 | M4 | How is M4 split, and where do issues, tickets and PR/CI status go? | M4a backend, M4b client, M4c issue/ticket/PR-CI with its own design pass (the desktop ran `gh`/Jira on the user's machine) | unit | plan.md *M4 plan* |
+| D6b | M4c | Where do issue, ticket and PR/CI calls run? | On the owning daemon, relayed by the orchestrator; M4c split M4c1/M4c2/M4c3 | unit | plan.md *M4c design* |
 | D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 
 ## Review rounds
@@ -121,7 +122,13 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 1 (product decision) and 3 (credential handling)
+- **Question (D7)**: Issue lists, Jira tickets and PR/CI status now run on the daemon (the desktop ran them with the user's own `gh` login and a desktop-stored Jira token). Which credential does the daemon use?
+- **Options**:
+  - A (Recommended): the daemon host's own `gh` login and a Jira token file on the daemon host, set up there (as for a self-hosted daemon); the web never sends or sees a token; a missing login shows "not signed in on this machine".
+  - B: reuse the daemon's scoped session token (`gh_shim`/`credential_config`) for GitHub; Jira still needs A or C.
+  - C: the user pastes a GitHub/Jira token in the web settings; sent once over the socket, stored daemon-side, never returned.
+- **Evidence**: messages.rs `jira_connections` "never holds a token"; `store::jira_token_path` is desktop-local; `gh_shim.rs` token is scoped to agent sessions. A keeps secrets off the wire and matches how the daemon host already runs `git`; C adds a secret-entry surface to the web.
 
 ## Follow-ups not done
 - M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).

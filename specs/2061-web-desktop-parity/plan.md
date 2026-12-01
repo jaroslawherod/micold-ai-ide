@@ -177,6 +177,33 @@ because the daemon's `ProjectAdd` accepts any folder. `create_worktree` maps `fr
 `naming::dir_name_from_branch`, so the location id is known before the feed shows it. Location
 `status` is optional on the wire, so older clients and the mock fixture are unchanged.
 
+## M4c design (T072, 2026-12-01)
+
+**Where the calls ran.** The retired desktop listed GitHub issues with the user's own `gh` login
+(`micold_core::github::load_listing`, `list_args`, `search_args`), read Jira with a per-project
+token stored on the desktop machine (`store::jira_token_path`), and polled PR/CI status with `gh`.
+The daemon stores only the Jira switch, connections and base URLs ("never holds a token",
+`ServiceSettings.jira_connections`) and has no issue, ticket or PR/CI message. Its only GitHub
+credential is the scoped session token (`gh_shim`, `credential_config`), chosen per repository for
+agent sessions.
+
+**Where they run now.** On the daemon that owns the project (it has the checkout and its
+`origin`), behind new `ClientMsg` requests relayed by the orchestrator as M4a's are: `list_issues`
+/ `search_issues` (GitHub), `list_tickets` / `search_tickets` (Jira, the saved JQL filter),
+`location_review_status` (PR, CI, issue state of a worktree's branch), and `create_worktree` gains
+`from: issue | ticket` (branch named by the desktop's issue/ticket naming). The web never sees a
+token. What is open is which credential the daemon uses (Decision D7, escalated): the daemon host's
+own `gh` login and a daemon-side Jira token file, the existing scoped session token, or a token the
+user pastes into the web (sent once over the socket, stored daemon-side).
+
+**Sub-milestones.**
+
+| ID | Scope | Scenario |
+|---|---|---|
+| M4c1 | GitHub: daemon issue list/search + PR/CI/issue status with the D7 credential; orchestrator relay; tests only | US2-2 (issue), US2-3 |
+| M4c2 | Client: issue picker in New worktree, status badges on worktrees; en+pl; stack e2e (fake `gh`) | US2-2 (issue), US2-3 |
+| M4c3 | Jira: daemon ticket list/search with the D7 credential, relay, client ticket picker; en+pl | US2-2 (ticket) |
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

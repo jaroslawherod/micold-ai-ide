@@ -127,7 +127,7 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M4c: issues, tickets, PR and CI status (provisional)
 
-- [ ] T072 [US2] Design pass: where `gh` and Jira run for the web (daemon-side), create a worktree from a GitHub issue or Jira ticket, PR/CI/issue status on locations (FR-021); append its tasks here
+- [x] T072 [US2] Design pass: where `gh` and Jira run for the web (daemon-side), create a worktree from a GitHub issue or Jira ticket, PR/CI/issue status on locations (FR-021); see plan.md *M4c design*. M4c split into M4c1 (GitHub backend), M4c2 (client), M4c3 (Jira); their tasks are written once D7 (credential) is answered
 
 ## Dependencies
 
