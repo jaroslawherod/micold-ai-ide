@@ -11,10 +11,14 @@ use micold_core::protocol::messages::DaemonMsg;
 use micold_core::session::SessionId;
 use micold_core::structured::SequencedEvent;
 use tokio::sync::mpsc;
-use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::mpsc::error::SendTimeoutError;
 use tokio::task::JoinHandle;
 
 use super::list::Conversation;
+
+/// How long a relay waits for room on its socket (shared with the socket's terminals, and not
+/// drained while the socket serves a request) before it gives up for a `transcript_reset`.
+const SEND_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A socket's open transcript: its relay runs until this is dropped.
 #[derive(Debug)]
@@ -34,11 +38,12 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    /// The entries of `events`, numbered on from those already sent; `None` when `events` starts
-    /// at or before an event already seen, which is the daemon resending its snapshot.
+    /// The entries of `events`, numbered on from those already sent; `None` when `events` does not
+    /// follow on from the last event seen: the daemon resent its snapshot, perhaps past evicted
+    /// events, so only a fresh open shows the transcript whole.
     pub fn next(&mut self, events: &[SequencedEvent]) -> Option<Vec<ContentEntry>> {
         if let (Some(first), Some(last)) = (events.first(), self.last_event) {
-            if first.seq <= last {
+            if first.seq != last + 1 {
                 return None;
             }
         }
@@ -79,6 +84,12 @@ impl Relay {
                 Ok(DaemonMsg::StructuredEvents {
                     session, events, ..
                 }) if session == self.session => events,
+                // The daemon's follow ended.
+                Ok(DaemonMsg::StructuredEventsRefused { session, .. })
+                    if session == self.session =>
+                {
+                    break
+                }
                 Ok(_) => continue,
                 Err(_) => break,
             };
@@ -95,10 +106,10 @@ impl Relay {
                     entries,
                 },
             };
-            match self.sink.try_send(message) {
+            match self.sink.send_timeout(message, SEND_PATIENCE).await {
                 Ok(()) => {}
-                Err(TrySendError::Full(_)) => break,
-                Err(TrySendError::Closed(_)) => return,
+                Err(SendTimeoutError::Timeout(_)) => break,
+                Err(SendTimeoutError::Closed(_)) => return,
             }
         }
         let reset = ServerMessage {
@@ -131,6 +142,15 @@ mod tests {
         let more = cursor.next(&[event(3)]).expect("a live event");
         assert_eq!(more.iter().map(|e| e.seq).collect::<Vec<_>>(), [3]);
         assert_eq!(cursor.next(&[]), Some(Vec::new()));
-        assert_eq!(cursor.next(&[event(2), event(3)]), None, "a resent snapshot");
+        assert_eq!(
+            cursor.next(&[event(2), event(3)]),
+            None,
+            "a resent snapshot"
+        );
+        assert_eq!(
+            cursor.next(&[event(9)]),
+            None,
+            "a snapshot past evicted events"
+        );
     }
 }

@@ -63,6 +63,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
 | M2 A (code-review high) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F2 paste markers stripped (+test), F3 preventDefault, F4 focus on show, F5 lane keyed by epoch fixed; F1, F8 declined (R7); F6, F7 deferred |
 | M2 A | 2 | M2 diff | 8e97990 | - | CHANGES: F1 all ESC/CSI stripped from pastes (red run logged), F2 cycle-log hash; UI relabelled "Rename worktree" (en+pl) per coordinator |
+| M3a A (code-review high) | 1 | origin/main...33b00ad | 33b00ad | f25ab80:33b00ad | 4 important, 3 nit: fixed 1 (follow before first start), 2 (end marker -> reset), 3 (send with patience, not try_send), 4 (contiguous seq else reset), 5 (replace transcript only on success), 6 (refusal reason mapped); 7 declined |
 | M2 B (conformance) | 1 | M2 diff | 94a0e0a | d375596:94a0e0a | CHANGES: F1 cycle-log M2, F2 drift-M2.md, F5 user guide written; F3 T041 waits on CI; F4 deferred to M3 |
 
 ## Declined review findings
@@ -73,6 +74,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M2 | A | F1 rename renames every session in the worktree | Intended by research R7 (desktop parity: rename is the location's display name, `WorktreeRename`); a per-session override needs new daemon persistence R7 ruled out. User guide says sessions in one worktree share the name. |
 | M2 | A | F8 renaming to exactly the dir name drops the override | `WorktreeRename` stores display_name == dir_name as "no override"; the visible label is identical either way. |
+| M3a | A | F7 follow request unanswered when the connection has no frame sender | The connection is closing then, and the orchestrator's conversation with it goes too; its deadline bounds the wait. |
+| M3a | A | F2 (part) follower not told when another client deletes the session | The follow task holds the session's event stream, so the broadcast never closes (as for desktop viewers); the client closes the transcript on the session's feed `remove` (M3b, T051). The end marker covers a failed follow task. |
 | M2 | A | F6 visited terminals never released (LRU cap) | Deferred to M3 (minor; hidden terminals hold no open stream since T038). |
 | M2 | A | F7 `.xterm` test hook in production | Deferred to M3: the stack e2e runs the production build, so gating needs a build flag; hook exposes only the page's own terminal. |
 | M2 | B | F4 M1b review-A F1-F3 still open | Deferred to M3 (see Follow-ups: needs a client "daemon lost" event). |

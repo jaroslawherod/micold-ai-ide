@@ -462,7 +462,7 @@ impl Connection {
                 project,
                 session,
             } => {
-                terminals.transcripts.remove(&session);
+                // The one it replaces keeps running until the new one opened.
                 let (opened, handle) = self
                     .directory
                     .open_transcript(&daemon, &project, &session, terminals.sink.clone())

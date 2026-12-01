@@ -52,8 +52,10 @@ async fn a_structured_session_is_created() {
     let mut ws = api.client().await;
     let (project, root) = project_and_root(&mut ws).await;
     let created = ws
-        .ask(json!({"id":2,"type":"create_session","daemon":"d1","project":project,
-            "location":root,"kind":{"provider":"claude_code"},"structured":true}))
+        .ask(
+            json!({"id":2,"type":"create_session","daemon":"d1","project":project,
+            "location":root,"kind":{"provider":"claude_code"},"structured":true}),
+        )
         .await;
     assert_eq!(created["type"], "session_created", "{created}");
     let session = created["session"].as_str().unwrap().to_owned();
@@ -64,8 +66,10 @@ async fn a_structured_session_is_created() {
     assert_eq!(upsert["entity"]["value"]["kind"], "structured", "{upsert}");
 
     let refused = ws
-        .ask(json!({"id":3,"type":"create_session","daemon":"d1","project":project,
-            "location":root,"kind":"terminal","structured":true}))
+        .ask(
+            json!({"id":3,"type":"create_session","daemon":"d1","project":project,
+            "location":root,"kind":"terminal","structured":true}),
+        )
         .await;
     assert_eq!(refused["reason"], "not_structured", "{refused}");
 }
@@ -93,10 +97,7 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
         .state
         .start_session(sid, LaunchMode::Fresh)
         .expect("starts");
-    let stream = daemon
-        .state
-        .event_stream(sid)
-        .expect("a stream");
+    let stream = daemon.state.event_stream(sid).expect("a stream");
     stream.push(line(0));
 
     let mut ws = api.client().await;
@@ -130,9 +131,12 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
     .await;
     assert!(delivered.is_ok(), "the CLI never got the prompt");
 
-    let closed = ws.ask(json!({"id":3,"type":"close_transcript","session":"nope"})).await;
+    let closed = ws
+        .ask(json!({"id":3,"type":"close_transcript","session":"nope"}))
+        .await;
     assert_eq!(closed["code"], "not_found", "{closed}");
-    ws.send(json!({"id":4,"type":"close_transcript","session":id})).await;
+    ws.send(json!({"id":4,"type":"close_transcript","session":id}))
+        .await;
     let terminal = ws
         .ask(json!({"id":5,"type":"open_transcript","daemon":"d1","project":project,"session":terminal_id}))
         .await;

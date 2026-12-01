@@ -585,8 +585,11 @@ impl InProcess {
                 DaemonMsg::StructuredEvents {
                     session: s, events, ..
                 } if s == id => Some(Ok(events)),
-                DaemonMsg::StructuredEventsRefused { session: s, .. } if s == id => {
-                    Some(Err(not_found()))
+                DaemonMsg::StructuredEventsRefused { session: s, reason } if s == id => {
+                    Some(Err(match reason {
+                        StructuredReadRefusal::TerminalSession => terminal(),
+                        StructuredReadRefusal::NotFound => not_found(),
+                    }))
                 }
                 _ => None,
             }),

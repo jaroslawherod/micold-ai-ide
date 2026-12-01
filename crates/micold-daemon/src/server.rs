@@ -2962,8 +2962,8 @@ where
 
 /// Follow one structured session's events for one client (#2061, contracts/structured-ws.md): its
 /// history, then each later event, by [`stream_events`]. Takes no attachment, lock or view, like
-/// the one-shot read. A refusal is answered `StructuredEventsRefused`; the stream ends with the
-/// connection or when the session is followed again.
+/// the one-shot read. A refusal, and the end of the session's stream, are answered
+/// `StructuredEventsRefused`; the stream also ends with the connection or a second follow.
 fn follow_events(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,
@@ -2975,33 +2975,33 @@ fn follow_events(
     Some(tokio::spawn(async move {
         let read = {
             let state = Arc::clone(&state);
-            tokio::task::spawn_blocking(move || state.structured_read(&project, session)).await
+            // A session that never ran has no stream yet: make the one its start will use, so a
+            // follow opened before the start still sees its events.
+            tokio::task::spawn_blocking(move || {
+                state
+                    .structured_read(&project, session)
+                    .map(|stream| stream.or_else(|| state.event_stream_loading(session, true)))
+            })
+            .await
         };
         match read {
-            // Never ran: no stream to follow yet; the empty history still tells the client so.
-            Ok(Ok(None)) => {
-                let _ = tx.send(Frame::Control(DaemonMsg::StructuredEvents {
-                    session,
-                    omitted: 0,
-                    events: Vec::new(),
-                    live: false,
-                }));
-            }
-            Ok(Ok(Some(events))) => stream_events(session, events, tx).await,
+            Ok(Ok(Some(events))) => stream_events(session, events, tx.clone()).await,
+            Ok(Ok(None)) => {}
             Ok(Err(reason)) => {
                 let _ = tx.send(Frame::Control(DaemonMsg::StructuredEventsRefused {
                     session,
                     reason,
                 }));
+                return;
             }
-            Err(e) => {
-                tracing::warn!(error = %e, "a structured follow task failed");
-                let _ = tx.send(Frame::Control(DaemonMsg::StructuredEventsRefused {
-                    session,
-                    reason: StructuredReadRefusal::NotFound,
-                }));
-            }
+            Err(e) => tracing::warn!(error = %e, "a structured follow task failed"),
         }
+        // The follow ended (the session's stream went, or the task failed): say so, so the
+        // follower is not left waiting on a stream that will push nothing more.
+        let _ = tx.send(Frame::Control(DaemonMsg::StructuredEventsRefused {
+            session,
+            reason: StructuredReadRefusal::NotFound,
+        }));
     }))
 }
 
