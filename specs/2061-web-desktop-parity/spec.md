@@ -65,7 +65,7 @@ session, and see it leave the session list. No other milestone is needed.
 
 ---
 
-### User Story 2 - Manage projects and worktrees (Priority: P2, milestone M2)
+### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M2)
 
 The user adds and forgets projects, sees each project's worktrees with their state, PR/CI status and
 issue links, and creates a worktree from a new branch, an existing branch, a GitHub issue or a Jira
@@ -91,7 +91,7 @@ in the sidebar with its state icon, start a session in it, forget the project.
 
 ---
 
-### User Story 3 - Work with structured agent sessions (Priority: P3, milestone M3)
+### User Story 3 - Work with structured agent sessions (PROVISIONAL, Priority: P3, milestone M3)
 
 The user follows an agent session as a live structured transcript, writes prompts in a composer with
 attachments, answers permission prompts, switches effort, and sees usage, subagents and attention
@@ -115,7 +115,7 @@ a permission prompt, and see the reply stream into the transcript.
 
 ---
 
-### User Story 4 - Review changes, navigate fast, configure daemons (Priority: P4, milestone M4)
+### User Story 4 - Review changes, navigate fast, configure daemons (PROVISIONAL, Priority: P4, milestone M4)
 
 The user reviews a worktree's diff and its PR comments, replies and marks files reviewed; moves
 around with keyboard navigation, a quick switcher and back/forward; and edits daemon, provider and
@@ -174,7 +174,7 @@ M1 - drive sessions:
 - **FR-004**: The client MUST send the user's keystrokes, paste and terminal size to the shown
   session, and to no other session.
 - **FR-005**: Opening a session MUST first show the output the daemon retains for it, then live
-  output, with no line shown twice and none missing between the two.
+  output, with no output byte shown twice and none missing between the two, defined by stream position (FR-012).
 - **FR-006**: Users MUST be able to end a session after a confirmation; the session MUST stop on the
   daemon and leave every client's list.
 - **FR-007**: A session that ends by itself MUST be shown as ended, with its exit status, and MUST
@@ -185,10 +185,21 @@ M1 - drive sessions:
   MUST NOT accept input; on reconnect it MUST catch up or mark the gap (Edge Cases).
 - **FR-010**: Every user-visible string added by this epic MUST come from the client's translation
   catalog, present in every shipped locale (today English and Polish).
-- **FR-011**: The new client API requests MUST be defined in the shared client API schema, so that
-  the client and orchestrator types are generated from one source.
+- **FR-011**: The new client API requests MUST be defined once, in one versioned contract shared by
+  the client and the orchestrator (the extension of `specs/1732-client-ws-api/contracts/ws-protocol.md`).
+- **FR-012**: The orchestrator MUST offer a terminal output stream on the client API. This supersedes
+  the `terminal_not_supported` refusal of `specs/1732-client-ws-api/contracts/ws-protocol.md` (line
+  30) for terminal sessions: the refusal MUST be removed for the new stream, and the 1732 contract
+  amended in the same change. Every output chunk carries a stream position P, the byte offset of its
+  first byte in the session's output since start (a monotonically increasing integer). A client
+  opens the stream with an optional resume position: given none it receives the retained scrollback
+  then live output; given position R it receives output from R. If the daemon no longer retains R,
+  the stream starts at the oldest retained position and says so with a gap marker carrying the
+  skipped range. Replay of retained output up to P followed by live output from P (the next
+  unseen byte) delivers each byte exactly once.
+- **FR-013**: Session rename (name and untitled labels) MUST be available in M1 (#2061 M1).
 
-M2 to M4 (detailed in each milestone's own spec pass when it starts):
+M2 to M4 (provisional until each milestone's own spec pass; detailed in each milestone's own spec pass when it starts):
 
 - **FR-020**: Users MUST be able to add, list and forget projects, and create worktrees from a new
   branch, an existing branch, a GitHub issue or a Jira ticket (User Story 2).
@@ -214,14 +225,47 @@ M2 to M4 (detailed in each milestone's own spec pass when it starts):
 
 - **SC-001**: A user can start a terminal session, run a command and see its output, and end the
   session, entirely in the browser, in under 30 s, on Chromium, Firefox and WebKit.
-- **SC-002**: Keystroke-to-echo time stays under 100 ms at the 95th percentile on a local daemon.
+- **SC-002**: Keystroke-to-echo time stays under 100 ms at the 95th percentile, measured by an
+  end-to-end Playwright test that types 200 characters one at a time into a terminal session
+  (a local `cat`-style echo program) against a real daemon and orchestrator on one machine
+  (loopback network, no throttling), timing key dispatch to the echoed character in the terminal
+  DOM, in each of the three browsers.
 - **SC-003**: A full-screen program (an editor, `htop`) renders and redraws correctly after a window
   resize in all three browsers.
-- **SC-004**: Reopening a session shows its retained output with no duplicated or missing lines in
-  100% of the end-to-end runs.
-- **SC-005**: Every M1 screen shows no untranslated string in the pseudo-locale.
-- **SC-006**: After M4, every item in the #2061 inventory is either delivered in the web client or
-  listed as dropped with jaro's sign-off.
+- **SC-004**: With a marker stream (a session printing numbered fixed-width records, one per
+  position range, while the client attaches mid-stream and again after a forced reconnect), the
+  records the client displays are exactly the contiguous sequence from the first retained position:
+  none repeated, none missing (a gap marker is the only allowed hole), in 100% of end-to-end runs.
+- **SC-005**: Every M1 screen shows no untranslated string in the test pseudo-locale: a locale
+  generated from the English catalog by mapping every message to a visibly marked form (for
+  example, each message wrapped in brackets with accented letters), so any string not read from
+  the catalog appears unmarked and fails an end-to-end check that walks every M1 screen. The catalog
+  check also fails when a key is missing from any shipped locale.
+- **SC-006**: After M4, every item in the #2061 inventory (the Inventory by milestone section) is
+  either delivered in the web client or listed as dropped with jaro's sign-off (assumed
+  permitted: dropping a desktop item needs that sign-off, recorded in the ledger).
+
+## Inventory by milestone (from #2061; US2-US4 are provisional)
+
+Checkable against the issue body; each line is an inventory item and must end as delivered or
+dropped (SC-006).
+
+- **M1**: create session (providers, terminal); live terminal (stream, keys, paste, resize,
+  scrollback on attach); send prompt/text input; end with confirmation; several sessions and
+  switching; session names, untitled labels and rename; errors and lost connection, i18n'd.
+- **M2**: add/list/forget projects; create worktree (new branch, existing branch typeahead, GitHub
+  issue, Jira ticket, worktree parent); sidebar (state icons, groups, filter, stable order, hide
+  agent worktrees, refresh, copy name, tooltips); start/env-include scripts and sandbox project
+  setup; PR/CI status, issue references, Jira status; overview of worktrees and cards.
+- **M3**: structured transcript (rich rendering, selection, raw events); prompt composer
+  (large editor, attachments/drop, default template); permission prompts, commands fallback,
+  effort switch; usage, subagents, spawn tree, plan usage; attention, notifications, attention
+  list.
+- **M4**: diff/changes review, PR review comments and replies, review tab and drawer, file tree,
+  reviewed marks; navigation (keyboard, quick switcher, back/forward, breadcrumb, status bar,
+  session header); settings (daemon, providers, orchestrator config, GitHub API base, container
+  name); daemon connection management (add, remove, reconnect daemons); terminal extras (clickable
+  links, split panes, drop/paste paths).
 
 ## Out of Scope
 

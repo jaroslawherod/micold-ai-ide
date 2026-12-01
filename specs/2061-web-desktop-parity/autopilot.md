@@ -32,11 +32,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | PENDING jaro decision; recommended yes | — | spec.md Assumptions |
+| D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
 
 ## Declined review findings
 
@@ -53,5 +56,5 @@ None.
 
 ## Follow-ups not done
 
-- Fresh-context spec review (round 1, opus) not run: this unit had no Agent tool. Snapshot 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0. Run it before the clarify unit.
+- Spec review round 1 done; findings F1-F6 applied in the fix round (FR-012/013, SC-002/004/005/006, inventory section, US2-US4 provisional). Round 2 (sonnet) next.
 
