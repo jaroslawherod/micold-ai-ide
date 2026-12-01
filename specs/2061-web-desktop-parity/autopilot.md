@@ -44,12 +44,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | M1b code (A, opus high) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CLEAN; minors F1-F3 logged as M2 follow-ups |
 | M1b conformance (B, sonnet) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CHANGES: F1 drift-M1b.md written; F2 tdd/cycle-log.md (red not run, stated); F3 noted in drift; F4 T042a/T042b added. Re-review pending |
 | plan+tasks | 1 | plan.md, tasks.md | 4a67aa2 | — | findings 1-5 applied (M1 split into M1a/M1b/M1c, plan table matched, TDD red/green split, i18n tasks T022-T023, authz regression + pinned versions), re-review pending |
 | spec | 2 | spec.md | dce70d1 | — | passed (per orchestrator) |
 | spec | 1 | spec.md | 32df015 | 32df015340b63b927182c5e6b6c8118165276db2:20215827172c4734346067d51c7686dbff5e4cc0 | findings F1-F6 applied, re-review pending |
+| A | 1 | full | 3ee44aca48e19acc0df162801c545d87992475b9 | 52349dae8b95f5a56dd87beab43d65c0ebf0cf23:3ee44aca48e19acc0df162801c545d87992475b9 | CLEAN |
+| B | 2 | scoped | d998d8f4d9af7e178a30558a556b8e47f7026f67 | - | CLEAN |
 
 ## Declined review findings
 
