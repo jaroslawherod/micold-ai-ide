@@ -128,3 +128,48 @@ async fn an_unknown_location_or_provider_and_a_foreign_daemon_are_refused() {
         .await;
     assert_eq!(unknown_session["type"], "ok", "{unknown_session}");
 }
+
+/// #2061 T031 (FR-013, research R7): `rename_session` sets the session's location display name
+/// through `WorktreeRename`; the feed's `upsert` carries it as `display_name`, and `null` clears
+/// it. A session at the project root has no location of its own to name and is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_renamed_and_its_name_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut in_worktree = crate::history::ai_session();
+    in_worktree.location = micold_core::session::SessionLocation::Worktree("wt1".into());
+    let at_root = crate::history::ai_session();
+    let (named, root) = (in_worktree.id.to_string(), at_root.id.to_string());
+    let api = Api::start().await;
+    let _daemon = api
+        .daemon("d1", catalog(dir.path(), vec![in_worktree, at_root]))
+        .await;
+    let mut ws = api.client().await;
+    ws.ask(json!({"id":1,"type":"subscribe"})).await;
+
+    let rename = |id: u64, session: &str, name: Value| json!({"id":id,"type":"rename_session","daemon":"d1","session":session,"name":name});
+    let renamed = ws.ask(rename(2, &named, json!("fix login"))).await;
+    assert_eq!(renamed["type"], "ok", "{renamed}");
+    let upsert = change_where(&mut ws, |c| {
+        upsert_of(&named)(c) && c["entity"]["value"]["display_name"] == "fix login"
+    })
+    .await;
+    assert_eq!(upsert["entity"]["value"]["id"], named.as_str());
+
+    let cleared = ws.ask(rename(3, &named, Value::Null)).await;
+    assert_eq!(cleared["type"], "ok", "{cleared}");
+    change_where(&mut ws, |c| {
+        upsert_of(&named)(c) && c["entity"]["value"].get("display_name").is_none()
+    })
+    .await;
+
+    let refused = ws.ask(rename(4, &root, json!("x"))).await;
+    assert_eq!(refused["reason"], "not_renamable", "{refused}");
+    let unknown = ws
+        .ask(rename(
+            5,
+            "00000000-0000-0000-0000-000000000000",
+            json!("x"),
+        ))
+        .await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+}
