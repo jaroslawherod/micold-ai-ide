@@ -12,8 +12,8 @@ directory, `MICOLD_LOCAL_DATA_DIR` (default `${XDG_DATA_HOME:-$HOME/.local/share
 The directory is bind-mounted into the kind node with `extraMounts` at `/var/micold-local`, and the
 chart, through one new opt-in value `hostData.path`, swaps its PVC/emptyDir/volumeClaimTemplate
 volumes for `hostPath` subdirectories of it. Two new tasks, `local-stack-down` and
-`local-stack-reset`, delete the cluster, and the cluster plus the data. A lock directory refuses a
-second concurrent run. The seed init container stops overwriting an existing daemon catalog, so
+`local-stack-reset`, delete the cluster, and the cluster plus the data. An `flock` on `$DATA_DIR/.lock`
+refuses a second concurrent run. The seed init container stops overwriting an existing daemon catalog, so
 user-made projects and sessions survive. Docs in `docs/user-guide/web-client.md`.
 Design decisions: [research.md](research.md).
 
@@ -32,8 +32,7 @@ in `local-stack.test.sh`, `scripts/chart-check.sh` (kubeconform on new render). 
 `local-stack-kind` job (`scripts/local-stack-kind-live.sh`), extended with a stop/rerun check.
 kube_real/live tests do not run in the cloud thread; they run in CI.
 
-**Target Platform**: Linux developer hosts (docker rootful, rootless podman); macOS via the
-runtime's VM with a shared path (documented only).
+**Target Platform**: Linux developer hosts (docker rootful, rootless podman). Linux only (#1897).
 
 **Project Type**: developer tooling (scripts + Helm chart + docs).
 

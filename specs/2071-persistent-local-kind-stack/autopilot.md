@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2071
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
-- **Phase**: plan
-- **Next step**: tasks unit (plan review: 3 rounds used; orchestrator decides whether the flock redesign needs a check)
+- **Phase**: tasks
+- **Next step**: tasks review round 1 (orchestrator), then speckit-analyze fixes, gate (scripts/gate.sh specs-only), design PR
 
 ## Pull requests
 
@@ -22,6 +22,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T015 | full | state persists across stop and rerun | - | pending |
+| M2 | T016–T019 | full | survives cluster recreation and reboot | - | pending |
+| M3 | T020–T024 | full | down and reset commands | - | pending |
 
 ## Decisions
 
@@ -31,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 2 | clarify | down/reset with nothing to remove | idempotent, exit 0 | agent | kind delete cluster semantics; FR-014 guard mechanism deferred to plan |
 | 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
 | 4 | plan | Branch reset skipped again | cloud override; no previous PR | agent | unit prompt |
+| 6 | tasks | macOS in plan/spec | dropped: Linux only; plan summary lock text fixed to flock | agent | #1897, unit prompt |
 | 5 | plan | Single-run lock mechanism | `flock -n` on $DATA_DIR/.lock held on an fd; no PID/stale takeover | agent (orchestrator) | plan review rounds 1-3 found races in every mkdir/pid takeover; Linux only (#1897) |
 
 ## Review rounds

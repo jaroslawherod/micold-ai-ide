@@ -190,8 +190,7 @@ that survives a rerun.
 - Single developer, single host: the host data directory is not shared between machines.
 - Process mode (`MICOLD_LOCAL_MODE=process`) is out of scope; its persistence is unchanged.
 - The default data location follows XDG (`${XDG_DATA_HOME:-~/.local/share}/micold/local-stack`).
-- On macOS the directory must be under a path the container runtime shares with its VM; the docs
-  say so.
+- Linux hosts only (#1897).
 - Hot reload of source changes into the cluster is out of scope.
 
 ## Out of Scope
