@@ -28,6 +28,10 @@ const REASONS = [
   "not_a_terminal",
   "invalid_effort",
   "attachment_refused",
+  // Projects and worktrees (#2061 M4b, contracts/projects-ws.md).
+  "not_a_repository",
+  "invalid_path",
+  "invalid_branch",
 ];
 
 describe("refusal reasons", () => {

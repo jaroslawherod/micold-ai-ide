@@ -2,7 +2,7 @@
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
 import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
-import { sessionId as toSessionId, type SessionId } from "../types";
+import { locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
 import { applyChanges } from "../order";
 import { buildFixture, mockContent } from "./fixture";
@@ -43,6 +43,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let outcome: "ok" | "refused" | "cancelled" = "ok";
   let session: AuthSession | null = null;
   let created = 0;
+  let added = 0;
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
@@ -208,6 +209,44 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const { effort: _old, ...rest } = found;
         const value = effort ? { ...rest, effort } : rest;
         pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+      },
+      // Projects and worktrees (#2061 M4b). A path must be absolute with no `..`; one with a
+      // `not-a-repo` part is not a git repository.
+      async addProject(daemon, path) {
+        if (!path.startsWith("/") || path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
+        const name = path.split("/").filter(Boolean).at(-1);
+        if (!name || path.includes("not-a-repo")) throw new ApiError("refused", "not_a_repository");
+        added += 1;
+        const id = toProjectId(`${daemon}-added-${added}`);
+        pushBatch([
+          { kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name } } },
+          { kind: "upsert", entity: { type: "location", value: { id: toLocationId(`${id}-root`), projectId: id, name, branch: "main", isDefault: true } } },
+        ]);
+      },
+      async forgetProject(_daemon, project) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        const locations = new Set(snap.locations.filter((l) => l.projectId === project).map((l) => l.id));
+        const sessions = snap.sessions.filter((s) => locations.has(s.locationId));
+        for (const s of sessions) emit(s.id, { type: "ended", exitStatus: null });
+        pushBatch([
+          ...sessions.map((s) => ({ kind: "remove", entity: { type: "session", id: s.id } }) as const),
+          ...[...locations].map((id) => ({ kind: "remove", entity: { type: "location", id } }) as const),
+          { kind: "remove", entity: { type: "project", id: project } },
+        ]);
+      },
+      async listBranches(_daemon, project) {
+        const taken = new Set(snap.locations.filter((l) => l.projectId === project).map((l) => l.branch));
+        const local = ["main", "develop", ...taken].filter((b, i, all) => all.indexOf(b) === i);
+        return [...local.map((name) => ({ name, blocked: taken.has(name) })), { name: "release", remote: "origin", blocked: false }];
+      },
+      async createWorktree(_daemon, project, branch, _from) {
+        const name = branch.trim();
+        if (!name) throw new ApiError("refused", "invalid_branch");
+        const dir = name.replace(/\//g, "-");
+        const id = toLocationId(`${project}#${dir}`);
+        if (snap.locations.some((l) => l.id === id)) throw new ApiError("refused", "already_exists");
+        pushBatch([{ kind: "upsert", entity: { type: "location", value: { id, projectId: project, name: dir, branch: name, isDefault: false } } }]);
+        return id;
       },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
     },

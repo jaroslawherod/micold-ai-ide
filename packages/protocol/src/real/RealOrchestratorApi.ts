@@ -6,6 +6,7 @@
 import {
   ApiError,
   type ApiErrorCode,
+  type BranchRow,
   type Clock,
   type ConnectionOptions,
   type Handle,
@@ -23,12 +24,13 @@ import {
   type TranscriptHandle,
   type Transport,
   type Unsubscribe,
+  type WorktreeSource,
 } from "../api";
 import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { sessionId, type Change, type ConnectionState, type DaemonId, type SessionId, type Snapshot } from "../types";
+import { locationId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -48,6 +50,10 @@ export const REAL_DEFAULTS: Omit<RealOptions, "random"> = {
 };
 
 const MAX_TRACKED_TERMINAL_REQUESTS = 1024;
+/** `add_project` runs two daemon steps of 30 s each (contracts/projects-ws.md). */
+const ADD_PROJECT_TIMEOUT_MS = 70_000;
+/** `create_worktree` has 5 minutes on the server (setup scripts, submodules); wait a little longer. */
+const CREATE_WORKTREE_TIMEOUT_MS = 310_000;
 
 /** One open terminal stream's listeners. */
 interface TerminalStream {
@@ -250,6 +256,28 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const request = effort === null ? { type: "set_effort" as const, daemon: ref.daemon, session: ref.session } : { type: "set_effort" as const, daemon: ref.daemon, session: ref.session, effort };
     const reply = await this.request(request);
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async addProject(daemon: DaemonId, path: string): Promise<void> {
+    const reply = await this.request({ type: "add_project", daemon, path }, ADD_PROJECT_TIMEOUT_MS);
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async forgetProject(daemon: DaemonId, project: ProjectId): Promise<void> {
+    const reply = await this.request({ type: "forget_project", daemon, project });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async listBranches(daemon: DaemonId, project: ProjectId): Promise<BranchRow[]> {
+    const reply = await this.request({ type: "list_branches", daemon, project });
+    if (reply.type !== "branches") throw new ApiError("internal");
+    return reply.rows.map((r) => (r.remote ? { name: r.name, remote: r.remote, blocked: r.blocked } : { name: r.name, blocked: r.blocked }));
+  }
+
+  async createWorktree(daemon: DaemonId, project: ProjectId, branch: string, from: WorktreeSource): Promise<LocationId> {
+    const reply = await this.request({ type: "create_worktree", daemon, project, branch, from }, CREATE_WORKTREE_TIMEOUT_MS);
+    if (reply.type !== "worktree_created") throw new ApiError("internal");
+    return locationId(reply.location);
   }
 
   /** The user's retry from `offline`. */
@@ -495,11 +523,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return id;
   }
 
-  private request(body: Record<string, unknown>): Promise<Wire.ServerMessage> {
+  private request(body: Record<string, unknown>, timeoutMs = this.options.requestTimeoutMs): Promise<Wire.ServerMessage> {
     if (this.state.kind !== "connected") return Promise.reject(new ApiError("unavailable"));
     return new Promise((resolve, reject) => {
       const id = this.send(body);
-      const timer = this.clock.setTimeout(() => this.settle(id, undefined, "timeout"), this.options.requestTimeoutMs);
+      const timer = this.clock.setTimeout(() => this.settle(id, undefined, "timeout"), timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
     });
   }

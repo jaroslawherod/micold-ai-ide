@@ -28,6 +28,7 @@ const location = (l: Wire.Location): Location => ({
   name: l.name,
   branch: l.branch,
   isDefault: l.is_default,
+  ...(l.status && l.status !== "clean" ? { status: l.status } : {}),
 });
 const session = (s: Wire.Session): Session => ({
   id: sessionId(s.id),

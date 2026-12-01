@@ -3,16 +3,26 @@
 import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type DaemonStatus, type RowKey, type SessionId } from "@micold/protocol";
+import { assertNever, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
 import { LocationRow } from "../../components/LocationRow";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { NewSessionDialog } from "../session/NewSessionDialog";
+import { AddProjectDialog } from "../projects/AddProjectDialog";
+import { ForgetProjectDialog } from "../projects/ForgetProjectDialog";
+import { NewWorktreeDialog } from "../projects/NewWorktreeDialog";
 import { AttentionList } from "../attention/AttentionList";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "./SnapshotProvider";
 import { isStale, sidebarTree, type DaemonGroup } from "./store";
+
+/** The dialog the sidebar shows, if any (#2061 M4b). */
+type OpenDialog =
+  | { kind: "session"; location?: LocationId }
+  | { kind: "add-project" }
+  | { kind: "forget-project"; project: Project }
+  | { kind: "new-worktree"; project: Project };
 
 const STATUS_GLYPH: Record<DaemonStatus, string> = { online: "●", offline: "○", "needs-update": "▲" };
 
@@ -44,11 +54,13 @@ function DaemonSection({
   selected,
   onSelect,
   onOpenSession,
+  onDialog,
 }: {
   group: DaemonGroup;
   selected?: RowKey;
   onSelect: (k: RowKey) => void;
   onOpenSession?: (id: SessionId) => void;
+  onDialog?: (dialog: OpenDialog) => void;
 }) {
   const { t, formatSince } = useTranslator();
   const theme = useTheme();
@@ -74,9 +86,21 @@ function DaemonSection({
       {group.projects.length === 0 ? <Notice id="sidebar.noProjects" /> : null}
       {group.projects.map((project) => (
         <View key={project.key} style={{ gap: spacing.xs }}>
-          <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
-            {project.project.name}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+            <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
+              {project.project.name}
+            </Text>
+            {onDialog && !stale ? (
+              <>
+                <Button compact testID="new-worktree-action" onPress={() => onDialog({ kind: "new-worktree", project: project.project })} accessibilityLabel={t("worktree.new.label", { project: project.project.name })}>
+                  {t("worktree.new.action")}
+                </Button>
+                <Button compact testID="forget-project-action" onPress={() => onDialog({ kind: "forget-project", project: project.project })} accessibilityLabel={t("project.forget.label", { name: project.project.name })}>
+                  {t("project.forget.action")}
+                </Button>
+              </>
+            ) : null}
+          </View>
           {project.locations.map((row) => (
             <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} />
           ))}
@@ -92,10 +116,11 @@ export function Sidebar({ onOpenSession, open }: { onOpenSession?: (id: SessionI
   const failed = useSnapshot((s) => s.failed);
   const [selected, setSelectedState] = useState<RowKey | undefined>(undefined);
   const setSelected = useCallback((key: RowKey) => setSelectedState(key), []);
-  const [creating, setCreating] = useState(false);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const close = useCallback(() => setDialog(null), []);
   const created = useCallback(
     (id: SessionId) => {
-      setCreating(false);
+      setDialog(null);
       onOpenSession?.(id);
     },
     [onOpenSession],
@@ -106,17 +131,28 @@ export function Sidebar({ onOpenSession, open }: { onOpenSession?: (id: SessionI
   else if (snapshot.daemons.length === 0) body = <Notice id="sidebar.empty" />;
   else
     body = sidebarTree(snapshot).map((group) => (
-      <DaemonSection key={group.key} group={group} selected={selected} onSelect={setSelected} onOpenSession={onOpenSession} />
+      <DaemonSection key={group.key} group={group} selected={selected} onSelect={setSelected} onOpenSession={onOpenSession} onDialog={setDialog} />
     ));
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>
       {snapshot ? (
-        <Button mode="contained-tonal" onPress={() => setCreating(true)} accessibilityLabel={t("session.new.action")} style={{ alignSelf: "flex-start" }}>
-          {t("session.new.action")}
-        </Button>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          <Button mode="contained-tonal" onPress={() => setDialog({ kind: "session" })} accessibilityLabel={t("session.new.action")}>
+            {t("session.new.action")}
+          </Button>
+          <Button mode="outlined" testID="add-project-action" onPress={() => setDialog({ kind: "add-project" })} accessibilityLabel={t("project.add.action")}>
+            {t("project.add.action")}
+          </Button>
+        </View>
       ) : null}
       <AttentionList open={open} onOpenSession={onOpenSession} />
-      {creating ? <NewSessionDialog visible onDismiss={() => setCreating(false)} onCreated={created} /> : null}
+      {dialog?.kind === "session" ? <NewSessionDialog visible locationId={dialog.location} onDismiss={close} onCreated={created} /> : null}
+      {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
+      {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}
+      {dialog?.kind === "new-worktree" ? (
+        // A new worktree is where the user wants to work: offer a session in it at once (US2 independent test).
+        <NewWorktreeDialog project={dialog.project} onDismiss={close} onCreated={(location) => setDialog({ kind: "session", location })} />
+      ) : null}
       {body}
     </View>
   );

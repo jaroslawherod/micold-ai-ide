@@ -120,10 +120,10 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M4b: projects and worktrees in the web client
 
-- [ ] T068 [US2] Red then green: `OrchestratorApi` (real and mock) gains `addProject`, `forgetProject`, `listBranches`, `createWorktree` (waits up to 5 minutes for `worktree_created`, not the usual request timeout); refusal keys `not_a_repository`, `invalid_path`, `invalid_branch` (en+pl)
-- [ ] T069 [US2] Red then green: Add project dialog (daemon, path) and Forget project confirmation (says sessions stop, files stay); en+pl
-- [ ] T070 [US2] Red then green: New worktree dialog (new branch, or an existing one by typeahead over `list_branches`, blocked ones shown disabled), then New session in it; worktree state icon in the sidebar; en+pl
-- [ ] T071 [US2] Stack e2e `e2e/stack/projects.spec.ts`: add a repository, create a worktree, start a session in it, forget the project; pseudo-locale run; user guide section
+- [x] T068 [US2] Red then green: `OrchestratorApi` (real and mock) gains `addProject`, `forgetProject`, `listBranches`, `createWorktree` (waits up to 5 minutes for `worktree_created`, not the usual request timeout); refusal keys `not_a_repository`, `invalid_path`, `invalid_branch` (en+pl)
+- [x] T069 [US2] Red then green: Add project dialog (daemon, path) and Forget project confirmation (says sessions stop, files stay); en+pl
+- [x] T070 [US2] Red then green: New worktree dialog (new branch, or an existing one by typeahead over `list_branches`, blocked ones shown disabled), then New session in it; worktree state icon in the sidebar; en+pl
+- [x] T071 [US2] Stack e2e `e2e/stack/projects.spec.ts`: add a repository, create a worktree, start a session in it, forget the project; pseudo-locale run; user guide section
 
 ### M4c: issues, tickets, PR and CI status (provisional)
 

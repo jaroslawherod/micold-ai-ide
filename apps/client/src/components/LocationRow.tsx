@@ -3,13 +3,16 @@
 import React from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import type { RowKey, SessionId } from "@micold/protocol";
+import type { LocationStatus, RowKey, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../features/sidebar/store";
 import { useT } from "../i18n/IntlProvider";
 import { sessionLabel } from "../features/session/label";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
 import { StateIndicator } from "./StateIndicator";
+
+/** A worktree that is not clean shows a glyph and a word for it (#2061 M4b, FR-021). */
+const STATUS_GLYPH: Record<LocationStatus, string> = { missing: "⚠", locked: "⊘", prunable: "⌫" };
 
 function SessionRow({ row, onOpen }: { row: SessionRowModel; onOpen?: (id: SessionId) => void }) {
   const t = useT();
@@ -79,13 +82,15 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession }: Loca
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const { location } = row;
-  const values = { name: location.name, branch: location.branch };
+  const status = location.status ? t(`worktree.status.${location.status}`) : undefined;
+  const values = { name: location.name, branch: location.branch, status };
+  const label = status && !stale ? t("sidebar.locationStatus", values) : t(stale ? "sidebar.locationStale" : "sidebar.location", values);
   return (
     <View style={{ opacity: stale ? 0.6 : 1 }}>
       <Pressable
         testID="location-row"
         accessibilityRole="button"
-        accessibilityLabel={t(stale ? "sidebar.locationStale" : "sidebar.location", values)}
+        accessibilityLabel={label}
         accessibilityState={{ selected }}
         focusable
         onFocus={ring.onFocus}
@@ -95,11 +100,17 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession }: Loca
           { paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: 8 },
           selected ? { backgroundColor: theme.colors.secondaryContainer } : null,
           ring.style,
+          { flexDirection: "row", alignItems: "center", gap: spacing.sm },
         ]}
       >
-        <Text testID="location-name" variant="bodyMedium" numberOfLines={1} ellipsizeMode="tail">
+        <Text testID="location-name" variant="bodyMedium" numberOfLines={1} ellipsizeMode="tail" style={{ flex: 1, minWidth: 0 }}>
           {location.name}
         </Text>
+        {location.status ? (
+          <Text testID="location-status" variant="labelSmall" style={{ color: theme.colors.error, flexShrink: 0 }}>
+            {STATUS_GLYPH[location.status]} {status}
+          </Text>
+        ) : null}
       </Pressable>
       {row.sessions.length === 0 ? (
         <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, paddingStart: spacing.lg }}>

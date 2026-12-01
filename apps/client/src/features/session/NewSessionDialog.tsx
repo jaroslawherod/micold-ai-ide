@@ -2,38 +2,19 @@
 // one of the agent providers that daemon offers or Terminal. A refusal is shown translated and the
 // form stays open; with no daemon online the form says so and cannot be sent.
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import { Button, Dialog, Portal, Text, useTheme } from "react-native-paper";
+import { ScrollView, View } from "react-native";
+import { Button, Dialog, Portal, Text } from "react-native-paper";
 import type { LocationId, NewSessionKind, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
+import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { errorKeyOf } from "./errors";
 
 const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
 const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
-
-const GLYPHS = { radio: ["◉", "○"], checkbox: ["☑", "☐"] } as const;
-
-/** One option: a radio of a single choice (the default), or a yes/no checkbox, with its label. */
-function Choice({ label, checked, onPress, role = "radio" }: { label: string; checked: boolean; onPress(): void; role?: "radio" | "checkbox" }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityRole={role}
-      accessibilityLabel={label}
-      accessibilityState={{ checked }}
-      onPress={onPress}
-      style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}
-    >
-      <Text style={{ color: theme.colors.primary }}>{GLYPHS[role][checked ? 0 : 1]}</Text>
-      <Text variant="bodyMedium">{label}</Text>
-    </Pressable>
-  );
-}
 
 export interface NewSessionDialogProps {
   visible: boolean;

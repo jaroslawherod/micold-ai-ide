@@ -21,6 +21,10 @@ function stubApi(): Api {
     sendPrompt: async () => undefined,
     answerPermission: async () => undefined,
     setEffort: async () => undefined,
+    addProject: async () => undefined,
+    forgetProject: async () => undefined,
+    listBranches: async () => [],
+    createWorktree: () => Promise.reject(new ApiError("unavailable")),
     connection: { get: () => state, subscribe: () => () => undefined },
   };
   const auth: AuthService = {

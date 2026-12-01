@@ -158,6 +158,31 @@ does not yet report what it shows, so it stays flagged until then.
 - **Daemons that need an update**: a daemon older than the orchestrator is listed as **Needs update**.
   It is not online, so sessions cannot be started on it until it is updated.
 
+## Projects and worktrees
+
+**Add project** in the sidebar adds a git repository on a daemon. Pick the daemon (when more than
+one is online) and type the repository's absolute path as the daemon's machine sees it. The path must
+be the root of a git repository; anything else is refused with a reason, and the form stays open. The
+project and its worktrees then appear in the sidebar.
+
+**New worktree** beside a project creates a worktree under `.claude/worktrees/` in it:
+
+- **New branch**: type a name; the branch starts at the repository's current `HEAD`.
+- **Existing branch**: type to narrow the project's local and remote branches, then pick one. A
+  branch already checked out in another worktree is listed but cannot be picked. A remote branch
+  gets a local branch that tracks it.
+
+Creating a worktree can take a few minutes when the repository runs setup scripts or has
+submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
+new worktree already chosen.
+
+A worktree that is not in a normal state shows it beside its name: **folder missing** (its
+directory is gone), **locked**, or **can be pruned**.
+
+**Forget** beside a project removes it from the list after you confirm. Its running sessions stop.
+No files on disk are removed: the repository and its worktrees stay where they are, and you can add
+the project again later.
+
 ## The connection
 
 The list follows the orchestrator live: a session created, renamed or ended appears within about two
