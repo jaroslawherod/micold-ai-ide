@@ -186,7 +186,9 @@ spec:
         {{- end }}
       volumes:
         - name: data
-          {{- if include "micold.persistent" . }}
+          {{- if .Values.hostData.path }}
+          {{- include "micold.hostData" (list . "orchestrator") | nindent 10 }}
+          {{- else if include "micold.persistent" . }}
           persistentVolumeClaim:
             claimName: {{ include "micold.fullname" . }}-data
           {{- else }}
@@ -210,7 +212,11 @@ spec:
         {{- end }}
         {{- range $i, $_ := until (int .Values.daemons.count) }}
         - name: daemon-{{ $i }}
+          {{- if $.Values.hostData.path }}
+          {{- include "micold.hostData" (list $ (printf "daemon-%d" $i)) | nindent 10 }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- end }}
         {{- if gt (int .Values.daemons.count) 0 }}
         - name: seed

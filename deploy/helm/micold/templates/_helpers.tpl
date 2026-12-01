@@ -50,8 +50,22 @@ something that ignores the setting.
 {{- end -}}
 
 {{/* Whether the data volume is a PVC: persistence on, and not the seeded `volume` breakage. */}}
+{{/*
+A hostPath volume source for one subdirectory of hostData.path (#2071, the local kind stack):
+include "micold.hostData" (list . "postgres"). Empty when hostData.path is unset. type: Directory
+makes a missing directory a visible pod error rather than a silent root-owned create.
+*/}}
+{{- define "micold.hostData" -}}
+{{- $ctx := index . 0 -}}
+{{- with $ctx.Values.hostData.path -}}
+hostPath:
+  path: {{ printf "%s/%s" (trimSuffix "/" .) (index $ 1) }}
+  type: Directory
+{{- end -}}
+{{- end -}}
+
 {{- define "micold.persistent" -}}
-{{- if and .Values.state.persistence.enabled (ne .Values.testing.breakage "volume") -}}true{{- end -}}
+{{- if and .Values.state.persistence.enabled (ne .Values.testing.breakage "volume") (not .Values.hostData.path) -}}true{{- end -}}
 {{- end -}}
 
 {{/*

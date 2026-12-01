@@ -6,9 +6,10 @@ image:
   pullPolicy: Never
 state:
   mode: postgres
-  persistence:
-    enabled: true
-    size: 1Gi
+# All state on the kind node's /var/micold-local, the host data directory
+# scripts/local-stack-kind.sh mounts there (#2071), so it survives cluster recreation.
+hostData:
+  path: /var/micold-local
 postgres:
   enabled: true
 orchestrator:

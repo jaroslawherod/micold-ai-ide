@@ -105,6 +105,11 @@ spec:
       volumes:
         - name: run
           emptyDir: {}
+        {{- with include "micold.hostData" (list . "postgres") }}
+        - name: data
+          {{- . | nindent 10 }}
+        {{- end }}
+  {{- if not .Values.hostData.path }}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -116,4 +121,5 @@ spec:
         resources:
           requests:
             storage: {{ .Values.postgres.size }}
+  {{- end }}
 {{- end }}

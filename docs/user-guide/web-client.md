@@ -25,9 +25,21 @@ runs reuse the build cache. The daemon serves a small demo project with a second
 sessions. Open `http://127.0.0.1:8731`, choose **Sign in with Local orchestrator**, and the daemon,
 its project, the worktrees and both sessions are listed.
 
-Press `Ctrl+C` to stop: the cluster is deleted. To keep it, and the orchestrator's state, set
-`MICOLD_LOCAL_KEEP=1`; running the command again then reuses the cluster, rebuilds the images and
-restarts the pods on them. To remove a kept cluster, run `kind delete cluster --name micold-local`.
+Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
+images and restarts the pods on them, and the web client lists the same projects, worktrees and
+sessions as before. Only one copy runs at a time; a second one says
+`another local-stack is running; stop it first` and changes nothing.
+
+All state (Postgres, the orchestrator's data and each daemon's worktrees and sessions) lives in a
+directory on this computer, mounted into the cluster:
+`${XDG_DATA_HOME:-~/.local/share}/micold/local-stack`. Set `MICOLD_LOCAL_DATA_DIR` to use another
+one. A kept cluster made for another directory, or before this directory existed, is refused with
+a message to delete it first.
+
+- `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
+- `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
+- To remove the cluster, run `kind delete cluster --name micold-local`; its data stays in the
+  data directory, and the next run starts from it.
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
 Before anything starts, both ports are checked. If one is already in use, for example by a stack

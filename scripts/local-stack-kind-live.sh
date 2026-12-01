@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The live check of the kind-mode local stack (#1732 M5, T052, SC-008, US5 scenarios 1, 2, 5), run
 # by CI's `local-stack-kind` job on a docker host (kind cannot run in a cloud session):
-#   1. `local-stack.sh` with MICOLD_LOCAL_KEEP=1 in the background; probe (120 s after helm returns)
+#   1. `local-stack.sh` (the cluster is kept by default, #2071) in the background, with a fresh
+#      MICOLD_LOCAL_DATA_DIR; probe (120 s after helm returns)
 #   2. write a marker row in Postgres; delete the orchestrator pod and TERM the stack (its forward
 #      points at the deleted pod and kubectl may not exit by itself); the cluster must be kept; delete
 #      the Postgres pod; the marker and the registered daemons must survive; probe through fresh
 #      forwards on 18730/18731
-#   3. rerun in the background, still KEEP, to exercise reuse; probe; TERM
-#   4. a last run without KEEP; probe; TERM; the cluster must be gone
+#   3. rerun in the background to exercise reuse; the marker and the daemons must still be there
+#      (SC-001: state survives stop and rerun), and Postgres' files must be in the data directory; TERM
+#   4. a last run with MICOLD_LOCAL_EPHEMERAL=1; probe; TERM; the cluster must be gone
 # Prints each phase's duration, for the ledger.
 
 set -euo pipefail
@@ -16,6 +18,8 @@ CTX=kind-micold-local
 say() { echo "local-stack-kind-live: $*"; }
 stack=""
 LOG="$(mktemp)"
+export MICOLD_LOCAL_DATA_DIR
+MICOLD_LOCAL_DATA_DIR="$(mktemp -d)/data"
 started=$SECONDS
 
 # up [env...]: start the stack in its own session and wait for helm to return (the forwards start).
@@ -38,7 +42,7 @@ down() {
 probe() { local t=$SECONDS; env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-probe.sh"; say "$1 probe in $((SECONDS - t)) s"; }
 trap 'down 2>/dev/null; kind delete cluster --name micold-local >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 
-up MICOLD_LOCAL_KEEP=1
+up
 probe first
 
 # State in Postgres (SC-008, US5.5). The client API is read-only (no rename), so the probe of state
@@ -53,7 +57,7 @@ kubectl --context "$CTX" -n micold delete pod -l app.kubernetes.io/component=orc
 # The stack's API forward points at the deleted pod. kubectl only notices on the next connection
 # (and may then log and carry on), so stop the stack here rather than wait for it to end itself.
 down
-kind get clusters | grep -qx micold-local || { say "KEEP did not keep the cluster"; exit 1; }
+kind get clusters | grep -qx micold-local || { say "TERM did not keep the cluster"; exit 1; }
 kubectl --context "$CTX" -n micold delete pod micold-postgres-0 --wait=true
 kubectl --context "$CTX" -n micold rollout status statefulset/micold-postgres --timeout 5m
 kubectl --context "$CTX" -n micold rollout status deployment/micold-orchestrator --timeout 5m
@@ -68,13 +72,17 @@ fwd_web=$!
 MICOLD_LOCAL_API_PORT=18730 MICOLD_LOCAL_WEB_PORT=18731 probe "after restart"
 kill "$fwd_api" "$fwd_web" 2>/dev/null || true
 
-up MICOLD_LOCAL_KEEP=1
+up
 grep -q "reusing cluster micold-local" "$LOG" || { say "the rerun did not reuse the cluster"; exit 1; }
 probe reuse
+[ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive stop and rerun"; exit 1; }
+[ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by the rerun"; exit 1; }
+[ -n "$(ls -A "$MICOLD_LOCAL_DATA_DIR/postgres" 2>/dev/null)" ] || { say "Postgres wrote nothing to $MICOLD_LOCAL_DATA_DIR/postgres"; exit 1; }
+say "state survived stop and rerun"
 down
 
-up
+up MICOLD_LOCAL_EPHEMERAL=1
 probe last
 down
-if kind get clusters | grep -qx micold-local; then say "TERM without KEEP left the cluster"; exit 1; fi
+if kind get clusters | grep -qx micold-local; then say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster"; exit 1; fi
 say "ok in $((SECONDS - started)) s"

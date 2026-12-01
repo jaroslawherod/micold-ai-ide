@@ -18,6 +18,17 @@
         }
       ]
     },
+    "hostData": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "Node directory holding postgres/, orchestrator/ and daemon-<i>/ as hostPath volumes (local kind stack); empty keeps PVC/emptyDir.",
+          "type": "string",
+          "pattern": "^(/.*)?$"
+        }
+      }
+    },
     "state": {
       "type": "object",
       "additionalProperties": false,

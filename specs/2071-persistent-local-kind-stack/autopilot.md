@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2071
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
-- **Phase**: design-pr
-- **Next step**: design PR review and merge, then milestone M1
+- **Phase**: milestone M1
+- **Next step**: reviews A and B of M1 (orchestrator), then the M1 PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2072 | design PR (spec, plan, tasks) | open (draft) | - |
+| #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | state persists across stop and rerun | - | pending |
+| M1 | T001–T015 | full | state persists across stop and rerun | - | implemented, awaiting review |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | - | pending |
 | M3 | T020–T026 | full | down and reset commands | - | pending |
 
@@ -36,6 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
 | 4 | plan | Branch reset skipped again | cloud override; no previous PR | agent | unit prompt |
 | 6 | tasks | macOS in plan/spec | dropped: Linux only; plan summary lock text fixed to flock | agent | #1897, unit prompt |
+| 7 | M1 | Reuse/no-mount and kept messages | name `kind delete cluster --name micold-local` until M3 adds local-stack-down | agent | T015 interim removal; contract messages name M3 commands |
+| 8 | M1 | Branch reset skipped | cloud override (no rebase/force-push) | agent | unit prompt |
 | 5 | plan | Single-run lock mechanism | `flock -n` on $DATA_DIR/.lock held on an fd; no PID/stale takeover | agent (orchestrator) | plan review rounds 1-3 found races in every mkdir/pid takeover; Linux only (#1897) |
 
 ## Review rounds
@@ -66,4 +68,6 @@ None.
 
 ## Follow-ups not done
 
-None.
+- M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording).
+- T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
+- Commit 4b4105e56 (orchestrator, #2074 podman-docker) rides in the M1 PR; local-stack-kind.test.sh missing-tool case now ignores its `docker --version` probe.
