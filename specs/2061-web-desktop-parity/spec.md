@@ -65,7 +65,7 @@ session, and see it leave the session list. No other milestone is needed.
 
 ---
 
-### User Story 2 - Manage projects and worktrees (PROVISIONAL, Priority: P2, milestone M4)
+### User Story 2 - Manage projects and worktrees (Priority: P2, milestones M4a-M4c)
 
 The user adds and forgets projects, sees each project's worktrees with their state, PR/CI status and
 issue links, and creates a worktree from a new branch, an existing branch, a GitHub issue or a Jira

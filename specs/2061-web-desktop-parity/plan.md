@@ -119,7 +119,7 @@ specs/1732-client-ws-api/contracts/ws-protocol.md                # amended (FR-0
 | M1c | Web client: new-session and end dialogs, xterm terminal (type, resize, scrollback on attach, resume/gap), en+pl, e2e (T017-T030); FR-001-FR-008, FR-010-FR-012 | full (this plan) |
 | M2 | Rename, paste, switching sessions, lost connection, latency and resume proof (T031-T042); FR-009, FR-013 | full (this plan) |
 | M3a-M3e | US3: structured sessions (FR-030); see *M3 plan* below | planned 2026-12-01 |
-| M4 | US2: projects and worktrees (FR-020, FR-021) | own plan pass when M3 merges |
+| M4a-M4c | US2: projects and worktrees (FR-020, FR-021); see *M4 plan* below | planned 2026-12-01 |
 | M5 | US4: review, navigation, settings, daemon management, terminal extras (FR-040); SC-006 sign-off | own plan pass |
 
 ## M3 plan (US3: structured agent sessions)
@@ -154,6 +154,28 @@ Too large for one ~800-line PR, so it ships in five milestones, each with its ow
   and answers `ok`, or `refused` with the daemon's refusal reason. Write access, D1 `may_drive`.
 - **Create.** `create_session` gains `structured: bool` (default `false`); `true` with a provider
   creates `SessionKind::Structured`; with `kind: "terminal"` it is refused `not_structured`.
+
+## M4 plan (US2: projects and worktrees)
+
+Planned 2026-12-01 by the M4a unit. The daemon already serves every project and worktree operation
+the retired desktop used (features 002, 016, 027, 029); the web gap is the orchestrator relay and
+the client UI. GitHub issues, Jira tickets and PR/CI status ran `gh` and Jira calls on the
+desktop's machine (features 034, 533, 1123), so they need their own design for where those calls
+run now. Three milestones:
+
+| ID | Scope | Scenario |
+|---|---|---|
+| M4a | Backend: `add_project`, `forget_project`, `list_branches`, `create_worktree` (new, local, remote branch), location `status` (contracts/projects-ws.md); tests only | US2-1, US2-2 (branches), US2-4 (server side) |
+| M4b | Client: Add project and Forget (confirm) dialogs, New worktree dialog with branch typeahead, worktree state icon, start a session in the new worktree; en+pl; stack e2e | US2-1, US2-2 (branches), US2-4 |
+| M4c | Issue and ticket sources and PR/CI/issue status: design pass first (daemon-side `gh` and Jira, research), then relay and UI | US2-2 (issue, ticket), US2-3 |
+
+**Design (M4a).** Each request is one conversation with the owning daemon, as `rename_session` is:
+send the `ClientMsg`, wait for `OperationOk`/`OperationError` of `REQ`, map an error to `refused`
+with the daemon's reason. `add_project` gates on `RepoRootQuery` (the desktop's FR-001a gate)
+because the daemon's `ProjectAdd` accepts any folder. `create_worktree` maps `from` to
+`CreateMode` (`NewBranch`, `ReuseLocal`, `TrackRemote`) and names the directory with
+`naming::dir_name_from_branch`, so the location id is known before the feed shows it. Location
+`status` is optional on the wire, so older clients and the mock fixture are unchanged.
 
 ## Risks
 

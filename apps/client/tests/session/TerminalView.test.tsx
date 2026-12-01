@@ -143,7 +143,7 @@ describe("TerminalView (web)", () => {
     await act(async () => mockTerm.dataCb("x"));
     expect(sent).toEqual([]);
     expect(opens).toEqual([undefined]);
-    expect(screen.getByText("The daemon is busy. Try again in a moment.")).toBeTruthy();
+    expect(screen.getByText("The terminal fell behind and was closed. Show the session again to reopen it.")).toBeTruthy();
   });
 
   it("says the connection is lost when mounted while its daemon is offline (M3e)", async () => {
