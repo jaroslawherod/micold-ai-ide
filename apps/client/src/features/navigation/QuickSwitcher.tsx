@@ -9,7 +9,8 @@ import { sessionLabel } from "../session/label";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { filterEntries, switcherEntries } from "./matches";
 
-const MAX_SHOWN = 50;
+/** Rows shown at once; the window follows the pick, so every match is reachable by keyboard. */
+const VISIBLE = 8;
 
 export interface QuickSwitcherProps {
   visible: boolean;
@@ -24,22 +25,26 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
   const entries = useMemo(() => (snapshot ? switcherEntries(snapshot, (s) => sessionLabel(s, t)) : []), [snapshot, t]);
-  const shown = useMemo(() => filterEntries(entries, query).slice(0, MAX_SHOWN), [entries, query]);
+  const shown = useMemo(() => filterEntries(entries, query), [entries, query]);
   useEffect(() => {
     if (visible) {
       setQuery("");
       setPicked(0);
     }
   }, [visible]);
-  const pick = Math.min(picked, Math.max(shown.length - 1, 0));
+  const pick = Math.max(0, Math.min(picked, shown.length - 1));
+  const first = Math.max(0, pick - VISIBLE + 1);
   const open = (index: number) => {
     const entry = shown[index];
     if (!entry) return;
     onDismiss();
     onOpen(entry.session.id);
   };
-  const onKeyPress = (key: string) => {
-    if (key === "ArrowDown") setPicked(Math.min(pick + 1, shown.length - 1));
+  const onKeyPress = (e: { nativeEvent: { key: string }; preventDefault?: () => void }) => {
+    const key = e.nativeEvent.key;
+    // The arrows move the pick, not the caret in the field.
+    if (key === "ArrowDown" || key === "ArrowUp") e.preventDefault?.();
+    if (key === "ArrowDown") setPicked(Math.max(0, Math.min(pick + 1, shown.length - 1)));
     else if (key === "ArrowUp") setPicked(Math.max(pick - 1, 0));
     else if (key === "Escape") onDismiss();
   };
@@ -57,17 +62,19 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
               setQuery(text);
               setPicked(0);
             }}
-            onKeyPress={(e) => onKeyPress(e.nativeEvent.key)}
+            onKeyPress={onKeyPress}
             onSubmitEditing={() => open(pick)}
             autoFocus
           />
-          <View accessibilityRole="list" style={{ maxHeight: 400 }}>
+          <View accessibilityRole="list">
             {shown.length === 0 ? (
               <Text testID="quick-switcher-empty" variant="bodyMedium">
                 {t("switcher.none")}
               </Text>
             ) : (
-              shown.map((entry, i) => (
+              shown.slice(first, first + VISIBLE).map((entry, j) => {
+                const i = first + j;
+                return (
                 <List.Item
                   key={entry.session.id}
                   testID={`quick-switcher-row-${i}`}
@@ -79,20 +86,27 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
                   accessibilityLabel={entry.label}
                   style={i === pick ? { backgroundColor: theme.colors.secondaryContainer } : undefined}
                 />
-              ))
+                );
+              })
             )}
           </View>
+          {shown.length > VISIBLE ? (
+            <Text testID="quick-switcher-count" variant="bodySmall">
+              {t("switcher.count", { shown: VISIBLE, total: shown.length })}
+            </Text>
+          ) : null}
         </Dialog.Content>
       </Dialog>
     </Portal>
   );
 }
 
-/** Calls `onOpen` on Ctrl+K / Cmd+K in a browser; does nothing elsewhere. */
+/** Calls `onOpen` on Ctrl+K / Cmd+K in a browser, unless something focused already took the key. */
 export function useSwitcherShortcut(onOpen: () => void) {
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     const listener = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         onOpen();

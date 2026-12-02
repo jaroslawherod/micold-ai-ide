@@ -34,7 +34,7 @@ describe("QuickSwitcher", () => {
     const { onOpen, onDismiss } = await renderSwitcher();
     expect(screen.getByTestId("quick-switcher-row-0")).toBeTruthy();
     await type("project-12 feature-3");
-    expect(screen.getByTestId("quick-switcher-row-0")).toHaveProp("accessibilityLabel", expect.stringMatching(/^project-12 \/ feature-3 \//));
+    expect(screen.getByTestId("quick-switcher-row-0")).toHaveProp("accessibilityLabel", expect.stringMatching(/ project-12 \/ feature-3 \//));
     await submit();
     expect(onDismiss).toHaveBeenCalled();
     const fixture = buildFixture();
@@ -69,6 +69,29 @@ describe("QuickSwitcher", () => {
     expect(screen.getByTestId("quick-switcher-empty")).toHaveTextContent("No matching session");
     await submit();
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the picked row in view past the first rows, and says how many match", async () => {
+    const { onOpen } = await renderSwitcher();
+    expect(screen.getByTestId("quick-switcher-count")).toHaveTextContent(/^8 of \d+ shown/);
+    expect(screen.queryByTestId("quick-switcher-row-8")).toBeNull();
+    const field = screen.getByTestId("quick-switcher-field");
+    const preventDefault = jest.fn();
+    for (let i = 0; i < 9; i++) await fireEvent(field, "keyPress", { nativeEvent: { key: "ArrowDown" }, preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(9);
+    expect(screen.getByTestId("quick-switcher-row-9")).toHaveProp("accessibilityState", expect.objectContaining({ selected: true }));
+    expect(screen.queryByTestId("quick-switcher-row-0")).toBeNull();
+    await submit();
+    expect(onOpen).toHaveBeenCalledWith(switcherEntries(buildFixture(), (s) => s.name)[9]!.session.id);
+  });
+
+  it("an arrow on an empty list leaves the first match picked once rows come back", async () => {
+    const { onOpen } = await renderSwitcher();
+    await type("zzz");
+    await fireEvent(screen.getByTestId("quick-switcher-field"), "keyPress", { nativeEvent: { key: "ArrowDown" } });
+    await type("");
+    await submit();
+    expect(onOpen).toHaveBeenCalledWith(switcherEntries(buildFixture(), (s) => s.name)[0]!.session.id);
   });
 
   it("is translated in Polish", async () => {

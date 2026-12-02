@@ -5,15 +5,18 @@ import { sidebarTree } from "../sidebar/store";
 
 export interface SwitcherEntry {
   session: Session;
-  /** "project / worktree / session", as listed. */
+  /** "[daemon / ]project / worktree / session", as listed. */
   label: string;
 }
 
+/** With more than one daemon, each label starts with its daemon's name, so equal names stay apart. */
 export function switcherEntries(snapshot: Snapshot, sessionName: (session: Session) => string): SwitcherEntry[] {
-  return sidebarTree(snapshot).flatMap((d) =>
+  const tree = sidebarTree(snapshot);
+  const prefix = (name: string) => (tree.length > 1 ? `${name} / ` : "");
+  return tree.flatMap((d) =>
     d.projects.flatMap((p) =>
       p.locations.flatMap((l) =>
-        l.sessions.map(({ session }) => ({ session, label: `${p.project.name} / ${l.location.name} / ${sessionName(session)}` })),
+        l.sessions.map(({ session }) => ({ session, label: `${prefix(d.daemon.name)}${p.project.name} / ${l.location.name} / ${sessionName(session)}` })),
       ),
     ),
   );

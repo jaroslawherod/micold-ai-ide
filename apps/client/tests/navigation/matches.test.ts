@@ -9,13 +9,19 @@ describe("switcher matching", () => {
 
   it("lists every session as project / worktree / session", () => {
     expect(entries.length).toBe(buildFixture().sessions.length);
-    expect(entries[0]!.label).toMatch(/^project-\d+ \/ main \/ /);
+    expect(entries[0]!.label).toMatch(/^workstation \/ project-\d+ \/ main \/ /);
+  });
+
+  it("leaves the daemon out with a single daemon", () => {
+    const one = buildFixture();
+    one.daemons = one.daemons.slice(0, 1);
+    expect(switcherEntries(one, (s) => s.name)[0]!.label).toMatch(/^project-\d+ \/ main \/ /);
   });
 
   it("keeps entries holding every typed word, in any case", () => {
     const hits = filterEntries(entries, "  FEATURE-2   project-11 ");
     expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) expect(h.label).toMatch(/^project-11 \/ feature-2 \//);
+    for (const h of hits) expect(h.label).toMatch(/^workstation \/ project-11 \/ feature-2 \//);
     expect(filterEntries(entries, "")).toEqual(entries);
     expect(filterEntries(entries, "no-such-name")).toEqual([]);
   });
@@ -30,6 +36,10 @@ describe("useSwitcherShortcut", () => {
     press({ key: "K", metaKey: true });
     press({ key: "k" });
     press({ key: "k", ctrlKey: true, shiftKey: true });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    const taken = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true });
+    taken.preventDefault();
+    document.dispatchEvent(taken);
     expect(onOpen).toHaveBeenCalledTimes(2);
     await unmount();
     press({ key: "k", ctrlKey: true });
