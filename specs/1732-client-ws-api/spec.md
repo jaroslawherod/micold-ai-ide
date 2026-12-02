@@ -234,7 +234,7 @@ Requirement numbers are local to this spec; each names the parent requirement it
   registered with it, and the web client served against it, allowing that client's origin, and
   stop all of them together on interrupt.
 - **FR-018**: The local stack MUST be verifiable end to end by an automated browser test, run in
-  Chromium, Firefox and WebKit, that starts it, sees a real session in the list, opens it, and
+  Chromium, Firefox and WebKit, that starts it with the demo seed on (BUG-2093), sees a real session in the list, opens it, and
   survives a forced reconnect. The same test proves the web client's local origin was allowed
   without manual configuration (US3 scenario 3): it connects with no allow-list edited by hand.
 
@@ -255,7 +255,9 @@ Requirement numbers are local to this spec; each names the parent requirement it
 - **FR-021**: The chart MUST be able to run at least one daemon (`daemons.count`, default 0) as a
   sidecar of the orchestrator pod (the `[orchestrator_link]` is a local socket, so it shares
   `/run/micold`; research R13) that links to the orchestrator over `[orchestrator_link]` and starts
-  on a seeded catalog (one project, one worktree, two sessions), the same seed as the process mode.
+  on an empty catalog, the same as the process mode. Tests opt in to a seeded catalog (one project,
+  one worktree, two sessions) with `daemons.demo` (process mode: `MICOLD_LOCAL_DEMO=1`); `mise run
+  local-stack` never seeds a demo project (BUG-2093).
 - **FR-022**: The web client in kind mode MUST be an image `micold-web:local` built from
   `Dockerfile.web` (static Expo export, build arg `EXPO_PUBLIC_ORCHESTRATOR_URL`, default
   `ws://127.0.0.1:8730/api/ws`, served on port 8731), and its origins allowed by a chart value

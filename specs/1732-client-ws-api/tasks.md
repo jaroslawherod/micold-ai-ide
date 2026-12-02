@@ -117,6 +117,14 @@ Added 2026-11-17. Tests first; nothing here needs a cluster except T052.
 - [x] T041 Quickstart Part B visual pass via the `visual-pass` skill; save evidence under `specs/1732-client-ws-api/visual-pass/` (connection states, unreachable marker, content view, Polish).
 - [x] T042 [P] Update the user guide and config reference for ports, overrides and the port-conflict behaviour in `docs/`.
 
+## Phase 7: Bugfix BUG-2093 (no demo project in the local stack)
+
+- [ ] T056 [BUG-2093] Failing checks first: `scripts/tests/local-stack.test.sh` (default seed writes no `seed/demo`, no `projects.json`, no `[[projects]]`; `SEED_DEMO=1` keeps today's output; a rerun deletes an untouched seeded `projects.json` and keeps an edited one) and `scripts/tests/chart-local.test.sh` (`daemons.demo=true` renders `SEED_DEMO`; default renders none).
+- [ ] T057 [BUG-2093] `deploy/helm/micold/files/seed-catalog.sh`: demo only with `SEED_DEMO=1`; otherwise no repo, `projects.json` or `[[projects]]`, and drop a `projects.json` byte-identical to the legacy seed.
+- [ ] T058 [BUG-2093] `daemons.demo` (values.yaml, values.schema.json, deployment.yaml seed env, chart README); `scripts/local-stack.sh` maps `MICOLD_LOCAL_DEMO` to `SEED_DEMO`, `scripts/local-stack-kind.sh` to `--set daemons.demo=true`.
+- [ ] T059 [BUG-2093] Tests that need a session opt in: `apps/client/e2e/stack/stackProcess.ts` and `scripts/local-stack-kind-live.sh` set `MICOLD_LOCAL_DEMO=1`; `mise.toml` descriptions drop "seeded".
+- [ ] T060 [P] [BUG-2093] Docs: `docs/user-guide/web-client.md` (no demo project; how tests opt in), `specs/2071-persistent-local-kind-stack/data-model.md`.
+
 ## Dependencies and order
 
 Phase 1 -> Phase 2 (T003/T004 first) -> Phase 3 (tests T012-T015 before T016-T018) -> Phase 4 (independent of Phase 3 except the types it generates) -> Phase 5 (needs Phases 3 and 4) -> Phase 5b (M5) -> Phase 6.
