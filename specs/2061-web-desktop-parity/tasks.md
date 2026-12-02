@@ -139,7 +139,7 @@ Each pair below is red then green: the test task is committed and run failing be
 
 - [x] T076 [US2] Red then green: the protocol client's `listIssues(daemon, project, search?)` → `IssueListing` and `reviewStatus(daemon, project)` → `ReviewReading` (rows by location id, `pullRequests`, `issues`), real (35 s deadline) and mock
 - [x] T077 [US2] Red then green: New worktree dialog *From a GitHub issue*: the open issues, narrowed locally when the listing is complete and by a GitHub search otherwise; the branch is named from the issue as the desktop does (`{type}/{number}_{name}`, editable) and created as a new branch; the ten GitHub refusals translated; en+pl
-- [x] T078 [US2] Red then green: sidebar review badges per worktree (PR number, state, checks, review, conflict; a closed issue), read on change and every minute; `pull_requests: false` shows "PR status off", never "no PR"; a failed read translated; en+pl
+- [x] T078 [US2] Red then green: sidebar review badges per worktree (PR number, state, checks, review, conflict; a closed issue), read on change and every 3 minutes; `pull_requests: false` shows "PR status off", never "no PR"; a failed read translated; en+pl
 - [x] T079 [US2] Stack e2e in `e2e/stack/projects.spec.ts`: a project without a GitHub remote says why in the sidebar and in the issue picker; user guide section
 
 ## Dependencies
