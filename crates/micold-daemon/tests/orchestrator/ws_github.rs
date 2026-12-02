@@ -131,10 +131,20 @@ fn issue(number: u64, title: &str) -> Issue {
     .reported_by("octo")
 }
 
-/// A repository with a GitHub `origin`, linked as daemon `d1` with `source` as its `gh`.
+/// A repository with a GitHub `origin`, linked as daemon `d1` with `source` as its `gh` and pull
+/// request status on.
 async fn linked(
     dir: &std::path::Path,
     source: Option<Scripted>,
+) -> (Api, crate::linked_daemon::Daemon) {
+    linked_with(dir, source, true).await
+}
+
+/// [`linked`], with pull request status `prs_on`.
+async fn linked_with(
+    dir: &std::path::Path,
+    source: Option<Scripted>,
+    prs_on: bool,
 ) -> (Api, crate::linked_daemon::Daemon) {
     init_repo(dir);
     git(
@@ -150,7 +160,7 @@ async fn linked(
     let source: Option<Arc<dyn GithubSource>> = source.map(|s| Arc::new(s) as _);
     let daemon = api
         .daemon_with("d1", catalog(dir, vec![]), move |state: &DaemonState| {
-            state.set_pr_status_enabled(true).unwrap();
+            state.set_pr_status_enabled(prs_on).unwrap();
             state.set_github_source(move |_| source.clone());
         })
         .await;
@@ -291,9 +301,36 @@ async fn each_way_github_cannot_be_read_is_refused_with_its_reason() {
     let (project, _root) = project_and_root(&mut ws).await;
     let refused = ask(&mut ws, 1, "list_issues", &project, json!({})).await;
     assert_eq!(refused["reason"], "no_github_remote", "{refused}");
+    ask(
+        &mut ws,
+        2,
+        "create_worktree",
+        &project,
+        json!({"branch":"spike","from":"new"}),
+    )
+    .await;
+    let refused = ask(&mut ws, 3, "review_status", &project, json!({})).await;
+    assert_eq!(refused["reason"], "no_github_remote", "{refused}");
+
+    // Pull request status off (the default, 040 FR-030): no pull request is read, so a source
+    // that cannot read them is never asked.
+    let dir = tempfile::tempdir().unwrap();
+    let unread = Scripted {
+        issues: FakeIssueSource::new(),
+        prs: FakePullRequestSource::new().with_failure(ReadingFailure::Unavailable),
+    };
+    let (api, _daemon) = linked_with(dir.path(), Some(unread), false).await;
+    let mut ws = api.client().await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    ask(
+        &mut ws,
+        1,
+        "create_worktree",
+        &project,
+        json!({"branch":"spike","from":"new"}),
+    )
+    .await;
     let off = ask(&mut ws, 2, "review_status", &project, json!({})).await;
-    assert_eq!(
-        off["reason"], "pr_status_disabled",
-        "off by default (040 FR-030): {off}"
-    );
+    assert_eq!(off["rows"][0]["branch"], "spike", "{off}");
+    assert_eq!(off["rows"][0]["pull_request"], Value::Null, "{off}");
 }

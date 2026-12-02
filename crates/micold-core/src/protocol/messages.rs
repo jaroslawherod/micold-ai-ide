@@ -557,7 +557,7 @@ pub enum ClientMsg {
     /// machine's own `gh` login (#2061 M4c1, decision D7): the desktop's listing, or GitHub's
     /// search for `search`. Answered [`OperationResult::Issues`], or an `OperationError` of kind
     /// `Refused` whose `detail` is the reason's code (`github_disabled`, `no_github_remote`,
-    /// `gh_missing`, ...).
+    /// `gh_missing`, ...; see `micold_daemon::github_reads::GithubRefusal`).
     IssueList {
         /// Correlation id.
         req: u64,
@@ -568,7 +568,8 @@ pub enum ClientMsg {
     },
     /// The pull request, check and issue status of each of the project's worktrees, read with
     /// this machine's own `gh` login (#2061 M4c1). Answered [`OperationResult::ReviewStatus`], or
-    /// refused as [`ClientMsg::IssueList`] is.
+    /// refused as [`ClientMsg::IssueList`] is but never `github_disabled`: a part turned off in
+    /// Settings (pull requests, issues) is left out of the rows instead.
     ReviewStatus {
         /// Correlation id.
         req: u64,
@@ -2635,7 +2636,7 @@ pub enum OperationResult {
     Issues {
         /// Most recently updated first.
         issues: Vec<IssueRow>,
-        /// GitHub's count of open issues (for a search: the hits held).
+        /// GitHub's count of open issues (for a search: how many hits are held, not GitHub's count).
         total_open: u64,
         /// Every open issue is held.
         complete: bool,

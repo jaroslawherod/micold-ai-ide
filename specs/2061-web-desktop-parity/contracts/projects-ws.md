@@ -69,10 +69,11 @@ A snapshot `location` gains `status`: `missing`, `locked` or `prunable` from the
   `complete: false`.
 - `review_status` has one row per worktree with a branch: the pull request that branch is shown
   with (absent for none) and, when the directory names an issue number (`fix-12_login`), whether
-  that issue is open (absent when GitHub issues are turned off or it could not be read).
+  that issue is open (absent when GitHub issues are turned off or it could not be read). Pull
+  request status is off in the daemon's settings by default (feature 040 FR-030): then no pull
+  request is read or reported, and with issues off too GitHub is not asked at all.
 - Refusal reasons: `github_disabled` (issues turned off in the daemon's settings; `list_issues`
-  only), `pr_status_disabled` (pull request status off, the default; `review_status` only),
-  `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`,
+  only), `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`,
   `rate_limited`, `timed_out`, `github_unavailable` (pull requests cannot be read at all),
   `github_failed`. Deadline 30 seconds.
 

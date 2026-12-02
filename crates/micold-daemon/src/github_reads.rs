@@ -30,7 +30,7 @@ impl<T: IssueSource + PullRequestSource + Send + Sync> GithubSource for T {}
 /// Why a GitHub read was refused: a code the client translates and a message for logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubRefusal {
-    /// `github_disabled`, `pr_status_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
+    /// `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
     /// `offline`, `rate_limited`, `timed_out`, `github_unavailable` or `github_failed`.
     pub code: &'static str,
     /// What happened, for logs.
@@ -183,33 +183,59 @@ fn pull_request_row(status: &PullRequestStatus) -> PullRequestRow {
     }
 }
 
-/// The issue `dir_name` names, as far as it could be read: an unreadable one is left out.
-fn issue_state(source: &dyn GithubSource, repo: &GithubRepo, dir_name: &str) -> Option<IssueState> {
-    let number: u32 = micold_core::naming::ticket(dir_name)?.parse().ok()?;
-    let open = match source.read_issue(repo, number) {
-        Ok(_) => true,
-        Err(IssueLookupError::NotOpenIssue { closed: true }) => false,
-        Err(_) => return None,
-    };
-    Some(IssueState {
-        number: u64::from(number),
-        open,
-    })
+/// How many issue reads (`gh` runs) one review status runs at a time.
+const ISSUE_READS_AT_ONCE: usize = 6;
+
+/// The open state of each distinct issue `dir_names` name, read [`ISSUE_READS_AT_ONCE`] at a time;
+/// an unreadable one is left out.
+fn issue_states(
+    source: &dyn GithubSource,
+    repo: &GithubRepo,
+    dir_names: &[&str],
+) -> std::collections::BTreeMap<u32, bool> {
+    let mut numbers: Vec<u32> = dir_names
+        .iter()
+        .filter_map(|d| micold_core::naming::ticket(d)?.parse().ok())
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let mut states = std::collections::BTreeMap::new();
+    for chunk in numbers.chunks(ISSUE_READS_AT_ONCE) {
+        std::thread::scope(|scope| {
+            let reads: Vec<_> = chunk
+                .iter()
+                .map(|&n| (n, scope.spawn(move || issue_open(source, repo, n))))
+                .collect();
+            for (number, read) in reads {
+                match read.join() {
+                    Ok(Some(open)) => {
+                        states.insert(number, open);
+                    }
+                    Ok(None) => {}
+                    Err(_) => tracing::warn!(number, "an issue state read panicked"),
+                }
+            }
+        });
+    }
+    states
+}
+
+/// Whether issue `number` is open; `None` when it is no issue or could not be read.
+fn issue_open(source: &dyn GithubSource, repo: &GithubRepo, number: u32) -> Option<bool> {
+    match source.read_issue(repo, number) {
+        Ok(_) => Some(true),
+        Err(IssueLookupError::NotOpenIssue { closed: true }) => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// The answer to `ReviewStatus`: each worktree with a branch, its pull request and its issue.
-/// Refused `pr_status_disabled` while pull request status is off (feature 040 FR-030: nothing is
-/// sent to GitHub for it before the user turns it on).
+/// While pull request status is off (the default, feature 040 FR-030) no pull request is read and
+/// none is reported; while GitHub issues are off no issue is. With both off GitHub is not asked.
 pub async fn review_status(
     state: &Arc<DaemonState>,
     project: PathBuf,
 ) -> Result<OperationResult, GithubRefusal> {
-    if !state.pr_status_enabled() {
-        return Err(GithubRefusal::new(
-            "pr_status_disabled",
-            "pull request status is turned off in Settings",
-        ));
-    }
     let worktrees: Vec<(String, String)> = state
         .catalog_snapshot()
         .projects
@@ -222,48 +248,53 @@ pub async fn review_status(
                 .collect()
         })
         .unwrap_or_default();
-    if worktrees.is_empty() {
-        return Ok(OperationResult::ReviewStatus { rows: vec![] });
+    let (prs_on, issues_on) = (state.pr_status_enabled(), state.github_issues_enabled());
+    let bare = |worktrees: Vec<(String, String)>| -> Vec<WorktreeReview> {
+        worktrees
+            .into_iter()
+            .map(|(dir_name, branch)| WorktreeReview {
+                dir_name,
+                branch,
+                pull_request: None,
+                issue: None,
+            })
+            .collect()
+    };
+    if worktrees.is_empty() || !(prs_on || issues_on) {
+        return Ok(OperationResult::ReviewStatus {
+            rows: bare(worktrees),
+        });
     }
-    let issues_on = state.github_issues_enabled();
     let state = Arc::clone(state);
     blocking(move || {
         let (repo, source) = connect(&state, &project)?;
-        let branches: Vec<String> = worktrees.iter().map(|(_, b)| b.clone()).collect();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let reading = source
-            .read(&repo, &branches, now)
-            .map_err(reading_refusal)?;
-        // One `gh` run per named issue: run side by side, so the reply waits for the slowest.
-        let issues: Vec<Option<IssueState>> = std::thread::scope(|scope| {
-            let reads: Vec<_> = worktrees
-                .iter()
-                .map(|(dir_name, _)| {
-                    let (source, repo) = (source.as_ref(), &repo);
-                    scope.spawn(move || {
-                        issues_on
-                            .then(|| issue_state(source, repo, dir_name))
-                            .flatten()
+        let mut rows = bare(worktrees);
+        if prs_on {
+            let branches: Vec<String> = rows.iter().map(|r| r.branch.clone()).collect();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let reading = source
+                .read(&repo, &branches, now)
+                .map_err(reading_refusal)?;
+            for row in &mut rows {
+                row.pull_request = reading.statuses.get(&row.branch).map(pull_request_row);
+            }
+        }
+        if issues_on {
+            let dir_names: Vec<&str> = rows.iter().map(|r| r.dir_name.as_str()).collect();
+            let states = issue_states(source.as_ref(), &repo, &dir_names);
+            for row in &mut rows {
+                let number =
+                    micold_core::naming::ticket(&row.dir_name).and_then(|t| t.parse::<u32>().ok());
+                row.issue = number.and_then(|n| {
+                    states.get(&n).map(|&open| IssueState {
+                        number: u64::from(n),
+                        open,
                     })
-                })
-                .collect();
-            reads
-                .into_iter()
-                .map(|read| read.join().ok().flatten())
-                .collect()
-        });
-        let rows = worktrees
-            .into_iter()
-            .zip(issues)
-            .map(|((dir_name, branch), issue)| WorktreeReview {
-                pull_request: reading.statuses.get(&branch).map(pull_request_row),
-                issue,
-                dir_name,
-                branch,
-            })
-            .collect();
+                });
+            }
+        }
         Ok(OperationResult::ReviewStatus { rows })
     })
     .await

@@ -132,7 +132,7 @@ Each pair below is red then green: the test task is committed and run failing be
 ### M4c1: GitHub issues and PR/CI status backend
 
 - [x] T073 [US2] Red then green: protocol 87 → 88, `ClientMsg::{IssueList, ReviewStatus}`, `OperationResult::{Issues, ReviewStatus}` and their row types; roundtrip test
-- [x] T074 [US2] Red then green: the daemon answers `IssueList` and `ReviewStatus` with its own machine's `gh` (D7 A; an injected `GithubSource` in tests); refusals `github_disabled`, `pr_status_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `github_failed`
+- [x] T074 [US2] Red then green: the daemon answers `IssueList` and `ReviewStatus` with its own machine's `gh` (D7 A; an injected `GithubSource` in tests); refusals `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `github_failed`
 - [x] T075 [US2] Red then green: the orchestrator relays `list_issues` (optional `search`) → `issues` and `review_status` → `review_status` (rows by location id); read access; contracts/projects-ws.md; generated client types
 
 ## Dependencies
