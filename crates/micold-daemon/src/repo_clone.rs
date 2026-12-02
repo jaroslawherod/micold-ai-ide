@@ -62,7 +62,7 @@ fn checked_dest(root: Option<&Path>, dest: &str) -> Result<PathBuf, CloneFailure
 }
 
 fn git(dir: Option<&Path>, args: &[&str]) -> Result<(), CloneFailureWire> {
-    run_git(dir, args, &[], None)
+    run_git(dir, args, &[], None, false)
 }
 
 /// `git` with `config` as leading `-c` pairs, killed when `cancel` fires (research R4). A
@@ -72,6 +72,7 @@ pub fn run_git(
     args: &[&str],
     config: &[String],
     cancel: Option<&CancelToken>,
+    isolated: bool,
 ) -> Result<(), CloneFailureWire> {
     let mut cmd = Command::new("git");
     for pair in config {
@@ -89,6 +90,11 @@ pub fn run_git(
         .stderr(Stdio::piped());
     if std::env::var_os("GIT_SSH_COMMAND").is_none() {
         cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+    if isolated {
+        // No system or user config: a `url.insteadOf` there cannot redirect the clone.
+        cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", NULL_DEVICE);
     }
     let mut child = cmd
         .spawn()
@@ -121,6 +127,11 @@ pub fn run_git(
         Err(CloneFailureWire::classify(&text))
     }
 }
+
+#[cfg(windows)]
+const NULL_DEVICE: &str = "NUL";
+#[cfg(not(windows))]
+const NULL_DEVICE: &str = "/dev/null";
 
 /// The failure text of a cancelled [`run_git`].
 pub const CANCELLED: &str = "cancelled";
@@ -158,6 +169,11 @@ pub fn ensure_clone_github(
     if dest.join(".git").exists() {
         return Ok(dest);
     }
+    // What a failed attempt left that is not a clone is the daemon's own: cleared before a retry.
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)
+            .map_err(|e| refuse(format!("could not clear {}: {e}", dest.display())))?;
+    }
     let partial = partial_beside(&dest)?;
     let config = gh_credential_config(gh);
     let cloned = run_git(
@@ -165,6 +181,7 @@ pub fn ensure_clone_github(
         &["clone", "--", &url, &partial.to_string_lossy()],
         &config,
         Some(cancel),
+        true,
     )
     .and_then(|()| {
         // A clone from a test seam answers to GitHub like a real one, so its identity holds.
@@ -174,6 +191,7 @@ pub fn ensure_clone_github(
             &["remote", "set-url", "origin", &origin],
             &[],
             Some(cancel),
+            true,
         )
     });
     settle(cloned, &partial, &dest).map(|()| dest)
@@ -489,5 +507,47 @@ mod tests {
             ]
         );
         assert!(gh_credential_config(None).is_empty());
+    }
+
+    #[test]
+    fn a_retry_clears_a_destination_that_is_not_a_clone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = github_fixture(tmp.path());
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join("o/r/junk")).unwrap();
+        let base = format!("file://{}", tmp.path().display());
+        let dest = ensure_clone_github(&root, &base, &repo, None, &CancelToken::new()).unwrap();
+        assert!(dest.join(".git").exists());
+        assert!(!dest.join("junk").exists());
+    }
+
+    #[test]
+    fn a_github_clone_ignores_the_user_and_system_git_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("cfg"),
+            "[url \"file:///nowhere/\"]\n\tinsteadOf = file:///\n",
+        )
+        .unwrap();
+        let out = std::process::Command::new("git")
+            .env("GIT_CONFIG_GLOBAL", home.join("cfg"))
+            .args(["config", "--global", "--get-regexp", "insteadof"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "the fixture config is read without isolation"
+        );
+        // With isolation the same variable is overridden: run_git sets GIT_CONFIG_GLOBAL itself.
+        let isolated = run_git(
+            None,
+            &["config", "--global", "--get-regexp", "insteadof"],
+            &[],
+            None,
+            true,
+        );
+        assert!(isolated.is_err(), "no global insteadOf is visible");
     }
 }

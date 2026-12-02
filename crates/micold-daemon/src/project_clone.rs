@@ -254,6 +254,8 @@ pub enum Refusal {
     InvalidUrl,
     /// No clone root configured.
     NoCloneRoot,
+    /// The project is being removed: its clone is still stopping. Retry shortly.
+    Busy,
     /// The project could not be registered.
     Io(io::Error),
 }
@@ -266,6 +268,10 @@ impl Refusal {
             Self::NoCloneRoot => (
                 ErrorKind::NoCloneRoot,
                 "this daemon has no clone root configured".into(),
+            ),
+            Self::Busy => (
+                ErrorKind::Busy,
+                "the project is still being removed; try again".into(),
             ),
             Self::Io(err) => (
                 ErrorKind::IoFailed,
@@ -331,7 +337,12 @@ pub fn register(state: &DaemonState, url: &str) -> Result<Registered, Refusal> {
     state.with_clones(|clones, catalog| {
         let key = repo.to_string();
         if clones.jobs.contains_key(&key) {
-            return Ok(Registered::Present(identity.clone()));
+            // A job without an entry is a forgotten project whose clone is still stopping.
+            return if clones.ledger.entries.contains_key(&key) {
+                Ok(Registered::Present(identity.clone()))
+            } else {
+                Err(Refusal::Busy)
+            };
         }
         let cancel = CancelToken::new();
         clones.ledger.start(&repo, dest.clone());
@@ -536,5 +547,17 @@ mod tests {
         assert_eq!(sweep_partials(root.path(), None), 2);
         assert!(root.path().join("o/r").exists());
         assert_eq!(dest_of(root.path(), &repo()), root.path().join("o/r"));
+    }
+
+    #[test]
+    fn a_re_add_while_a_forgotten_clone_stops_is_refused_busy() {
+        let root = tempfile::tempdir().unwrap();
+        let state = DaemonState::new(crate::catalog::Catalog::ephemeral());
+        state.recover_clones(None, Some(root.path()));
+        state.with_clones(|clones, _| {
+            clones.jobs.insert("o/r".into(), CancelToken::new());
+        });
+        let refused = register(&state, "https://github.com/o/r");
+        assert!(matches!(refused, Err(Refusal::Busy)));
     }
 }

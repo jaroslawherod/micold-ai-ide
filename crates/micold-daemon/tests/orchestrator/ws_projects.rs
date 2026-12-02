@@ -188,6 +188,15 @@ async fn a_github_url_is_cloned_and_both_forms_are_one_project() {
     assert_eq!(again["project"], project.as_str(), "{again}");
     let made = ws.ask(create(4, &project, "feature", json!("new"))).await;
     assert_eq!(made["type"], "worktree_created", "{made}");
+
+    let forgotten = ws
+        .ask(json!({"id":5,"type":"forget_project","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(forgotten["type"], "ok", "{forgotten}");
+    assert!(
+        root.path().join("o/r/.git").exists(),
+        "a ready clone keeps its files when forgotten"
+    );
 }
 
 /// #2081 T006: a URL that is not GitHub's is `invalid_url`; a daemon with no clone root says so.

@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 2 | fix diff | 3d71f2627 | - | CHANGES (wording only), applied; approved after these fixes |
 | Tasks | 1 | tasks.md | 9b46333ee | - | CHANGES: 6 findings (F1-F6), all applied |
 | Plan | 2 | plan wording fixes | c26281525 | - | APPROVE after wording fixes |
+| Review A (M1 diff) | 1 | e242951eb..907b109 | 907b109 | - | CHANGES: 2 major, 3 minor, 1 test gap; all applied with tests |
 
 ## Declined review findings
 

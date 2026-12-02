@@ -48,8 +48,7 @@ impl fmt::Display for RepoIdentity {
 
 fn segment(text: &str) -> Option<String> {
     let ok = !text.is_empty()
-        && text != "."
-        && text != ".."
+        && !text.starts_with('.')
         && text
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
@@ -75,7 +74,13 @@ pub fn parse_github_url(url: &str) -> Result<RepoIdentity, InvalidUrl> {
         return Err(InvalidUrl);
     };
     let repo = match repo.len().checked_sub(4) {
-        Some(cut) if repo[cut..].eq_ignore_ascii_case(".git") => &repo[..cut],
+        Some(cut)
+            if repo
+                .get(cut..)
+                .is_some_and(|t| t.eq_ignore_ascii_case(".git")) =>
+        {
+            &repo[..cut]
+        }
         _ => repo,
     };
     match (segment(owner), segment(repo)) {
@@ -148,5 +153,17 @@ mod tests {
         assert_eq!(named("remote:gitlab.com/o/r"), None);
         assert_eq!(named("override:github.com/o/r"), None);
         assert_eq!(named("local:d1:/src/r"), None);
+    }
+
+    #[test]
+    fn non_ascii_and_dot_led_names_are_refused_without_panicking() {
+        for url in [
+            "https://github.com/o/éabc",
+            "https://github.com/o/ébc",
+            "https://github.com/o/.partial-foo",
+            "https://github.com/.o/r",
+        ] {
+            assert_eq!(parse_github_url(url), Err(InvalidUrl), "{url}");
+        }
     }
 }
