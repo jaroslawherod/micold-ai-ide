@@ -37,7 +37,7 @@ done
 # PATH with the stubs and the base tools only, so a real kind on the host is never reached.
 base="$tmp/base"
 mkdir "$base"
-for t in bash env seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp; do
+for t in bash env seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp od tr stat; do
   p="$(command -v "$t")" && ln -s "$p" "$base/$t"
 done
 
@@ -76,7 +76,7 @@ has "$l" "kind create cluster --retain --name micold-local --config " && pass "d
 has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && pass "orchestrator image built" || fail "orchestrator image not built"
 has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
 has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 2 ] && pass "both images loaded" || fail "images not loaded"
-has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
+has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --set-file postgres.password=$data/postgres-password --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator 8730:8730" && pass "API forwarded to 8730" || fail "no API forward"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web 8731:8731" && pass "web forwarded to 8731" || fail "no web forward"
 has "$l" "rollout restart" && fail "a fresh cluster was restarted" || pass "a fresh cluster is not restarted"
@@ -84,6 +84,11 @@ has "$l" "kind delete cluster" && fail "TERM deleted the cluster" || pass "TERM 
 grep -qF "local-stack: kept cluster micold-local (kind delete cluster --name micold-local removes it; its data stays in $data)" "$l.out" && pass "the kept cluster is named with how to remove it" || fail "no kept message: $(cat "$l.out")"
 # The data directory (FR-005): default XDG path, one subdirectory per writer.
 [ -d "$data/postgres" ] && [ -d "$data/orchestrator" ] && [ -d "$data/daemon-0" ] && pass "the default data directory has postgres, orchestrator and daemon-0" || fail "data dir: $(ls -la "$data" 2>&1)"
+# The Postgres password lives in the data directory (a new cluster has no Secret, but PGDATA keeps the
+# old password): generated once, 0600, and the same on every later run.
+pw="$data/postgres-password"
+pw1="$(cat "$pw" 2>/dev/null)"
+[ "${#pw1}" -ge 32 ] && [ "$(stat -c %a "$pw")" = 600 ] && pass "a Postgres password is generated once in the data directory, mode 0600" || fail "password file: $(ls -l "$pw" 2>&1)"
 # The kind config mounts it (FR-003, FR-004).
 c="$l.kind-config"
 grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "$c" && grep -qF "selinuxRelabel: true" "$c" && ! grep -q __MICOLD "$c" && pass "the kind config mounts the data directory at /var/micold-local with selinuxRelabel" || fail "kind config: $(cat "$c" 2>&1)"
@@ -131,6 +136,8 @@ echo keep >"$data/orchestrator/marker"
 run_stack "$tmp/recreate"
 l="$tmp/recreate"
 has "$l" "kind create cluster --retain --name micold-local --config " && grep -qF "hostPath: $data" "$l.kind-config" && [ "$(cat "$data/orchestrator/marker")" = keep ] && [ "$(cat "$data/postgres/marker")" = keep ] && pass "a missing cluster is recreated with the existing data directory untouched" || fail "recreate: $(cat "$l" "$l.out")"
+
+[ "$(cat "$pw")" = "$pw1" ] && has "$tmp/recreate" "--set-file postgres.password=$pw" && pass "a rerun and a recreated cluster get the same Postgres password" || fail "password changed: $(cat "$pw")"
 
 # Reuse without the mount, or with another source: refused, nothing built (FR-009).
 for m in "" "/var/micold-local=$tmp/elsewhere"; do

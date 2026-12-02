@@ -19,7 +19,9 @@ state:
     # true: a PersistentVolumeClaim at the data directory, so the registry survives a restart.
     # false: an emptyDir, which loses it with the pod.
     enabled: true
-    size: 1Gi
+    # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
+  password: ""
+  size: 1Gi
     # Empty uses the cluster's default StorageClass.
     storageClass: ""
 

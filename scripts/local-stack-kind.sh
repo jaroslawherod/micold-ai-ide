@@ -66,6 +66,13 @@ done
 probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"
 rm -f "$probe"
 NODE_DATA=/var/micold-local
+# The Postgres password is kept beside the data it protects: a new cluster has no Secret, but the
+# kept PGDATA still holds the old password. Generated once, 0600, passed to the chart (postgres.password).
+PGPASS="$DATA/postgres-password"
+if [ ! -s "$PGPASS" ]; then
+  err="$(umask 077 && od -An -N24 -tx1 /dev/urandom | tr -d ' \n' 2>&1 >"$PGPASS")" || unwritable "$err"
+fi
+chmod 600 "$PGPASS"
 
 forwards=()
 stop() {
@@ -148,7 +155,7 @@ for img in micold-orchestrator micold-web; do
 done
 
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true
