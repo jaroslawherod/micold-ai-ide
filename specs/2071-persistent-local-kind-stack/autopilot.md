@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2071
-- **Worktree branch**: claude/project-thread-ciizs4
+- **Worktree branch**: claude/project-thread-66xe9m
 - **Started**: 2026-12-01
-- **Phase**: milestone M2
-- **Next step**: gate, reviews, PR for M2
+- **Phase**: milestone M3
+- **Next step**: implement M3 (T020–T026), then close
 
 ## Pull requests
 
@@ -19,14 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
 | #2077 | M1 (+ #2074 fix) | merged | 5d0292a73 |
+| #2080 | M2 | merged | ce46e2d80 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
-| M2 | T016–T019 | full | survives cluster recreation and reboot | - | in progress |
-| M3 | T020–T026 | full | down and reset commands | - | pending |
+| M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
+| M3 | T020–T026 | full | down and reset commands | - | in progress |
 
 ## Decisions
 
