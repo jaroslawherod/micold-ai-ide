@@ -13,4 +13,5 @@
 - **RepoIdentity::from_project_identity(&ProjectIdentity) -> Option<RepoIdentity>**: `Some` only for a
   `remote:github.com/<owner>/<repo>` identity, via `parse_github_url` on the rebuilt `https://` form;
   `override:`, `local:` and other hosts give `None` (never match, FR-009).
+- `repo` (`owner/repo`) rides beside the state on the row (`CloneInfo {repo, state}` flattened), so the client can Retry by re-adding `https://github.com/<repo>`.
 - **ProjectSnapshot.clone** / client API **Project.clone**: `Option<CloneState>`, omitted when ready.

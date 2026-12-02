@@ -39,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 165f84b12 | 080793ce:5d0292a7 | CHANGES: 6 findings, all applied (F1-F6, coordinator decisions); round 1 fixes applied |
 | Plan | 1 | plan.md, research.md, data-model.md, contracts | f3398dab6 | - | CHANGES: 5 findings, all applied |
 | Spec | 2 | fix diff | 3d71f2627 | - | CHANGES (wording only), applied; approved after these fixes |
+| Tasks | 1 | tasks.md | 9b46333ee | - | CHANGES: 6 findings (F1-F6), all applied |
 | Plan | 2 | plan wording fixes | c26281525 | - | APPROVE after wording fixes |
 
 ## Declined review findings

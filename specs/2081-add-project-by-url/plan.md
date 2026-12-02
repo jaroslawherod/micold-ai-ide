@@ -49,7 +49,7 @@ prompts (`GIT_TERMINAL_PROMPT=0`, already set in `repo_clone::git`).
 | IV. Local-First | PASS: nothing runs unless the user submits a URL; credentials stay on the daemon host; no new remote service. |
 | V. TS client, Rust core | PASS: client talks only through generated `client-api.ts`; clone state is a closed enum (`CloneState`), so cloning/failed/ready cannot carry stray data. |
 | VI. Linux daemons, web reach | PASS: dialog uses shared inputs; no browser-specific code; existing browser matrix covers it. |
-| VII. Documentation | PASS: `docs/user-guide/web-client.md` section and daemon note in `docs/user-guide/daemon-configuration.md` (clone root, `gh` login) in M2. |
+| VII. Documentation | PASS: `docs/user-guide/web-client.md` section and daemon note in `docs/user-guide/daemon-configuration.md` (clone root, `gh` login): daemon note in M1, web-client section in M2. |
 | VIII. Reusable UI | PASS: reuses the existing dialog, input and badge primitives of `AddProjectDialog`/`Sidebar`; no feature-local fork. |
 
 No violations; Complexity Tracking empty.
@@ -75,7 +75,8 @@ No violations; Complexity Tracking empty.
 ```text
 specs/2081-add-project-by-url/{plan,research,data-model,quickstart}.md, contracts/add-project-url-ws.md
 crates/micold-core/src/github_url.rs            # new: parse_github_url, RepoIdentity
-crates/micold-core/src/protocol/messages.rs     # ProjectAddUrl, CloneStateWire, CloneReasonWire; PROTOCOL_VERSION 88
+crates/micold-core/src/protocol/messages.rs     # ProjectAddUrl, CloneStateWire, CloneReasonWire
+crates/micold-core/src/protocol/version.rs      # PROTOCOL_VERSION 88
 crates/micold-core/src/client_api/messages.rs   # add_project `url`; Project.clone; invalid_url, not_ready
 crates/micold-daemon/src/project_clone.rs       # new: job registry, clones.json ledger, restart sweep
 crates/micold-daemon/src/repo_clone.rs          # ensure_clone_github + cancel

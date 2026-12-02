@@ -22,8 +22,8 @@ Extends `specs/2061-web-desktop-parity/contracts/projects-ws.md`. Each example r
 - Project row in snapshots and feed gains `clone`, absent when ready:
 
 ```json
-{"id":"d1:p7","daemon_id":"d1","name":"r","clone":{"state":"cloning"}}
-{"id":"d1:p7","daemon_id":"d1","name":"r","clone":{"state":"failed","reason":"not_found_or_no_access"}}
+{"id":"d1:p7","daemon_id":"d1","name":"r","clone":{"state":"cloning","repo":"o/r"}}
+{"id":"d1:p7","daemon_id":"d1","name":"r","clone":{"state":"failed","repo":"o/r","reason":"not_found_or_no_access"}}
 ```
 
 - While `clone` is present `create_worktree` and session creation are refused `not_ready`.
@@ -32,4 +32,4 @@ Extends `specs/2061-web-desktop-parity/contracts/projects-ws.md`. Each example r
   from the project's `clone` field before any daemon call; the daemon re-checks.
 - `forget_project` on a cloning project cancels the clone; on any URL-added project it also
   deletes the clone directory and partials of its identity (path-added projects keep their files).
-- Daemon wire: `ClientMsg::ProjectAddUrl {req, url}`; `ProjectSnapshot.clone`; `PROTOCOL_VERSION` 88.
+- Daemon wire: `ClientMsg::ProjectAddUrl {req, url}`; `ProjectSnapshot.clone`; `PROTOCOL_VERSION` 88 (`protocol/version.rs`).
