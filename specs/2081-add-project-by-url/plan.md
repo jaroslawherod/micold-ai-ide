@@ -8,7 +8,7 @@
 
 `add_project` on `/api/ws` gains a second form, `{"url": ...}`. The orchestrator relays a new daemon
 message `ClientMsg::ProjectAddUrl`; the daemon normalises the URL to `owner/repo`, registers the
-project in its catalog at `<clone_root>/<owner>/<repo>` with a **clone state**, answers `ok` at
+project in its catalog at `<clone_root>/<owner>/<repo>` with a **clone state**, answers `project_added` at
 once, and clones in a background task through the existing `repo_clone` routine (atomic
 `.partial-*` then rename) with a per-command `gh auth git-credential` helper. Clone state rides on
 the project row of the existing feed; Retry is a re-add; Remove cancels, deletes, and forgets. Two
