@@ -249,5 +249,21 @@
   "review.review.reviewRequired": "review required",
   "review.conflict": "merge conflict",
   "review.issueClosed": "issue #{number} closed",
-  "review.label": "Pull request #{number}, {details}: {title}"
+  "review.label": "Pull request #{number}, {details}: {title}",
+  "refusal.jira.disabled": "Jira is turned off in the daemon's settings.",
+  "refusal.jira.notConnected": "This project has no Jira connection on its daemon.",
+  "refusal.jira.noToken": "The daemon's machine has no Jira API token for this project.",
+  "refusal.jira.credentialsRefused": "Jira refused the daemon's API token.",
+  "refusal.jira.noAccess": "The daemon's Jira token cannot see this Jira project.",
+  "refusal.jira.offline": "The daemon cannot reach Jira right now.",
+  "refusal.jira.rateLimited": "Jira's rate limit was hit. Try again later.",
+  "refusal.jira.timedOut": "Jira did not answer in time.",
+  "refusal.jira.notJiraCloud": "The Jira address does not answer as Jira Cloud.",
+  "refusal.jira.failed": "Reading from Jira failed.",
+  "worktree.new.fromTicket": "From a Jira ticket",
+  "worktree.new.ticketSearch": "Find a ticket",
+  "worktree.new.ticketOption": "{key} {title}",
+  "worktree.new.ticketsLoading": "Loading tickets…",
+  "worktree.new.noTicket": "No open ticket matches.",
+  "worktree.new.ticketBranchHint": "The branch is named from the ticket; you can change it."
 }

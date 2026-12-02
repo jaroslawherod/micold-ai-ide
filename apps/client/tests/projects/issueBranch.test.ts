@@ -1,6 +1,6 @@
 // #2061 T077: the branch an issue names matches the desktop's issue naming (crates/micold-core
 // naming.rs: `naming_for_issue`, `derive`, `name_from_title`, `slugify`).
-import { issueBranch, nameFromTitle, slugify, typeForLabels } from "../../src/features/projects/issueBranch";
+import { issueBranch, nameFromTitle, slugify, ticketBranch, typeForLabels } from "../../src/features/projects/issueBranch";
 
 describe("issue branch naming", () => {
   it("slugifies like the daemon", () => {
@@ -29,5 +29,11 @@ describe("issue branch naming", () => {
   it("names the branch {type}/{number}_{name}", () => {
     expect(issueBranch({ number: 42, title: "Login crashes on an empty password", labels: ["bug"] })).toBe("fix/42_login-crashes-on-an-empty-password");
     expect(issueBranch({ number: 7, title: "???", labels: [] })).toBe("feat/7_issue");
+  });
+
+  it("names a Jira ticket's branch {type}/{key}_{name}, typed by its issue type or labels", () => {
+    expect(ticketBranch({ key: "ABC-7", title: "Login fails", labels: [], typeName: "Bug" })).toBe("fix/abc-7_login-fails");
+    expect(ticketBranch({ key: "ABC-8", title: "Write the guide", labels: ["Documentation"], typeName: "Story" })).toBe("docs/abc-8_write-the-guide");
+    expect(ticketBranch({ key: "ABC-9", title: "New thing", labels: [] })).toBe("feat/abc-9_new-thing");
   });
 });

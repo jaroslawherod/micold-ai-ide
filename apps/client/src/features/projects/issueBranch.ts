@@ -1,7 +1,7 @@
-// The branch a worktree made from a GitHub issue gets (#2061 M4c2): the desktop's issue naming
+// The branch a worktree made from a GitHub issue (#2061 M4c2) or a Jira ticket (M4c3b) gets: the desktop's issue naming
 // (crates/micold-core/src/naming.rs `naming_for_issue` and `derive`), so a worktree made here reads
 // the same as one made there and the daemon finds its issue number again: `{type}/{number}_{name}`.
-import type { IssueRow } from "@micold/protocol";
+import type { IssueRow, TicketRow } from "@micold/protocol";
 
 /** The ticket boundary (`naming::TICKET_SEP`). */
 const TICKET_SEP = "_";
@@ -47,8 +47,18 @@ export function typeForLabels(labels: readonly string[]): string {
   return LABEL_TYPES.find(([label]) => lower.includes(label))?.[1] ?? DEFAULT_TYPE;
 }
 
+/** `naming::derive` with a ticket: `{type}/{slug(ticket)}_{name}`, typed by `typed` (`type_for_issue`). */
+function derive(ticket: string, title: string, typed: readonly string[]): string {
+  const name = slugify(nameFromTitle(title)) || "issue";
+  return `${typeForLabels(typed)}/${slugify(ticket)}${TICKET_SEP}${name}`;
+}
+
 /** The new branch for `issue`, e.g. `fix/42_login-crashes-on-an-empty-password`. */
 export function issueBranch(issue: Pick<IssueRow, "number" | "title" | "labels">): string {
-  const name = slugify(nameFromTitle(issue.title)) || "issue";
-  return `${typeForLabels(issue.labels)}/${issue.number}${TICKET_SEP}${name}`;
+  return derive(String(issue.number), issue.title, issue.labels);
+}
+
+/** The new branch for a Jira ticket, e.g. `fix/abc-7_login-fails`: its key is the ticket, and its issue type is matched before its labels. */
+export function ticketBranch(ticket: Pick<TicketRow, "key" | "title" | "labels" | "typeName">): string {
+  return derive(ticket.key, ticket.title, ticket.typeName ? [ticket.typeName, ...ticket.labels] : ticket.labels);
 }

@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-xlzdns
+- **Worktree branch**: claude/project-thread-6punfg
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator waits on CI for the M4c3a PR (Jira backend) and merges; M4c2 merged #2085 e10a0ec; then M4c3b (T083–T084, client ticket picker). M4c1 merged #2084 08379c01c.
+- **Next step**: wait for M4c3b PR CI and merge it; then dispatch M5. M4c3a merged #2087 5800c80.
 
 ## Pull requests
 
@@ -31,7 +31,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2078 | M4b | merged | 46e80de |
 | #2084 | M4c1 | merged | 08379c01c |
 | #2085 | M4c2 | merged | e10a0ec |
-| #2087 | M4c3a | open | — |
+| #2087 | M4c3a | merged | 5800c80 |
+| #2092 | M4c3b | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -52,8 +53,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
 | M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | merged e10a0ec |
-| M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | PR open; diff-coverage tests added (fake loopback Jira server) |
-| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | pending (M4c2 merged) |
+| M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | merged 5800c80 |
+| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | open (review A/B not run: no subagent tool in this unit) |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -134,6 +135,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-02: M4c3a merged #2087 5800c80 (Jira reads moved to protocol 90: #2081 took 89). Review A r1 fixed (25 s budget), r2 MINOR-ONLY (test timing margin tight; body-read error not redacted, low risk). Next: M4c3b in a fresh thread, then M5.
 
 None.
 
