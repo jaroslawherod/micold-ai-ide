@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2080 | M2 | merged | ce46e2d80 |
 | #2086 | M3 | merged | 6cae0880a |
 | #2089 | red-main fix (chart-local render compare) | merged | 5b861be |
-| (pending) | M4 | open | - |
+| #2091 | M4 | open | - |
 
 ## Milestones
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
 | M3 | T020–T026 | full | down and reset commands | #2086 | merged |
-| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | (pending) | in review |
+| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | #2091 | in review |
 
 ## Decisions
 
