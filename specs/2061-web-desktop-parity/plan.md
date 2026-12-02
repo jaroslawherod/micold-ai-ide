@@ -192,9 +192,22 @@ agent sessions.
 / `search_issues` (GitHub), `list_tickets` / `search_tickets` (Jira, the saved JQL filter),
 `location_review_status` (PR, CI, issue state of a worktree's branch), and `create_worktree` gains
 `from: issue | ticket` (branch named by the desktop's issue/ticket naming). The web never sees a
-token. What is open is which credential the daemon uses (Decision D7, escalated): the daemon host's
-own `gh` login and a daemon-side Jira token file, the existing scoped session token, or a token the
-user pastes into the web (sent once over the socket, stored daemon-side).
+token. **Credential (D7, jaro 2026-12-02, option A):** the daemon uses its own machine's `gh` login
+(the `gh` found as `DaemonState::issue_lookup` finds it: the project's environment-include `PATH`,
+then the daemon's) and, for M4c3, a Jira token file on that machine. The web never sends, stores or
+sees a token; a daemon without `gh` or without a sign-in answers a typed refusal the client
+translates (`gh_missing`, `not_signed_in`, ...). The scoped session token stays for agent sessions
+only.
+
+**M4c1 wire.** Protocol 87 → 88: `ClientMsg::IssueList {project, search}` →
+`OperationResult::Issues {issues, total_open, complete}` (the desktop's `load_listing`, or
+`search_open` for a search), and `ClientMsg::ReviewStatus {project}` →
+`OperationResult::ReviewStatus {rows}`: per included worktree its branch, the pull request
+`PullRequestSource::read` shows for it (number, title, url, state, checks, review) and, when the
+directory names an issue number, whether that issue is open. A failure is `OperationError {kind:
+Refused}` whose `detail` is the code. The orchestrator relays them as `list_issues` and
+`review_status` (read requests). Creating a worktree from an issue goes with the picker (M4c2):
+the client names the branch from the issue and sends `create_worktree` as for a new branch.
 
 **Sub-milestones.**
 

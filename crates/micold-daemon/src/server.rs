@@ -2334,6 +2334,32 @@ where
                     ),
                 }
             }
+            ClientMsg::IssueList {
+                req,
+                project,
+                search,
+            } => {
+                if !matches!(state.project_repo(&project), Some((_, true))) {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::github_reads::issue_list(&state, project, search).await;
+                    send_github_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::ReviewStatus { req, project } => {
+                if !matches!(state.project_repo(&project), Some((_, true))) {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::github_reads::review_status(&state, project).await;
+                    send_github_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::BranchList { req, project } => {
                 let Some((repo, true)) = state.project_repo(&project) else {
                     reject_non_repo(state, id, req, &project);
@@ -3356,6 +3382,25 @@ const UNKNOWN_PROJECT: &str =
 
 /// Reply to a worktree RPC for a path that is not a known git-repo project. A missing project is
 /// `NotFound`; a known non-git project is `Refused` (worktrees need a repo).
+/// Answer a GitHub read (#2061 M4c1): its result, or a refusal whose `detail` is the code.
+fn send_github_answer(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    answer: Result<OperationResult, crate::github_reads::GithubRefusal>,
+) {
+    let msg = match answer {
+        Ok(result) => DaemonMsg::OperationOk { req, result },
+        Err(refusal) => DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::Refused,
+            message: refusal.message,
+            detail: Some(refusal.code.to_owned()),
+        },
+    };
+    state.send(id, msg);
+}
+
 fn reject_non_repo(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,

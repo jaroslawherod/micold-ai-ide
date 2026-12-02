@@ -565,6 +565,30 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Branches { rows }
             }
+            RequestBody::ListIssues {
+                daemon,
+                project,
+                search,
+            } => {
+                let (issues, total_open, complete) = self
+                    .directory
+                    .list_issues(&daemon, &project, search.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Issues {
+                    issues,
+                    total_open,
+                    complete,
+                }
+            }
+            RequestBody::ReviewStatus { daemon, project } => {
+                let rows = self
+                    .directory
+                    .review_status(&daemon, &project)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::ReviewStatus { rows }
+            }
             RequestBody::CreateWorktree {
                 daemon,
                 project,

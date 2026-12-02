@@ -9,8 +9,9 @@ use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
-    AgentRow, Branch, BranchSource, ContentEntry, Daemon, DaemonStatus, ErrorCode, Location,
-    LocationStatus, NewSessionKind, Project, ServerBody, ServerMessage, Session, SessionKind,
+    AgentRow, Branch, BranchSource, ChecksState, ContentEntry, Daemon, DaemonStatus, ErrorCode, Location,
+    GithubIssue, IssueStatus, LocationReview, LocationStatus, NewSessionKind, Project, PullRequest,
+    PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session, SessionKind,
     SessionState, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
@@ -218,6 +219,26 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project);
         async { Err(unsupported()) }.boxed()
     }
+    /// `project`'s open GitHub issues, or the hits for `search`: the issues, GitHub's count and
+    /// whether every open issue is held (#2061 M4c1).
+    fn list_issues<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        search: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<IssueListing, ApiError>> {
+        let _ = (daemon, project, search);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// The pull request, check and issue status of `project`'s worktrees (#2061 M4c1).
+    fn review_status<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<LocationReview>, ApiError>> {
+        let _ = (daemon, project);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
     fn create_worktree<'a>(
         &'a self,
@@ -230,6 +251,12 @@ pub trait LinkDirectory: Send + Sync {
         async { Err(unsupported()) }.boxed()
     }
 }
+
+/// The answer to `list_issues`: the issues, GitHub's count, and whether every open issue is held.
+pub type IssueListing = (Vec<GithubIssue>, u64, bool);
+
+/// How long a daemon has for a GitHub read; it is awaited on the socket loop, as a create is.
+const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -867,6 +894,115 @@ impl InProcess {
             .collect())
     }
 
+    /// A GitHub read: its result, or a refusal whose reason is the daemon's code (#2061 M4c1).
+    async fn github(
+        conversation: &mut Conversation,
+        request: &ClientMsg,
+    ) -> Result<OperationResult, ApiError> {
+        conversation.send(request).map_err(missing)?;
+        within(
+            GITHUB_DEADLINE,
+            answer(conversation, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, result } => Some(Ok(result)),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    detail,
+                } => Some(Err(ApiError::refused(
+                    detail
+                        .filter(|_| kind == ErrorKind::Refused)
+                        .unwrap_or_else(|| refusal_reason(kind)),
+                    message,
+                ))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
+    async fn issues(
+        &self,
+        daemon: &str,
+        project: &str,
+        search: Option<&str>,
+    ) -> Result<IssueListing, ApiError> {
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let list = ClientMsg::IssueList {
+            req: REQ,
+            project: path,
+            search: search.map(str::to_owned),
+        };
+        let OperationResult::Issues {
+            issues,
+            total_open,
+            complete,
+        } = Self::github(&mut conversation, &list).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no issue list"));
+        };
+        let issues = issues
+            .into_iter()
+            .map(|i| GithubIssue {
+                number: i.number,
+                title: i.title,
+                labels: i.labels,
+                updated_at: i.updated_at,
+                author: i.author,
+            })
+            .collect();
+        Ok((issues, total_open, complete))
+    }
+
+    async fn reviews(&self, daemon: &str, project: &str) -> Result<Vec<LocationReview>, ApiError> {
+        use micold_core::protocol::messages as wire;
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let ask = ClientMsg::ReviewStatus {
+            req: REQ,
+            project: path,
+        };
+        let OperationResult::ReviewStatus { rows } = Self::github(&mut conversation, &ask).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no review status"));
+        };
+        let pull_request = |pr: wire::PullRequestRow| PullRequest {
+            number: pr.number,
+            title: pr.title,
+            url: pr.url,
+            state: match pr.state {
+                wire::PullRequestState::Open => PullRequestState::Open,
+                wire::PullRequestState::Draft => PullRequestState::Draft,
+                wire::PullRequestState::Merged => PullRequestState::Merged,
+                wire::PullRequestState::Closed => PullRequestState::Closed,
+            },
+            checks: match pr.checks {
+                wire::ChecksState::None => ChecksState::None,
+                wire::ChecksState::Pending => ChecksState::Pending,
+                wire::ChecksState::Passing => ChecksState::Passing,
+                wire::ChecksState::Failing => ChecksState::Failing,
+            },
+            review: match pr.review {
+                wire::ReviewDecision::None => ReviewDecision::None,
+                wire::ReviewDecision::Approved => ReviewDecision::Approved,
+                wire::ReviewDecision::ChangesRequested => ReviewDecision::ChangesRequested,
+                wire::ReviewDecision::ReviewRequired => ReviewDecision::ReviewRequired,
+            },
+            conflict: pr.conflict,
+        };
+        Ok(rows
+            .into_iter()
+            .map(|row| LocationReview {
+                location: location_id(project, Some(&row.dir_name)),
+                branch: row.branch,
+                pull_request: row.pull_request.map(pull_request),
+                issue: row.issue.map(|i| IssueStatus {
+                    number: i.number,
+                    open: i.open,
+                }),
+            })
+            .collect())
+    }
+
     /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
     /// named it, so the new location's id is known before the feed shows it.
     async fn worktree(
@@ -1123,6 +1259,23 @@ impl LinkDirectory for InProcess {
         from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         self.worktree(daemon, project, branch, from).boxed()
+    }
+
+    fn list_issues<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        search: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<IssueListing, ApiError>> {
+        self.issues(daemon, project, search).boxed()
+    }
+
+    fn review_status<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<LocationReview>, ApiError>> {
+        self.reviews(daemon, project).boxed()
     }
 }
 

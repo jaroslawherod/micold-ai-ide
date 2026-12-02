@@ -304,6 +304,21 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             req: 45,
             project: PathBuf::from("/a"),
         },
+        // #2061 M4c1: the GitHub reads, listed and searched.
+        ClientMsg::IssueList {
+            req: 145,
+            project: PathBuf::from("/a"),
+            search: None,
+        },
+        ClientMsg::IssueList {
+            req: 146,
+            project: PathBuf::from("/a"),
+            search: Some("login bug".into()),
+        },
+        ClientMsg::ReviewStatus {
+            req: 147,
+            project: PathBuf::from("/a"),
+        },
         // Feature 040 (FR-015): one query per merged branch, and the form with none.
         ClientMsg::MergedBranchCheck {
             req: 46,
@@ -845,6 +860,51 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             req: 9,
             result: OperationResult::RemoteList { remotes: vec![] },
         },
+        // #2061 M4c1: an issue list and a review status with and without a pull request.
+        DaemonMsg::OperationOk {
+            req: 145,
+            result: OperationResult::Issues {
+                issues: vec![micold_core::protocol::messages::IssueRow {
+                    number: 12,
+                    title: "Login fails".into(),
+                    labels: vec!["bug".into()],
+                    updated_at: "2026-12-01T10:00:00Z".into(),
+                    author: "octo".into(),
+                }],
+                total_open: 40,
+                complete: false,
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 147,
+            result: OperationResult::ReviewStatus {
+                rows: vec![
+                    micold_core::protocol::messages::WorktreeReview {
+                        dir_name: "fix-12-login".into(),
+                        branch: "fix/12-login".into(),
+                        pull_request: Some(micold_core::protocol::messages::PullRequestRow {
+                            number: 30,
+                            title: "Fix login".into(),
+                            url: "https://github.com/o/r/pull/30".into(),
+                            state: micold_core::protocol::messages::PullRequestState::Draft,
+                            checks: micold_core::protocol::messages::ChecksState::Failing,
+                            review: micold_core::protocol::messages::ReviewDecision::ReviewRequired,
+                            conflict: true,
+                        }),
+                        issue: Some(micold_core::protocol::messages::IssueState {
+                            number: 12,
+                            open: false,
+                        }),
+                    },
+                    micold_core::protocol::messages::WorktreeReview {
+                        dir_name: "spike".into(),
+                        branch: "spike".into(),
+                        pull_request: None,
+                        issue: None,
+                    },
+                ],
+            },
+        },
         // Feature 040 (FR-015, FR-017): every answer the daemon can give, in one reply.
         DaemonMsg::OperationOk {
             req: 46,
@@ -995,7 +1055,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 87);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 88);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

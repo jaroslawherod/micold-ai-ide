@@ -186,6 +186,25 @@ pub enum RequestBody {
         /// The project's id.
         project: String,
     },
+    /// A project's open GitHub issues, or GitHub's hits for `search`, read with the daemon's own
+    /// `gh` login; answered `issues`, or refused with a GitHub reason (#2061 M4c1).
+    ListIssues {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// Search text; absent lists the open issues.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+    },
+    /// The pull request, check and issue status of each of a project's worktrees; answered
+    /// `review_status`, or refused with a GitHub reason (#2061 M4c1).
+    ReviewStatus {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+    },
     /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
     CreateWorktree {
         /// The daemon's id.
@@ -209,6 +228,106 @@ pub enum BranchSource {
     Local,
     /// A local branch tracking the branch of this name on `remote`.
     Remote(String),
+}
+
+/// One open GitHub issue (#2061 M4c1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GithubIssue {
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its label names.
+    pub labels: Vec<String>,
+    /// When it was last updated (RFC 3339).
+    pub updated_at: String,
+    /// Who opened it.
+    pub author: String,
+}
+
+/// A pull request's state (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PullRequestState {
+    /// Open.
+    Open,
+    /// Open as a draft.
+    Draft,
+    /// Merged.
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// A pull request's combined checks (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChecksState {
+    /// No checks (or merged, closed).
+    None,
+    /// Running or queued, none failed.
+    Pending,
+    /// All passed.
+    Passing,
+    /// One or more failed.
+    Failing,
+}
+
+/// GitHub's review decision (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewDecision {
+    /// No decision.
+    None,
+    /// Approved.
+    Approved,
+    /// Changes requested.
+    ChangesRequested,
+    /// A review is required.
+    ReviewRequired,
+}
+
+/// The pull request a worktree's branch is shown with (#2061 M4c1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PullRequest {
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its address on GitHub.
+    pub url: String,
+    /// Its state.
+    pub state: PullRequestState,
+    /// Its checks.
+    pub checks: ChecksState,
+    /// Its review decision.
+    pub review: ReviewDecision,
+    /// GitHub reports a merge conflict.
+    pub conflict: bool,
+}
+
+/// The issue a worktree's directory names (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IssueStatus {
+    /// Its number.
+    pub number: u64,
+    /// Still open.
+    pub open: bool,
+}
+
+/// One worktree's review status (#2061 M4c1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LocationReview {
+    /// The location's id.
+    pub location: String,
+    /// Its branch.
+    pub branch: String,
+    /// Its pull request; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<PullRequest>,
+    /// The issue its directory names; absent when none or unreadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<IssueStatus>,
 }
 
 /// One branch a worktree can be created on (#2061 M4a).
@@ -240,6 +359,8 @@ impl RequestBody {
             | Self::AddProject { daemon, .. }
             | Self::ForgetProject { daemon, .. }
             | Self::ListBranches { daemon, .. }
+            | Self::ListIssues { daemon, .. }
+            | Self::ReviewStatus { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
@@ -478,6 +599,20 @@ pub enum ServerBody {
     Branches {
         /// Local branches first, as the daemon orders them.
         rows: Vec<Branch>,
+    },
+    /// The answer to `list_issues` (#2061 M4c1).
+    Issues {
+        /// Most recently updated first.
+        issues: Vec<GithubIssue>,
+        /// GitHub's count of open issues (for a search: the hits).
+        total_open: u64,
+        /// Every open issue is held, so a search can stay in the client.
+        complete: bool,
+    },
+    /// The answer to `review_status` (#2061 M4c1): one row per worktree with a branch.
+    ReviewStatus {
+        /// The rows.
+        rows: Vec<LocationReview>,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
@@ -1078,6 +1213,9 @@ mod tests {
                 "branch":"feature/x","from":"local"}),
             json!({"id":6,"type":"create_worktree","daemon":"d1","project":"d1:p1",
                 "branch":"feature/y","from":{"remote":"origin"}}),
+            json!({"id":7,"type":"list_issues","daemon":"d1","project":"d1:p1"}),
+            json!({"id":8,"type":"list_issues","daemon":"d1","project":"d1:p1","search":"login"}),
+            json!({"id":9,"type":"review_status","daemon":"d1","project":"d1:p1"}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
@@ -1089,6 +1227,16 @@ mod tests {
             {"name":"main","blocked":true},
             {"name":"feature/y","remote":"origin","blocked":false}]}));
         round_trips_server(json!({"id":4,"type":"worktree_created","location":"d1:p1#fix-login"}));
+        round_trips_server(json!({"id":7,"type":"issues","issues":[{"number":12,
+            "title":"Login fails","labels":["bug"],"updated_at":"2026-12-01T10:00:00Z",
+            "author":"octo"}],"total_open":40,"complete":false}));
+        round_trips_server(json!({"id":9,"type":"review_status","rows":[
+            {"location":"d1:p1#fix-12_login","branch":"fix/12_login",
+             "pull_request":{"number":30,"title":"Fix login",
+                "url":"https://github.com/o/r/pull/30","state":"open","checks":"passing",
+                "review":"approved","conflict":false},
+             "issue":{"number":12,"open":true}},
+            {"location":"d1:p1#spike","branch":"spike"}]}));
         round_trips_server(json!({"id":1,"type":"error","code":"refused",
             "reason":"not_a_repository","message":"..."}));
         let missing = json!({"id":"d1:p1#fix-login","project_id":"d1:p1","name":"fix-login",

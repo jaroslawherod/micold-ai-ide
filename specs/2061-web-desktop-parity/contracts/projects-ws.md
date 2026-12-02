@@ -52,3 +52,30 @@ A snapshot `location` gains `status`: `missing`, `locked` or `prunable` from the
 ```json
 {"id":"d1:p1#fix-login","project_id":"d1:p1","name":"fix-login","branch":"fix-login","is_default":false,"status":"missing"}
 ```
+
+## GitHub (M4c1)
+
+```json
+{"id":7,"type":"list_issues","daemon":"d1","project":"d1:p1"}
+{"id":8,"type":"list_issues","daemon":"d1","project":"d1:p1","search":"login"}
+{"id":9,"type":"review_status","daemon":"d1","project":"d1:p1"}
+```
+
+- Both are read requests, answered by the owning daemon with **its own machine's `gh` login**
+  (decision D7): the web never sends or sees a token.
+- `list_issues` without `search` is the desktop's listing (open issues, most recently updated
+  first, up to 1,000; `complete: false` when more are open, so the client searches through
+  GitHub); with `search` it is GitHub's search of open issues.
+- `review_status` has one row per worktree with a branch: the pull request that branch is shown
+  with (absent for none) and, when the directory names an issue number (`fix-12_login`), whether
+  that issue is open (absent when GitHub issues are turned off or it could not be read).
+- Refusal reasons: `github_disabled` (issues turned off in the daemon's settings; `list_issues`
+  only), `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`,
+  `rate_limited`, `timed_out`, `github_unavailable` (pull requests cannot be read at all),
+  `github_failed`. Deadline 30 seconds.
+
+```json
+{"id":7,"type":"issues","issues":[{"number":12,"title":"Login fails","labels":["bug"],"updated_at":"2026-12-01T10:00:00Z","author":"octo"}],"total_open":40,"complete":false}
+{"id":9,"type":"review_status","rows":[{"location":"d1:p1#fix-12_login","branch":"fix/12_login","pull_request":{"number":30,"title":"Fix login","url":"https://github.com/o/r/pull/30","state":"open","checks":"passing","review":"approved","conflict":false},"issue":{"number":12,"open":true}},{"location":"d1:p1#spike","branch":"spike"}]}
+{"id":7,"type":"error","code":"refused","reason":"gh_missing","message":"..."}
+```
