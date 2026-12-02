@@ -97,3 +97,29 @@ Not split although over 10 tasks: chart, seed and script changes are each needed
 - **Verify**: `bash scripts/tests/local-stack-kind.test.sh`, `bash scripts/tests/local-stack.test.sh`
 - **Depends on**: M1, M2
 - **Tier**: full
+
+## Phase 7: TDD remediation
+
+From `tdd/verification.md` (verdict FAIL, audited at 6cae0880a). The feature is not done until T027-T032 (the HIGH findings) are cleared. Tests only change here; a task that must touch a script says so. Offline checks run with `PATH=/usr/bin:$PATH`.
+
+- [ ] T027 [P] Fix finding F1 in `scripts/tests/chart-local.test.sh:79-95`: drop the `merge-base HEAD origin/main` comparison and the silent `skip`. With `hostData.path` empty, assert on the render itself that Postgres has `volumeClaimTemplates`, the orchestrator `data` volume is a PVC (or `emptyDir` under `no-persistence.yaml`), `daemon-0` is `emptyDir`, and no `hostPath` renders. Missing helm stays the only skip. Proof: `scripts/tests/chart-local.test.sh` green on a PR checkout and on `main`, and the job `helm chart and orchestrator image (linux)` and `local stack on kind (linux)` pass on a push to `main`
+- [ ] T028 Fix finding F3a together with T027: restore the removed non-local PVC/`volumeClaimTemplates` assertion (`chart-local.test.sh:33` area) and check `scripts/chart-check.sh` and `scripts/tests/chart-conformance.test.sh` for an existing guard. Proof: with the `{{- if not .Values.hostData.path }}` guard in `templates/postgres.yaml` mutated away, `scripts/tests/chart-local.test.sh` fails
+- [ ] T029 Fix finding F2 in `scripts/local-stack-kind-live.sh`: after the last EPHEMERAL step, run `scripts/local-stack.sh down` on a kept cluster (cluster gone, data dir present), then `scripts/local-stack.sh reset` (data dir gone, no `sudo`, exit 0), and again with nothing there (exit 0). Correct the cycle-log claim for T026. Proof: the CI job `local stack on kind (linux)` log shows the three steps pass
+- [ ] T030 Fix finding F5 in `scripts/tests/local-stack-kind.test.sh`: a `helm` stub that exits 1 (`STUB_HELM_FAIL`) makes the script exit 1, print the pod diagnostics, keep the cluster and leave the data marker; add a case where a port-forward exits and the script stops with the cluster kept. Proof: `bash scripts/tests/local-stack-kind.test.sh` green, and it fails with `exit 1` removed after the diagnostics (`scripts/local-stack-kind.sh:213`)
+- [ ] T031 Fix finding F4 for the M2 and M3 behaviors: add the missing M2 rows (T016-T018) to `tdd/cycle-log.md` using the mutation evidence in `tdd/verification.md` (M9, M13, M4), mark each as after-the-fact, and `git add` `drift-M2.md`. Proof: `git ls-files specs/2071-persistent-local-kind-stack | grep -c drift-M2` prints 1
+- [ ] T032 Fix finding F3b: keep the `docker --version` exemptions in `scripts/tests/local-stack-kind.test.sh:210` and `scripts/tests/e2e-kind.test.sh:64` but assert the remaining calls are exactly empty, with a case that a stub `kubectl` call still fails them. Proof: `bash scripts/tests/e2e-kind.test.sh` and `bash scripts/tests/local-stack-kind.test.sh` green
+- [ ] T033 Fix finding F6 in `scripts/tests/local-stack-kind.test.sh` near `:87`: assert `stat -c %a` is 700 on the data directory and 777 on `postgres`, `orchestrator` and `daemon-0`. Proof: both mutants (`chmod 700` to 755 on `scripts/local-stack-kind.sh:111`, `chmod 777` to 755 on `:114`) make the file fail
+- [ ] T034 Fix finding F7: make `scripts/local-stack-kind-live.sh` assert that `orchestrator/` and `daemon-0/` hold files after the rerun, and that the reuse `up` time is at most 70 percent of the fresh one (SC-003); copy the CI figures (fresh 409 s, reuse 40 s, PR #2086) into `drift-M3.md`. Proof: the live job log shows both checks
+- [ ] T035 Fix finding F8 in `scripts/tests/chart-local.test.sh`: render with `--set postgres.password=abc` and assert the Secret holds `abc`; without it, the password is 32 characters. Proof: `scripts/tests/chart-local.test.sh` green; with the `postgres.password` branch removed from `templates/postgres.yaml` it fails
+- [ ] T036 Fix finding F9: split the longest `a && b && c && pass || fail` chains (`local-stack-kind.test.sh:134,139,148,178,185`) so each conjunct reports its own FAIL line. Proof: `bash scripts/tests/local-stack-kind.test.sh` still 49 or more ok, 0 FAIL
+- [ ] T037 Fix findings F11 and F12: remove the redundant branch at `scripts/local-stack-kind.sh:89-92` or note it as defense in depth in a comment, and wrap each stack start in the test with `timeout` so a hang reports FAIL. Proof: `bash scripts/tests/local-stack-kind.test.sh` green; with `flock` removed (`:50`) it fails within 60 s
+- [ ] T038 Document US4 AC1 and FR-012 coverage: add a check to `scripts/tests/documentation-set.test.sh` (or a new `scripts/tests/local-stack-docs.test.sh`) that `docs/user-guide/web-client.md` names `MICOLD_LOCAL_DATA_DIR`, `MICOLD_LOCAL_EPHEMERAL`, `local-stack-down`, `local-stack-reset`. Proof: the new case passes, and fails when `local-stack-reset` is deleted from the page
+
+### M4 — TDD remediation (close found)
+
+- **Tasks**: T027–T038
+- **Deliverable**: the FR-011 chart test passes on PR checkouts and on `main`; the live kind job exercises `down` and `reset` and asserts SC-003 timing; the gaps in `tdd/verification.md` (F1–F12) are closed.
+- **Satisfies**: FR-006, FR-011, FR-015, SC-003, SC-004 test coverage; US4 AC1 docs check
+- **Verify**: `PATH=/usr/bin:$PATH bash scripts/tests/local-stack-kind.test.sh`, `bash scripts/tests/chart-local.test.sh`, `bash scripts/tests/e2e-kind.test.sh`; CI `local stack on kind (linux)` and `helm chart and orchestrator image (linux)`
+- **Depends on**: M3
+- **Tier**: full
