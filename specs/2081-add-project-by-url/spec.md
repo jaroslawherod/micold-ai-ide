@@ -139,6 +139,13 @@ clone had completed, is a normal project.
   clone directory.
 - **Clone state**: cloning, ready or failed(reason), attached to a project.
 
+## Clarifications
+
+### Session 2026-12-02
+
+- Q: Is `storage.clone_root` an existing setting to rely on? → A: Yes, already used by the daemon. _(agent-resolved: crates/micold-daemon/src/repo_clone.rs, state.rs)_
+- Q: Remaining material ambiguity? → A: None; wire shape and clone-state storage are deferred to the plan (Assumptions).
+
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
