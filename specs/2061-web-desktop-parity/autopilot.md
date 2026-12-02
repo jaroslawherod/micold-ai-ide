@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-q8mic2
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator: review B on #2085, wait on CI, merge; then M4c3 (Jira) design and tasks.
+- **Next step**: M4c3 milestone unit (Jira issue list via daemon Jira token file); new thread runs `/speckit-autopilot resume`. Handover: M4c2 merged #2085 e10a0ec (review A, B CLEAN).
 
 ## Pull requests
 
@@ -30,6 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
 | #2084 | M4c1 | merged | 08379c0 |
+| #2085 | M4c2 | merged | e10a0ec |
 | #2085 | M4c2 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
