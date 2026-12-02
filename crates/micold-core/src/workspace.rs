@@ -253,6 +253,25 @@ impl Workspace {
 
     /// Recompute every project's availability from the filesystem (FR-022). Called after
     /// loading the catalog and whenever the list is (re)presented, so folders removed while
+    /// Re-read one project's folder facts (availability and whether it is a git repository), as a
+    /// project added before its folder existed needs once the folder arrives (#2081). Whether
+    /// anything changed.
+    pub fn rescan(&mut self, path: &Path, scanner: &dyn FolderScanner) -> bool {
+        let Some(project) = self.projects.iter_mut().find(|p| p.path == path) else {
+            return false;
+        };
+        let availability = if scanner.is_available(path) {
+            Availability::Available
+        } else {
+            Availability::Unavailable
+        };
+        let is_git = scanner.is_git_repo(path);
+        let changed = project.availability != availability || project.is_git_repo != is_git;
+        project.availability = availability;
+        project.is_git_repo = is_git;
+        changed
+    }
+
     /// the app was closed are correctly shown as unavailable.
     pub fn refresh_availability(&mut self, scanner: &dyn FolderScanner) {
         for project in &mut self.projects {

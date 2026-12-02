@@ -325,3 +325,21 @@ pub async fn wait_until(within: std::time::Duration, mut cond: impl FnMut() -> b
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
+
+/// A local stand-in for GitHub (#2081): a bare repository `<dir>/<owner>/<repo>.git` with one
+/// commit. Returns the `file://` base URL a daemon clones `<owner>/<repo>` from.
+pub fn github_bare(dir: &Path, owner: &str, repo: &str) -> String {
+    let work = dir.join(format!("{owner}-{repo}-work"));
+    std::fs::create_dir_all(&work).expect("work dir");
+    init_repo(&work);
+    let bare = dir.join(owner).join(format!("{repo}.git"));
+    std::fs::create_dir_all(bare.parent().unwrap()).expect("owner dir");
+    let out = Command::new("git")
+        .args(["clone", "-q", "--bare"])
+        .arg(&work)
+        .arg(&bare)
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "bare clone failed");
+    format!("file://{}", dir.display())
+}

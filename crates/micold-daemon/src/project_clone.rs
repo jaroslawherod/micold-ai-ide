@@ -2,11 +2,16 @@
 //! clients see, and the startup recovery. A project whose clone is not ready has an entry here;
 //! a ready one has none (data-model.md *Clone ledger*).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use micold_core::github_url::RepoIdentity;
+use micold_core::github_url::{parse_github_url, RepoIdentity};
+use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::ErrorKind;
+
+use crate::repo_clone::CancelToken;
+use crate::state::DaemonState;
 use micold_core::protocol::messages::{CloneFailureWire, CloneReasonWire, CloneStateWire};
 use serde::{Deserialize, Serialize};
 
@@ -172,6 +177,266 @@ pub fn scrub(text: &str) -> String {
             format!("{scrubbed}{}", &word[bare.len()..])
         })
         .collect()
+}
+
+/// The daemon's clones by URL: the ledger, the file it is kept in, and the running jobs.
+#[derive(Default)]
+pub struct Clones {
+    ledger: Ledger,
+    file: Option<PathBuf>,
+    jobs: HashMap<String, CancelToken>,
+    /// The clone root set at startup; `storage.clone_root` as it is now when none.
+    root: Option<PathBuf>,
+    /// Where clones come from; GitHub when none (a test points it at local bare repositories).
+    base: Option<String>,
+}
+
+impl Clones {
+    /// The ledger at `file` (none: kept in memory only).
+    pub fn load(file: Option<PathBuf>) -> Self {
+        let ledger = file.as_deref().map(Ledger::load).unwrap_or_default();
+        Self {
+            ledger,
+            file,
+            ..Self::default()
+        }
+    }
+
+    /// The state of the project at `path`, when its clone is not ready.
+    pub fn state_of(&self, path: &Path) -> Option<&CloneStateWire> {
+        self.ledger.state_of(path)
+    }
+
+    fn persist(&self) {
+        if let Some(file) = &self.file {
+            if let Err(err) = self.ledger.save(file) {
+                tracing::warn!(file = %file.display(), %err, "could not save the clone ledger");
+            }
+        }
+    }
+
+    /// Startup (FR-005, FR-013): run [`Ledger::recover`] against the catalog's paths, sweep every
+    /// `.partial-*` under `root`, and save.
+    pub fn recover(&mut self, known: impl Fn(&Path) -> bool, root: Option<&Path>) {
+        self.root = root.map(Path::to_path_buf);
+        self.ledger.recover(known);
+        if let Some(root) = root {
+            let swept = sweep_partials(root, None);
+            if swept > 0 {
+                tracing::info!(swept, "removed partial clones left by the last run");
+            }
+        }
+        self.persist();
+    }
+
+    /// Clone from `base` instead of GitHub (tests).
+    pub fn set_base(&mut self, base: String) {
+        self.base = Some(base);
+    }
+
+    fn root(&self) -> Option<PathBuf> {
+        self.root
+            .clone()
+            .or_else(crate::repo_clone::configured_root)
+    }
+}
+
+/// The identity a project cloned from `repo` has from the start (FR-009).
+pub fn identity_of(repo: &RepoIdentity) -> ProjectIdentity {
+    ProjectIdentity::new(format!("remote:github.com/{repo}"))
+        .expect("a remote identity is well formed")
+}
+
+/// Why `ProjectAddUrl` was refused.
+#[derive(Debug)]
+pub enum Refusal {
+    /// Not a GitHub repository URL.
+    InvalidUrl,
+    /// No clone root configured.
+    NoCloneRoot,
+    /// The project could not be registered.
+    Io(io::Error),
+}
+
+impl Refusal {
+    /// The error kind and message the client gets.
+    pub fn wire(&self) -> (ErrorKind, String) {
+        match self {
+            Self::InvalidUrl => (ErrorKind::InvalidUrl, "not a GitHub repository URL".into()),
+            Self::NoCloneRoot => (
+                ErrorKind::NoCloneRoot,
+                "this daemon has no clone root configured".into(),
+            ),
+            Self::Io(err) => (
+                ErrorKind::IoFailed,
+                format!("could not add the project: {err}"),
+            ),
+        }
+    }
+}
+
+/// What [`register`] did.
+pub enum Registered {
+    /// The project was already there (cloned, path-added, or cloning): nothing started.
+    Present(ProjectIdentity),
+    /// A clone job must run: the project is registered `cloning`.
+    Started(Job),
+}
+
+/// A clone to run.
+pub struct Job {
+    repo: RepoIdentity,
+    root: PathBuf,
+    dest: PathBuf,
+    cancel: CancelToken,
+    base: String,
+}
+
+impl Job {
+    /// The project's path.
+    pub fn dest(&self) -> &Path {
+        &self.dest
+    }
+
+    /// The project's identity.
+    pub fn identity(&self) -> ProjectIdentity {
+        identity_of(&self.repo)
+    }
+}
+
+/// Handle `ProjectAddUrl` up to the clone (FR-003, FR-009, FR-010): refuse a bad URL or a missing
+/// root, return a project already known by its identity, else register it `cloning`.
+/// **Blocking**: it reads every project's identity.
+pub fn register(state: &DaemonState, url: &str) -> Result<Registered, Refusal> {
+    let repo = parse_github_url(url).map_err(|_| Refusal::InvalidUrl)?;
+    let (root, base) = state.with_clones(|clones, _| {
+        let base = clones
+            .base
+            .clone()
+            .unwrap_or_else(|| "https://github.com".to_owned());
+        (clones.root(), base)
+    });
+    let root = root.ok_or(Refusal::NoCloneRoot)?;
+    std::fs::create_dir_all(&root).map_err(Refusal::Io)?;
+    let root = std::fs::canonicalize(&root).map_err(Refusal::Io)?;
+    let identity = identity_of(&repo);
+    let present =
+        state.catalog_snapshot().projects.into_iter().any(|p| {
+            p.identity == identity && !matches!(p.clone, Some(CloneStateWire::Failed { .. }))
+        });
+    if present {
+        return Ok(Registered::Present(identity));
+    }
+    let dest = dest_of(&root, &repo);
+    state.with_clones(|clones, catalog| {
+        let key = repo.to_string();
+        if clones.jobs.contains_key(&key) {
+            return Ok(Registered::Present(identity.clone()));
+        }
+        let cancel = CancelToken::new();
+        clones.ledger.start(&repo, dest.clone());
+        clones.jobs.insert(key, cancel.clone());
+        clones.persist();
+        catalog
+            .add_project(&dest, &micold_core::fs_scan::StdFolderScanner::new())
+            .map_err(Refusal::Io)?;
+        Ok(Registered::Started(Job {
+            repo: repo.clone(),
+            root: root.clone(),
+            dest: dest.clone(),
+            cancel,
+            base: base.clone(),
+        }))
+    })
+}
+
+/// Run `job`'s clone and settle the ledger: dropped on success (the project rescanned), `failed`
+/// with a class otherwise, git's words only in the daemon's log, scrubbed (FR-007, FR-014). A
+/// project removed meanwhile has its directory deleted. **Blocking.**
+pub fn run(state: &DaemonState, job: &Job) {
+    let gh =
+        micold_core::github::locate_gh_on_host(None, &std::env::var("PATH").unwrap_or_default());
+    let outcome = crate::repo_clone::ensure_clone_github(
+        &job.root,
+        &job.base,
+        &job.repo,
+        gh.as_deref(),
+        &job.cancel,
+    );
+    let key = job.repo.to_string();
+    let forgotten = state.with_clones(|clones, catalog| {
+        clones.jobs.remove(&key);
+        if !clones.ledger.entries.contains_key(&key) {
+            return true;
+        }
+        match &outcome {
+            Ok(_) => {
+                clones.ledger.entries.remove(&key);
+                if let Err(err) = catalog
+                    .rescan_project(&job.dest, &micold_core::fs_scan::StdFolderScanner::new())
+                {
+                    tracing::warn!(%err, "could not record the cloned project");
+                }
+            }
+            Err(failure) => {
+                tracing::warn!(
+                    repo = %key,
+                    error = %scrub(&crate::repo_clone::describe(failure)),
+                    "clone by URL failed"
+                );
+                clones.ledger.fail(&job.repo, reason_of(failure));
+            }
+        }
+        clones.persist();
+        false
+    });
+    if forgotten {
+        remove_files(&job.root, &job.repo, &job.dest);
+    }
+}
+
+fn remove_files(root: &Path, repo: &RepoIdentity, dest: &Path) {
+    if dest.exists() {
+        if let Err(err) = std::fs::remove_dir_all(dest) {
+            tracing::warn!(dest = %dest.display(), %err, "could not delete a removed clone");
+        }
+    }
+    sweep_partials(root, Some(repo));
+}
+
+/// `ProjectRemove` of a project whose clone is not ready (FR-008): cancel its job, drop its entry
+/// and delete its directory and partial clones. A ready or path-added project is untouched.
+/// Call before the catalog forgets it.
+pub fn forget(state: &DaemonState, path: &Path) {
+    let removed = state.with_clones(|clones, _| {
+        let key = clones
+            .ledger
+            .entries
+            .iter()
+            .find(|(_, e)| e.dest == path)
+            .map(|(k, _)| k.clone())?;
+        clones.ledger.entries.remove(&key);
+        clones.persist();
+        if let Some(job) = clones.jobs.get(&key) {
+            job.cancel();
+            // The job deletes the files when it ends.
+            return None;
+        }
+        Some(key)
+    });
+    if let Some(key) = removed {
+        if let (Ok(repo), Some(root)) = (
+            parse_github_url(&format!("https://github.com/{key}")),
+            path.parent().and_then(Path::parent),
+        ) {
+            remove_files(root, &repo, path);
+        }
+    }
+}
+
+/// Whether the project at `path` has a clone that is not ready (FR-006).
+pub fn not_ready(state: &DaemonState, path: &Path) -> bool {
+    state.with_clones(|clones, _| clones.state_of(path).is_some())
 }
 
 #[cfg(test)]

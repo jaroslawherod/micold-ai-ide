@@ -165,7 +165,17 @@ pub fn ensure_clone_github(
         &["clone", "--", &url, &partial.to_string_lossy()],
         &config,
         Some(cancel),
-    );
+    )
+    .and_then(|()| {
+        // A clone from a test seam answers to GitHub like a real one, so its identity holds.
+        let origin = github_clone_url("https://github.com", repo);
+        run_git(
+            Some(&partial),
+            &["remote", "set-url", "origin", &origin],
+            &[],
+            Some(cancel),
+        )
+    });
     settle(cloned, &partial, &dest).map(|()| dest)
 }
 
@@ -194,10 +204,7 @@ fn partial_beside(dest: &Path) -> Result<PathBuf, CloneFailureWire> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    Ok(parent.join(format!(
-        ".partial-{name}-{}-{nonce:x}",
-        std::process::id()
-    )))
+    Ok(parent.join(format!(".partial-{name}-{}-{nonce:x}", std::process::id())))
 }
 
 /// Clone `url` to `dest`, or fetch when `dest` already holds a clone. `root` is the daemon's
@@ -483,5 +490,4 @@ mod tests {
         );
         assert!(gh_credential_config(None).is_empty());
     }
-
 }

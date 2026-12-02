@@ -2850,6 +2850,12 @@ pub enum ErrorKind {
     /// The operation ends work in progress and needs the user's confirmation first; the message
     /// says what would end (#943 FR-021).
     NeedsConfirmation,
+    /// The URL is not a GitHub repository URL (#2081, FR-002).
+    InvalidUrl,
+    /// The daemon has no clone root configured, so it cannot clone by URL (#2081).
+    NoCloneRoot,
+    /// The project's clone is not ready yet, or failed (#2081, FR-006).
+    NotReady,
 }
 
 /// Where the daemon writes its log.

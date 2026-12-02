@@ -1784,6 +1784,16 @@ impl Catalog {
         self.persist()
     }
 
+    /// Re-read project `path`'s folder facts once its clone has landed (#2081), forget its cached
+    /// identity and persist.
+    pub fn rescan_project(&mut self, path: &Path, scanner: &dyn FolderScanner) -> io::Result<()> {
+        self.identities.lock().expect("identity cache").remove(path);
+        if self.workspace.rescan(path, scanner) {
+            self.persist()?;
+        }
+        Ok(())
+    }
+
     /// Make an already-known project the active one and persist it as `last_active` (FR-010, 002
     /// BUG-003). `Ok(false)` — nothing changed, nothing written — for a path that is not a known
     /// project or whose folder is gone: availability is rescanned first, so the catalog never comes

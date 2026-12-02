@@ -212,6 +212,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       // Projects and worktrees (#2061 M4b). A path must be absolute with no `..`; one with a
       // `not-a-repo` part is not a git repository.
+      async addProjectByUrl(daemon, url) {
+        const match = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url.trim());
+        if (!match) throw new ApiError("refused", "invalid_url");
+        const [owner = "", name = ""] = [match[1], match[2]].map((part) => part?.toLowerCase());
+        const id = toProjectId(`${daemon}:remote:github.com/${owner}/${name}`);
+        pushBatch([{ kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name } } }]);
+        return id;
+      },
       async addProject(daemon, path) {
         if (!path.startsWith("/") || path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
         const name = path.split("/").filter(Boolean).at(-1);

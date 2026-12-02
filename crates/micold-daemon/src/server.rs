@@ -234,6 +234,11 @@ pub async fn run() -> io::Result<()> {
         tracing::info!(load_status = ?catalog.load_status(), "catalog adopted");
     }
     let state = Arc::new(DaemonState::new(catalog));
+    // #2081 (FR-005, FR-013): clones a stopped daemon left are settled before anyone connects.
+    state.recover_clones(
+        micold_core::paths::data_subdir(crate::project_clone::LEDGER_FILE),
+        crate::repo_clone::configured_root().as_deref(),
+    );
     start_config_reload(&state);
     // Hand the diagnostics handle to the shared state so the `LogLocation`/`RecentErrors`/
     // `SetLogLevel` RPCs can serve it (FR-043–046).
@@ -1512,6 +1517,9 @@ where
                 kind,
                 permission_mode,
             } => {
+                if refuse_not_ready(state, id, req, &project) {
+                    continue;
+                }
                 // The catalog write stays on the loop: it is a small atomic file write, and it is
                 // what mints the id every later message refers to. Only the spawn — the slow half
                 // — is deferred (BUG-009, T125).
@@ -2122,6 +2130,9 @@ where
                 mode,
                 session,
             } => {
+                if refuse_not_ready(state, id, req, &project) {
+                    continue;
+                }
                 if !matches!(state.project_repo(&project), Some((_, true))) {
                     reject_non_repo(state, id, req, &project);
                     continue;
@@ -2815,6 +2826,7 @@ where
                 }
                 Err(e) => send_io_error(state, id, req, "failed to add the project", &e),
             },
+            ClientMsg::ProjectAddUrl { req, url } => add_project_url(state, id, req, url).await,
             // No broadcast: a client never takes its active project from the snapshot's
             // `last_active` — each keeps its own — so nothing any client renders has changed. What
             // changed is what the next launch restores (002 BUG-003).
@@ -2831,7 +2843,10 @@ where
                 ),
                 Err(e) => send_io_error(state, id, req, "failed to record the active project", &e),
             },
-            ClientMsg::ProjectRemove { req, path } => match state.forget_project(&path) {
+            ClientMsg::ProjectRemove { req, path } => match {
+                crate::project_clone::forget(state, &path);
+                state.forget_project(&path)
+            } {
                 Ok(ptys) => {
                     for pty in ptys {
                         let _ = pty.kill();
@@ -3485,6 +3500,90 @@ fn send_ack(state: &Arc<DaemonState>, id: crate::state::ClientId, req: u64) {
         DaemonMsg::OperationOk {
             req,
             result: OperationResult::Ack,
+        },
+    );
+}
+
+/// `ProjectAddUrl` (#2081): register the project, answer with its identity, then clone in the
+/// background and broadcast the catalog when the clone ends.
+async fn add_project_url(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    url: String,
+) {
+    let registering = Arc::clone(state);
+    let registered =
+        tokio::task::spawn_blocking(move || crate::project_clone::register(&registering, &url))
+            .await
+            .unwrap_or_else(|e| Err(crate::project_clone::Refusal::Io(io::Error::other(e))));
+    let job = match registered {
+        Ok(crate::project_clone::Registered::Present(identity)) => {
+            send_project_added(state, id, req, identity);
+            return;
+        }
+        Ok(crate::project_clone::Registered::Started(job)) => job,
+        Err(refusal) => {
+            let (kind, message) = refusal.wire();
+            state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req,
+                    kind,
+                    message,
+                    detail: None,
+                },
+            );
+            return;
+        }
+    };
+    state.broadcast_catalog();
+    send_project_added(state, id, req, job.identity());
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        let dest = job.dest().to_path_buf();
+        let running = Arc::clone(&state);
+        let _ =
+            tokio::task::spawn_blocking(move || crate::project_clone::run(&running, &job)).await;
+        refresh_worktrees_and_broadcast(&state, dest).await;
+    });
+}
+
+/// Refuse `NotReady` a request in a project whose clone is not ready (#2081, FR-006). Whether it
+/// was refused.
+fn refuse_not_ready(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    project: &std::path::Path,
+) -> bool {
+    if !crate::project_clone::not_ready(state, project) {
+        return false;
+    }
+    state.send(
+        id,
+        DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::NotReady,
+            message: "the project's clone is not ready".into(),
+            detail: None,
+        },
+    );
+    true
+}
+
+fn send_project_added(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    identity: micold_core::project_identity::ProjectIdentity,
+) {
+    let daemon = state.with_clones(|_, catalog| catalog.daemon_id().clone());
+    state.send(
+        id,
+        DaemonMsg::OperationOk {
+            req,
+            result: OperationResult::ProjectAdded { daemon, identity },
         },
     );
 }

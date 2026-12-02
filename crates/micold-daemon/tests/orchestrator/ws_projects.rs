@@ -133,3 +133,149 @@ async fn worktrees_are_created_from_a_new_and_an_existing_branch() {
     let nowhere = ws.ask(create(6, "elsewhere", "x", json!("new"))).await;
     assert_eq!(nowhere["code"], "not_found", "{nowhere}");
 }
+
+fn add_url(id: u64, url: &str) -> Value {
+    json!({"id":id,"type":"add_project","daemon":"d1","url":url})
+}
+
+/// A daemon `d1` whose clones by URL go under `root`, from `base`.
+async fn cloning_daemon(
+    api: &Api,
+    home: &std::path::Path,
+    root: &std::path::Path,
+    base: String,
+) -> crate::linked_daemon::Daemon {
+    let root = root.to_path_buf();
+    api.daemon_with("d1", catalog(home, vec![]), move |state| {
+        state.recover_clones(None, Some(&root));
+        state.with_clones(|clones, _| clones.set_base(base));
+    })
+    .await
+}
+
+fn clone_state(value: &Value) -> &Value {
+    &value["clone"]["state"]
+}
+
+/// #2081 T006 (SC-002, FR-003, FR-009): `project_added` comes before the clone ends, the https
+/// and `git@` forms are one project, and a worktree can be created once the clone lands.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_github_url_is_cloned_and_both_forms_are_one_project() {
+    let home = tempfile::tempdir().unwrap();
+    init_repo(home.path());
+    let remote = tempfile::tempdir().unwrap();
+    let base = crate::mcp::github_bare(remote.path(), "o", "r");
+    let root = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = cloning_daemon(&api, home.path(), root.path(), base).await;
+    let mut ws = api.client().await;
+    ws.ask(json!({"id":1,"type":"subscribe"})).await;
+
+    let added = ws.ask(add_url(2, "https://github.com/O/R")).await;
+    assert_eq!(added["type"], "project_added", "{added}");
+    let project = added["project"].as_str().unwrap().to_owned();
+    assert!(project.ends_with("remote:github.com/o/r"), "{project}");
+    change_where(
+        &mut ws,
+        upsert("project", |p| {
+            p["id"] == project.as_str() && p.get("clone").is_none_or(Value::is_null)
+        }),
+    )
+    .await;
+    assert!(root.path().join("o/r/.git").exists());
+
+    let again = ws.ask(add_url(3, "git@github.com:o/r.git")).await;
+    assert_eq!(again["project"], project.as_str(), "{again}");
+    let made = ws.ask(create(4, &project, "feature", json!("new"))).await;
+    assert_eq!(made["type"], "worktree_created", "{made}");
+}
+
+/// #2081 T006: a URL that is not GitHub's is `invalid_url`; a daemon with no clone root says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bad_url_and_a_missing_root_are_refused() {
+    let home = tempfile::tempdir().unwrap();
+    init_repo(home.path());
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(home.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let bad = ws.ask(add_url(1, "https://gitlab.com/o/r")).await;
+    assert_eq!(bad["reason"], "invalid_url", "{bad}");
+    let both = ws
+        .ask(json!({"id":2,"type":"add_project","daemon":"d1","url":"https://github.com/o/r","path":"/x"}))
+        .await;
+    assert_eq!(both["reason"], "bad_request", "{both}");
+    let rootless = ws.ask(add_url(3, "https://github.com/o/r")).await;
+    assert_eq!(rootless["reason"], "no_clone_root", "{rootless}");
+}
+
+/// #2081 T013 (FR-006, FR-007, FR-008): a failed clone is `failed` with a class, refuses worktree
+/// creation `not_ready`, a re-add retries it, and forgetting it deletes its directory.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_clone_refuses_work_and_is_removed_with_its_files() {
+    let home = tempfile::tempdir().unwrap();
+    init_repo(home.path());
+    let remote = tempfile::tempdir().unwrap();
+    let base = format!("file://{}", remote.path().display());
+    let root = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = cloning_daemon(&api, home.path(), root.path(), base).await;
+    let mut ws = api.client().await;
+    ws.ask(json!({"id":1,"type":"subscribe"})).await;
+
+    let added = ws.ask(add_url(2, "https://github.com/o/gone")).await;
+    let project = added["project"].as_str().unwrap().to_owned();
+    let failed = change_where(&mut ws, upsert("project", |p| clone_state(p) == "failed")).await;
+    let row = &failed["entity"]["value"];
+    assert_eq!(row["clone"]["repo"], "o/gone", "{row}");
+    assert!(row["clone"]["reason"].is_string(), "{row}");
+
+    let refused = ws.ask(create(3, &project, "x", json!("new"))).await;
+    assert_eq!(refused["reason"], "not_ready", "{refused}");
+
+    crate::mcp::github_bare(remote.path(), "o", "gone");
+    let retried = ws.ask(add_url(4, "https://github.com/o/gone")).await;
+    assert_eq!(retried["project"], project.as_str(), "{retried}");
+    change_where(
+        &mut ws,
+        upsert("project", |p| {
+            p["id"] == project.as_str() && p.get("clone").is_none_or(Value::is_null)
+        }),
+    )
+    .await;
+
+    std::fs::remove_dir_all(remote.path().join("o")).unwrap();
+    let other = ws.ask(add_url(5, "https://github.com/o/gone2")).await;
+    let other = other["project"].as_str().unwrap().to_owned();
+    change_where(
+        &mut ws,
+        upsert("project", |p| {
+            p["id"] == other.as_str() && clone_state(p) == "failed"
+        }),
+    )
+    .await;
+    let forgotten = ws
+        .ask(json!({"id":6,"type":"forget_project","daemon":"d1","project":other}))
+        .await;
+    assert_eq!(forgotten["type"], "ok", "{forgotten}");
+    assert!(!root.path().join("o/gone2").exists());
+}
+
+/// #2081 T017 (FR-010): concurrent adds of one repository make one project and one clone.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_adds_make_one_project() {
+    let home = tempfile::tempdir().unwrap();
+    init_repo(home.path());
+    let remote = tempfile::tempdir().unwrap();
+    let base = crate::mcp::github_bare(remote.path(), "o", "r");
+    let root = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = cloning_daemon(&api, home.path(), root.path(), base).await;
+    let (mut a, mut b) = (api.client().await, api.client().await);
+    let (one, two) = tokio::join!(
+        a.ask(add_url(1, "https://github.com/o/r")),
+        b.ask(add_url(1, "git@github.com:O/r"))
+    );
+    assert_eq!(one["project"], two["project"], "{one} {two}");
+    let owner = std::fs::read_dir(root.path().join("o")).unwrap().count();
+    assert!(owner <= 1, "one clone directory");
+}

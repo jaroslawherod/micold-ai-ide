@@ -30,7 +30,7 @@ import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { locationId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
+import { locationId, projectId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -261,6 +261,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async addProject(daemon: DaemonId, path: string): Promise<void> {
     const reply = await this.request({ type: "add_project", daemon, path }, ADD_PROJECT_TIMEOUT_MS);
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async addProjectByUrl(daemon: DaemonId, url: string): Promise<ProjectId> {
+    const reply = await this.request({ type: "add_project", daemon, url }, ADD_PROJECT_TIMEOUT_MS);
+    if (reply.type !== "project_added") throw new ApiError("internal");
+    return projectId(reply.project);
   }
 
   async forgetProject(daemon: DaemonId, project: ProjectId): Promise<void> {

@@ -32,6 +32,18 @@ describe("RealOrchestratorApi projects and worktrees (#2061 M4b)", () => {
     await expect(refused).rejects.toEqual(new ApiError("refused", "not_a_repository"));
   });
 
+  it("adds a project by GitHub URL and resolves with its id (#2081)", async () => {
+    const { api, transport, lastId } = await connected();
+    const added = api.addProjectByUrl(d1, "https://github.com/o/r");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "add_project", daemon: "d1", url: "https://github.com/o/r" });
+    expect(transport.sent.at(-1)).not.toHaveProperty("path");
+    transport.deliver({ id: lastId(), type: "project_added", project: "d1:remote:github.com/o/r" });
+    await expect(added).resolves.toBe("d1:remote:github.com/o/r");
+    const refused = api.addProjectByUrl(d1, "https://gitlab.com/o/r");
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_url", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "invalid_url"));
+  });
+
   it("waits longer than a usual request for add_project", async () => {
     const { api, clock, transport } = await connected();
     let settled = false;
