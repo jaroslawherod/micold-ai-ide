@@ -24,6 +24,8 @@ echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
   kubectl*port-forward*) exec sleep 300 ;;
+  "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
+  "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config" ;;
   *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n' ;;
@@ -35,7 +37,7 @@ done
 # PATH with the stubs and the base tools only, so a real kind on the host is never reached.
 base="$tmp/base"
 mkdir "$base"
-for t in bash env sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp; do
+for t in bash env seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp; do
   p="$(command -v "$t")" && ln -s "$p" "$base/$t"
 done
 
@@ -108,6 +110,27 @@ has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse 
 has "$l" "helm upgrade --install micold" && pass "reuse upgrades the release" || fail "reuse no helm upgrade"
 has "$l" "kubectl --context kind-micold-local -n micold rollout restart deployment" && pass "reuse restarts the deployments" || fail "reuse no restart"
 has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster" || pass "MICOLD_LOCAL_KEEP is ignored, the cluster is kept"
+
+# A stopped node (host reboot, FR-008): started, waited on until Ready, then the normal reuse path;
+# the mount check comes first, so a refused cluster is not started.
+run_stack "$tmp/stopped" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_MOUNTS="/var/micold-local=$data"
+l="$tmp/stopped"
+has "$l" "docker start micold-local-control-plane" && has "$l" "kubectl --context kind-micold-local wait node --all --for=condition=Ready --timeout=120s" && pass "a stopped node is started and awaited until Ready" || fail "stopped node: $(cat "$l" "$l.out")"
+has "$l" "kind export kubeconfig --name micold-local" && has "$l" "get --raw /readyz" && pass "the kubeconfig is refreshed and the API awaited after the restart" || fail "no kubeconfig refresh: $(cat "$l")"
+has "$l" "kind create cluster" && fail "a stopped node was recreated" || pass "a stopped node is not recreated"
+has "$l" "helm upgrade --install micold" && has "$l" "rollout restart" && pass "after the restart the stack continues as a reuse" || fail "stopped node: no reuse path"
+has "$tmp/reuse" "docker start" && fail "a running node was started" || pass "a running node is not started"
+# The node does not become Ready: exit 1 naming the down command, data kept, nothing built.
+: >"$tmp/notready"
+echo keep >"$data/postgres/marker"
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/notready" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_WAIT_FAIL=1 STUB_MOUNTS="/var/micold-local=$data" "$SCRIPT" >"$tmp/notready.out" 2>&1
+rc=$?
+[ "$rc" = 1 ] && grep -qF "mise run local-stack-down" "$tmp/notready.out" && ! grep -q '^docker build' "$tmp/notready" && ! grep -q 'kind delete' "$tmp/notready" && [ "$(cat "$data/postgres/marker")" = keep ] && pass "a node that never gets Ready exits 1 naming local-stack-down, data kept" || fail "not ready ($rc): $(cat "$tmp/notready.out" "$tmp/notready")"
+# The cluster is gone but the data directory is not: created with the same mount, data untouched (FR-008).
+echo keep >"$data/orchestrator/marker"
+run_stack "$tmp/recreate"
+l="$tmp/recreate"
+has "$l" "kind create cluster --retain --name micold-local --config " && grep -qF "hostPath: $data" "$l.kind-config" && [ "$(cat "$data/orchestrator/marker")" = keep ] && [ "$(cat "$data/postgres/marker")" = keep ] && pass "a missing cluster is recreated with the existing data directory untouched" || fail "recreate: $(cat "$l" "$l.out")"
 
 # Reuse without the mount, or with another source: refused, nothing built (FR-009).
 for m in "" "/var/micold-local=$tmp/elsewhere"; do

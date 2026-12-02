@@ -94,6 +94,24 @@ if kind get clusters | grep -qx "$CLUSTER"; then
     say "cluster $CLUSTER has no data mount for $DATA; run kind delete cluster --name $CLUSTER, then rerun" >&2
     exit 1
   fi
+  # A host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and
+  # wait for the API server; the data stays either way.
+  if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; then
+    say "the node of cluster $CLUSTER is stopped; starting it"
+    # The API server's published port can change with the restart: refresh the kubeconfig, then
+    # wait (bounded) until the API answers, since kubectl wait fails at once on a refused connection.
+    ready=0
+    if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
+      for _ in $(seq 1 60); do
+        kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
+        sleep 2
+      done
+    fi
+    if [ "$ready" != 1 ] || ! kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-; then
+      say "the node of cluster $CLUSTER did not become Ready; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
+      exit 1
+    fi
+  fi
 else
   kind_config="$(mktemp)"
   sed "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" "$ROOT/deploy/kind/local.yaml" >"$kind_config"

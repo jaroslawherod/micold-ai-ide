@@ -38,6 +38,12 @@ a message to delete it first.
 
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
+- After a reboot the cluster's node is stopped: run the command again and it starts the node and
+  waits for it to be ready. If the node does not become ready, the command says so and keeps your
+  data.
+- If the cluster is deleted (by hand, by a kind upgrade, or a container runtime reset), run the
+  command again: it creates a new cluster that mounts the same data directory, so Postgres data,
+  worktrees and sessions are back.
 - To remove the cluster, run `kind delete cluster --name micold-local`; its data stays in the
   data directory, and the next run starts from it.
 - To remove the data too, delete the cluster first, then the directory. Its files belong to the
