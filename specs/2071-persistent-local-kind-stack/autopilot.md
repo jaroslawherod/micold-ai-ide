@@ -80,7 +80,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+2026-12-02, orchestrator of the M4 thread: M4 merged (#2091, f4002a381). Red main fixed first (#2089). Next thread: `/speckit-autopilot resume`, dispatch a new close unit (run speckit-converge, re-run speckit-tdd-verify). Carry M4 review minors: F1 T034 wording vs orchestrator volume check (note in drift); F2 double `timeout 60` in local-stack-kind.test.sh helm-fail/port-forward cases; F3 chart-local.test.sh no longer renders plain defaults: add default render to the PVC check. Stray `/cl` file at container root is harmless.
 
 ## Open escalation
 
