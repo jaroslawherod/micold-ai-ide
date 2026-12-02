@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-6punfg
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: wait for M4c3b PR CI and merge it; then dispatch M5. M4c3a merged #2087 5800c80.
+- **Next step**: dispatch milestone M5 (T045 provisional: review, navigation, settings) in a fresh thread with `/speckit-autopilot resume`. M4c3b merged #2092 9ed7f82.
 
 ## Pull requests
 
@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2085 | M4c2 | merged | e10a0ec |
 | #2087 | M4c3a | merged | 5800c80 |
 | #2092 | M4c3b | open | — |
+| #2092 | M4c3b | merged | 9ed7f82 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -54,7 +55,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
 | M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | merged e10a0ec |
 | M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | merged 5800c80 |
-| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | open (review A/B not run: no subagent tool in this unit) |
+| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | merged 9ed7f82 (review CLEAN) |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
