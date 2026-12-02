@@ -68,7 +68,7 @@ No violations; Complexity Tracking empty.
 | FR-008, FR-013 | M1: `ProjectRemove` cancels the job (R4: `CancelToken`, shared `run_git`, registry never blocks on the dest lock), deletes `<root>/<owner>/<repo>` and `.partial-*` of the identity, drops the ledger entry. |
 | FR-009 | M1: `RepoIdentity::from_project_identity(&ProjectIdentity) -> Option<RepoIdentity>` (core, reuses `parse_github_url`): `Some` only for `remote:github.com/o/r` identities; compared with every catalog project's `identity` and with ledger entries. |
 | FR-011 | M2: keys in `en.json` and `pl.json`, parity test. |
-| FR-012 | M1: reuse `repo_clone` and `locate_gh`. M4c check: main has no GitHub credential code (only `gh` issue reads in `github.rs` and the sandbox `git_credential.rs` helper for sessions); nothing to share beyond `locate_gh`. |
+| FR-012 | M1: reuse `repo_clone` and `locate_gh_on_host`. M4c check: main has no GitHub credential code (only `gh` issue reads in `github.rs` and the sandbox `git_credential.rs` helper for sessions); nothing to share beyond `locate_gh_on_host`. |
 
 ## Project Structure
 
