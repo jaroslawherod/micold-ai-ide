@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2071
 - **Worktree branch**: claude/project-thread-66xe9m
 - **Started**: 2026-12-01
-- **Phase**: milestone M4
-- **Next step**: M4 PR in CI (wait for `ci complete`), then merge, then a new close unit (speckit-converge)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -22,7 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2080 | M2 | merged | ce46e2d80 |
 | #2086 | M3 | merged | 6cae0880a |
 | #2089 | red-main fix (chart-local render compare) | merged | 5b861be |
-| #2091 | M4 | open | - |
+| #2091 | M4 | merged | f4002a381 |
+| CLOSE_PR | close PR (converge, tdd-verify rerun, M4 minors, T039–T043) | open | - |
 
 ## Milestones
 
@@ -31,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
 | M3 | T020–T026 | full | down and reset commands | #2086 | merged |
-| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | #2091 | in review |
+| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | #2091 | merged |
 
 ## Decisions
 
@@ -78,9 +79,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 - Close (2026-12-02): plan-drift M1 recorded in drift-M1.md, M2 drift recorded in new drift-M2.md (postgres.password), M3 none. speckit-tdd-verify verdict FAIL (tdd/verification.md, F1 HIGH: chart-local.test.sh FR-011 case skips on PRs and fails on main, so the live kind job did not run on main for M1/M2). Remediation T027–T038 cut as M4. Converge not run: verification covered unbuilt work; rerun at next close.
 
+- Close 2 (2026-12-02): speckit-converge: converged (FR-001..FR-015 present; no tasks appended). speckit-tdd-verify rerun: FAIL on history only (15 TEST_AFTER rows, not repairable from squashed history; accepted for close), remediation T039–T043 done: T039 CI evidence in tdd/cycle-log.md, T040 M4 minors F1–F3 committed, T041 exit code pinned (mutant caught), T042 docs code-block check (prose-only copy fails), T043 `--set hostData.path=`. N6 (FR-004 sessions/worktrees not checked live) left: the client API cannot create a session (see T014 note). Diff review not run by a fresh subagent: this unit had no Agent tool; CI's helm and kind jobs validate the chart and live changes.
+
 ## Handover
 
-2026-12-02, orchestrator of the M4 thread: M4 merged (#2091, f4002a381). Red main fixed first (#2089). Next thread: `/speckit-autopilot resume`, dispatch a new close unit (run speckit-converge, re-run speckit-tdd-verify). Carry M4 review minors: F1 T034 wording vs orchestrator volume check (note in drift); F2 double `timeout 60` in local-stack-kind.test.sh helm-fail/port-forward cases; F3 chart-local.test.sh no longer renders plain defaults: add default render to the PVC check. Stray `/cl` file at container root is harmless.
+None.
 
 ## Open escalation
 

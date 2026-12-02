@@ -77,9 +77,8 @@ PY2
 # hostData.path empty (FR-011, #2071 F1/F3a): checked on the render itself, so it means the same on a
 # pull request and on main. Postgres keeps its volumeClaimTemplate, the orchestrator's data volume is
 # its PVC (an emptyDir with no-persistence.yaml), daemon-0 is an emptyDir, and nothing is a hostPath.
-grep -v "hostData" "$CHART/ci/local.yaml" | grep -v "path: /var/micold-local" >"$tmp/local-nohost.yaml"
-render -f "$tmp/local-nohost.yaml" >"$tmp/n-local"
-render -f "$tmp/local-nohost.yaml" -f "$CHART/ci/no-persistence.yaml" >"$tmp/n-noper"
+render -f "$CHART/ci/local.yaml" --set hostData.path= >"$tmp/n-local"
+render -f "$CHART/ci/local.yaml" -f "$CHART/ci/no-persistence.yaml" --set hostData.path= >"$tmp/n-noper"
 python3 - "$tmp/n-local" "$tmp/n-noper" <<'PY3' && pass "hostData.path empty: Postgres volumeClaimTemplates, orchestrator PVC (emptyDir without persistence), daemon-0 emptyDir, no hostPath" || fail "hostData.path empty render: $(doc "$tmp/n-local" StatefulSet micold-postgres)"
 import sys, yaml
 for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
@@ -99,6 +98,17 @@ for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
         assert v["data"] == {"name": "data", "emptyDir": {}}, v["data"]
     assert v["daemon-0"] == {"name": "daemon-0", "emptyDir": {}}, v["daemon-0"]
 PY3
+# Plain defaults (no values file): the orchestrator's data volume is its PVC, and nothing is a hostPath.
+python3 - "$tmp/default.yaml" <<'PY4' && pass "defaults: orchestrator data on its PVC, no hostPath" || fail "defaults render: $(doc "$tmp/default.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+text = open(sys.argv[1]).read()
+assert "hostPath" not in text, "a hostPath rendered"
+docs = [d for d in yaml.safe_load_all(text) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+v = {v["name"]: v for v in d["spec"]["template"]["spec"]["volumes"]}
+assert v["data"] == {"name": "data", "persistentVolumeClaim": {"claimName": "micold-data"}}, v["data"]
+assert [d for d in docs if d["kind"] == "PersistentVolumeClaim" and d["metadata"]["name"] == "micold-data"], "no orchestrator PVC"
+PY4
 
 # postgres.password (#2071 F8): a set value is the Secret's password; unset, a random 32 characters.
 render -f "$CHART/ci/local.yaml" --set postgres.password=abc >"$tmp/pw-set"

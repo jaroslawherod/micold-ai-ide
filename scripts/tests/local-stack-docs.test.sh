@@ -11,4 +11,10 @@ for term in MICOLD_LOCAL_DATA_DIR MICOLD_LOCAL_EPHEMERAL local-stack-down local-
   if grep -qF -- "$term" "$PAGE"; then printf 'ok    %s names %s\n' "${PAGE#"$ROOT"/}" "$term"
   else printf 'FAIL  %s does not name %s\n' "${PAGE#"$ROOT"/}" "$term"; failures=$((failures + 1)); fi
 done
+# The down and reset commands are shown as commands to run: inside a fenced code block.
+for cmd in "mise run local-stack-down" "mise run local-stack-reset"; do
+  if awk -v c="$cmd" '/^```/ { f = !f; next } f && index($0, c) { found = 1 } END { exit !found }' "$PAGE"; then
+    printf 'ok    %s shows `%s` in a code block\n' "${PAGE#"$ROOT"/}" "$cmd"
+  else printf 'FAIL  %s does not show `%s` in a code block\n' "${PAGE#"$ROOT"/}" "$cmd"; failures=$((failures + 1)); fi
+done
 exit "$failures"

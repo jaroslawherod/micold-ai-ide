@@ -41,3 +41,15 @@ and live checks are proven in CI only.
 | Guide names the data dir, ephemeral, down, reset | T038 | `local-stack-reset` deleted from a copy of the page: FAIL | 4 ok | |
 | Empty `hostData.path` asserted on the render; non-local PVCs; `postgres.password` | T027, T028, T035 | not run here (no helm) | CI `helm chart and orchestrator image (linux)` and `local stack on kind (linux)` | |
 | Live `down`/`reset`/reset-again; files in orchestrator/ and daemon-0/; SC-003 reuse ≤ 70% of fresh | T029, T034 | not run here (no kind) | CI `local stack on kind (linux)` | |
+
+## CI evidence on main (T039)
+
+`main` push of `f4002a381` (#2091), run https://github.com/jaroslawherod/micold-ai-ide/actions/runs/46935739350:
+`helm chart and orchestrator image (linux)` success (job 143656902293), `local stack on kind (linux)` success (job 143656902312). Live log:
+
+```
+local-stack-kind-live: SC-003: reuse up 38 s, fresh up 426 s
+local-stack-kind-live: down deleted the cluster and kept the data
+local-stack-kind-live: reset removed the data directory without sudo
+local-stack-kind-live: reset with nothing there exits 0
+```
