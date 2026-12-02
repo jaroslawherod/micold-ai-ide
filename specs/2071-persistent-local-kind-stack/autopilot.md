@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-66xe9m
 - **Started**: 2026-12-01
 - **Phase**: milestone M3
-- **Next step**: implement M3 (T020–T026), then close
+- **Next step**: wait on M3 PR CI and merge, then close
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
 | #2077 | M1 (+ #2074 fix) | merged | 5d0292a73 |
 | #2080 | M2 | merged | ce46e2d80 |
+| TBD | M3 | open (draft) | - |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
-| M3 | T020–T026 | full | down and reset commands | - | in progress |
+| M3 | T020–T026 | full | down and reset commands | (draft PR) | PR open |
 
 ## Decisions
 
@@ -76,7 +77,9 @@ None.
 
 ## Follow-ups not done
 
-- M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording).
+- M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording): done in M3.
+- M3 reviews A and B not run: this cloud unit has no subagent (Agent) tool; the orchestrator should run them on the PR. Gate: script tests only (no Rust changed, mise and shellcheck absent).
+- T026 live SC-003 timing: left to CI's `local-stack-kind` job.
 - T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
 - Review A F3 (M1): done in M2 T018 (the live check deletes the cluster, reruns, asserts the marker row).
 - Commit 4b4105e56 (orchestrator, #2074 podman-docker) rides in the M1 PR; local-stack-kind.test.sh missing-tool case now ignores its `docker --version` probe.
