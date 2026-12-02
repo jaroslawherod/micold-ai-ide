@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2081
 - **Worktree branch**: claude/project-thread-v3xuxa
 - **Started**: 2026-12-02
-- **Phase**: clarify
-- **Next step**: plan (clarify round 1 CLEAN) (both clarification markers resolved with defaults during spec review). Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push. Reuse repo_clone.rs and ClientMsg::RepoClone; M4c GitHub credential code not yet on main.
+- **Phase**: plan
+- **Next step**: tasks unit (plan written, awaiting orchestrator-dispatched plan review, rubrics/plan.md). Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
 
 ## Pull requests
 
