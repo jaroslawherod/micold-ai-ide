@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-bhfe5j
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: dispatch milestone M5 (T045 provisional: review, navigation, settings) in a fresh thread with `/speckit-autopilot resume`. M4c3b merged #2092 9ed7f82.
+- **Next step**: M5a PR #2095 open (draft): wait on CI, run review B on it, merge; then M5b (navigation) in a fresh thread with `/speckit-autopilot resume`. M4c3b merged #2092 9ed7f82.
 
 ## Pull requests
 
@@ -56,7 +56,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | merged e10a0ec |
 | M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | merged 5800c80 |
 | M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | merged 9ed7f82 (review CLEAN) |
-| M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
+| M5 | T045 | full | design pass done (plan.md *M5 design*); split M5a-M5g | — | done |
+| M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | open |
+| M5b-M5g | (own passes) | full | navigation; settings backend/client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -108,6 +110,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 A (code-review high) | 1 | M4c1 diff | f630c4f | fb8dfc1b4:f630c4f70 | CHANGES: PR status opt-in ignored, search marked complete, serial issue reads, fmt (all fixed); 5 nits, 4 fixed, 1 declined |
 | M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f70:e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
 | M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
+| M5a A (code-review high, forked) | 1 | origin/main...470e367 | 470e367 | - | CHANGES: 2 important (rows past ~7 unreachable: window of 8 follows the pick + count line; -1 pick after an arrow on an empty list: clamped), 5 nits fixed (arrows preventDefault, shortcut skips a taken key, daemon name with >1 daemon, label without shortcut, ledger). Fixes not re-reviewed |
 | M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
 - M4c2 review B: not run — this unit had no subagent (Agent) tool; the orchestrator should dispatch it on the PR.
@@ -145,6 +148,8 @@ None.
 None.
 
 ## Follow-ups not done
+- M5a: review B not run (no Agent tool in this unit); orchestrator to dispatch it on #2095. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
+- M5a: the M5 follow-ups (daemon label mapping, `pull_requests:false` on a failing issue read, web view report) are not in M5a: they sit in M5c/M5d/M5g.
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
 - M4c3a local checks (cloud, no mise): fmt, clippy -D warnings (core, daemon) clean; ws_jira, jira_reads, client_api, core `main` green except the 2 pre-existing root settings failures; api-types regenerated. Reviews A/B not run: this unit has no Agent tool.
 - M4c3a: an unpaged Jira listing can take up to 10 s per page against the relay's 30 s deadline (desktop's cap, 100 per page); a very large project may time out as `timed_out` at the orchestrator. M4c3b may lower the cap if seen.

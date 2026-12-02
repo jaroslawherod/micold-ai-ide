@@ -247,7 +247,8 @@ the project again later.
 ## Going to a session quickly
 
 Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It
-lists every session as *project / worktree / session*. Type part of any of those names (several
+lists every session as *project / worktree / session* (with the daemon's name first when more than
+one daemon is connected). Type part of any of those names (several
 words narrow it further, in any order and case), move with the arrow keys, and press **Enter** to
 open the picked session; **Esc** closes it.
 
