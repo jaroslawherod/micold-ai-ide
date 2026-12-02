@@ -41,7 +41,7 @@ project appear and accept a new worktree.
 ### User Story 2 - See clone progress and failure (Priority: P1)
 
 While a clone runs the project shows a "cloning" state; if it fails it shows why (not found or no
-access, unreachable, disk full, no clone root, other) and offers retry and remove.
+access, unreachable, disk full, other) and offers retry and remove.
 
 **Why this priority**: a clone can take minutes; without state the user cannot tell working from stuck.
 
@@ -116,8 +116,8 @@ clone had completed, is a normal project.
 - **FR-006**: While not ready, worktree and session creation in the project MUST be refused with a
   clear reason; when ready the project MUST behave as any other.
 - **FR-007**: Failure reasons MUST be distinguished as not found or no access (the message hints
-  that the daemon's `gh` login may be missing), unreachable, disk full, no clone root, interrupted,
-  other; each has a translated message.
+  that the daemon's `gh` login may be missing), unreachable, disk full, interrupted,
+  other; each has a translated message. A missing clone root is refused at request time (`no_clone_root`), not a clone failure.
 - **FR-008**: A failed project MUST offer Retry and Remove; Remove leaves no partial directory.
 - **FR-009**: Identity is the normalised `owner/repo`. Adding a URL whose identity matches any
   existing project (cloned under the clone root or added by path, matched by its origin) MUST NOT
