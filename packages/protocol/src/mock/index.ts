@@ -3,7 +3,7 @@
 // bundle-check.mjs) fails on the sentinel below.
 import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
-import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
+import type { AuthProvider, Change, CloneReason, ConnectionState, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
 import { buildFixture, mockContent } from "./fixture";
 
@@ -20,6 +20,8 @@ export interface MockControl {
   dropConnection(): void;
   goOffline(): void;
   restoreConnection(): void;
+  /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
+  finishClone(project: ProjectId, reason?: CloneReason): void;
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -236,7 +238,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!match) throw new ApiError("refused", "invalid_url");
         const [owner = "", name = ""] = [match[1], match[2]].map((part) => part?.toLowerCase());
         const id = toProjectId(`${daemon}:remote:github.com/${owner}/${name}`);
-        pushBatch([{ kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name } } }]);
+        const existing = snap.projects.find((p) => p.id === id);
+        if (existing && !existing.clone) return id;
+        // A repository named `no-access` fails at once, as GitHub would for a private one.
+        const repo = `${owner}/${name}`;
+        const clone: ProjectClone = name.includes("no-access") ? { state: "failed", repo, reason: "not_found_or_no_access" } : { state: "cloning", repo };
+        pushBatch([{ kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name, clone } } }]);
         return id;
       },
       async addProject(daemon, path) {
@@ -335,6 +342,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
     dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
+    finishClone: (project, reason) => {
+      const p = snap.projects.find((x) => x.id === project);
+      if (!p?.clone) return;
+      const { clone, ...ready } = p;
+      if (reason) {
+        pushBatch([{ kind: "upsert", entity: { type: "project", value: { ...ready, clone: { state: "failed", repo: clone.repo, reason } } } }]);
+        return;
+      }
+      pushBatch([
+        { kind: "upsert", entity: { type: "project", value: ready } },
+        { kind: "upsert", entity: { type: "location", value: { id: toLocationId(`${project}-root`), projectId: project, name: ready.name, branch: "main", isDefault: true } } },
+      ]);
+    },
   };
   return { api, control };
 }

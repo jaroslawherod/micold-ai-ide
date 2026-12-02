@@ -59,3 +59,16 @@ describe("session rows from the wire", () => {
     expect(s).not.toHaveProperty("agents");
   });
 });
+
+// #2081: a project row's clone, absent once ready or when the wire has none.
+describe("project rows from the wire", () => {
+  const one = (extra: object) => snapshotFromWire({ seq: 1, epoch: 1, daemons: [], projects: [{ id: "d1:p7", daemon_id: "d1", name: "r", ...extra }], locations: [], sessions: [] }).projects[0];
+  it("carries a failed clone", () => {
+    const clone = { state: "failed" as const, repo: "o/r", reason: "not_found_or_no_access" as const };
+    expect(one({ clone })?.clone).toEqual(clone);
+  });
+  it("leaves it out when absent or null", () => {
+    expect(one({})).not.toHaveProperty("clone");
+    expect(one({ clone: null })).not.toHaveProperty("clone");
+  });
+});

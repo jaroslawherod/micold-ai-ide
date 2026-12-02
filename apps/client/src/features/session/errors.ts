@@ -48,6 +48,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_a_repository: "refusal.notARepository",
   invalid_path: "refusal.invalidPath",
   invalid_branch: "refusal.invalidBranch",
+  // Adding a project by GitHub URL (#2081, contracts/add-project-url-ws.md).
+  invalid_url: "refusal.invalidUrl",
+  no_clone_root: "refusal.noCloneRoot",
+  not_ready: "refusal.notReady",
   // GitHub reads on the daemon (#2061 M4c1, contracts/projects-ws.md).
   github_disabled: "refusal.githubDisabled",
   no_github_remote: "refusal.noGithubRemote",
