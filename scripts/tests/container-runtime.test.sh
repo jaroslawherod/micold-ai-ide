@@ -57,4 +57,26 @@ env -i PATH="$tmp/kf:$tmp/podman:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" ba
 if [ "$rc" -ne 0 ] && ! ls "$tmp"/micold-image-* >/dev/null 2>&1; then pass "failed load removes the tar"
 else fail "failed load: rc=$rc, $(ls "$tmp")"; fi
 
+# #2071: a node holding only localhost/<image> (podman save) gets docker.io/library/<image> tagged in.
+mkdir "$tmp/lh"; cp "$tmp/podman/kind" "$tmp/lh/kind"
+cat >"$tmp/lh/podman" <<'STUB'
+#!/usr/bin/env bash
+echo "podman $*" >>"$STUB_LOG"
+if [ "$1" = save ]; then : >"$3"; fi
+case "$*" in *"images ls -q"*) [ -n "${NODE_HAS:-}" ] && echo "$NODE_HAS" ;; esac
+exit 0
+STUB
+chmod +x "$tmp/lh/podman"
+: >"$tmp/log"
+env -i PATH="$tmp/lh:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" NODE_HAS=localhost/img:1 bash -c \
+  ". '$ROOT/scripts/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1" && rc=0 || rc=$?
+if [ "$rc" = 0 ] && grep -q "^podman exec c-control-plane ctr -n k8s.io images tag localhost/img:1 docker.io/library/img:1" "$tmp/log"
+then pass "localhost/ name in the node is retagged to docker.io/library/"
+else fail "retag: rc=$rc $(cat "$tmp/log")"; fi
+: >"$tmp/log"
+env -i PATH="$tmp/lh:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" NODE_HAS=docker.io/library/img:1 bash -c \
+  ". '$ROOT/scripts/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1"
+if ! grep -q "images tag" "$tmp/log"; then pass "no retag when the node already has docker.io/library/"
+else fail "needless retag: $(cat "$tmp/log")"; fi
+
 exit "$failures"
