@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
 | #2077 | M1 (+ #2074 fix) | merged | 5d0292a73 |
 | #2080 | M2 | merged | ce46e2d80 |
-| TBD | M3 | open (draft) | - |
+| #2086 | M3 | open (draft) | - |
 
 ## Milestones
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
-| M3 | T020–T026 | full | down and reset commands | (draft PR) | PR open |
+| M3 | T020–T026 | full | down and reset commands | #2086 | PR open |
 
 ## Decisions
 
