@@ -29,6 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
+| #2084 | M4c1 | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -57,11 +58,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | yes (jaro, 2026-12-01); isolated in orchestrator/authz.rs may_drive (research R8) | user | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 | D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
+| D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 | D5 | M3 | Which epic goes next, and how big is it? | Structured agent sessions are M3 (US3), projects and worktrees move to M4; M3 split into M3a-M3e (milestones.md rule 3) | coordinator | plan.md *M3 plan* |
 | D6 | M4 | How is M4 split, and where do issues, tickets and PR/CI status go? | M4a backend, M4b client, M4c issue/ticket/PR-CI with its own design pass (the desktop ran `gh`/Jira on the user's machine) | unit | plan.md *M4 plan* |
 | D6b | M4c | Where do issue, ticket and PR/CI calls run? | On the owning daemon, relayed by the orchestrator; M4c split M4c1/M4c2/M4c3 | unit | plan.md *M4c design* |
-| D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
-| D7 | milestones | - **Category**: 1 (product decision) and 3 (credential handling) | D7: A — daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
+| D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
 
 ## Review rounds
 
@@ -99,6 +100,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 A (code-review high) | 1 | M4c1 diff | f630c4f | fb8dfc1b4:f630c4f70 | CHANGES: PR status opt-in ignored, search marked complete, serial issue reads, fmt (all fixed); 5 nits, 4 fixed, 1 declined |
 | M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f70:e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
 | M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
+| M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
 
 ## Declined review findings
 
@@ -131,6 +133,9 @@ None.
 None.
 
 ## Follow-ups not done
+- M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
+- M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
+- M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
 - M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).
 - M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
 - M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.
@@ -176,7 +181,4 @@ None.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
 
 
-- M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
-- M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
-- M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
 - M4a CI red (diff coverage 78.9%): added default-refusal test for M4a LinkDirectory methods.

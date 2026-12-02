@@ -92,3 +92,11 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | T068 | real and mock `addProject`, `forgetProject`, `listBranches`, `createWorktree` (70 s / 310 s deadlines), `Location.status` | tests written with the code, no separate red run recorded; the long-deadline test first failed on the ping deadline (socket closed at 40 s silence), fixed in the test | protocol jest 115 passed |
 | T069/T070 | Add project, Forget (sessions stop, files stay), New worktree (new, existing by typeahead, blocked disabled) then New session in it, status glyph; en+pl; refusal keys | written with the code; review A fixes each added a test that failed before its fix (waiting for a preselected worktree, picked daemon gone, location gone, branch unpicked) | client jest 407 passed |
 | T071 | stack e2e add, create, start, forget; pseudo-locale dialogs; user guide | first stack run failed on `aria-checked` (not rendered by RN web), asserts the checked glyph instead | stack projects.spec.ts passed (Chromium) |
+
+## M4c1 (GitHub issues and PR/CI status backend)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T073 | `IssueList`/`ReviewStatus` and `Issues`/`ReviewStatus` results round-trip; protocol 87 to 88; schema hash | written with the code in f630c4f; no separate red run recorded | `protocol_roundtrip` and `schema_hash` tests passed (f630c4f) |
+| T074 | daemon answers with its own `gh` (injected `GithubSource`); refusals (`github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, ...); PR-off cases | written with the code in f630c4f (`ws_github.rs`); no separate red run recorded. Review A fixes each added a test written with its fix (e9044b3 PR-off refusal and bounded issue reads, c0a28a3 12 s budget and flags, 0665a50 all-failing issue reads); no separate red run recorded | `cargo test -p micold-daemon --test orchestrator ws_github` passed after each of f630c4f, e9044b3, c0a28a3, 0665a50 |
+| T075 | orchestrator relays `list_issues` (optional `search`) and `review_status`; request classification (read access) | written with the code in f630c4f; no separate red run recorded | orchestrator tests passed (f630c4f) |

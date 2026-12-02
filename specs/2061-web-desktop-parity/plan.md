@@ -202,10 +202,13 @@ only.
 **M4c1 wire.** Protocol 87 → 88: `ClientMsg::IssueList {project, search}` →
 `OperationResult::Issues {issues, total_open, complete}` (the desktop's `load_listing`, or
 `search_open` for a search), and `ClientMsg::ReviewStatus {project}` →
-`OperationResult::ReviewStatus {rows}`: per included worktree its branch, the pull request
-`PullRequestSource::read` shows for it (number, title, url, state, checks, review) and, when the
-directory names an issue number, whether that issue is open. A failure is `OperationError {kind:
-Refused}` whose `detail` is the code. The orchestrator relays them as `list_issues` and
+`OperationResult::ReviewStatus {rows, pull_requests, issues}`: per included worktree its branch, the pull request
+`PullRequestSource::read` shows for it (number, title, url, state, checks, review, `conflict`) and, when the
+directory names an issue number, whether that issue is open. Pull request status is a daemon setting, off by
+default: then no PR is read and `pull_requests` is `false` (likewise `issues`), so the client can show "off"
+rather than "none". Issue state reads run 6 at a time within a 12 s budget (an unreadable one is left out; all
+failing refuses with their reason). A failure is `OperationError {kind: Refused}` whose `detail` is the code.
+The orchestrator relays them as `list_issues` and
 `review_status` (read requests). Creating a worktree from an issue goes with the picker (M4c2):
 the client names the branch from the issue and sends `create_worktree` as for a new branch.
 
