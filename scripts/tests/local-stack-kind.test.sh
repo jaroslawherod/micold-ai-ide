@@ -187,13 +187,13 @@ sub reset reset MICOLD_LOCAL_DATA_DIR="$tmp/rd"
 mkdir -p "$tmp/rmbin" "$tmp/rf/postgres" "$tmp/rf/daemon-0"; : >"$tmp/rmflag"
 printf '#!/usr/bin/env bash\n[ -e "$STUB_RM_FAIL" ] && exit 1\nexec %s "$@"\n' "$(command -v rm)" >"$tmp/rmbin/rm"; chmod +x "$tmp/rmbin/rm"
 SUB_PATH="$tmp/rmbin:$tmp/bin:$base" sub reset-rf reset MICOLD_LOCAL_DATA_DIR="$tmp/rf" STUB_RM_FAIL="$tmp/rmflag"
-[ $? = 0 ] && [ ! -e "$tmp/rf" ] && grep -qE "^docker run --rm -v $tmp/rf:/d:z kindest/node:[^ ]+ sh -c rm -rf /d/postgres /d/orchestrator /d/daemon-\*" "$tmp/reset-rf" && pass "reset removes container-written files through the runtime when the host rm fails" || fail "reset rm fail: $(cat "$tmp/reset-rf.out" "$tmp/reset-rf")"
+[ $? = 0 ] && [ ! -e "$tmp/rf" ] && grep -qE "^docker run --rm -v $tmp/rf:/d:z --entrypoint sh kindest/node:[^ ]+ -c find /d -mindepth 1 -delete" "$tmp/reset-rf" && pass "reset removes container-written files through the runtime when the host rm fails" || fail "reset rm fail: $(cat "$tmp/reset-rf.out" "$tmp/reset-rf")"
 # A container rm that cannot help either: exit 1, naming what is left.
 mkdir -p "$tmp/rk/postgres"; : >"$tmp/rmflag2"
 SUB_PATH="$tmp/rmbin:$tmp/bin:$base" sub reset-left reset MICOLD_LOCAL_DATA_DIR="$tmp/rk" STUB_RM_FAIL="$tmp/rmflag2" STUB_KEEP=1
 [ $? = 1 ] && grep -qF "local-stack: could not remove all of $tmp/rk" "$tmp/reset-left.out" && pass "reset that cannot remove everything exits 1 naming the leftover path" || fail "reset left: $(cat "$tmp/reset-left.out")"
-# Safety: /, $HOME and a path with an empty last component are refused, nothing deleted.
-for bad in / "$tmp" "$tmp/real/" "$tmp/real/."; do
+# Safety: /, $HOME, an ancestor of $HOME and a path with an empty last component are refused, nothing deleted.
+for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
   sub reset-bad reset MICOLD_LOCAL_DATA_DIR="$bad"
   [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
 done

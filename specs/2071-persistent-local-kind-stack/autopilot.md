@@ -58,6 +58,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 snapshot | - | origin/main...22f3a18b8 (M1 diff + 4b4105e56) | 22f3a18b818f256c4acf7407f4847c02af2eae4b | tree 0465b5d57d1d81f20acede5ec2929ba2875d14fa | pending: reviews A and B (orchestrator) |
 | Diff A | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | MINOR-ONLY: 3 MINOR; F1 F2 fixed in 864a1617e, F3 left for M2 |
 | Diff B | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | CHANGES: 3 MAJOR, 2 MINOR; all fixed in 864a1617e (drift-M1.md, tdd/cycle-log.md) |
+| Diff A | 1 | M3 | 4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | 804b77f44dc9d5ec6801e7f639cc887ea2c4fe6a:4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | CHANGES: 1 MAJOR, 2 MINOR; all fixed (--entrypoint sh, find -delete, ancestor-of-HOME refusal) |
+| Diff B | 1 | M3 | 4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | 804b77f44dc9d5ec6801e7f639cc887ea2c4fe6a:4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | CHANGES: 3 MAJOR, 2 MINOR; all fixed (cycle-log M3 rows with after-the-fact red, drift-M3.md, Verify green with /usr/bin first, SC-003 note) |
 
 ## Declined review findings
 
@@ -78,8 +80,8 @@ None.
 ## Follow-ups not done
 
 - M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording): done in M3.
-- M3 reviews A and B not run: this cloud unit has no subagent (Agent) tool; the orchestrator should run them on the PR. Gate: script tests only (no Rust changed, mise and shellcheck absent).
-- T026 live SC-003 timing: left to CI's `local-stack-kind` job.
+- M3 reviews A and B round 1 run by the orchestrator on 4dd8684f9; findings fixed. Round 2 pending (orchestrator). Gate: script tests only (no Rust changed, mise and shellcheck absent).
+- T026 live SC-003 timing: comes from CI's `local-stack-kind` job on PR #2086 (no kind in the cloud).
 - T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
 - Review A F3 (M1): done in M2 T018 (the live check deletes the cluster, reruns, asserts the marker row).
 - Commit 4b4105e56 (orchestrator, #2074 podman-docker) rides in the M1 PR; local-stack-kind.test.sh missing-tool case now ignores its `docker --version` probe.

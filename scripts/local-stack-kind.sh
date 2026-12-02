@@ -85,13 +85,14 @@ reset_data() {
   fi
   data="$(cd "$DATA_REQ" && pwd -P)" || { say "cannot resolve data directory $DATA_REQ" >&2; exit 1; }
   home="$(cd "$HOME" 2>/dev/null && pwd -P || echo "$HOME")"
+  case "$home/" in "$data"/*) say "refusing to remove data directory $data: it holds \$HOME" >&2; exit 1 ;; esac
   if [ "$data" = / ] || [ "$data" = "$home" ]; then
     say "refusing to remove data directory $data" >&2
     exit 1
   fi
   if ! rm -rf "$data" 2>/dev/null; then
     image="$(sed -n 's/^ *image: *//p' "$ROOT/deploy/kind/local.yaml" | head -1)"
-    "$CONTAINER_RT" run --rm -v "$data:/d:z" "$image" sh -c 'rm -rf /d/postgres /d/orchestrator /d/daemon-*' 9>&- >&2 || true
+    "$CONTAINER_RT" run --rm -v "$data:/d:z" --entrypoint sh "$image" -c 'find /d -mindepth 1 -delete' 9>&- >&2 || true
     rm -rf "$data" 2>/dev/null || true
   fi
   if [ -e "$data" ]; then
