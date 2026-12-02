@@ -121,7 +121,7 @@ regeneration command; it passes.
 ### User Story 5 - Run the whole stack in a local kind cluster (Priority: P2)
 
 Added 2026-11-17 (M5, jaro): `mise run local-stack` starts a kind cluster and runs the full setup
-inside it (orchestrator, Postgres, at least one seeded daemon, web client), a step toward a real
+inside it (orchestrator, Postgres, at least one daemon, web client), a step toward a real
 cluster deploy, replacing the desktop app managing the orchestrator. The M4 process mode stays as a
 fallback for machines without docker or kind.
 
@@ -129,8 +129,8 @@ fallback for machines without docker or kind.
 
 1. **Given** docker and the pinned kind, kubectl and helm, **When** I run `mise run local-stack`,
    **Then** a kind cluster named `micold-local` comes up (or is reused, FR-023), the chart is installed with Postgres
-   state, a seeded daemon links to the orchestrator, and the web client on
-   `http://127.0.0.1:8731` lists the seeded session within 180 s.
+   state, a daemon links to the orchestrator, and the web client on
+   `http://127.0.0.1:8731` lists the daemon, and with `MICOLD_LOCAL_DEMO=1` the seeded session (BUG-2093), within 180 s.
 2. **Given** the stack is up, **When** I press Ctrl-C, **Then** the port-forwards stop and the
    cluster is deleted unless `MICOLD_LOCAL_KEEP=1`, in which case a rerun reuses it.
 3. **Given** no docker or no kind, **When** I run `mise run local-stack`, **Then** it says which
@@ -138,7 +138,7 @@ fallback for machines without docker or kind.
    non-zero; with `MICOLD_LOCAL_MODE=process` the M4 stack starts as before.
 4. **Given** the chart with the local values file, **When** it is rendered without a cluster,
    **Then** it renders a Postgres StatefulSet and Service, the orchestrator with
-   `state.mode=postgres` and its URL from a Secret, a daemon Deployment with a seeded catalog, and
+   `state.mode=postgres` and its URL from a Secret, a daemon Deployment (a seeded catalog only with `daemons.demo`, BUG-2093), and
    the web Deployment pointed at the forwarded API address; it validates against the pinned
    Kubernetes schema.
 5. **Given** the orchestrator pod restarts, **When** it comes back, **Then** the daemons and the
@@ -234,8 +234,8 @@ Requirement numbers are local to this spec; each names the parent requirement it
   registered with it, and the web client served against it, allowing that client's origin, and
   stop all of them together on interrupt.
 - **FR-018**: The local stack MUST be verifiable end to end by an automated browser test, run in
-  Chromium, Firefox and WebKit, that starts it with the demo seed on (BUG-2093), sees a real session in the list, opens it, and
-  survives a forced reconnect. The same test proves the web client's local origin was allowed
+  Chromium, Firefox and WebKit, that starts it with the demo seed on (BUG-2093), sees a real
+  session in the list, opens it, and survives a forced reconnect. The same test proves the web client's local origin was allowed
   without manual configuration (US3 scenario 3): it connects with no allow-list edited by hand.
 
 **Local kind stack (M5, User Story 5)**
@@ -298,7 +298,7 @@ Requirement numbers are local to this spec; each names the parent requirement it
 - **SC-005**: 100% of client message kinds are classified; a new unclassified kind fails a test.
 - **SC-006**: A change on a daemon appears in an open web client within 2 seconds.
 - **SC-007**: Every new user-visible string has an English and a Polish translation.
-- **SC-008**: In kind mode the seeded session is listed in the web client within 180 s of `mise run local-stack` on a warm cache (the `kindest/node` and `postgres` images
+- **SC-008**: In kind mode the daemon (with `MICOLD_LOCAL_DEMO=1` also the seeded session, BUG-2093) is listed in the web client within 180 s of `mise run local-stack` on a warm cache (the `kindest/node` and `postgres` images
   already pulled, and the cargo target and pnpm store already built, so only changed sources rebuild),
   and survives an orchestrator pod restart. In CI (cold cache) the bound is 15 min for the whole
   job and 120 s from `helm upgrade` returning to the session being listed.
