@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xz5nvu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator opens the M4c1 PR (body in the unit's scratchpad), waits on CI and merges; then M4c2 (client: issue picker, status badges). M4b merged #2078 46e80de.
+- **Next step**: M4c2 milestone unit (client: issue picker, PR/CI status badges; `pull_requests: false` shows "PR status off"); new thread runs `/speckit-autopilot resume`. Handover: M4c1 merged #2084 08379c0 (review A 3 rounds, B CLEAN after docs fixes; jest OOM fixed).
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
-| #2084 | M4c1 | open | — |
+| #2084 | M4c1 | merged | 08379c0 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
