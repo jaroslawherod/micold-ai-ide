@@ -604,7 +604,7 @@ pub enum ServerBody {
     Issues {
         /// Most recently updated first.
         issues: Vec<GithubIssue>,
-        /// GitHub's count of open issues (for a search: the hits).
+        /// GitHub's count of open issues (for a search: the hits held).
         total_open: u64,
         /// Every open issue is held, so a search can stay in the client.
         complete: bool,

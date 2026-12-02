@@ -65,12 +65,14 @@ A snapshot `location` gains `status`: `missing`, `locked` or `prunable` from the
   (decision D7): the web never sends or sees a token.
 - `list_issues` without `search` is the desktop's listing (open issues, most recently updated
   first, up to 1,000; `complete: false` when more are open, so the client searches through
-  GitHub); with `search` it is GitHub's search of open issues.
+  GitHub); with `search` it is GitHub's first hits for open issues, in its order, always
+  `complete: false`.
 - `review_status` has one row per worktree with a branch: the pull request that branch is shown
   with (absent for none) and, when the directory names an issue number (`fix-12_login`), whether
   that issue is open (absent when GitHub issues are turned off or it could not be read).
 - Refusal reasons: `github_disabled` (issues turned off in the daemon's settings; `list_issues`
-  only), `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`,
+  only), `pr_status_disabled` (pull request status off, the default; `review_status` only),
+  `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`,
   `rate_limited`, `timed_out`, `github_unavailable` (pull requests cannot be read at all),
   `github_failed`. Deadline 30 seconds.
 

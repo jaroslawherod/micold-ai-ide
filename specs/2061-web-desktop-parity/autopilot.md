@@ -96,6 +96,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4b A (code-review high) | 1 | M4b | 62a0ca812356417888c974826d274fa6eead274e | 6f1b6a4fc:d6b912393 | CHANGES: preselected worktree not in feed fell back to first location; picked daemon swapped when offline (both fixed); 7 nits fixed |
 | M4b A (code-review medium) | 2 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | 09f4ff946:1f2040341 | CHANGES: add dialog stuck when picked daemon gone; waiting note for any missing pick; actions shown while disconnected; session lost if closed mid-start (all fixed); 3 nits fixed |
 | M4b A (code-review medium) | 3 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | ed0e2ef4c:ed0e2ef4c | CHANGES: default daemon/location could still move when offline (pinned); stale blocked pick sent after reload; old branches after failed reload; dialogs ignore lost connection (all fixed, not re-reviewed). Round limit reached |
+| M4c1 | A (code-review high) | 1 | fb8dfc1b40d74deaf49c803af7518a2080d003b9:f630c4f708c1cd2f76a6d223c851d908224ddd09 on f630c4f | 4 important (PR status opt-in ignored, search marked complete, serial issue reads, fmt), 5 nits; all fixed but one nit declined |
 
 ## Declined review findings
 
@@ -117,6 +118,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c | A r3 | No ws test for terminal set_effort | Declined: daemon behaviour covered by structured_effort.rs; the relay passes it through unchanged. |
 | M4a | A r2 | F3 replies on one socket no longer in request order while a create_worktree runs | Contract says so; the daemon serialises catalog writes itself, and a worktree created for a project forgotten meanwhile is git's own worktree, listed again if the project is re-added. |
 | M4a | A r2 | F4 `operation` takes the first OperationOk of REQ whatever its result | The daemon answers each correlated request once; REQ is unique on a conversation of one operation. |
+- M4c1 A r1 nit (ReadingFailure::Passing → `github_failed`, not `offline`): Passing also covers an unreadable answer; `github_failed` is retryable in the client too, and RateLimited keeps its own code.
 
 ## Handover
 

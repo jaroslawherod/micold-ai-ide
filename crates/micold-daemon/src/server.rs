@@ -3380,8 +3380,6 @@ fn merged_branch_answer(
 const UNKNOWN_PROJECT: &str =
     "unknown project: this daemon's catalog does not hold it (it was never added here)";
 
-/// Reply to a worktree RPC for a path that is not a known git-repo project. A missing project is
-/// `NotFound`; a known non-git project is `Refused` (worktrees need a repo).
 /// Answer a GitHub read (#2061 M4c1): its result, or a refusal whose `detail` is the code.
 fn send_github_answer(
     state: &Arc<DaemonState>,
@@ -3401,6 +3399,8 @@ fn send_github_answer(
     state.send(id, msg);
 }
 
+/// Reply to a worktree RPC for a path that is not a known git-repo project. A missing project is
+/// `NotFound`; a known non-git project is `Refused` (worktrees need a repo).
 fn reject_non_repo(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,

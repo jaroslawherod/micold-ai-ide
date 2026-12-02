@@ -16,8 +16,7 @@ use micold_core::github::{
 use micold_core::issue_details::{IssueDetails, IssueDetailsSource};
 use micold_core::pull_request::{
     BranchPullRequest, CheckStatus, DiffReadFailure, FakePullRequestSource, PrState,
-    PullRequestSource, PullRequestStatus, ReadingFailure, ReviewState, StatusReading,
-    TreeListing,
+    PullRequestSource, PullRequestStatus, ReadingFailure, ReviewState, StatusReading, TreeListing,
 };
 use micold_core::review::browse::FileReadFailure;
 use micold_core::review::RelPath;
@@ -140,12 +139,18 @@ async fn linked(
     init_repo(dir);
     git(
         dir,
-        &["remote", "add", "origin", "https://github.com/octo/repo.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/octo/repo.git",
+        ],
     );
     let api = Api::start().await;
     let source: Option<Arc<dyn GithubSource>> = source.map(|s| Arc::new(s) as _);
     let daemon = api
         .daemon_with("d1", catalog(dir, vec![]), move |state: &DaemonState| {
+            state.set_pr_status_enabled(true).unwrap();
             state.set_github_source(move |_| source.clone());
         })
         .await;
@@ -201,9 +206,24 @@ async fn issues_are_listed_and_searched_and_worktrees_show_their_pull_request_an
         "{listed}"
     );
 
-    let searched = ask(&mut ws, 2, "list_issues", &project, json!({"search":"login"})).await;
+    let searched = ask(
+        &mut ws,
+        2,
+        "list_issues",
+        &project,
+        json!({"search":"login"}),
+    )
+    .await;
     assert_eq!(searched["type"], "issues", "{searched}");
-    assert_eq!(searched["issues"].as_array().map(Vec::len), Some(1), "{searched}");
+    assert_eq!(
+        searched["issues"].as_array().map(Vec::len),
+        Some(1),
+        "{searched}"
+    );
+    assert_eq!(
+        searched["complete"], false,
+        "a search is never the whole set: {searched}"
+    );
 
     let created = ask(
         &mut ws,
@@ -271,4 +291,9 @@ async fn each_way_github_cannot_be_read_is_refused_with_its_reason() {
     let (project, _root) = project_and_root(&mut ws).await;
     let refused = ask(&mut ws, 1, "list_issues", &project, json!({})).await;
     assert_eq!(refused["reason"], "no_github_remote", "{refused}");
+    let off = ask(&mut ws, 2, "review_status", &project, json!({})).await;
+    assert_eq!(
+        off["reason"], "pr_status_disabled",
+        "off by default (040 FR-030): {off}"
+    );
 }

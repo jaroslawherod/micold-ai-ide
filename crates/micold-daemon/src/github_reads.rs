@@ -30,7 +30,7 @@ impl<T: IssueSource + PullRequestSource + Send + Sync> GithubSource for T {}
 /// Why a GitHub read was refused: a code the client translates and a message for logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubRefusal {
-    /// `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
+    /// `github_disabled`, `pr_status_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
     /// `offline`, `rate_limited`, `timed_out`, `github_unavailable` or `github_failed`.
     pub code: &'static str,
     /// What happened, for logs.
@@ -80,7 +80,7 @@ fn connect(
         .ok_or_else(|| GithubRefusal::new("github_failed", "not a known project"))?;
     let raw = GitCli::new()
         .remote_list(&repo_path)
-        .map_err(|e| GithubRefusal::new("no_github_remote", format!("no remotes: {e}")))?;
+        .map_err(|e| GithubRefusal::new("github_failed", format!("git remote failed: {e}")))?;
     let repo = match choose_remote(&state.resolve_ssh_aliases(parse_remote_list(&raw))) {
         RemoteChoice::Github { repo, .. } => repo,
         RemoteChoice::NoGithubRemote => {
@@ -132,15 +132,17 @@ pub async fn issue_list(
         let (repo, source) = connect(&state, &project)?;
         let search = search.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let (issues, total_open, complete) = match search {
+            // GitHub's first hits, in its order: never the whole set, so never `complete`.
             Some(text) => {
                 let hits = source
                     .search_open(&repo, text)
                     .map_err(|e| issue_refusal(&e))?;
-                let total = hits.len() as u64;
-                (hits, total, true)
+                let held = hits.len() as u64;
+                (hits, held, false)
             }
             None => {
-                let listing = load_listing(source.as_ref(), &repo).map_err(|e| issue_refusal(&e))?;
+                let listing =
+                    load_listing(source.as_ref(), &repo).map_err(|e| issue_refusal(&e))?;
                 (listing.issues, listing.total_open, listing.complete)
             }
         };
@@ -196,10 +198,18 @@ fn issue_state(source: &dyn GithubSource, repo: &GithubRepo, dir_name: &str) -> 
 }
 
 /// The answer to `ReviewStatus`: each worktree with a branch, its pull request and its issue.
+/// Refused `pr_status_disabled` while pull request status is off (feature 040 FR-030: nothing is
+/// sent to GitHub for it before the user turns it on).
 pub async fn review_status(
     state: &Arc<DaemonState>,
     project: PathBuf,
 ) -> Result<OperationResult, GithubRefusal> {
+    if !state.pr_status_enabled() {
+        return Err(GithubRefusal::new(
+            "pr_status_disabled",
+            "pull request status is turned off in Settings",
+        ));
+    }
     let worktrees: Vec<(String, String)> = state
         .catalog_snapshot()
         .projects
@@ -226,13 +236,30 @@ pub async fn review_status(
         let reading = source
             .read(&repo, &branches, now)
             .map_err(reading_refusal)?;
+        // One `gh` run per named issue: run side by side, so the reply waits for the slowest.
+        let issues: Vec<Option<IssueState>> = std::thread::scope(|scope| {
+            let reads: Vec<_> = worktrees
+                .iter()
+                .map(|(dir_name, _)| {
+                    let (source, repo) = (source.as_ref(), &repo);
+                    scope.spawn(move || {
+                        issues_on
+                            .then(|| issue_state(source, repo, dir_name))
+                            .flatten()
+                    })
+                })
+                .collect();
+            reads
+                .into_iter()
+                .map(|read| read.join().ok().flatten())
+                .collect()
+        });
         let rows = worktrees
             .into_iter()
-            .map(|(dir_name, branch)| WorktreeReview {
+            .zip(issues)
+            .map(|((dir_name, branch), issue)| WorktreeReview {
                 pull_request: reading.statuses.get(&branch).map(pull_request_row),
-                issue: issues_on
-                    .then(|| issue_state(source.as_ref(), &repo, &dir_name))
-                    .flatten(),
+                issue,
                 dir_name,
                 branch,
             })

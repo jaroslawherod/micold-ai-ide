@@ -2635,7 +2635,7 @@ pub enum OperationResult {
     Issues {
         /// Most recently updated first.
         issues: Vec<IssueRow>,
-        /// GitHub's count of open issues (for a search: the hits).
+        /// GitHub's count of open issues (for a search: the hits held).
         total_open: u64,
         /// Every open issue is held.
         complete: bool,

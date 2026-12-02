@@ -9,9 +9,9 @@ use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
-    AgentRow, Branch, BranchSource, ChecksState, ContentEntry, Daemon, DaemonStatus, ErrorCode, Location,
-    GithubIssue, IssueStatus, LocationReview, LocationStatus, NewSessionKind, Project, PullRequest,
-    PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session, SessionKind,
+    AgentRow, Branch, BranchSource, ChecksState, ContentEntry, Daemon, DaemonStatus, ErrorCode,
+    GithubIssue, IssueStatus, Location, LocationReview, LocationStatus, NewSessionKind, Project,
+    PullRequest, PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session, SessionKind,
     SessionState, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
@@ -789,6 +789,19 @@ impl InProcess {
         request: &ClientMsg,
         deadline: std::time::Duration,
     ) -> Result<OperationResult, ApiError> {
+        Self::operation_with(conversation, request, deadline, |kind, _| {
+            refusal_reason(kind)
+        })
+        .await
+    }
+
+    /// [`Self::operation`], naming a refusal with `reason` (its kind and its `detail`).
+    async fn operation_with(
+        conversation: &mut Conversation,
+        request: &ClientMsg,
+        deadline: std::time::Duration,
+        reason: fn(ErrorKind, Option<String>) -> String,
+    ) -> Result<OperationResult, ApiError> {
         conversation.send(request).map_err(missing)?;
         within(
             deadline,
@@ -798,8 +811,8 @@ impl InProcess {
                     req: REQ,
                     kind,
                     message,
-                    ..
-                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                    detail,
+                } => Some(Err(ApiError::refused(reason(kind, detail), message))),
                 _ => None,
             }),
         )
@@ -899,26 +912,12 @@ impl InProcess {
         conversation: &mut Conversation,
         request: &ClientMsg,
     ) -> Result<OperationResult, ApiError> {
-        conversation.send(request).map_err(missing)?;
-        within(
-            GITHUB_DEADLINE,
-            answer(conversation, |msg| match msg {
-                DaemonMsg::OperationOk { req: REQ, result } => Some(Ok(result)),
-                DaemonMsg::OperationError {
-                    req: REQ,
-                    kind,
-                    message,
-                    detail,
-                } => Some(Err(ApiError::refused(
-                    detail
-                        .filter(|_| kind == ErrorKind::Refused)
-                        .unwrap_or_else(|| refusal_reason(kind)),
-                    message,
-                ))),
-                _ => None,
-            }),
-        )
-        .await?
+        Self::operation_with(conversation, request, GITHUB_DEADLINE, |kind, detail| {
+            detail
+                .filter(|_| kind == ErrorKind::Refused)
+                .unwrap_or_else(|| refusal_reason(kind))
+        })
+        .await
     }
 
     async fn issues(
