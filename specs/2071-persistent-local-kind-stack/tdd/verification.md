@@ -2,7 +2,7 @@
 feature: 2071-persistent-local-kind-stack
 verdict: FAIL
 standard: .specify/extensions/tdd/templates/tdd-test-quality-rubric.md # resolved: no override, no preset
-verified_at: 959c9f7 # short SHA audited; M4 merge f4002a381; base for history 6b8cc665a. The working tree has 3 uncommitted edits (N1)
+verified_at: 959c9f7 # short SHA audited; M4 merge f4002a381; base for history 6b8cc665a. N1 edits since committed in PR #2096 (T040)
 behaviors: 17 # no tdd/test-list.md exists: B1-B10 from the first audit, R1-R7 from the M4 cycle-log rows
 proven: 0
 likely: 2
@@ -134,4 +134,4 @@ Untested criteria: none. Criteria with only unexecuted tests: US3 AC1/AC2, FR-01
 - Coverage: no shell coverage tool.
 - Performance and load: no criterion beyond SC-003.
 - Run without `/usr/bin` first on `PATH` (the 8 baseline FAILs from the cloud's `rm` guard).
-- The uncommitted PY4 case (N1): read, not run.
+- The PY4 case (N1, committed in #2096): read, not run.
