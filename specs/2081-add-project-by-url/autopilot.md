@@ -74,3 +74,7 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+
+## Handover (2026-12-02)
+
+Design PR #2083 squash-merged as e242951eb (jaro approved on a decision card). Branch claude/project-thread-v3xuxa has main merged in. Next: milestone M1 (T001-T019, daemon/wire/API, tier full) in a fresh thread via `/speckit-autopilot resume`. Cloud: units lack the Agent tool, so the orchestrator dispatches reviewers; skip branch-start.sh, never rebase/force-push; squash-merge via `gh api` after jaro's card. Open minors from tasks review round 2: kill_mid_clone_leaves_no_partial owned by both T013 and T017 (keep one); CloneInfo vs CloneStateWire type name (pick one).
