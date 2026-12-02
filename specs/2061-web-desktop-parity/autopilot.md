@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-q8mic2
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4c2 reviews (A high, B conformance), then draft PR on claude/project-thread-q8mic2.
+- **Next step**: orchestrator: review B on #2085, wait on CI, merge; then M4c3 (Jira) design and tasks.
 
 ## Pull requests
 
@@ -30,6 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
 | #2084 | M4c1 | merged | 08379c0 |
+| #2085 | M4c2 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -49,7 +50,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c0 |
-| M4c2 | T076–T079 | full | web client: worktree from a GitHub issue, PR/CI/issue badges, "PR status off"; en+pl | — | review A done, PR open |
+| M4c2 | T076–T079 | full | web client: worktree from a GitHub issue, PR/CI/issue badges, "PR status off"; en+pl | #2085 | draft PR open; review B pending |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
