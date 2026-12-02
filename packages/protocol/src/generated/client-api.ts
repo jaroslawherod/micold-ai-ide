@@ -264,6 +264,32 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      /**
+       * Search text; absent lists the open issues.
+       */
+      search?: string | null;
+      type: "list_issues";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "review_status";
+    }
+  | {
+      /**
        * The branch.
        */
       branch: string;
@@ -590,6 +616,37 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Every open issue is held, so a search can stay in the client.
+       */
+      complete: boolean;
+      /**
+       * Most recently updated first.
+       */
+      issues: GithubIssue[];
+      /**
+       * GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).
+       */
+      total_open: number;
+      type: "issues";
+    }
+  | {
+      /**
+       * Issue states were read: `false` while GitHub issues are off on the daemon.
+       */
+      issues: boolean;
+      /**
+       * Pull requests were read: `false` while pull request status is off on the daemon, so a
+       * row without one says nothing.
+       */
+      pull_requests: boolean;
+      /**
+       * The rows.
+       */
+      rows: LocationReview[];
+      type: "review_status";
+    }
+  | {
+      /**
        * The location.
        */
       location: string;
@@ -754,6 +811,18 @@ export type PromptAsk =
  */
 export type PermissionResolution =
   "allowed" | "allowed_always" | "denied" | "plan_approved" | "kept_planning" | "answered" | "declined" | "withdrawn";
+/**
+ * A pull request's combined checks (#2061 M4c1).
+ */
+export type ChecksState = "none" | "pending" | "passing" | "failing";
+/**
+ * GitHub's review decision (#2061 M4c1).
+ */
+export type ReviewDecision = "none" | "approved" | "changes_requested" | "review_required";
+/**
+ * A pull request's state (#2061 M4c1).
+ */
+export type PullRequestState = "open" | "draft" | "merged" | "closed";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -1113,4 +1182,96 @@ export interface Branch {
    * The remote it is on; absent for a local branch.
    */
   remote?: string | null;
+}
+/**
+ * One open GitHub issue (#2061 M4c1).
+ */
+export interface GithubIssue {
+  /**
+   * Who opened it.
+   */
+  author: string;
+  /**
+   * Its label names.
+   */
+  labels: string[];
+  /**
+   * Its number.
+   */
+  number: number;
+  /**
+   * Its title.
+   */
+  title: string;
+  /**
+   * When it was last updated (RFC 3339).
+   */
+  updated_at: string;
+}
+/**
+ * One worktree's review status (#2061 M4c1).
+ */
+export interface LocationReview {
+  /**
+   * Its branch.
+   */
+  branch: string;
+  /**
+   * The issue its directory names; absent when none or unreadable.
+   */
+  issue?: IssueStatus | null;
+  /**
+   * The location's id.
+   */
+  location: string;
+  /**
+   * Its pull request; absent for none.
+   */
+  pull_request?: PullRequest | null;
+}
+/**
+ * The issue a worktree's directory names (#2061 M4c1).
+ */
+export interface IssueStatus {
+  /**
+   * Its number.
+   */
+  number: number;
+  /**
+   * Still open.
+   */
+  open: boolean;
+}
+/**
+ * The pull request a worktree's branch is shown with (#2061 M4c1).
+ */
+export interface PullRequest {
+  /**
+   * Its checks.
+   */
+  checks: ChecksState;
+  /**
+   * GitHub reports a merge conflict.
+   */
+  conflict: boolean;
+  /**
+   * Its number.
+   */
+  number: number;
+  /**
+   * Its review decision.
+   */
+  review: ReviewDecision;
+  /**
+   * Its state.
+   */
+  state: PullRequestState;
+  /**
+   * Its title.
+   */
+  title: string;
+  /**
+   * Its address on GitHub.
+   */
+  url: string;
 }

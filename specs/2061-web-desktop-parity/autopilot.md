@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-4cv2br
+- **Worktree branch**: claude/project-thread-xz5nvu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4b PR #2078 open (draft); orchestrator waits on CI and merges; then M4c design pass. M4a merged #2076 570d239.
+- **Next step**: orchestrator opens the M4c1 PR (body in the unit's scratchpad), waits on CI and merges; then M4c2 (client: issue picker, status badges). M4b merged #2078 46e80de.
 
 ## Pull requests
 
@@ -28,7 +28,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2070 | M3d | merged | cba3ffd |
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
-| #2078 | M4b | open (draft) | — |
+| #2078 | M4b | merged | 46e80de |
+| #2084 | M4c1 | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -45,8 +46,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3d | T058–T060 | full | attention list and notifications, usage and subagents, prompt pictures | #2070 | merged cba3ffd |
 | M3e | T042a, T061–T063 | full | terminal carry-overs (restart reset, M1b review-A, LRU cap, test hook) | #2073 | merged af03aee (review B CLEAN) |
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
-| M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | open |
-| M4c | T072 (provisional) | full | issues, tickets, PR/CI status (design pass first) | — | pending |
+| M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
+| M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
+| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | — | pushed, PR to open |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -56,9 +58,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D1 | spec | May every signed-in user run sessions on a daemon they can see (spec Assumption)? | yes (jaro, 2026-12-01); isolated in orchestrator/authz.rs may_drive (research R8) | user | spec.md Assumptions |
 | D2 | spec | SC-006 lets a desktop inventory item be dropped with jaro's sign-off | assumed allowed, needs jaro sign-off per item | — | spec.md SC-006 |
 | D3 | M2 | How is a session at the project root renamed, when R7 names a session by its location (WorktreeRename)? | It is not: refused `not_renamable`, the Rename action shows only for a worktree location; clearing sets the name back to the directory | unit | research.md R7; no session-rename message on the daemon |
+| D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
 | D5 | M3 | Which epic goes next, and how big is it? | Structured agent sessions are M3 (US3), projects and worktrees move to M4; M3 split into M3a-M3e (milestones.md rule 3) | coordinator | plan.md *M3 plan* |
 | D6 | M4 | How is M4 split, and where do issues, tickets and PR/CI status go? | M4a backend, M4b client, M4c issue/ticket/PR-CI with its own design pass (the desktop ran `gh`/Jira on the user's machine) | unit | plan.md *M4 plan* |
-| D4 | M2 | What does a session with no label yet send as `name`? | `""`; the client shows its translated "Untitled session" (was the English "New session") | unit | FR-013, SC-005 |
+| D6b | M4c | Where do issue, ticket and PR/CI calls run? | On the owning daemon, relayed by the orchestrator; M4c split M4c1/M4c2/M4c3 | unit | plan.md *M4c design* |
+| D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
 
 ## Review rounds
 
@@ -93,6 +97,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4b A (code-review high) | 1 | M4b | 62a0ca812356417888c974826d274fa6eead274e | 6f1b6a4fc:d6b912393 | CHANGES: preselected worktree not in feed fell back to first location; picked daemon swapped when offline (both fixed); 7 nits fixed |
 | M4b A (code-review medium) | 2 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | 09f4ff946:1f2040341 | CHANGES: add dialog stuck when picked daemon gone; waiting note for any missing pick; actions shown while disconnected; session lost if closed mid-start (all fixed); 3 nits fixed |
 | M4b A (code-review medium) | 3 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | ed0e2ef4c:ed0e2ef4c | CHANGES: default daemon/location could still move when offline (pinned); stale blocked pick sent after reload; old branches after failed reload; dialogs ignore lost connection (all fixed, not re-reviewed). Round limit reached |
+| M4c1 A (code-review high) | 1 | M4c1 diff | f630c4f | fb8dfc1b4:f630c4f70 | CHANGES: PR status opt-in ignored, search marked complete, serial issue reads, fmt (all fixed); 5 nits, 4 fixed, 1 declined |
+| M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f70:e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
+| M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
+| M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
 
 ## Declined review findings
 
@@ -114,6 +122,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3c | A r3 | No ws test for terminal set_effort | Declined: daemon behaviour covered by structured_effort.rs; the relay passes it through unchanged. |
 | M4a | A r2 | F3 replies on one socket no longer in request order while a create_worktree runs | Contract says so; the daemon serialises catalog writes itself, and a worktree created for a project forgotten meanwhile is git's own worktree, listed again if the project is re-added. |
 | M4a | A r2 | F4 `operation` takes the first OperationOk of REQ whatever its result | The daemon answers each correlated request once; REQ is unique on a conversation of one operation. |
+| M4c1 | A r1 | nit: `ReadingFailure::Passing` → `github_failed`, not `offline` | Passing also covers an unreadable answer; `github_failed` is retryable too, and RateLimited keeps its own code |
 
 ## Handover
 
@@ -124,10 +133,15 @@ None.
 None.
 
 ## Follow-ups not done
-- M4b: review B (conformance) not run on M4a or M4b: this unit has no Agent tool to dispatch a fresh reviewer (the orchestrator asked for it). Checked here instead, not as a fresh review: plan-drift.sh M4b prints "tasks name no file"; Verify `e2e/stack/projects.spec.ts` passed in Chromium (system Chrome; Firefox and WebKit not installable here, left to CI); user guide updated (web-client.md *Projects and worktrees*); forget confirmation says sessions stop and files stay (M4a follow-up closed). Run B on 570d239 and this PR in a unit that has Agent.
+- M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
+- M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
+- M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
+- M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).
 - M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
 - M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.
 - M4a+M4b: review B (conformance) ran from the orchestrator: CLEAN; it also checked the unreviewed review-A round-3 fixes (no new bug).
+- M4b CI: web client jest worker ran out of memory (4 GB heap) on tests/projects/projects.test.tsx once; green on re-run, passes locally (11 tests, 20 s). Watch for recurrence; suspect the NewWorktreeDialog effect depending on the `project` object.
+- Jest OOM (M4b watch-item above) resolved: recurred in M4c1 CI; root cause was StateIndicator's endless JS-driven pulse (Animated.loop) on the fixture's 12 working sessions, since projects.test.tsx alone did not stub reduced motion; each frame re-rendered outside act() and logged a stacked warning, retaining ~1.8 GB in one file (heap after gc 227 -> 1833 MB over 11 tests). tests/support/nativeSetup.js now defaults reduced motion on for the native Jest project (tests that check the pulse opt out by spy); same file stays at 97 -> 140 MB. Not the NewWorktreeDialog effect.
 - M4a: `add_project` stores the path as typed (absolute required); a symlinked path to a known repository adds a second project (the daemon does not canonicalize). Desktop sent picker paths.
 - M4a: `forget_project` stops the project's running sessions (daemon `ProjectRemove`, desktop behaviour); M4b's confirmation must say so (spec US2-4).
 - M4a local checks (cloud, no mise/nextest): fmt, clippy -D warnings (workspace) clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); ws_ orchestrator tests 60 passed after the r2 fixes; client lint, typecheck, jest 384; api-types --check current. Playwright not run (no UI change but the busy note). The full gate (nextest) is left to CI.

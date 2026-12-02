@@ -127,7 +127,13 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M4c: issues, tickets, PR and CI status (provisional)
 
-- [ ] T072 [US2] Design pass: where `gh` and Jira run for the web (daemon-side), create a worktree from a GitHub issue or Jira ticket, PR/CI/issue status on locations (FR-021); append its tasks here
+- [x] T072 [US2] Design pass: where `gh` and Jira run for the web (daemon-side), create a worktree from a GitHub issue or Jira ticket, PR/CI/issue status on locations (FR-021); see plan.md *M4c design*. M4c split into M4c1 (GitHub backend), M4c2 (client), M4c3 (Jira); their tasks are written once D7 (credential) is answered
+
+### M4c1: GitHub issues and PR/CI status backend
+
+- [x] T073 [US2] Red then green: protocol 87 → 88, `ClientMsg::{IssueList, ReviewStatus}`, `OperationResult::{Issues, ReviewStatus}` (`ReviewStatus {rows, pull_requests, issues}`; a PR row has `number, title, url, state, checks, review, conflict`) and their row types; roundtrip test
+- [x] T074 [US2] Red then green: the daemon answers `IssueList` and `ReviewStatus` with its own machine's `gh` (D7 A; an injected `GithubSource` in tests); refusals `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `github_failed`
+- [x] T075 [US2] Red then green: the orchestrator relays `list_issues` (optional `search`) → `issues` and `review_status` → `review_status` (rows by location id); read access; contracts/projects-ws.md; generated client types
 
 ## Dependencies
 
@@ -245,10 +251,19 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 ### M4c: issues, tickets, PR and CI status (provisional)
 
-- **Tasks**: T072 (expanded by its design pass)
+- **Tasks**: T072 (design pass); the rest is split into M4c1, M4c2 and M4c3 below. The M4c2 and M4c3 task sections are not written yet (M4c3 waits on its Jira design; M4c2 on M4c1 merging).
 - **Deliverable**: per its design pass: a worktree from a GitHub issue or Jira ticket; PR, CI and issue status on worktrees.
 - **Satisfies**: US2 scenarios 2 (issue, ticket), 3; FR-020, FR-021
-- **Verify**: set by its design pass
+- **Verify**: the verify of M4c1, M4c2 and M4c3
+- **Depends on**: M4b
+- **Tier**: full
+
+### M4c1: GitHub issues and PR/CI status backend
+
+- **Tasks**: T073–T075
+- **Deliverable**: over `/api/ws` a client lists and searches a project's open GitHub issues and reads each worktree's PR, CI and issue status, through the daemon's own `gh` login; tests only.
+- **Satisfies**: US2 scenarios 2 (issue, server side), 3 (server side); FR-021
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_github`
 - **Depends on**: M4b
 - **Tier**: full
 

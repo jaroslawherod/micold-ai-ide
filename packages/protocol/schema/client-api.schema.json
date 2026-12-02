@@ -209,6 +209,31 @@
       ],
       "type": "object"
     },
+    "ChecksState": {
+      "description": "A pull request's combined checks (#2061 M4c1).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No checks (or merged, closed).",
+          "type": "string"
+        },
+        {
+          "const": "pending",
+          "description": "Running or queued, none failed.",
+          "type": "string"
+        },
+        {
+          "const": "passing",
+          "description": "All passed.",
+          "type": "string"
+        },
+        {
+          "const": "failing",
+          "description": "One or more failed.",
+          "type": "string"
+        }
+      ]
+    },
     "ClientRequest": {
       "description": "A request from a client.",
       "oneOf": [
@@ -751,6 +776,59 @@
           "type": "object"
         },
         {
+          "description": "A project's open GitHub issues, or GitHub's hits for `search`, read with the daemon's own\n`gh` login; answered `issues`, or refused with a GitHub reason (#2061 M4c1).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "search": {
+              "description": "Search text; absent lists the open issues.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "list_issues",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The pull request, check and issue status of each of a project's worktrees; answered\n`review_status`, or refused with a GitHub reason (#2061 M4c1).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "review_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).",
           "properties": {
             "branch": {
@@ -1130,6 +1208,64 @@
         }
       ]
     },
+    "GithubIssue": {
+      "description": "One open GitHub issue (#2061 M4c1).",
+      "properties": {
+        "author": {
+          "description": "Who opened it.",
+          "type": "string"
+        },
+        "labels": {
+          "description": "Its label names.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        },
+        "updated_at": {
+          "description": "When it was last updated (RFC 3339).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "labels",
+        "updated_at",
+        "author"
+      ],
+      "type": "object"
+    },
+    "IssueStatus": {
+      "description": "The issue a worktree's directory names (#2061 M4c1).",
+      "properties": {
+        "number": {
+          "description": "Its number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "open": {
+          "description": "Still open.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "number",
+        "open"
+      ],
+      "type": "object"
+    },
     "Location": {
       "description": "A place sessions run in: the project root or a worktree.",
       "properties": {
@@ -1168,6 +1304,46 @@
         "name",
         "branch",
         "is_default"
+      ],
+      "type": "object"
+    },
+    "LocationReview": {
+      "description": "One worktree's review status (#2061 M4c1).",
+      "properties": {
+        "branch": {
+          "description": "Its branch.",
+          "type": "string"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IssueStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The issue its directory names; absent when none or unreadable."
+        },
+        "location": {
+          "description": "The location's id.",
+          "type": "string"
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its pull request; absent for none."
+        }
+      },
+      "required": [
+        "location",
+        "branch"
       ],
       "type": "object"
     },
@@ -1629,6 +1805,88 @@
       ],
       "type": "object"
     },
+    "PullRequest": {
+      "description": "The pull request a worktree's branch is shown with (#2061 M4c1).",
+      "properties": {
+        "checks": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChecksState"
+            }
+          ],
+          "description": "Its checks."
+        },
+        "conflict": {
+          "description": "GitHub reports a merge conflict.",
+          "type": "boolean"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ReviewDecision"
+            }
+          ],
+          "description": "Its review decision."
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PullRequestState"
+            }
+          ],
+          "description": "Its state."
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its address on GitHub.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "url",
+        "state",
+        "checks",
+        "review",
+        "conflict"
+      ],
+      "type": "object"
+    },
+    "PullRequestState": {
+      "description": "A pull request's state (#2061 M4c1).",
+      "oneOf": [
+        {
+          "const": "open",
+          "description": "Open.",
+          "type": "string"
+        },
+        {
+          "const": "draft",
+          "description": "Open as a draft.",
+          "type": "string"
+        },
+        {
+          "const": "merged",
+          "description": "Merged.",
+          "type": "string"
+        },
+        {
+          "const": "closed",
+          "description": "Closed without merging.",
+          "type": "string"
+        }
+      ]
+    },
     "ResyncReason": {
       "description": "Why a resume cannot be served.",
       "oneOf": [
@@ -1645,6 +1903,31 @@
         {
           "const": "ahead",
           "description": "The position is beyond anything this orchestrator sent.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReviewDecision": {
+      "description": "GitHub's review decision (#2061 M4c1).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No decision.",
+          "type": "string"
+        },
+        {
+          "const": "approved",
+          "description": "Approved.",
+          "type": "string"
+        },
+        {
+          "const": "changes_requested",
+          "description": "Changes requested.",
+          "type": "string"
+        },
+        {
+          "const": "review_required",
+          "description": "A review is required.",
           "type": "string"
         }
       ]
@@ -2243,6 +2526,70 @@
           "required": [
             "type",
             "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_issues` (#2061 M4c1).",
+          "properties": {
+            "complete": {
+              "description": "Every open issue is held, so a search can stay in the client.",
+              "type": "boolean"
+            },
+            "issues": {
+              "description": "Most recently updated first.",
+              "items": {
+                "$ref": "#/definitions/GithubIssue"
+              },
+              "type": "array"
+            },
+            "total_open": {
+              "description": "GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "issues",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "issues",
+            "total_open",
+            "complete"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `review_status` (#2061 M4c1): one row per worktree with a branch.",
+          "properties": {
+            "issues": {
+              "description": "Issue states were read: `false` while GitHub issues are off on the daemon.",
+              "type": "boolean"
+            },
+            "pull_requests": {
+              "description": "Pull requests were read: `false` while pull request status is off on the daemon, so a\nrow without one says nothing.",
+              "type": "boolean"
+            },
+            "rows": {
+              "description": "The rows.",
+              "items": {
+                "$ref": "#/definitions/LocationReview"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "review_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows",
+            "pull_requests",
+            "issues"
           ],
           "type": "object"
         },
