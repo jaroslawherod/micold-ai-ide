@@ -17,6 +17,10 @@
 #   MICOLD_LOCAL_EPHEMERAL=1  delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
+# Subcommands (FR-006, FR-010, FR-015), under the same lock, idempotent (exit 0 with nothing there):
+#   down   delete the cluster; the data directory stays (`mise run local-stack-down`)
+#   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
+#
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/container-runtime.sh),
 # kind, kubectl and helm (scripts/install-kube-tools.sh pins kind, kubectl and helm).
 
@@ -33,6 +37,12 @@ WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
 
 say() { echo "local-stack: $*"; }
 
+CMD="${1:-up}"
+case "$CMD" in
+  up | down | reset) ;;
+  *) say "unknown subcommand $CMD (down or reset, or none to start the stack)" >&2; exit 2 ;;
+esac
+
 # One run at a time, before anything else is run or written (FR-014). The kernel drops the lock when
 # the script exits or dies. Background children, and kind and the runtime (rootless podman's conmon
 # and pause processes outlive the call), run with 9>&- so they never hold it.
@@ -45,7 +55,9 @@ detect_container_runtime || {
   say "kind mode needs docker or podman, kind, kubectl and helm. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
   exit 1
 }
-for tool in kind kubectl helm; do
+tools="kind kubectl helm"
+[ "$CMD" = up ] || tools=kind
+for tool in $tools; do
   command -v "$tool" >/dev/null 2>&1 || {
     say "$tool is not installed (kind mode needs docker or podman, kind, kubectl and helm; mise run local-stack fetches the last three; scripts/install-kube-tools.sh installs them too). MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
     exit 1
@@ -57,6 +69,44 @@ done
 # subdirectories are 0777 so the pods' UIDs (70, 65532) can write; the 0700 parent keeps other host
 # users out.
 DATA_REQ="${MICOLD_LOCAL_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack}"
+
+# reset_data: remove the data directory (Design 7). The pods' files belong to UIDs the host user
+# cannot remove (foreign UIDs on rootful docker, subuids on rootless podman), so when the host rm
+# fails, a container's root removes them, from the node image a run has already pulled.
+reset_data() {
+  local last="${DATA_REQ##*/}" data home image
+  if [ -z "$DATA_REQ" ] || [ -z "$last" ] || [ "$last" = . ] || [ "$last" = .. ]; then
+    say "refusing to remove data directory '$DATA_REQ': it has no last path component" >&2
+    exit 1
+  fi
+  if [ ! -e "$DATA_REQ" ] && [ ! -L "$DATA_REQ" ]; then
+    say "nothing to remove at $DATA_REQ"
+    return 0
+  fi
+  data="$(cd "$DATA_REQ" && pwd -P)" || { say "cannot resolve data directory $DATA_REQ" >&2; exit 1; }
+  home="$(cd "$HOME" 2>/dev/null && pwd -P || echo "$HOME")"
+  case "$home/" in "$data"/*) say "refusing to remove data directory $data: it holds \$HOME" >&2; exit 1 ;; esac
+  if [ "$data" = / ] || [ "$data" = "$home" ]; then
+    say "refusing to remove data directory $data" >&2
+    exit 1
+  fi
+  if ! rm -rf "$data" 2>/dev/null; then
+    image="$(sed -n 's/^ *image: *//p' "$ROOT/deploy/kind/local.yaml" | head -1)"
+    "$CONTAINER_RT" run --rm -v "$data:/d:z" --entrypoint sh "$image" -c 'find /d -mindepth 1 -delete' 9>&- >&2 || true
+    rm -rf "$data" 2>/dev/null || true
+  fi
+  if [ -e "$data" ]; then
+    say "could not remove all of $data; what is left: $(ls -A "$data" 2>&1 | tr '\n' ' ')" >&2
+    exit 1
+  fi
+  say "removed $data"
+}
+
+if [ "$CMD" != up ]; then
+  kind delete cluster --name "$CLUSTER" 9>&- || { say "kind could not delete cluster $CLUSTER" >&2; exit 1; }
+  if [ "$CMD" = reset ]; then reset_data; else say "deleted cluster $CLUSTER; its data stays in $DATA_REQ"; fi
+  exit 0
+fi
 unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
 err="$(mkdir -p "$DATA_REQ" 2>&1 && chmod 700 "$DATA_REQ" 2>&1)" || unwritable "$err"
 DATA="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
@@ -66,6 +116,13 @@ done
 probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"
 rm -f "$probe"
 NODE_DATA=/var/micold-local
+# The Postgres password is kept beside the data it protects: a new cluster has no Secret, but the
+# kept PGDATA still holds the old password. Generated once, 0600, passed to the chart (postgres.password).
+PGPASS="$DATA/postgres-password"
+if [ ! -s "$PGPASS" ]; then
+  err="$(umask 077 && od -An -N24 -tx1 /dev/urandom | tr -d ' \n' 2>&1 >"$PGPASS")" || unwritable "$err"
+fi
+chmod 600 "$PGPASS"
 
 forwards=()
 stop() {
@@ -76,7 +133,7 @@ stop() {
   if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
     kind delete cluster --name "$CLUSTER" || true
   else
-    say "kept cluster $CLUSTER (kind delete cluster --name $CLUSTER removes it; its data stays in $DATA)"
+    say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
   fi
   say "stopped"
 }
@@ -91,8 +148,26 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   # this data (FR-009).
   mounts="$("$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)"
   if ! printf '%s\n' "$mounts" | grep -qxF "$NODE_DATA=$DATA"; then
-    say "cluster $CLUSTER has no data mount for $DATA; run kind delete cluster --name $CLUSTER, then rerun" >&2
+    say "cluster $CLUSTER has no data mount for $DATA; run mise run local-stack-down, then rerun" >&2
     exit 1
+  fi
+  # A host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and
+  # wait for the API server; the data stays either way.
+  if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; then
+    say "the node of cluster $CLUSTER is stopped; starting it"
+    # The API server's published port can change with the restart: refresh the kubeconfig, then
+    # wait (bounded) until the API answers, since kubectl wait fails at once on a refused connection.
+    ready=0
+    if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
+      for _ in $(seq 1 60); do
+        kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
+        sleep 2
+      done
+    fi
+    if [ "$ready" != 1 ] || ! kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-; then
+      say "the node of cluster $CLUSTER did not become Ready; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
+      exit 1
+    fi
   fi
 else
   kind_config="$(mktemp)"
@@ -130,7 +205,7 @@ for img in micold-orchestrator micold-web; do
 done
 
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true

@@ -38,11 +38,28 @@ a message to delete it first.
 
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
-- To remove the cluster, run `kind delete cluster --name micold-local`; its data stays in the
-  data directory, and the next run starts from it.
-- To remove the data too, delete the cluster first, then the directory. Its files belong to the
-  pods' users, so use `podman unshare rm -rf <dir>` with rootless podman and `sudo rm -rf <dir>`
-  with docker (until a reset command exists).
+- After a reboot the cluster's node is stopped: run the command again and it starts the node and
+  waits for it to be ready. If the node does not become ready, the command says so and keeps your
+  data.
+- If the cluster is deleted (by hand, by a kind upgrade, or a container runtime reset), run the
+  command again: it creates a new cluster that mounts the same data directory, so Postgres data,
+  worktrees and sessions are back.
+
+Remove the cluster, or the cluster and its data, with:
+
+```sh
+mise run local-stack-down    # deletes the cluster; the data directory stays, and the next run starts from it
+mise run local-stack-reset   # deletes the cluster and the data directory: the next run starts empty
+```
+
+Both take the same one-at-a-time lock (stop a running stack first) and exit 0 when there is
+nothing to remove; `local-stack-reset` prints `removed <dir>` or `nothing to remove at <dir>`. It
+needs no `sudo`: files the pods wrote belong to their users, so it removes them inside a container
+run by your container runtime. With podman (or docker absent), set
+`MICOLD_CONTAINER_RUNTIME=podman` for these commands as for `mise run local-stack`. It refuses a
+data directory of `/`, your home directory, or a path ending in `/`. If something is still left,
+it exits 1 and names the path.
+
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
 Before anything starts, both ports are checked. If one is already in use, for example by a stack
