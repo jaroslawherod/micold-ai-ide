@@ -2,7 +2,7 @@
 // branch and starting a session in it, and a worktree's state in the sidebar; en and pl.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { ApiError, daemonId, locationId, type SessionId } from "@micold/protocol";
+import { ApiError, daemonId, locationId, type Project, type SessionId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
@@ -31,6 +31,7 @@ const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fir
 
 describe("projects in the sidebar (#2061 M4b)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
+  afterEach(() => localeStore.getState().setLocale("en"));
 
   it("adds a project by path and lists it; a refusal is translated and keeps the form", async () => {
     await sidebar();
@@ -108,6 +109,20 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     expect(screen.getByTestId("forget-project-dialog")).toHaveTextContent(/its clone folder is deleted/);
     await press(within(screen.getByTestId("forget-project-dialog")).getByRole("button", { name: "Forget" }));
     expect(screen.queryByTestId("clone-status")).toBeNull();
+  });
+
+  it("clears a Retry refusal once the clone leaves failed, and gives an unknown reason the generic text (#2081)", async () => {
+    const { mock } = await sidebar();
+    const id = await act(() => mock.api.orchestrator.addProjectByUrl(daemonId("d1"), "https://github.com/o/no-access"));
+    jest.spyOn(mock.api.orchestrator, "addProjectByUrl").mockRejectedValueOnce(new ApiError("refused", "no_clone_root"));
+    await press(screen.getByRole("button", { name: "Retry cloning no-access" }));
+    expect(screen.getByText(/^This daemon has no folder to clone into\./)).toBeTruthy();
+    const project = { id, daemonId: daemonId("d1"), name: "no-access" };
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "project", value: { ...project, clone: { state: "cloning", repo: "o/no-access" } } } }));
+    expect(screen.queryByText(/^This daemon has no folder to clone into\./)).toBeNull();
+    const bogus = { state: "failed", repo: "o/no-access", reason: "bogus" } as unknown as NonNullable<Project["clone"]>;
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "project", value: { ...project, clone: bogus } } }));
+    expect(screen.getByTestId("clone-status")).toHaveTextContent("Could not clone o/no-access: git failed.");
   });
 
   it("never swaps a picked daemon that went offline for another", async () => {
