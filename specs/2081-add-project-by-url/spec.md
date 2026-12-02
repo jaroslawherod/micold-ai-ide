@@ -53,7 +53,7 @@ a translated reason and a retry action.
 1. **Given** a clone in progress, **When** any client is connected, **Then** every client shows the
    project as cloning, and the project's worktree and session actions are unavailable.
 2. **Given** a clone that fails for lack of credentials, **When** it ends, **Then** the project shows
-   a failed state naming authentication, and Retry starts the clone again.
+   a failed state "not found or no access" (hinting that the daemon's `gh` login may be missing), and Retry starts the clone again.
 3. **Given** a failed project, **When** the user removes it, **Then** it leaves the list and no
    partial directory remains.
 
@@ -71,10 +71,13 @@ clone had completed, is a normal project.
 
 **Acceptance Scenarios**:
 
-1. **Given** a project cloned from `https://github.com/o/r`, **When** the user adds
-   `git@github.com:o/r.git`, **Then** no second project is made and the existing one is shown.
+1. **Given** any existing project (cloned under the clone root or added by path) whose origin
+   normalises to `o/r`, **When** the user adds `https://github.com/o/r` or `git@github.com:o/r.git`,
+   **Then** no second project is made and the existing one is returned as is. If it is failed, the
+   add triggers a retry; if it is cloning, it is returned unchanged.
 2. **Given** a clone in progress, **When** the daemon restarts, **Then** the project reappears as
-   failed with an interrupted reason and Retry works.
+   failed with an interrupted reason and Retry works, and no orphaned `.partial-*` directory for
+   that identity remains after startup.
 
 ### Edge Cases
 
@@ -103,19 +106,29 @@ clone had completed, is a normal project.
   invalid or credential-bearing URLs MUST be refused `invalid_url` without any clone.
 - **FR-003**: Submitting MUST return promptly; the clone runs on the daemon without holding the
   request, into a directory under the daemon's clone root derived from the identity.
-- **FR-004**: The clone MUST use the daemon's own `gh` credentials; no token reaches the web app,
-  and the clone MUST NOT prompt on a terminal.
+- **FR-004**: Every accepted URL form (https, `git@`) MUST be cloned as the canonical
+  `https://github.com/owner/repo.git`. Credentials come from the daemon's own `gh` login through a
+  per-command credential helper (for example `-c credential.helper` running `gh auth git-credential`),
+  never by changing global git configuration. With no `gh` login the clone is attempted anonymously.
+  No token reaches the web app, and the clone MUST NOT prompt on a terminal.
 - **FR-005**: A project MUST carry a clone state (cloning, ready, failed with a reason class) visible
   to every client through the existing feed, and survive daemon restart.
 - **FR-006**: While not ready, worktree and session creation in the project MUST be refused with a
   clear reason; when ready the project MUST behave as any other.
-- **FR-007**: Failure reasons MUST be distinguished as authentication, not found/unreachable, disk
-  full, no clone root, interrupted, other; each has a translated message.
+- **FR-007**: Failure reasons MUST be distinguished as not found or no access (the message hints
+  that the daemon's `gh` login may be missing), unreachable, disk full, no clone root, interrupted,
+  other; each has a translated message.
 - **FR-008**: A failed project MUST offer Retry and Remove; Remove leaves no partial directory.
-- **FR-009**: Adding a URL whose identity matches an existing project MUST NOT duplicate it,
-  whichever URL form was used.
+- **FR-009**: Identity is the normalised `owner/repo`. Adding a URL whose identity matches any
+  existing project (cloned under the clone root or added by path, matched by its origin) MUST NOT
+  duplicate it and MUST return that project as is; re-adding a failed project MUST retry it, and
+  re-adding one that is cloning MUST return it unchanged.
 - **FR-010**: Concurrent adds of one identity MUST produce one clone and one project.
 - **FR-011**: All new strings MUST exist in every shipped locale of the web client.
+- **FR-013**: At daemon startup and on Remove, the daemon MUST delete orphaned `.partial-*`
+  directories for that identity.
+- **FR-014**: The failure text sent to clients MUST be the reason class plus a message scrubbed of
+  URLs and credentials; git's raw stderr (`Other(message)`) MUST NOT be forwarded.
 - **FR-012**: The feature MUST reuse the projects API and the daemon's existing clone routine; it
   MUST NOT add a second GitHub credential path.
 
@@ -131,7 +144,8 @@ clone had completed, is a normal project.
 
 - **SC-001**: A user adds a project from a URL in one input and one confirmation, with no host path.
 - **SC-002**: The add request answers in under 2 seconds regardless of repository size.
-- **SC-003**: Every failure class in FR-007 is shown with a distinct translated message.
+- **SC-003**: Every failure class in FR-007 (not found or no access, unreachable, disk full, no
+  clone root, interrupted, other) is shown with a distinct translated message.
 - **SC-004**: Adding the same repository in any URL form 10 times yields one project.
 - **SC-005**: No token or credential appears in client traffic, the feed, or logs.
 
@@ -145,5 +159,5 @@ clone had completed, is a normal project.
   non-GitHub hosts, M4c issue/PR lookups.
 - Clone-state storage and the exact wire shape are decided in the plan.
 
-[NEEDS CLARIFICATION: Should a failed clone's project stay listed until removed, or vanish after the failure is shown once? Default: stay listed, with Retry and Remove.]
-[NEEDS CLARIFICATION: Should a daemon with no `gh` login still try anonymous clone for public repos? Default: yes, attempt anyway.]
+- Decided: a failed clone's project stays listed until removed, with Retry and Remove; a daemon
+  with no `gh` login still attempts an anonymous clone.

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-v3xuxa
 - **Started**: 2026-12-02
 - **Phase**: spec
-- **Next step**: clarify unit: answer the two [NEEDS CLARIFICATION] markers in spec.md (defaults given), then plan. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push. Reuse repo_clone.rs and ClientMsg::RepoClone; M4c GitHub credential code not yet on main.
+- **Next step**: plan (both clarification markers resolved with defaults during spec review). Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push. Reuse repo_clone.rs and ClientMsg::RepoClone; M4c GitHub credential code not yet on main.
 
 ## Pull requests
 
@@ -35,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
+| Spec | 1 | spec.md | 165f84b12 | 080793ce:5d0292a7 | CHANGES: 6 findings, all applied (F1-F6, coordinator decisions); round 2 not run |
 
 ## Declined review findings
 
@@ -67,6 +67,5 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
 
-- Spec review (rubrics/spec.md, Opus round 1) NOT run: the Agent tool was unavailable in this unit. The orchestrator must dispatch it (snapshot 080793ce:5d0292a7 at spec creation).
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
