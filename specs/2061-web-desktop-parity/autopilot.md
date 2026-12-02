@@ -148,6 +148,7 @@ None.
 None.
 
 ## Follow-ups not done
+- M5a review B CLEAN (3 minor, not fixed): pseudo e2e Enter assertion weak (overview-pane buttons exist without a session); switcher filter matches " / " separators and daemon name; Ctrl+K opens over other dialogs.
 - M5a: review B not run (no Agent tool in this unit); orchestrator to dispatch it on #2095. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
 - M5a: the M5 follow-ups (daemon label mapping, `pull_requests:false` on a failing issue read, web view report) are not in M5a: they sit in M5c/M5d/M5g.
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
