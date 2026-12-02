@@ -37,6 +37,8 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   await expect(page.getByRole("button", { name: "Add project" })).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("button", { name: "Add project" }).click();
+  // #2081: the dialog opens on the URL field; this repository is a local path.
+  await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
   await page.getByTestId("add-project-path").fill(join(repo, "not-here"));
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
   await expect(page.getByTestId("add-project-dialog").getByRole("alert")).toBeVisible({ timeout: 70_000 });
