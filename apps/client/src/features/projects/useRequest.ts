@@ -14,22 +14,25 @@ export function useRequest() {
       mounted.current = false;
     };
   }, []);
-  const run = useCallback(<T>(request: () => Promise<T>, onDone: (value: T) => void) => {
-    setBusy(true);
-    setFailure(null);
-    request().then(
-      (value) => {
-        if (!mounted.current) return;
-        setBusy(false);
-        onDone(value);
-      },
-      (err: unknown) => {
-        if (!mounted.current) return;
-        setBusy(false);
-        setFailure(errorKeyOf(err));
-      },
-    );
-  }, []);
+  const run = useCallback(
+    <T>(request: () => Promise<T>, onDone: (value: T) => void) => {
+      setBusy(true);
+      setFailure(null);
+      request().then(
+        (value) => {
+          if (!mounted.current) return;
+          setBusy(false);
+          onDone(value);
+        },
+        (err: unknown) => {
+          if (!mounted.current) return;
+          setBusy(false);
+          setFailure(errorKeyOf(err));
+        },
+      );
+    },
+    [],
+  );
   const clear = useCallback(() => setFailure(null), []);
   return { busy, failure, run, clear };
 }

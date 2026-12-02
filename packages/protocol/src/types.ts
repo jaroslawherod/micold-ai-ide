@@ -1,7 +1,10 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type {
+  CloneReason as WireCloneReason,
+  CloneState as WireCloneState,
+} from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -107,8 +110,18 @@ export type EntityRef =
   | { type: "session"; id: SessionId };
 
 export type Change =
-  | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }
-  | { seq: number; kind: "daemon-status"; daemonId: DaemonId; status: DaemonStatus }
+  | {
+      seq: number;
+      kind: "session-state";
+      sessionId: SessionId;
+      state: SessionState;
+    }
+  | {
+      seq: number;
+      kind: "daemon-status";
+      daemonId: DaemonId;
+      status: DaemonStatus;
+    }
   | { seq: number; kind: "upsert"; entity: Entity; afterKey?: string }
   | { seq: number; kind: "remove"; entity: EntityRef };
 
