@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2078 | M4b | merged | 46e80de |
 | #2084 | M4c1 | merged | 08379c01c |
 | #2085 | M4c2 | open (other thread) | — |
-| M4C3A_PR | M4c3a | open | — |
+| #2087 | M4c3a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -52,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
 | M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | open, other thread |
-| M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | M4C3A_PR | PR open |
+| M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | PR open |
 | M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | waits on M4c2 |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
