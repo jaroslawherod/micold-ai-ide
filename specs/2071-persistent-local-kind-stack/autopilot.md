@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-66xe9m
 - **Started**: 2026-12-01
 - **Phase**: milestone M4
-- **Next step**: run M4 (T027–T038, close found test gaps), then a new close unit
+- **Next step**: M4 PR in CI (wait for `ci complete`), then merge, then a new close unit (speckit-converge)
 
 ## Pull requests
 
@@ -21,6 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2077 | M1 (+ #2074 fix) | merged | 5d0292a73 |
 | #2080 | M2 | merged | ce46e2d80 |
 | #2086 | M3 | merged | 6cae0880a |
+| #2089 | red-main fix (chart-local render compare) | merged | 5b861be |
+| (pending) | M4 | open | - |
 
 ## Milestones
 
@@ -29,9 +31,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
 | M3 | T020–T026 | full | down and reset commands | #2086 | merged |
-| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | - | pending |
+| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | (pending) | in review |
 
 ## Decisions
+
+- M4 (2026-12-02): live `down`/`reset` run after the recreation step, before the EPHEMERAL run (a kept cluster is needed; avoids a fourth `up`). Local-stack test scripts (`local-stack.test.sh`, `local-stack-tools.test.sh`, `local-stack-docs.test.sh`) joined `micold-kube`, pinned in classify-change.test.sh; `mise.toml` deliberately not added.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
@@ -76,7 +80,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-2026-12-02, orchestrator of the M3 thread: M3 merged (#2086, 6cae0880a). Close unit returned NEW MILESTONES: M4 (T027–T038, TDD remediation, tdd/verification.md verdict FAIL). Next thread: `/speckit-autopilot resume`, dispatch milestone M4, then a new close unit (run speckit-converge). Main was red on ce46e2d80 (fmt + clippy, local stack on kind, helm chart jobs; chart-local.test.sh FR-011 skips on PR CI, fails on main); check main's CI at 6cae0880a first.
+None.
 
 ## Open escalation
 

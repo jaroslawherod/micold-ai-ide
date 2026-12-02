@@ -74,24 +74,38 @@ assert v["daemon-0"]["hostPath"] == {"path": "/var/micold-local/daemon-0", "type
 assert not [d for d in docs if d["kind"] == "PersistentVolumeClaim"], "a PVC rendered"
 PY2
 
-# hostData.path empty renders what main's chart renders (FR-011), for the defaults and for
-# ci/local.yaml without the value (both sides use the same values, so main itself passes).
-if base="$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null)"; then
-  mkdir "$tmp/main"
-  git -C "$ROOT" archive "$base" deploy/helm/micold | tar -x -C "$tmp/main"
-  mchart="$tmp/main/deploy/helm/micold"
-  helm template micold "$mchart" --namespace micold >"$tmp/m-default" 2>&1
-  render >"$tmp/n-default"
-  grep -v "hostData" "$CHART/ci/local.yaml" | grep -v "path: /var/micold-local" >"$tmp/local-nohost.yaml"
-  helm template micold "$mchart" --namespace micold -f "$tmp/local-nohost.yaml" >"$tmp/m-local" 2>&1
-  render -f "$tmp/local-nohost.yaml" >"$tmp/n-local"
-  # The Postgres password is random per render: drop the Secret lines that carry it.
-  strip() { grep -vE '^\s*(password|url): ' "$1" | grep -v 'checksum/'; }
-  for c in default local; do
-    diff <(strip "$tmp/m-$c") <(strip "$tmp/n-$c") >"$tmp/diff-$c" && pass "hostData.path empty renders main's manifests ($c)" || fail "hostData.path empty changes the $c render: $(head -40 "$tmp/diff-$c")"
-  done
-else
-  echo "skip  no origin/main to compare the empty hostData.path render against"
-fi
+# hostData.path empty (FR-011, #2071 F1/F3a): checked on the render itself, so it means the same on a
+# pull request and on main. Postgres keeps its volumeClaimTemplate, the orchestrator's data volume is
+# its PVC (an emptyDir with no-persistence.yaml), daemon-0 is an emptyDir, and nothing is a hostPath.
+grep -v "hostData" "$CHART/ci/local.yaml" | grep -v "path: /var/micold-local" >"$tmp/local-nohost.yaml"
+render -f "$tmp/local-nohost.yaml" >"$tmp/n-local"
+render -f "$tmp/local-nohost.yaml" -f "$CHART/ci/no-persistence.yaml" >"$tmp/n-noper"
+python3 - "$tmp/n-local" "$tmp/n-noper" <<'PY3' && pass "hostData.path empty: Postgres volumeClaimTemplates, orchestrator PVC (emptyDir without persistence), daemon-0 emptyDir, no hostPath" || fail "hostData.path empty render: $(doc "$tmp/n-local" StatefulSet micold-postgres)"
+import sys, yaml
+for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
+    text = open(f).read()
+    assert "hostPath" not in text, f"{f}: a hostPath rendered"
+    docs = [d for d in yaml.safe_load_all(text) if d]
+    def vols(kind, name):
+        d = next(d for d in docs if d["kind"] == kind and d["metadata"]["name"] == name)
+        return d, {v["name"]: v for v in d["spec"]["template"]["spec"]["volumes"]}
+    pg, v = vols("StatefulSet", "micold-postgres")
+    assert [t["metadata"]["name"] for t in pg["spec"].get("volumeClaimTemplates", [])] == ["data"], pg["spec"]
+    _, v = vols("Deployment", "micold-orchestrator")
+    if orch == "pvc":
+        assert v["data"] == {"name": "data", "persistentVolumeClaim": {"claimName": "micold-data"}}, v["data"]
+        assert [d for d in docs if d["kind"] == "PersistentVolumeClaim"], "no orchestrator PVC"
+    else:
+        assert v["data"] == {"name": "data", "emptyDir": {}}, v["data"]
+    assert v["daemon-0"] == {"name": "daemon-0", "emptyDir": {}}, v["daemon-0"]
+PY3
+
+# postgres.password (#2071 F8): a set value is the Secret's password; unset, a random 32 characters.
+render -f "$CHART/ci/local.yaml" --set postgres.password=abc >"$tmp/pw-set"
+render -f "$CHART/ci/local.yaml" >"$tmp/pw-unset"
+pw_of() { doc "$1" Secret micold-postgres | sed -n "s/^  password: *//p" | tr -d "'\""; }
+[ "$(pw_of "$tmp/pw-set")" = abc ] && pass "postgres.password=abc is the Secret's password" || fail "postgres.password set: $(doc "$tmp/pw-set" Secret micold-postgres)"
+p="$(pw_of "$tmp/pw-unset")"
+[ "${#p}" = 32 ] && [ "$p" != abc ] && pass "without postgres.password the password is 32 random characters" || fail "postgres.password unset: '$p'"
 
 exit "$failures"

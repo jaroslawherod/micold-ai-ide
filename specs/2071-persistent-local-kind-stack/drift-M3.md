@@ -14,3 +14,10 @@ Plan files checked for M3 (T020–T026) against the M3 diff.
   afterwards by running the M3 test file against origin/main's scripts (see tdd/cycle-log.md).
 - T026: SC-003 timing cannot be measured in the cloud (no kind); it comes from CI's
   `local-stack-kind` job on PR #2086.
+
+## SC-003 figures (M4, T034)
+
+CI `local-stack-kind` job on PR #2086: fresh `up` 409 s, reuse `up` 40 s (10 percent of fresh,
+within SC-003's 70 percent). From M4 on, `scripts/local-stack-kind-live.sh` fails the job when the
+reuse `up` exceeds 70 percent of the fresh one.
+

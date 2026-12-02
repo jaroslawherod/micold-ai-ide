@@ -86,6 +86,7 @@ reset_data() {
   data="$(cd "$DATA_REQ" && pwd -P)" || { say "cannot resolve data directory $DATA_REQ" >&2; exit 1; }
   home="$(cd "$HOME" 2>/dev/null && pwd -P || echo "$HOME")"
   case "$home/" in "$data"/*) say "refusing to remove data directory $data: it holds \$HOME" >&2; exit 1 ;; esac
+  # Defense in depth: the case above already refuses $HOME, but not / (its pattern is "//"*).
   if [ "$data" = / ] || [ "$data" = "$home" ]; then
     say "refusing to remove data directory $data" >&2
     exit 1

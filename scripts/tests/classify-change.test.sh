@@ -301,6 +301,18 @@ kube_case ".dockerignore"                true  .dockerignore
 kube_case "CHANGELOG.md (compiled in)"   true  CHANGELOG.md
 kube_case "member manifest"              true  crates/micold-e2e/Cargo.toml
 kube_case "ci.yml itself"                true  .github/workflows/ci.yml
+# The local kind stack (#2071): every PR touching its chart, scripts or their tests runs local-stack-kind.
+kube_case "local chart values"           true  deploy/helm/micold/ci/local.yaml
+kube_case "kind node config"             true  deploy/kind/local.yaml
+kube_case "local-stack entry"            true  scripts/local-stack.sh
+kube_case "local-stack kind mode"        true  scripts/local-stack-kind.sh
+kube_case "local-stack live check"       true  scripts/local-stack-kind-live.sh
+kube_case "local-stack probe"            true  scripts/local-stack-probe.sh
+kube_case "chart-local test"             true  scripts/tests/chart-local.test.sh
+kube_case "local-stack kind test"        true  scripts/tests/local-stack-kind.test.sh
+kube_case "local-stack test"             true  scripts/tests/local-stack.test.sh
+kube_case "local-stack tools test"       true  scripts/tests/local-stack-tools.test.sh
+kube_case "local-stack docs test"        true  scripts/tests/local-stack-docs.test.sh
 kube_case "client UI source"             false crates/micold-client/src/ui/a.rs
 kube_case "other deploy file"            false deploy/README.md
 kube_case "other script"                 false scripts/test-kube.sh

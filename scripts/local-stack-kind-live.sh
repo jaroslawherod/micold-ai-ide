@@ -11,7 +11,10 @@
 #      (SC-001: state survives stop and rerun), and Postgres' files must be in the data directory; TERM
 #   4. stop the node container, rerun (a host reboot); the marker must survive
 #   5. delete the cluster, rerun (a new cluster, #2071 US2); the marker and the daemons must survive
-#   6. a last run with MICOLD_LOCAL_EPHEMERAL=1; probe; TERM; the cluster must be gone
+#   6. `local-stack.sh down` on the kept cluster: the cluster is gone, the data directory stays; then
+#      `local-stack.sh reset` (no sudo): the data directory is gone; reset again with nothing there
+#   7. a last run with MICOLD_LOCAL_EPHEMERAL=1; probe; TERM; the cluster must be gone
+# Step 3 also checks SC-003: the reuse `up` takes at most 70 percent of the fresh one.
 # Prints each phase's duration, for the ledger.
 
 set -euo pipefail
@@ -37,7 +40,8 @@ up() {
     kill -0 "$stack" 2>/dev/null || { cat "$LOG"; say "the stack exited"; exit 1; }
     sleep 2
   done
-  say "up in $((SECONDS - t)) s"
+  up_s=$((SECONDS - t))
+  say "up in $up_s s"
 }
 # down: TERM the stack if it still runs; a stack that already exited is fine.
 down() {
@@ -48,6 +52,7 @@ probe() { local t=$SECONDS; env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-st
 trap 'down 2>/dev/null; kind delete cluster --name micold-local >/dev/null 2>&1 || true; rm -f "$LOG"' EXIT
 
 up
+fresh_s=$up_s
 probe first
 
 # State in Postgres (SC-008, US5.5). The client API is read-only (no rename), so the probe of state
@@ -79,10 +84,16 @@ kill "$fwd_api" "$fwd_web" 2>/dev/null || true
 
 up
 grep -q "reusing cluster micold-local" "$LOG" || { say "the rerun did not reuse the cluster"; exit 1; }
+# SC-003: a rerun on a kept cluster is at least 30 percent faster than a fresh one.
+[ $((up_s * 100)) -le $((fresh_s * 70)) ] || { say "SC-003: reuse up took $up_s s, more than 70 percent of the fresh $fresh_s s"; exit 1; }
+say "SC-003: reuse up $up_s s, fresh up $fresh_s s"
 probe reuse
 [ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive stop and rerun"; exit 1; }
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by the rerun"; exit 1; }
-[ -n "$(ls -A "$MICOLD_LOCAL_DATA_DIR/postgres" 2>/dev/null)" ] || { say "Postgres wrote nothing to $MICOLD_LOCAL_DATA_DIR/postgres"; exit 1; }
+for sub in postgres orchestrator daemon-0; do
+  [ -n "$(ls -A "$MICOLD_LOCAL_DATA_DIR/$sub" 2>/dev/null)" ] || { say "nothing was written to $MICOLD_LOCAL_DATA_DIR/$sub"; exit 1; }
+done
+say "postgres, orchestrator and daemon-0 hold files in the data directory"
 say "state survived stop and rerun"
 down
 
@@ -106,6 +117,19 @@ probe recreated
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by recreation"; exit 1; }
 say "state survived cluster recreation"
 down
+
+# down and reset (#2071 US3, FR-006, FR-010): down deletes the kept cluster and keeps the data;
+# reset, as this user (no sudo), deletes the data directory; reset with nothing there exits 0.
+kind get clusters | grep -qx micold-local || { say "no kept cluster before down"; exit 1; }
+"$ROOT/scripts/local-stack.sh" down
+kind get clusters | grep -qx micold-local && { say "local-stack.sh down left the cluster"; exit 1; }
+[ -d "$MICOLD_LOCAL_DATA_DIR/postgres" ] || { say "local-stack.sh down removed the data directory"; exit 1; }
+say "down deleted the cluster and kept the data"
+"$ROOT/scripts/local-stack.sh" reset
+[ -e "$MICOLD_LOCAL_DATA_DIR" ] && { say "local-stack.sh reset left $MICOLD_LOCAL_DATA_DIR"; exit 1; }
+say "reset removed the data directory without sudo"
+"$ROOT/scripts/local-stack.sh" reset || { say "reset with nothing there failed"; exit 1; }
+say "reset with nothing there exits 0"
 
 up MICOLD_LOCAL_EPHEMERAL=1
 probe last
