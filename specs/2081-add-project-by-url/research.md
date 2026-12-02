@@ -14,7 +14,7 @@ Restart: a `cloning` entry becomes `failed(interrupted)` at startup, after the `
 ## R2. Wire shape
 
 Decision: extend `add_project` with an alternative `url` (exactly one of `path`, `url`); new daemon
-message `ClientMsg::ProjectAddUrl {req, url}` answered like `ProjectAdd`; state as an optional
+message `ClientMsg::ProjectAddUrl {req, url}` answered `ProjectAdded {req, project}`; state as an optional
 `clone` object on the project in the feed (`{"state":"cloning"}`, `{"state":"failed","reason":"..."}`;
 absent = ready). Retry = re-add (FR-009); Remove = `forget_project`. `PROTOCOL_VERSION` 88.
 Rejected: separate `clone_project`/`retry_clone` requests (more surface for no gain); a new feed
@@ -33,14 +33,24 @@ config, wrong lifecycle).
 
 ## R4. Cancellation and cleanup
 
-Decision: the clone runs `git clone` as a spawned child polled by the job; Remove sets a cancel
-flag, kills the child, waits, deletes `.partial-*` of the identity and `dest`. Startup deletes every
+Decision: refactor `repo_clone::git` into a shared `run_git(dir, args, helper, cancel: Option<&CancelToken>)`
+that spawns the child (`Command::spawn`, stderr piped) and polls `try_wait` every 100 ms; both the
+old `ensure_clone` path and the new `ensure_clone_github` call it (FR-012: one routine; with `cancel:
+None` behaviour is unchanged). `CancelToken` is an `Arc<AtomicBool>`; when set, the loop kills the
+child (`Child::kill` + `wait`, from the same `spawn_blocking` thread, no extra runtime), and
+`settle` removes the `.partial-*` as for any failure, returning `Cancelled` (not recorded as failed).
+Locking: the per-dest lock in `lock_for` is held by the clone thread for its whole run, so Remove
+must NOT take it first. Remove looks up the job in the registry (a `Mutex<HashMap<identity,
+Job{cancel, done: Notify}>>`, never held across git), sets the token, then awaits `done` (the clone
+thread releases the dest lock on exit), then deletes `dest` and the identity's `.partial-*` and the
+ledger entry. A clone that already finished when Remove arrives just takes the delete path. Startup deletes every
 `.partial-*` under the root. Rejected: letting the clone finish then removing (minutes of waste,
 FR-013 says cancel).
 
 ## R5. Failure text
 
-Decision: `CloneReasonWire` is a closed enum without a message; `AuthRequired` maps to
+Decision: `CloneReasonWire` is a closed enum without a message (no `no_clone_root`: that is refused
+at request time, before any clone exists); `AuthRequired` maps to
 `not_found_or_no_access`; the raw `Other(text)` goes only to the daemon log after URL/credential
 scrubbing. Rejected: forwarding a scrubbed string (a scrubber miss would leak, FR-014/SC-005).
 

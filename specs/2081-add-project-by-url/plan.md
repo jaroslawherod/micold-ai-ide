@@ -63,10 +63,10 @@ No violations; Complexity Tracking empty.
 | FR-003, FR-010 | M1: `clone_job` registry in daemon (`crates/micold-daemon/src/project_clone.rs`, new); reply `ok` before cloning; one job per identity. |
 | FR-004 | M1: `repo_clone::ensure_clone_github` runs `git -c credential.helper= -c credential.helper=!<gh> auth git-credential clone -- https://github.com/o/r.git`; `gh` from `locate_gh_on_host`; absent -> anonymous. |
 | FR-005 | M1: `CloneState` on `ProjectSnapshot` (daemon wire) and `Project` (client API); persisted in `clones.json`. |
-| FR-006 | M1: `create_worktree` and session create refuse `not_ready` (`ApiError` refusal) while state is not ready. |
-| FR-007, FR-014 | M1: `CloneReason` closed enum with no free text; daemon maps `CloneFailureWire` to it; stderr only reaches the daemon log, scrubbed. M2: one translated message per reason. |
-| FR-008, FR-013 | M1: `ProjectRemove` cancels the job, deletes `<root>/<owner>/<repo>` and `.partial-*` of the identity, drops the ledger entry. Startup sweep deletes all `.partial-*` under the root. |
-| FR-009 | M1: identity compared with the origin-derived identity of every catalog project (`project_identity` remote form, github.com only) and with ledger entries. |
+| FR-006 | M1: `DaemonDirectory::worktree` and the session-create path in `orchestrator/directory.rs` refuse `not_ready` from the project's `clone` field; daemon re-checks in `ClientMsg::WorktreeCreate`/session start. Test: `tests/orchestrator/ws_projects.rs::not_ready_while_cloning`. |
+| FR-007, FR-014 | M1: `CloneReason` (`not_found_or_no_access`, `unreachable`, `disk_full`, `interrupted`, `other`) closed enum with no free text; daemon maps `CloneFailureWire` to it; stderr only reaches the daemon log, scrubbed (R5). A missing clone root is the request refusal `no_clone_root`. M2: one translated message per reason. |
+| FR-008, FR-013 | M1: `ProjectRemove` cancels the job (R4: `CancelToken`, shared `run_git`, registry never blocks on the dest lock), deletes `<root>/<owner>/<repo>` and `.partial-*` of the identity, drops the ledger entry. |
+| FR-009 | M1: `RepoIdentity::from_project_identity(&ProjectIdentity) -> Option<RepoIdentity>` (core, reuses `parse_github_url`): `Some` only for `remote:github.com/o/r` identities; compared with every catalog project's `identity` and with ledger entries. |
 | FR-011 | M2: keys in `en.json` and `pl.json`, parity test. |
 | FR-012 | M1: reuse `repo_clone` and `locate_gh`. M4c check: main has no GitHub credential code (only `gh` issue reads in `github.rs` and the sandbox `git_credential.rs` helper for sessions); nothing to share beyond `locate_gh`. |
 
@@ -87,9 +87,9 @@ docs/user-guide/web-client.md, docs/user-guide/daemon-configuration.md
 
 ## Milestones
 
-- **M1 (daemon, wire, API)**: normaliser, protocol and API messages, ledger, clone job, cancel,
+- **M1 (daemon, wire, API)**: `repo_clone` refactor first (`git` becomes shared cancellable `run_git`, old tests stay green), then normaliser, protocol and API messages, ledger, clone job, cancel,
   retry, dedupe, `not_ready` refusals, restart sweep, `schema` regeneration (`scripts/api-types.sh`).
-  Deliverable: a daemon and orchestrator that accept a URL and clone it, driven by tests and the
+  Startup order in `project_clone::recover`, run after the catalog loads and before the socket accepts: (1) sweep every `.partial-*` under the root, (2) turn each `cloning` ledger entry into `failed(interrupted)`, (3) drop entries whose project is gone. Deliverable: a daemon and orchestrator that accept a URL and clone it, driven by tests and the
   protocol test client.
 - **M2 (web client, docs)**: dialog URL field, cloning/failed rows with Retry/Remove, translations,
   user guide, quickstart visual pass.
@@ -98,9 +98,9 @@ docs/user-guide/web-client.md, docs/user-guide/daemon-configuration.md
 
 | Layer | Covers |
 |---|---|
-| core unit | FR-002 (forms, case, `.git`, extra path, credentials, non-GitHub), `CloneReason` mapping (FR-007, FR-014: no text), wire and `client-api` round-trips |
-| daemon unit/integration (local bare repo as remote via test seam for the URL base) | FR-003, FR-009, FR-010, FR-013 (cancel, sweep, restart -> interrupted), FR-006, anonymous path of FR-004; helper arguments asserted on the built command, not by running `gh` |
-| orchestrator ws test | `add_project` `url` form, `invalid_url`, `no_clone_root`, `not_ready`, SC-002 (reply before clone ends) |
+| core unit | `from_project_identity` (remote github match; override, local, other host give None), FR-002 (forms, case, `.git`, extra path, credentials, non-GitHub), `CloneReason` mapping (FR-007, FR-014: no text), wire and `client-api` round-trips |
+| daemon unit/integration (local bare repo as remote via test seam for the URL base) | FR-003, FR-009, FR-010, FR-013 (cancel; `kill_mid_clone_leaves_no_partial`; sweep order; restart -> interrupted), FR-006, anonymous path of FR-004; helper arguments asserted on the built command, not by running `gh` |
+| orchestrator ws test | `add_project` `url` form (`project_added` for new and existing), `invalid_url`, `no_clone_root`, `not_ready`, SC-002 (reply before clone ends) |
 | protocol package test | `RealOrchestratorApi.addProjectByUrl` request shape |
 | client component | dialog validation, states, Retry/Remove, FR-011 parity |
 | quickstart §B visual pass | cloning and failed rows in the three browsers |

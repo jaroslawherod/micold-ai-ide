@@ -130,8 +130,9 @@ clone had completed, is a normal project.
 - **FR-013**: At daemon startup the daemon MUST delete all orphaned `.partial-*` directories
   under the clone root; on Remove, those of the removed identity. Remove while cloning cancels the
   clone and then removes.
-- **FR-014**: The failure text sent to clients MUST be the reason class plus a message scrubbed of
-  URLs and credentials; git's raw stderr (`Other(message)`) MUST NOT be forwarded.
+- **FR-014**: The failure sent to clients MUST be the reason class only; the client renders the
+  translated text. Git's raw stderr (`Other(message)`) MUST reach only the daemon log, after scrubbing of
+  URLs and credentials (plan research R5).
 
 ### Key Entities
 
@@ -152,10 +153,10 @@ clone had completed, is a normal project.
 
 - **SC-001**: A user adds a project from a URL in one input and one confirmation, with no host path.
 - **SC-002**: The add request answers in under 2 seconds regardless of repository size.
-- **SC-003**: Every failure class in FR-007 (not found or no access, unreachable, disk full, no
-  clone root, interrupted, other) is shown with a distinct translated message.
+- **SC-003**: Every failure class in FR-007 (not found or no access, unreachable, disk full,
+  interrupted, other; a missing clone root is a refusal at request time, not a clone failure) is shown with a distinct translated message.
 - **SC-004**: Adding the same repository in any URL form 10 times yields one project.
-- **SC-005**: No token or credential appears in client traffic, the feed, or logs.
+- **SC-005**: No token or credential appears in client traffic, the feed, or logs; clients receive reason classes only, so no scrubber miss can reach them (FR-014).
 
 ## Assumptions
 
