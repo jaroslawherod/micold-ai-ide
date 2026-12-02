@@ -96,8 +96,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4b A (code-review high) | 1 | M4b | 62a0ca812356417888c974826d274fa6eead274e | 6f1b6a4fc:d6b912393 | CHANGES: preselected worktree not in feed fell back to first location; picked daemon swapped when offline (both fixed); 7 nits fixed |
 | M4b A (code-review medium) | 2 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | 09f4ff946:1f2040341 | CHANGES: add dialog stuck when picked daemon gone; waiting note for any missing pick; actions shown while disconnected; session lost if closed mid-start (all fixed); 3 nits fixed |
 | M4b A (code-review medium) | 3 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | ed0e2ef4c:ed0e2ef4c | CHANGES: default daemon/location could still move when offline (pinned); stale blocked pick sent after reload; old branches after failed reload; dialogs ignore lost connection (all fixed, not re-reviewed). Round limit reached |
-| M4c1 A (code-review high) | 1 | M4c1 diff | e9044b3 | fb8dfc1b4:f630c4f70 | CHANGES: PR status opt-in ignored, search marked complete, serial issue reads, fmt (all fixed); 5 nits, 4 fixed, 1 declined |
-| M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f..e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
+| M4c1 A (code-review high) | 1 | M4c1 diff | f630c4f | fb8dfc1b4:f630c4f70 | CHANGES: PR status opt-in ignored, search marked complete, serial issue reads, fmt (all fixed); 5 nits, 4 fixed, 1 declined |
+| M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f70:e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
+| M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
 
 ## Declined review findings
 

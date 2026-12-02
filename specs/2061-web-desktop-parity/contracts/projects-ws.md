@@ -71,7 +71,9 @@ A snapshot `location` gains `status`: `missing`, `locked` or `prunable` from the
   with (absent for none) and, when the directory names an issue number (`fix-12_login`), whether
   that issue is open (absent when GitHub issues are turned off or it could not be read). Pull
   request status is off in the daemon's settings by default (feature 040 FR-030): then no pull
-  request is read or reported, and with issues off too GitHub is not asked at all.
+  request is read and the reply's `pull_requests` is `false` (likewise `issues` while issues are
+  off); with both off GitHub is not asked at all. A pull request failure refuses the reply; issue
+  reads that all fail refuse it with their reason, a single unreadable issue is left out.
 - Refusal reasons: `github_disabled` (issues turned off in the daemon's settings; `list_issues`
   only), `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`,
   `rate_limited`, `timed_out`, `github_unavailable` (pull requests cannot be read at all),
@@ -79,6 +81,6 @@ A snapshot `location` gains `status`: `missing`, `locked` or `prunable` from the
 
 ```json
 {"id":7,"type":"issues","issues":[{"number":12,"title":"Login fails","labels":["bug"],"updated_at":"2026-12-01T10:00:00Z","author":"octo"}],"total_open":40,"complete":false}
-{"id":9,"type":"review_status","rows":[{"location":"d1:p1#fix-12_login","branch":"fix/12_login","pull_request":{"number":30,"title":"Fix login","url":"https://github.com/o/r/pull/30","state":"open","checks":"passing","review":"approved","conflict":false},"issue":{"number":12,"open":true}},{"location":"d1:p1#spike","branch":"spike"}]}
+{"id":9,"type":"review_status","rows":[{"location":"d1:p1#fix-12_login","branch":"fix/12_login","pull_request":{"number":30,"title":"Fix login","url":"https://github.com/o/r/pull/30","state":"open","checks":"passing","review":"approved","conflict":false},"issue":{"number":12,"open":true}},{"location":"d1:p1#spike","branch":"spike"}],"pull_requests":true,"issues":true}
 {"id":7,"type":"error","code":"refused","reason":"gh_missing","message":"..."}
 ```

@@ -2636,7 +2636,7 @@ pub enum OperationResult {
     Issues {
         /// Most recently updated first.
         issues: Vec<IssueRow>,
-        /// GitHub's count of open issues (for a search: how many hits are held, not GitHub's count).
+        /// GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).
         total_open: u64,
         /// Every open issue is held.
         complete: bool,
@@ -2645,6 +2645,11 @@ pub enum OperationResult {
     ReviewStatus {
         /// The rows, in the snapshot's worktree order.
         rows: Vec<WorktreeReview>,
+        /// Pull requests were read: `false` while pull request status is off in Settings, so a
+        /// row without one says nothing.
+        pull_requests: bool,
+        /// Issue states were read: `false` while GitHub issues are off in Settings.
+        issues: bool,
     },
     /// A queued message moved back into the asking window's composer (feature 941,
     /// [`ClientMsg::QueueTake`]): its text and pictures, to that window only.

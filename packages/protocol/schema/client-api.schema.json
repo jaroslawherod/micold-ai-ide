@@ -2544,7 +2544,7 @@
               "type": "array"
             },
             "total_open": {
-              "description": "GitHub's count of open issues (for a search: the hits).",
+              "description": "GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).",
               "format": "uint64",
               "minimum": 0,
               "type": "integer"
@@ -2565,6 +2565,14 @@
         {
           "description": "The answer to `review_status` (#2061 M4c1): one row per worktree with a branch.",
           "properties": {
+            "issues": {
+              "description": "Issue states were read: `false` while GitHub issues are off on the daemon.",
+              "type": "boolean"
+            },
+            "pull_requests": {
+              "description": "Pull requests were read: `false` while pull request status is off on the daemon, so a\nrow without one says nothing.",
+              "type": "boolean"
+            },
             "rows": {
               "description": "The rows.",
               "items": {
@@ -2579,7 +2587,9 @@
           },
           "required": [
             "type",
-            "rows"
+            "rows",
+            "pull_requests",
+            "issues"
           ],
           "type": "object"
         },

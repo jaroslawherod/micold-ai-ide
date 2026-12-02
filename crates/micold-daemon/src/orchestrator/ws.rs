@@ -582,12 +582,16 @@ impl Connection {
                 }
             }
             RequestBody::ReviewStatus { daemon, project } => {
-                let rows = self
+                let (rows, pull_requests, issues) = self
                     .directory
                     .review_status(&daemon, &project)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::ReviewStatus { rows }
+                ServerBody::ReviewStatus {
+                    rows,
+                    pull_requests,
+                    issues,
+                }
             }
             RequestBody::CreateWorktree {
                 daemon,

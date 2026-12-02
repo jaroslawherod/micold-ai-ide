@@ -259,6 +259,7 @@ async fn issues_are_listed_and_searched_and_worktrees_show_their_pull_request_an
         }]),
         "{reviewed}"
     );
+    assert_eq!(reviewed["pull_requests"], true, "{reviewed}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -316,7 +317,8 @@ async fn each_way_github_cannot_be_read_is_refused_with_its_reason() {
     // that cannot read them is never asked.
     let dir = tempfile::tempdir().unwrap();
     let unread = Scripted {
-        issues: FakeIssueSource::new(),
+        issues: FakeIssueSource::new()
+            .with_lookup(Err(IssueLookupError::NotOpenIssue { closed: true })),
         prs: FakePullRequestSource::new().with_failure(ReadingFailure::Unavailable),
     };
     let (api, _daemon) = linked_with(dir.path(), Some(unread), false).await;
@@ -327,10 +329,15 @@ async fn each_way_github_cannot_be_read_is_refused_with_its_reason() {
         1,
         "create_worktree",
         &project,
-        json!({"branch":"spike","from":"new"}),
+        json!({"branch":"fix/12_login","from":"new"}),
     )
     .await;
     let off = ask(&mut ws, 2, "review_status", &project, json!({})).await;
-    assert_eq!(off["rows"][0]["branch"], "spike", "{off}");
+    assert_eq!(off["pull_requests"], false, "{off}");
     assert_eq!(off["rows"][0]["pull_request"], Value::Null, "{off}");
+    assert_eq!(
+        off["rows"][0]["issue"],
+        json!({"number":12,"open":false}),
+        "issues are still read: {off}"
+    );
 }

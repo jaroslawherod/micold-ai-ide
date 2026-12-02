@@ -624,12 +624,21 @@ export type ServerMessage1 =
        */
       issues: GithubIssue[];
       /**
-       * GitHub's count of open issues (for a search: the hits).
+       * GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).
        */
       total_open: number;
       type: "issues";
     }
   | {
+      /**
+       * Issue states were read: `false` while GitHub issues are off on the daemon.
+       */
+      issues: boolean;
+      /**
+       * Pull requests were read: `false` while pull request status is off on the daemon, so a
+       * row without one says nothing.
+       */
+      pull_requests: boolean;
       /**
        * The rows.
        */

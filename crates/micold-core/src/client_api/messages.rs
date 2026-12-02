@@ -604,7 +604,7 @@ pub enum ServerBody {
     Issues {
         /// Most recently updated first.
         issues: Vec<GithubIssue>,
-        /// GitHub's count of open issues (for a search: how many hits are held, not GitHub's count).
+        /// GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).
         total_open: u64,
         /// Every open issue is held, so a search can stay in the client.
         complete: bool,
@@ -613,6 +613,11 @@ pub enum ServerBody {
     ReviewStatus {
         /// The rows.
         rows: Vec<LocationReview>,
+        /// Pull requests were read: `false` while pull request status is off on the daemon, so a
+        /// row without one says nothing.
+        pull_requests: bool,
+        /// Issue states were read: `false` while GitHub issues are off on the daemon.
+        issues: bool,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
@@ -1236,7 +1241,7 @@ mod tests {
                 "url":"https://github.com/o/r/pull/30","state":"open","checks":"passing",
                 "review":"approved","conflict":false},
              "issue":{"number":12,"open":true}},
-            {"location":"d1:p1#spike","branch":"spike"}]}));
+            {"location":"d1:p1#spike","branch":"spike"}],"pull_requests":true,"issues":true}));
         round_trips_server(json!({"id":1,"type":"error","code":"refused",
             "reason":"not_a_repository","message":"..."}));
         let missing = json!({"id":"d1:p1#fix-login","project_id":"d1:p1","name":"fix-login",

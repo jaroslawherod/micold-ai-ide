@@ -903,6 +903,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                         issue: None,
                     },
                 ],
+                pull_requests: true,
+                issues: false,
             },
         },
         // Feature 040 (FR-015, FR-017): every answer the daemon can give, in one reply.

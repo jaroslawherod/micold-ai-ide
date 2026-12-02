@@ -235,7 +235,7 @@ pub trait LinkDirectory: Send + Sync {
         &'a self,
         daemon: &'a str,
         project: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<LocationReview>, ApiError>> {
+    ) -> BoxFuture<'a, Result<ReviewListing, ApiError>> {
         let _ = (daemon, project);
         async { Err(unsupported()) }.boxed()
     }
@@ -254,6 +254,9 @@ pub trait LinkDirectory: Send + Sync {
 
 /// The answer to `list_issues`: the issues, GitHub's count, and whether every open issue is held.
 pub type IssueListing = (Vec<GithubIssue>, u64, bool);
+
+/// The answer to `review_status`: the rows, and whether pull requests and issues were read.
+pub type ReviewListing = (Vec<LocationReview>, bool, bool);
 
 /// How long a daemon has for a GitHub read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -953,14 +956,18 @@ impl InProcess {
         Ok((issues, total_open, complete))
     }
 
-    async fn reviews(&self, daemon: &str, project: &str) -> Result<Vec<LocationReview>, ApiError> {
+    async fn reviews(&self, daemon: &str, project: &str) -> Result<ReviewListing, ApiError> {
         use micold_core::protocol::messages as wire;
         let (mut conversation, path) = self.project(daemon, project).await?;
         let ask = ClientMsg::ReviewStatus {
             req: REQ,
             project: path,
         };
-        let OperationResult::ReviewStatus { rows } = Self::github(&mut conversation, &ask).await?
+        let OperationResult::ReviewStatus {
+            rows,
+            pull_requests,
+            issues,
+        } = Self::github(&mut conversation, &ask).await?
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no review status"));
         };
@@ -988,7 +995,7 @@ impl InProcess {
             },
             conflict: pr.conflict,
         };
-        Ok(rows
+        let rows = rows
             .into_iter()
             .map(|row| LocationReview {
                 location: location_id(project, Some(&row.dir_name)),
@@ -999,7 +1006,8 @@ impl InProcess {
                     open: i.open,
                 }),
             })
-            .collect())
+            .collect();
+        Ok((rows, pull_requests, issues))
     }
 
     /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
@@ -1273,7 +1281,7 @@ impl LinkDirectory for InProcess {
         &'a self,
         daemon: &'a str,
         project: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<LocationReview>, ApiError>> {
+    ) -> BoxFuture<'a, Result<ReviewListing, ApiError>> {
         self.reviews(daemon, project).boxed()
     }
 }
