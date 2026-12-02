@@ -40,8 +40,8 @@ project appear and accept a new worktree.
 
 ### User Story 2 - See clone progress and failure (Priority: P1)
 
-While a clone runs the project shows a "cloning" state; if it fails it shows why (authentication
-needed, repository not found or unreachable, disk full, other) and offers retry and remove.
+While a clone runs the project shows a "cloning" state; if it fails it shows why (not found or no
+access, unreachable, disk full, no clone root, other) and offers retry and remove.
 
 **Why this priority**: a clone can take minutes; without state the user cannot tell working from stuck.
 
@@ -86,7 +86,7 @@ clone had completed, is a normal project.
   clone starts.
 - A URL carrying an embedded credential (`https://user:token@github.com/...`): refused, never stored
   or logged.
-- Private repository without a usable `gh` login on the daemon: failed state "authentication",
+- Private repository without a usable `gh` login on the daemon: failed state "not found or no access",
   no prompt hangs (git never waits for a terminal).
 - Two clients submit the same URL at once: one clone, one project (multi-session, Principle II).
 - Two different repos with the same name: distinct directories.
@@ -125,12 +125,13 @@ clone had completed, is a normal project.
   re-adding one that is cloning MUST return it unchanged.
 - **FR-010**: Concurrent adds of one identity MUST produce one clone and one project.
 - **FR-011**: All new strings MUST exist in every shipped locale of the web client.
-- **FR-013**: At daemon startup and on Remove, the daemon MUST delete orphaned `.partial-*`
-  directories for that identity.
-- **FR-014**: The failure text sent to clients MUST be the reason class plus a message scrubbed of
-  URLs and credentials; git's raw stderr (`Other(message)`) MUST NOT be forwarded.
 - **FR-012**: The feature MUST reuse the projects API and the daemon's existing clone routine; it
   MUST NOT add a second GitHub credential path.
+- **FR-013**: At daemon startup the daemon MUST delete all orphaned `.partial-*` directories
+  under the clone root; on Remove, those of the removed identity. Remove while cloning cancels the
+  clone and then removes.
+- **FR-014**: The failure text sent to clients MUST be the reason class plus a message scrubbed of
+  URLs and credentials; git's raw stderr (`Other(message)`) MUST NOT be forwarded.
 
 ### Key Entities
 
@@ -152,8 +153,8 @@ clone had completed, is a normal project.
 ## Assumptions
 
 - GitHub.com only; GitHub Enterprise hosts are out of scope.
-- The daemon host has `git`; `gh` is used for credentials when present (`gh auth setup-git` style
-  helper), public repositories clone without it.
+- The daemon host has `git`; `gh` is used for credentials when present via a per-command
+  credential helper (FR-004), public repositories clone without it.
 - Clone root is the existing `storage.clone_root` (#1537); a daemon without it refuses.
 - Out of scope: progress percentages (state only), branch or shallow-clone options, cloning
   non-GitHub hosts, M4c issue/PR lookups.
