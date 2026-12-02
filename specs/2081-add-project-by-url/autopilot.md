@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2081
 - **Worktree branch**: claude/project-thread-v3xuxa
 - **Started**: 2026-12-02
-- **Phase**: plan
-- **Next step**: tasks unit (plan written, awaiting orchestrator-dispatched plan review, rubrics/plan.md). Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
+- **Phase**: tasks
+- **Next step**: orchestrator dispatches the tasks review (rubrics/tasks.md) and speckit-analyze on the design PR; then M1. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #… | Design | open / merged | … |
+| #PRNUM | Design | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | … | #… | pending / in-progress / in-review / ci / merged |
+| M1 | T001–T019 | full | daemon, wire and API clone by URL | - | pending |
+| M2 | T020–T026 | full | web client, translations, user guide | - | pending |
 
 ## Decisions
 
@@ -38,6 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 1 | spec.md | 165f84b12 | 080793ce:5d0292a7 | CHANGES: 6 findings, all applied (F1-F6, coordinator decisions); round 1 fixes applied |
 | Plan | 1 | plan.md, research.md, data-model.md, contracts | f3398dab6 | - | CHANGES: 5 findings, all applied |
 | Spec | 2 | fix diff | 3d71f2627 | - | CHANGES (wording only), applied; approved after these fixes |
+| Plan | 2 | plan wording fixes | c26281525 | - | APPROVE after wording fixes |
 
 ## Declined review findings
 
