@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2085 | M4c2 | merged | e10a0ec |
 | #2087 | M4c3a | merged | 5800c80 |
 | #2092 | M4c3b | merged | 9ed7f82 |
+| #2095 | M5a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
