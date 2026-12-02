@@ -75,7 +75,7 @@ assert not [d for d in docs if d["kind"] == "PersistentVolumeClaim"], "a PVC ren
 PY2
 
 # hostData.path empty renders what main's chart renders (FR-011), for the defaults and for
-# ci/local.yaml without the value.
+# ci/local.yaml without the value (both sides use the same values, so main itself passes).
 if base="$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null)"; then
   mkdir "$tmp/main"
   git -C "$ROOT" archive "$base" deploy/helm/micold | tar -x -C "$tmp/main"
@@ -83,7 +83,7 @@ if base="$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null)"; then
   helm template micold "$mchart" --namespace micold >"$tmp/m-default" 2>&1
   render >"$tmp/n-default"
   grep -v "hostData" "$CHART/ci/local.yaml" | grep -v "path: /var/micold-local" >"$tmp/local-nohost.yaml"
-  helm template micold "$mchart" --namespace micold -f "$mchart/ci/local.yaml" >"$tmp/m-local" 2>&1
+  helm template micold "$mchart" --namespace micold -f "$tmp/local-nohost.yaml" >"$tmp/m-local" 2>&1
   render -f "$tmp/local-nohost.yaml" >"$tmp/n-local"
   # The Postgres password is random per render: drop the Secret lines that carry it.
   strip() { grep -vE '^\s*(password|url): ' "$1" | grep -v 'checksum/'; }

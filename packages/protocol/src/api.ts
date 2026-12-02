@@ -39,6 +39,8 @@ export interface OrchestratorApi {
   setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
   /** Adds a git repository root on a daemon as a project; the feed upserts it (#2061 M4b). */
   addProject(daemon: DaemonId, path: string): Promise<void>;
+  /** Adds a GitHub repository by URL: the daemon clones it; resolves with the project at once (#2081). */
+  addProjectByUrl(daemon: DaemonId, url: string): Promise<ProjectId>;
   /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
   forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
   /** A project's local and remote-tracking branches, local first. */

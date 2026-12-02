@@ -32,4 +32,4 @@ Extends `specs/2061-web-desktop-parity/contracts/projects-ws.md`. Each example r
   from the project's `clone` field before any daemon call; the daemon re-checks.
 - `forget_project` on a cloning project cancels the clone; on any URL-added project it also
   deletes the clone directory and partials of its identity (path-added projects keep their files).
-- Daemon wire: `ClientMsg::ProjectAddUrl {req, url}`; `ProjectSnapshot.clone`; `PROTOCOL_VERSION` 88 (`protocol/version.rs`).
+- Daemon wire: `ClientMsg::ProjectAddUrl {req, url}`; `ProjectSnapshot.clone`; `PROTOCOL_VERSION` 89 (`protocol/version.rs`).

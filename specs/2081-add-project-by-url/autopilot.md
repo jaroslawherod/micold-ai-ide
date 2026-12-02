@@ -8,22 +8,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default (user asked low effort, 2-3 milestones)
 - **Supervised**: no
 - **Issue**: #2081
-- **Worktree branch**: claude/project-thread-v3xuxa
+- **Worktree branch**: claude/project-thread-30eadb
 - **Started**: 2026-12-02
-- **Phase**: tasks
-- **Next step**: orchestrator dispatches the tasks review (rubrics/tasks.md) and speckit-analyze on the design PR; then M1. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
+- **Phase**: review (M1)
+- **Next step**: M1 diff review (orchestrator dispatches reviewers), then open the M1 PR from pr-m1.md. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2083 | Design | open | - |
+| #2083 | Design | merged | e242951eb |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T019 | full | daemon, wire and API clone by URL | - | pending |
+| M1 | T001–T019 | full | daemon, wire and API clone by URL | - | in progress |
 | M2 | T020–T026 | full | web client, translations, user guide | - | pending |
 
 ## Decisions
@@ -40,7 +40,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 1 | plan.md, research.md, data-model.md, contracts | f3398dab6 | - | CHANGES: 5 findings, all applied |
 | Spec | 2 | fix diff | 3d71f2627 | - | CHANGES (wording only), applied; approved after these fixes |
 | Tasks | 1 | tasks.md | 9b46333ee | - | CHANGES: 6 findings (F1-F6), all applied |
+| Diff A | 2 | 907b109..51f909c | 51f909c | - | APPROVE (sonnet); nit: insteadOf test near-vacuous, follow-up |
 | Plan | 2 | plan wording fixes | c26281525 | - | APPROVE after wording fixes |
+| Review A (M1 diff) | 1 | e242951eb..907b109 | 907b109 | - | CHANGES: 2 major, 3 minor, 1 test gap; all applied with tests |
 
 ## Declined review findings
 
@@ -49,8 +51,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+None.
 
 ## Open escalation
 
@@ -72,5 +73,12 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
 
+- M1: strengthen `a_github_clone_ignores_the_user_and_system_git_config` (repo_clone.rs) with a GIT_CONFIG_GLOBAL insteadOf fixture.
+
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+
+## Handover (2026-12-02)
+
+Design PR #2083 squash-merged as e242951eb (jaro approved on a decision card). Branch claude/project-thread-v3xuxa has main merged in. Next: milestone M1 (T001-T019, daemon/wire/API, tier full) in a fresh thread via `/speckit-autopilot resume`. Cloud: units lack the Agent tool, so the orchestrator dispatches reviewers; skip branch-start.sh, never rebase/force-push; squash-merge via `gh api` after jaro's card. Open minors from tasks review round 2: kill_mid_clone_leaves_no_partial owned by both T013 and T017 (keep one); CloneInfo vs CloneStateWire type name (pick one).
+- M1 gate (cloud, scripts/gate.sh without nextest; cargo test --workspace instead): fmt and clippy clean; test failures only root/environment ones unrelated to #2081: micold-core settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers (2), daemon settings_service_write_refuses_failed_read, mutation_semantics::worktree_delete_blocked_by_an_unremovable_path (permission bits as root), session_extras a_signed_commit_succeeds_with_the_delivered_key (signing env), scripts/tests container-runtime and local-stack-kind (no runtime).

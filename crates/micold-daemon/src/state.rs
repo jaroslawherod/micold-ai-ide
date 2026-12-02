@@ -228,6 +228,8 @@ pub struct DaemonState {
 
 struct Inner {
     catalog: Catalog,
+    /// Projects added by URL whose clone is not ready (#2081).
+    clones: crate::project_clone::Clones,
     clients: HashMap<ClientId, ClientHandle>,
     /// At most one attachment per project (data-model P2/T1).
     attachments: HashMap<PathBuf, Attachment>,
@@ -1299,6 +1301,7 @@ impl DaemonState {
         Self {
             inner: Mutex::new(Inner {
                 catalog,
+                clones: crate::project_clone::Clones::default(),
                 clients: HashMap::new(),
                 attachments: HashMap::new(),
                 sessions: HashMap::new(),
@@ -2785,6 +2788,15 @@ impl DaemonState {
             .sort_by(|a, b| a.dir.cmp(&b.dir));
         let overrides = &inner.catalog.workspace().worktree_names;
         for project in &mut snapshot.projects {
+            if let Some(clone) = inner.clones.state_of(&project.path) {
+                if let Ok(repo) = micold_core::github_url::parse_github_url(&format!(
+                    "https://github.com/{}",
+                    clone.repo()
+                )) {
+                    project.identity = crate::project_clone::identity_of(&repo);
+                }
+                project.clone = Some(clone.clone());
+            }
             Self::overlay_live_summaries(inner, &mut project.sessions);
             if let Some(discovered) = inner.worktrees.get(&project.path) {
                 let names = overrides.get(&project.path);
@@ -3536,6 +3548,31 @@ impl DaemonState {
             self.broadcast_catalog();
         }
         Ok(())
+    }
+
+    /// Run `f` over the clone ledger and the catalog under one lock (#2081).
+    pub fn with_clones<R>(
+        &self,
+        f: impl FnOnce(&mut crate::project_clone::Clones, &mut Catalog) -> R,
+    ) -> R {
+        let mut inner = self.lock();
+        let inner = &mut *inner;
+        f(&mut inner.clones, &mut inner.catalog)
+    }
+
+    /// Load the clone ledger from `file` and recover it (#2081, FR-005, FR-013): run before the
+    /// socket accepts.
+    pub fn recover_clones(&self, file: Option<PathBuf>, root: Option<&Path>) {
+        self.with_clones(|clones, catalog| {
+            *clones = crate::project_clone::Clones::load(file);
+            let paths: std::collections::HashSet<PathBuf> = catalog
+                .workspace()
+                .projects
+                .iter()
+                .map(|p| p.path.clone())
+                .collect();
+            clones.recover(|p| paths.contains(p), root);
+        });
     }
 
     /// A full catalog snapshot (worktrees overlaid from the discovery cache). The client-facing

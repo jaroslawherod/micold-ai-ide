@@ -164,12 +164,18 @@ pub enum RequestBody {
         effort: Option<String>,
     },
     /// Add a git repository root on a daemon as a project; answered `ok`, or refused
-    /// `not_a_repository` (#2061 M4a, contracts/projects-ws.md).
+    /// `not_a_repository` (#2061 M4a, contracts/projects-ws.md). With `url` instead of `path`
+    /// the daemon clones a GitHub repository: answered `project_added` at once, or refused
+    /// `invalid_url` / `no_clone_root` (#2081). Exactly one of the two, else `bad_request`.
     AddProject {
         /// The daemon's id.
         daemon: String,
         /// The repository's path on the daemon's host.
-        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// A GitHub repository's URL (#2081).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
     },
     /// Remove a project from its daemon's list; no file is touched, its sessions stop; answered
     /// `ok` (#2061 M4a).
@@ -537,6 +543,12 @@ pub enum ServerBody {
     },
     /// The answer to a change that has nothing else to say (#2061).
     Ok,
+    /// The answer to `add_project` by `url`: the project, registered and cloning or already
+    /// present (#2081).
+    ProjectAdded {
+        /// The project's id.
+        project: String,
+    },
     /// The answer to `open_terminal`: output follows from `pos` (#2061).
     TerminalOpened {
         /// The session.
@@ -762,6 +774,74 @@ pub struct Project {
     pub daemon_id: String,
     /// Its display name.
     pub name: String,
+    /// Its clone by URL while not ready; absent once ready or for a project added by path (#2081).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone: Option<CloneState>,
+}
+
+/// A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum CloneState {
+    /// The clone is running.
+    Cloning {
+        /// The repository, `owner/repo`.
+        repo: String,
+    },
+    /// The clone failed; re-adding `https://github.com/<repo>` retries it.
+    Failed {
+        /// The repository, `owner/repo`.
+        repo: String,
+        /// Why, as a class the client translates.
+        reason: CloneReason,
+    },
+}
+
+/// Why a clone failed (#2081, FR-007).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CloneReason {
+    /// The repository does not exist or the daemon's `gh` login cannot see it.
+    NotFoundOrNoAccess,
+    /// GitHub could not be reached.
+    Unreachable,
+    /// The daemon's volume is full.
+    DiskFull,
+    /// The daemon stopped while cloning.
+    Interrupted,
+    /// Anything else.
+    Other,
+}
+
+impl From<&crate::protocol::messages::CloneStateWire> for CloneState {
+    fn from(wire: &crate::protocol::messages::CloneStateWire) -> Self {
+        use crate::protocol::messages::{CloneReasonWire as W, CloneStateWire as S};
+        match wire {
+            S::Cloning { repo } => Self::Cloning { repo: repo.clone() },
+            S::Failed { repo, reason } => Self::Failed {
+                repo: repo.clone(),
+                reason: match reason {
+                    W::NotFoundOrNoAccess => CloneReason::NotFoundOrNoAccess,
+                    W::Unreachable => CloneReason::Unreachable,
+                    W::DiskFull => CloneReason::DiskFull,
+                    W::Interrupted => CloneReason::Interrupted,
+                    W::Other => CloneReason::Other,
+                },
+            },
+        }
+    }
+}
+
+/// Refusal reasons of `add_project` by URL and of work in a project not ready (#2081).
+pub mod clone_refusal {
+    /// The URL is not a GitHub repository URL.
+    pub const INVALID_URL: &str = "invalid_url";
+    /// The daemon keeps no clones: `storage.clone_root` is not set.
+    pub const NO_CLONE_ROOT: &str = "no_clone_root";
+    /// The project's clone is running or failed.
+    pub const NOT_READY: &str = "not_ready";
+    /// Neither or both of `path` and `url`.
+    pub const BAD_REQUEST: &str = "bad_request";
 }
 
 /// A place sessions run in: the project root or a worktree.
@@ -1244,6 +1324,34 @@ mod tests {
             "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
             "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
         );
+    }
+
+    /// #2081 T004: each JSON example of contracts/add-project-url-ws.md parses and serializes
+    /// exactly.
+    #[test]
+    fn the_add_by_url_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"add_project","daemon":"d1","url":"https://github.com/o/r"}),
+            json!({"id":2,"type":"add_project","daemon":"d1","url":"git@github.com:o/r.git"}),
+        ] {
+            let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        round_trips_server(json!({"id":1,"type":"project_added","project":"d1:p7"}));
+        for reason in ["invalid_url", "no_clone_root", "not_ready"] {
+            round_trips_server(
+                json!({"id":1,"type":"error","code":"refused","reason":reason,"message":"..."}),
+            );
+        }
+        for value in [
+            json!({"id":"d1:p7","daemon_id":"d1","name":"r","clone":{"state":"cloning","repo":"o/r"}}),
+            json!({"id":"d1:p7","daemon_id":"d1","name":"r","clone":{"state":"failed","repo":"o/r",
+                "reason":"not_found_or_no_access"}}),
+            json!({"id":"d1:p7","daemon_id":"d1","name":"r"}),
+        ] {
+            let row: Project = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&row).unwrap(), value);
+        }
     }
 
     /// #2061 T064: each JSON example of contracts/projects-ws.md parses and serializes exactly.

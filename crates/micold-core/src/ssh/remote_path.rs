@@ -302,6 +302,7 @@ mod tests {
                 }],
                 sessions: vec![],
                 pane_layout: None,
+                clone: None,
             }],
             env_include_failures: vec![],
         };

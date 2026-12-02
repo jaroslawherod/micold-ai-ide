@@ -1,6 +1,6 @@
 import type { Api, AuthService, OrchestratorApi } from "../src/api";
 import { ApiError, createAuthSession, isAuthFailure } from "../src/api";
-import { assertNever, type ConnectionState, type Snapshot } from "../src/types";
+import { assertNever, projectId, type ConnectionState, type Snapshot } from "../src/types";
 
 const empty: Snapshot = { seq: 0, daemons: [], projects: [], locations: [], sessions: [] };
 
@@ -22,6 +22,7 @@ function stubApi(): Api {
     answerPermission: async () => undefined,
     setEffort: async () => undefined,
     addProject: async () => undefined,
+    addProjectByUrl: async () => projectId("d1:p1"),
     forgetProject: async () => undefined,
     listBranches: async () => [],
     createWorktree: () => Promise.reject(new ApiError("unavailable")),

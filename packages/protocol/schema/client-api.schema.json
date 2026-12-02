@@ -707,7 +707,7 @@
           "type": "object"
         },
         {
-          "description": "Add a git repository root on a daemon as a project; answered `ok`, or refused\n`not_a_repository` (#2061 M4a, contracts/projects-ws.md).",
+          "description": "Add a git repository root on a daemon as a project; answered `ok`, or refused\n`not_a_repository` (#2061 M4a, contracts/projects-ws.md). With `url` instead of `path`\nthe daemon clones a GitHub repository: answered `project_added` at once, or refused\n`invalid_url` / `no_clone_root` (#2081). Exactly one of the two, else `bad_request`.",
           "properties": {
             "daemon": {
               "description": "The daemon's id.",
@@ -715,17 +715,26 @@
             },
             "path": {
               "description": "The repository's path on the daemon's host.",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "const": "add_project",
               "type": "string"
+            },
+            "url": {
+              "description": "A GitHub repository's URL (#2081).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "type",
-            "daemon",
-            "path"
+            "daemon"
           ],
           "type": "object"
         },
@@ -908,6 +917,86 @@
         "id"
       ],
       "type": "object"
+    },
+    "CloneReason": {
+      "description": "Why a clone failed (#2081, FR-007).",
+      "oneOf": [
+        {
+          "const": "not_found_or_no_access",
+          "description": "The repository does not exist or the daemon's `gh` login cannot see it.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "GitHub could not be reached.",
+          "type": "string"
+        },
+        {
+          "const": "disk_full",
+          "description": "The daemon's volume is full.",
+          "type": "string"
+        },
+        {
+          "const": "interrupted",
+          "description": "The daemon stopped while cloning.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Anything else.",
+          "type": "string"
+        }
+      ]
+    },
+    "CloneState": {
+      "description": "A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).",
+      "oneOf": [
+        {
+          "description": "The clone is running.",
+          "properties": {
+            "repo": {
+              "description": "The repository, `owner/repo`.",
+              "type": "string"
+            },
+            "state": {
+              "const": "cloning",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "repo"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The clone failed; re-adding `https://github.com/<repo>` retries it.",
+          "properties": {
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CloneReason"
+                }
+              ],
+              "description": "Why, as a class the client translates."
+            },
+            "repo": {
+              "description": "The repository, `owner/repo`.",
+              "type": "string"
+            },
+            "state": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "repo",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "ContentEntry": {
       "description": "One entry of a structured session's content. No terminal bytes (FR-006).",
@@ -1720,6 +1809,17 @@
     "Project": {
       "description": "A project on a daemon.",
       "properties": {
+        "clone": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CloneState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its clone by URL while not ready; absent once ready or for a project added by path (#2081)."
+        },
         "daemon_id": {
           "description": "The daemon holding it.",
           "type": "string"
@@ -2267,6 +2367,24 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `add_project` by `url`: the project, registered and cloning or already\npresent (#2081).",
+          "properties": {
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "project_added",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
           ],
           "type": "object"
         },

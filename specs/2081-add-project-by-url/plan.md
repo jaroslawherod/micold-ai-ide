@@ -76,7 +76,7 @@ No violations; Complexity Tracking empty.
 specs/2081-add-project-by-url/{plan,research,data-model,quickstart}.md, contracts/add-project-url-ws.md
 crates/micold-core/src/github_url.rs            # new: parse_github_url, RepoIdentity
 crates/micold-core/src/protocol/messages.rs     # ProjectAddUrl, CloneStateWire, CloneReasonWire
-crates/micold-core/src/protocol/version.rs      # PROTOCOL_VERSION 88
+crates/micold-core/src/protocol/version.rs      # PROTOCOL_VERSION 89
 crates/micold-core/src/client_api/messages.rs   # add_project `url`; Project.clone; invalid_url, not_ready
 crates/micold-daemon/src/project_clone.rs       # new: job registry, clones.json ledger, restart sweep
 crates/micold-daemon/src/repo_clone.rs          # ensure_clone_github + cancel
