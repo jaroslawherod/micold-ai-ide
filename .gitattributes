@@ -178,6 +178,9 @@ scripts/tests/chart-local.test.sh     micold-kube
 scripts/tests/local-stack-kind.test.sh micold-kube
 scripts/tests/local-stack-probe.test.sh micold-kube
 scripts/tests/dockerfile-web.test.sh  micold-kube
+scripts/tests/local-stack.test.sh     micold-kube
+scripts/tests/local-stack-tools.test.sh micold-kube
+scripts/tests/local-stack-docs.test.sh micold-kube
 # What the orchestrator image is built from, so a change that breaks its build or its command line
 # runs the image smoke before it reaches main.
 crates/micold-core/**                 micold-kube

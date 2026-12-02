@@ -846,8 +846,10 @@ jobs:
     # #1732 M5 (FR-019..FR-023, SC-008): `mise run local-stack`'s kind mode for real, which no cloud
     # session can run. Up (kept by default, #2071), probe (session over /api/ws and the web root), delete the
     # orchestrator pod and probe (state in Postgres), rerun in the background to exercise reuse, check
-    # the state survived and probe, TERM it; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
-    # kube-e2e. Times: SC-008's CI bound, 35 min for the job (three ups), 120 s per probe.
+    # the state survived and probe, TERM it; `local-stack.sh down` then `reset` (twice) on the kept
+    # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
+    # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
+    # local-stack scripts and their tests) runs it. Times: SC-008's CI bound, 35 min, 120 s per probe.
     needs: classify
     if: >-
       ${{ !cancelled()
@@ -873,7 +875,7 @@ jobs:
           scripts/tests/local-stack-kind.test.sh
           scripts/tests/local-stack-probe.test.sh
           scripts/tests/dockerfile-web.test.sh
-      - name: Up, probe, restart, reuse, teardown
+      - name: Up, probe, restart, reuse, down, reset, teardown
         env:
           DOCKER_BUILDKIT: "1"
         run: scripts/local-stack-kind-live.sh

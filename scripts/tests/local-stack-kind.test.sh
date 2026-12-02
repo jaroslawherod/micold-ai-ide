@@ -23,7 +23,8 @@ for tool in docker kind kubectl helm; do
 echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
-  kubectl*port-forward*) exec sleep 300 ;;
+  kubectl*port-forward*) [ -n "\${STUB_FWD_EXIT:-}" ] && exit 1; exec sleep 300 ;;
+  "helm upgrade"*) [ -z "\${STUB_HELM_FAIL:-}" ] || exit 1 ;;
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
@@ -69,6 +70,17 @@ run_stack() {
   true
 }
 has() { grep -qF -- "$2" "$1"; }
+# all <description> <condition>...: pass once if every condition holds, else one FAIL per failing one.
+all() {
+  local d="$1" c ok=1; shift
+  for c in "$@"; do eval "$c" || { fail "$d: $c"; ok=0; }; done
+  [ "$ok" = 1 ] && pass "$d"
+  true
+}
+# only_probe <log>: the log holds no call but the runtime probe (docker --version).
+only_probe() { [ -z "$(grep -vx 'docker --version' "$1")" ]; }
+printf 'docker --version\nkubectl get pods\n' >"$tmp/probe-check"
+only_probe "$tmp/probe-check" && fail "only_probe accepts a kubectl call" || pass "only_probe rejects any call beside docker --version"
 
 # Fresh cluster, default mode is kind.
 run_stack "$tmp/fresh"
@@ -85,6 +97,9 @@ has "$l" "kind delete cluster" && fail "TERM deleted the cluster" || pass "TERM 
 grep -qF "local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes $data)" "$l.out" && pass "the kept cluster is named with how to remove it" || fail "no kept message: $(cat "$l.out")"
 # The data directory (FR-005): default XDG path, one subdirectory per writer.
 [ -d "$data/postgres" ] && [ -d "$data/orchestrator" ] && [ -d "$data/daemon-0" ] && pass "the default data directory has postgres, orchestrator and daemon-0" || fail "data dir: $(ls -la "$data" 2>&1)"
+# Modes (#2071 F6): 0700 keeps other host users out; 0777 lets the pods' UIDs write.
+all "the data directory is 0700, its subdirectories 0777" '[ "$(stat -c %a "$data")" = 700 ]' \
+  '[ "$(stat -c %a "$data/postgres")" = 777 ]' '[ "$(stat -c %a "$data/orchestrator")" = 777 ]' '[ "$(stat -c %a "$data/daemon-0")" = 777 ]'
 # The Postgres password lives in the data directory (a new cluster has no Secret, but PGDATA keeps the
 # old password): generated once, 0600, and the same on every later run.
 pw="$data/postgres-password"
@@ -104,7 +119,7 @@ has "$l" "kind delete cluster --name micold-local" && pass "MICOLD_LOCAL_EPHEMER
 # An unwritable data directory (a path under a file, refused even for root) stops before any kind call (FR-013).
 : >"$tmp/afile"
 : >"$tmp/unw"
-env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/unw" MICOLD_LOCAL_DATA_DIR="$tmp/afile/d" "$SCRIPT" >"$tmp/unw.out" 2>&1
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/unw" MICOLD_LOCAL_DATA_DIR="$tmp/afile/d" timeout 60 "$SCRIPT" >"$tmp/unw.out" 2>&1
 rc=$?
 [ "$rc" = 1 ] && grep -qF "local-stack: data directory $tmp/afile/d is not writable: " "$tmp/unw.out" && ! grep -q '^kind' "$tmp/unw" && pass "an unwritable data directory exits 1 by name before any kind call" || fail "unwritable ($rc): $(cat "$tmp/unw.out" "$tmp/unw")"
 
@@ -129,23 +144,42 @@ has "$tmp/reuse" "docker start" && fail "a running node was started" || pass "a 
 # The node does not become Ready: exit 1 naming the down command, data kept, nothing built.
 : >"$tmp/notready"
 echo keep >"$data/postgres/marker"
-env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/notready" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_WAIT_FAIL=1 STUB_MOUNTS="/var/micold-local=$data" "$SCRIPT" >"$tmp/notready.out" 2>&1
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/notready" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_WAIT_FAIL=1 STUB_MOUNTS="/var/micold-local=$data" timeout 60 "$SCRIPT" >"$tmp/notready.out" 2>&1
 rc=$?
-[ "$rc" = 1 ] && grep -qF "mise run local-stack-down" "$tmp/notready.out" && ! grep -q '^docker build' "$tmp/notready" && ! grep -q 'kind delete' "$tmp/notready" && [ "$(cat "$data/postgres/marker")" = keep ] && pass "a node that never gets Ready exits 1 naming local-stack-down, data kept" || fail "not ready ($rc): $(cat "$tmp/notready.out" "$tmp/notready")"
+all "a node that never gets Ready exits 1 naming local-stack-down, data kept" '[ "$rc" = 1 ]' \
+  'grep -qF "mise run local-stack-down" "$tmp/notready.out"' '! grep -q "^docker build" "$tmp/notready"' \
+  '! grep -q "kind delete" "$tmp/notready"' '[ "$(cat "$data/postgres/marker")" = keep ]'
+# helm fails (#2071 F5): exit 1 with the pods' diagnostics, the cluster and the data kept.
+: >"$tmp/helmfail"
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/helmfail" STUB_HELM_FAIL=1 timeout 60 timeout 60 "$SCRIPT" >"$tmp/helmfail.out" 2>&1
+rc=$?
+all "a failed helm install exits 1 with the pod diagnostics, cluster and data kept" '[ "$rc" = 1 ]' \
+  'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold get pods -o wide"' \
+  'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold describe pods"' \
+  '! has "$tmp/helmfail" "kind delete"' '[ "$(cat "$data/postgres/marker")" = keep ]' '! has "$tmp/helmfail" "port-forward"'
+# A port-forward exits: the stack stops by itself, the cluster kept.
+: >"$tmp/fwdexit"
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/fwdexit" STUB_FWD_EXIT=1 timeout 60 timeout 60 "$SCRIPT" >"$tmp/fwdexit.out" 2>&1
+rc=$?
+all "an exited port-forward stops the stack, the cluster kept" '[ "$rc" != 124 ]' \
+  'grep -qF "a port-forward exited; stopping" "$tmp/fwdexit.out"' '! has "$tmp/fwdexit" "kind delete"' '[ "$(cat "$data/postgres/marker")" = keep ]'
 # The cluster is gone but the data directory is not: created with the same mount, data untouched (FR-008).
 echo keep >"$data/orchestrator/marker"
 run_stack "$tmp/recreate"
 l="$tmp/recreate"
-has "$l" "kind create cluster --retain --name micold-local --config " && grep -qF "hostPath: $data" "$l.kind-config" && [ "$(cat "$data/orchestrator/marker")" = keep ] && [ "$(cat "$data/postgres/marker")" = keep ] && pass "a missing cluster is recreated with the existing data directory untouched" || fail "recreate: $(cat "$l" "$l.out")"
+all "a missing cluster is recreated with the existing data directory untouched" 'has "$l" "kind create cluster --retain --name micold-local --config "' \
+  'grep -qF "hostPath: $data" "$l.kind-config"' '[ "$(cat "$data/orchestrator/marker")" = keep ]' '[ "$(cat "$data/postgres/marker")" = keep ]'
 
 [ "$(cat "$pw")" = "$pw1" ] && has "$tmp/recreate" "--set-file postgres.password=$pw" && pass "a rerun and a recreated cluster get the same Postgres password" || fail "password changed: $(cat "$pw")"
 
 # Reuse without the mount, or with another source: refused, nothing built (FR-009).
 for m in "" "/var/micold-local=$tmp/elsewhere"; do
   : >"$tmp/nomount"
-  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/nomount" STUB_CLUSTERS=micold-local STUB_MOUNTS="$m" "$SCRIPT" >"$tmp/nomount.out" 2>&1
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/nomount" STUB_CLUSTERS=micold-local STUB_MOUNTS="$m" timeout 60 "$SCRIPT" >"$tmp/nomount.out" 2>&1
   rc=$?
-  [ "$rc" = 1 ] && grep -qF "local-stack: cluster micold-local has no data mount for $data; run mise run local-stack-down, then rerun" "$tmp/nomount.out" && ! grep -q '^docker build' "$tmp/nomount" && pass "reuse without the data mount is refused (mounts: ${m:-none})" || fail "no mount ($rc): $(cat "$tmp/nomount.out")"
+  all "reuse without the data mount is refused (mounts: ${m:-none})" '[ "$rc" = 1 ]' \
+    'grep -qF "local-stack: cluster micold-local has no data mount for $data; run mise run local-stack-down, then rerun" "$tmp/nomount.out"' \
+    '! grep -q "^docker build" "$tmp/nomount"'
 done
 
 # The lock (FR-014): a second run while one runs, even for another data directory, is refused
@@ -154,12 +188,12 @@ start_stack "$tmp/holder"
 holder=$stack
 for sub in down reset; do
   : >"$tmp/held-$sub"
-  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/held-$sub" "$SCRIPT" "$sub" >"$tmp/held-$sub.out" 2>&1
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/held-$sub" timeout 60 "$SCRIPT" "$sub" >"$tmp/held-$sub.out" 2>&1
   rc=$?
   [ "$rc" = 1 ] && grep -qF "another local-stack is running" "$tmp/held-$sub.out" && [ ! -s "$tmp/held-$sub" ] && [ -d "$data/postgres" ] && pass "$sub is refused while a stack holds the lock" || fail "held $sub ($rc): $(cat "$tmp/held-$sub.out" "$tmp/held-$sub")"
 done
 : >"$tmp/second"
-env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/second" MICOLD_LOCAL_DATA_DIR="$tmp/second-data" "$SCRIPT" >"$tmp/second.out" 2>&1
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/second" MICOLD_LOCAL_DATA_DIR="$tmp/second-data" timeout 60 "$SCRIPT" >"$tmp/second.out" 2>&1
 rc=$?
 [ "$rc" = 1 ] && grep -qF "local-stack: another local-stack is running; stop it first" "$tmp/second.out" && [ ! -s "$tmp/second" ] && [ ! -e "$tmp/second-data" ] && pass "a second run is refused, runs nothing and writes nothing" || fail "second run ($rc): $(cat "$tmp/second.out" "$tmp/second")"
 # A killed holder whose port-forward children live on does not hold the lock (children get 9>&-).
@@ -171,18 +205,21 @@ has "$tmp/after" "helm upgrade" && pass "a run after a killed holder, its forwar
 sub() {
   local name="$1" cmd="$2"; shift 2
   : >"$tmp/$name"
-  env -i PATH="${SUB_PATH:-$tmp/bin:$base}" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/$name" "$@" "$SCRIPT" "$cmd" >"$tmp/$name.out" 2>&1
+  env -i PATH="${SUB_PATH:-$tmp/bin:$base}" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/$name" "$@" timeout 60 "$SCRIPT" "$cmd" >"$tmp/$name.out" 2>&1
 }
 echo keep >"$data/postgres/marker"
 sub down down
-[ $? = 0 ] && has "$tmp/down" "kind delete cluster --name micold-local" && [ "$(cat "$data/postgres/marker")" = keep ] && pass "down deletes the cluster and keeps the data" || fail "down: $(cat "$tmp/down.out" "$tmp/down")"
+rc=$?
+all "down deletes the cluster and keeps the data" '[ "$rc" = 0 ]' 'has "$tmp/down" "kind delete cluster --name micold-local"' '[ "$(cat "$data/postgres/marker")" = keep ]'
 sub down-none down MICOLD_LOCAL_DATA_DIR="$tmp/absent"
 [ $? = 0 ] && [ ! -e "$tmp/absent" ] && pass "down exits 0 with no cluster and no data directory, and creates none" || fail "down none: $(cat "$tmp/down-none.out")"
 sub reset-none reset MICOLD_LOCAL_DATA_DIR="$tmp/absent"
 [ $? = 0 ] && grep -qF "local-stack: nothing to remove at $tmp/absent" "$tmp/reset-none.out" && has "$tmp/reset-none" "kind delete cluster --name micold-local" && [ ! -e "$tmp/absent" ] && pass "reset with nothing there exits 0: nothing to remove" || fail "reset none: $(cat "$tmp/reset-none.out")"
 mkdir -p "$tmp/rd/postgres"; echo x >"$tmp/rd/postgres/f"
 sub reset reset MICOLD_LOCAL_DATA_DIR="$tmp/rd"
-[ $? = 0 ] && [ ! -e "$tmp/rd" ] && grep -qF "local-stack: removed $tmp/rd" "$tmp/reset.out" && has "$tmp/reset" "kind delete cluster --name micold-local" && ! has "$tmp/reset" "docker run" && pass "reset deletes the cluster and the data directory" || fail "reset: $(cat "$tmp/reset.out" "$tmp/reset")"
+rc=$?
+all "reset deletes the cluster and the data directory" '[ "$rc" = 0 ]' '[ ! -e "$tmp/rd" ]' 'grep -qF "local-stack: removed $tmp/rd" "$tmp/reset.out"' \
+  'has "$tmp/reset" "kind delete cluster --name micold-local"' '! has "$tmp/reset" "docker run"'
 # Files the host rm cannot remove (the pods' UIDs): an rm that fails until the container rm ran.
 mkdir -p "$tmp/rmbin" "$tmp/rf/postgres" "$tmp/rf/daemon-0"; : >"$tmp/rmflag"
 printf '#!/usr/bin/env bash\n[ -e "$STUB_RM_FAIL" ] && exit 1\nexec %s "$@"\n' "$(command -v rm)" >"$tmp/rmbin/rm"; chmod +x "$tmp/rmbin/rm"
@@ -205,14 +242,14 @@ has "$tmp/ports" "port-forward deployment/micold-orchestrator 9730:8730" && has 
 # A missing tool: named, with the process hint, non-zero, nothing created (the runtime probe, docker --version, aside).
 rm "$tmp/bin/kind"
 : >"$tmp/missing"
-if env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/missing" "$SCRIPT" >"$tmp/missing.out" 2>&1; then
+if env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/missing" timeout 60 "$SCRIPT" >"$tmp/missing.out" 2>&1; then
   fail "a missing kind exited 0"
-elif grep -q "kind is not installed" "$tmp/missing.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing.out" && ! grep -qv "^docker --version" "$tmp/missing"; then
+elif grep -q "kind is not installed" "$tmp/missing.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing.out" && only_probe "$tmp/missing"; then
   pass "a missing tool is named with the process hint and nothing runs"
 else fail "missing tool: $(cat "$tmp/missing.out" "$tmp/missing")"; fi
 
 # An unknown mode is refused.
-if env -i PATH="$tmp/bin:$base" HOME="$tmp" MICOLD_LOCAL_MODE=bogus "$SCRIPT" >"$tmp/bogus.out" 2>&1; then fail "an unknown mode ran"
+if env -i PATH="$tmp/bin:$base" HOME="$tmp" MICOLD_LOCAL_MODE=bogus timeout 60 "$SCRIPT" >"$tmp/bogus.out" 2>&1; then fail "an unknown mode ran"
 elif grep -q "MICOLD_LOCAL_MODE=bogus" "$tmp/bogus.out"; then pass "an unknown mode is refused by name"; else fail "bogus: $(cat "$tmp/bogus.out")"; fi
 
 exit "$failures"
