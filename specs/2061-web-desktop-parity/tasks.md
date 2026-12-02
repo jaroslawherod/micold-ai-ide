@@ -149,8 +149,8 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T080 [US2] Red then green: protocol 88 → 89, `ClientMsg::TicketList {project, search}`, `OperationResult::Tickets {tickets, total_open, complete}`, `TicketRow {key, number, title, labels, updated_at, author, type_name}`; roundtrip test
 - [x] T081 [US2] Red then green: the daemon answers `TicketList` with the project's saved Jira connection and the API token in its own machine's token file (`<data_dir>/jira/<project id>.token`, D7 A; Jira Cloud adapter ported from the desktop, an injected `JiraSource` and token dir in tests); refusals `jira_disabled`, `not_connected`, `no_token`, `credentials_refused`, `no_access`, `offline`, `rate_limited`, `timed_out`, `not_jira_cloud`, `jira_failed`; the token never in a frame
 - [x] T082 [US2] Red then green: the orchestrator relays `list_tickets` (optional `search`) → `tickets`; read access; contracts/projects-ws.md; generated client types
-- [ ] T083 [US2] Red then green (M4c3b): the protocol client's `listTickets(daemon, project, search?)`, real and mock; New worktree dialog *From a Jira ticket* beside M4c2's issue picker, branch named from the ticket as the desktop does; the ten Jira refusals translated; en+pl
-- [ ] T084 [US2] Stack e2e (M4c3b): a project without a Jira connection says why in the ticket picker; user guide section
+- [x] T083 [US2] Red then green (M4c3b): the protocol client's `listTickets(daemon, project, search?)`, real and mock; New worktree dialog *From a Jira ticket* beside M4c2's issue picker, branch named from the ticket as the desktop does; the ten Jira refusals translated; en+pl
+- [x] T084 [US2] Stack e2e (M4c3b): a project without a Jira connection says why in the ticket picker; user guide section
 
 ## Dependencies
 

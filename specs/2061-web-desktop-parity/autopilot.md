@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-xlzdns
+- **Worktree branch**: claude/project-thread-6punfg
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: dispatch milestone M4c3b (T083–T084: client Jira ticket picker in New worktree dialog beside M4c2's issue picker; en+pl; stack e2e) in a fresh thread; then M5. M4c3a merged #2087 5800c80 (protocol 90).
+- **Next step**: wait for M4c3b PR CI and merge it; then dispatch M5. M4c3a merged #2087 5800c80.
 
 ## Pull requests
 
@@ -53,7 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
 | M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | merged e10a0ec |
 | M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | merged 5800c80 |
-| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | pending (M4c2 merged) |
+| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | PR pending | implemented (review A/B not run: no subagent tool in this unit) |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions

@@ -2,7 +2,7 @@
 import { ApiError } from "@micold/protocol";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
-import { errorKeyOf, REFUSAL_REASONS, refusalMessage } from "../../src/features/session/errors";
+import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refusalMessage } from "../../src/features/session/errors";
 
 // The daemon's `ErrorKind`, snake_case (crates/micold-core/src/protocol/messages.rs), plus the
 // orchestrator's own reasons (contracts/terminal-ws.md).
@@ -66,5 +66,24 @@ describe("refusal reasons", () => {
   it("maps a refused ApiError by its reason", () => {
     expect(errorKeyOf(new ApiError("refused", "session_ended"))).toBe(refusalMessage("session_ended"));
     expect(errorKeyOf(new ApiError("refused"))).toBe("error.refused");
+  });
+});
+
+// Jira reads (#2061 M4c3, crates/micold-daemon/src/jira_reads.rs): worded for Jira, not GitHub.
+describe("Jira refusal reasons", () => {
+  const JIRA = ["jira_disabled", "not_connected", "no_token", "credentials_refused", "no_access", "offline", "rate_limited", "timed_out", "not_jira_cloud", "jira_failed"];
+  it("lists exactly the ten Jira reasons", () => {
+    expect([...JIRA_REFUSAL_REASONS].sort()).toEqual([...JIRA].sort());
+  });
+  it.each(JIRA)("translates %s in every locale, never with GitHub's wording", (reason) => {
+    const key = jiraErrorKeyOf(new ApiError("refused", reason));
+    expect(key.startsWith("refusal.jira.")).toBe(true);
+    expect((en as Record<string, string>)[key]).toBeTruthy();
+    expect((pl as Record<string, string>)[key]).toBeTruthy();
+    expect((en as Record<string, string>)[key]).not.toMatch(/GitHub/);
+  });
+  it("falls back to the general mapping for anything else", () => {
+    expect(jiraErrorKeyOf(new ApiError("refused", "not_found"))).toBe(refusalMessage("not_found"));
+    expect(jiraErrorKeyOf(new Error("x"))).toBe(errorKeyOf(new Error("x")));
   });
 });

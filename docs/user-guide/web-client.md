@@ -208,6 +208,18 @@ project and its worktrees then appear in the sidebar.
   branch is named from the issue as the desktop app named it, `<type>/<number>_<title>` (for example
   `fix/42_login-crashes-on-an-empty-password`; the type comes from the label: `bug` → `fix`,
   `documentation` → `docs`, otherwise `feat`), and you can change it before you create it.
+- **From a Jira ticket**: pick one of the open tickets of the project's Jira connection; type to
+  narrow them by summary or key (when the daemon could not hold them all, the search asks Jira). The
+  branch is named as the desktop app named it, `<type>/<key>_<summary>` (for example
+  `fix/abc-7_login-fails`; the type comes from the ticket's issue type or labels as for an issue), and
+  you can change it.
+
+  Jira is read by the daemon that owns the project, with the project's Jira connection from that
+  daemon's settings and the API token in a file on the daemon's machine
+  (`<data dir>/jira/<project id>.token`, saved there by the desktop app); the web client never sees the
+  token. When Jira cannot be read the picker says why: Jira turned off on the daemon, no Jira
+  connection for the project, no token file, the token refused, no access, offline, rate-limited, no
+  answer in time, or an address that is not Jira Cloud.
 
 Creating a worktree can take a few minutes when the repository runs setup scripts or has
 submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the

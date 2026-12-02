@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type IssueRow, type LocationReviewRow, type PullRequestBadge, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -34,6 +34,11 @@ const MOCK_ISSUES: IssueRow[] = [
   { number: 42, title: "Login crashes on an empty password", labels: ["bug"], author: "ana", updatedAt: "2026-11-30T10:00:00Z" },
   { number: 41, title: "Add a dark theme", labels: ["enhancement"], author: "ben", updatedAt: "2026-11-29T10:00:00Z" },
   { number: 37, title: "Document the setup scripts", labels: ["documentation"], author: "cy", updatedAt: "2026-11-20T10:00:00Z" },
+];
+
+const MOCK_TICKETS: TicketRow[] = [
+  { key: "ABC-7", number: 7, title: "Login fails on an empty password", labels: [], author: "Ada", updatedAt: "2026-12-01T10:00:00.000+0000", typeName: "Bug" },
+  { key: "ABC-12", number: 12, title: "Write the setup guide", labels: ["documentation"], author: "Bo", updatedAt: "2026-11-30T10:00:00.000+0000", typeName: "Story" },
 ];
 
 /** Pull requests the mock's worktrees cycle through; `number` and `url` are set per row. */
@@ -275,6 +280,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const q = search?.trim().toLowerCase();
         const issues = MOCK_ISSUES.filter((i) => !q || i.title.toLowerCase().includes(q) || String(i.number) === q).map((i) => ({ ...i, labels: [...i.labels] }));
         return q ? { issues, totalOpen: issues.length, complete: false } : { issues, totalOpen: issues.length, complete: true };
+      },
+      async listTickets(_daemon, project, search) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        const q = search?.trim().toLowerCase();
+        const tickets = MOCK_TICKETS.filter((r) => !q || r.title.toLowerCase().includes(q) || r.key.toLowerCase() === q).map((r) => ({ ...r, labels: [...r.labels] }));
+        return { tickets, totalOpen: tickets.length, complete: !q };
       },
       async reviewStatus(_daemon, project) {
         // The second project of each daemon has pull request status off, as a daemon's default is.

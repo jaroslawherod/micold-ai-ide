@@ -75,6 +75,29 @@ export function streamRefusalMessage(code: ApiErrorCode, reason?: string): Messa
   return Object.hasOwn(KEYS, code) ? KEYS[code] : "refusal.unknown";
 }
 
+// A Jira read's refusal (#2061 M4c3, contracts/projects-ws.md): some reasons share GitHub's names,
+// so a Jira read is worded from its own table.
+const JIRA_REFUSALS: Readonly<Record<string, MessageId>> = {
+  jira_disabled: "refusal.jira.disabled",
+  not_connected: "refusal.jira.notConnected",
+  no_token: "refusal.jira.noToken",
+  credentials_refused: "refusal.jira.credentialsRefused",
+  no_access: "refusal.jira.noAccess",
+  offline: "refusal.jira.offline",
+  rate_limited: "refusal.jira.rateLimited",
+  timed_out: "refusal.jira.timedOut",
+  not_jira_cloud: "refusal.jira.notJiraCloud",
+  jira_failed: "refusal.jira.failed",
+};
+
+export const JIRA_REFUSAL_REASONS: readonly string[] = Object.keys(JIRA_REFUSALS);
+
+/** Like `errorKeyOf`, for a Jira read: its refusals in Jira's words. */
+export function jiraErrorKeyOf(err: unknown): MessageId {
+  if (err instanceof ApiError && err.code === "refused" && err.reason !== undefined && Object.hasOwn(JIRA_REFUSALS, err.reason)) return JIRA_REFUSALS[err.reason]!;
+  return errorKeyOf(err);
+}
+
 /** The catalog key for whatever a request threw; anything that is not an `ApiError` is `unavailable`. */
 export function errorKeyOf(err: unknown): MessageId {
   if (!(err instanceof ApiError)) return errorMessageId("unavailable");

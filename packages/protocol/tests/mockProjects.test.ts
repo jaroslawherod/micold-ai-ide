@@ -65,4 +65,13 @@ describe("mock projects and worktrees (#2061 M4b)", () => {
     expect(off.pullRequests).toBe(false);
     expect([...off.rows.values()].every((r) => !r.pullRequest)).toBe(true);
   });
+  it("lists and searches Jira tickets", async () => {
+    const { api } = createMockApi();
+    const all = await api.orchestrator.listTickets(d1, projectId("d1-p1"));
+    expect(all.complete).toBe(true);
+    expect(all.tickets.length).toBeGreaterThan(1);
+    const hit = await api.orchestrator.listTickets(d1, projectId("d1-p1"), "abc-12");
+    expect(hit).toMatchObject({ complete: false, tickets: [{ key: "ABC-12" }] });
+    await expect(api.orchestrator.listTickets(d1, projectId("nope"))).rejects.toEqual(new ApiError("refused", "not_found"));
+  });
 });
