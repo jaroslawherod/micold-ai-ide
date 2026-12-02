@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2083 | Design | merged | e242951eb |
 | #2088 | M1 | merged | e42259260 |
+| #2090 | M2 | open (draft) | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | daemon, wire and API clone by URL | #2088 | merged |
-| M2 | T020–T026 | full | web client, translations, user guide | (see PRs) | PR open |
+| M2 | T020–T026 | full | web client, translations, user guide | #2090 | PR open |
 
 ## Decisions
 
