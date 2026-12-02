@@ -24,7 +24,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 |---|---|
 | `mise run client-start` (alias `mise run web`) | install, then the Expo dev server for the web against a real orchestrator (`EXPO_PUBLIC_ORCHESTRATOR_URL`, default `ws://127.0.0.1:8730/api/ws`); open the URL it prints |
 | `mise run client-web-mock` | the same dev server against the in-memory mock, no orchestrator |
-| `mise run local-stack` | the orchestrator, a seeded daemon and the web export together, [user guide](../user-guide/web-client.md); `Ctrl+C` stops all |
+| `mise run local-stack` | the orchestrator, a daemon and the web export together, [user guide](../user-guide/web-client.md); `Ctrl+C` stops all |
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
