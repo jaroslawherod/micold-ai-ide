@@ -19,9 +19,7 @@ state:
     # true: a PersistentVolumeClaim at the data directory, so the registry survives a restart.
     # false: an emptyDir, which loses it with the pod.
     enabled: true
-    # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
-  password: ""
-  size: 1Gi
+    size: 1Gi
     # Empty uses the cluster's default StorageClass.
     storageClass: ""
 
@@ -36,6 +34,8 @@ postgres:
   image: docker.io/library/postgres:18.7-alpine3.24@sha256:fa1b61f5a4844f4d4b73c9b15716cfc75fe70c931f2d32723630f3b900056366
   size: 1Gi
   storageClass: ""
+  # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
+  password: ""
 
 orchestrator:
   api:
