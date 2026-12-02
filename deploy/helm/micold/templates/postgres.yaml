@@ -1,13 +1,15 @@
 {{- if .Values.postgres.enabled }}
 {{- /*
 FR-020 (#1732 M5): a single-instance Postgres for the orchestrator's state, from the official image.
-The password is generated once and kept across upgrades (lookup); the Secret also holds the URL the
+postgres.password (the local stack keeps one in its data directory) wins; otherwise the password is generated once and kept across upgrades (lookup); the Secret also holds the URL the
 orchestrator's [database] url_file reads.
 */}}
 {{- $name := printf "%s-postgres" (include "micold.fullname" .) }}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
 {{- $password := "" }}
-{{- if and $existing $existing.data (hasKey $existing.data "password") }}
+{{- if .Values.postgres.password }}
+{{- $password = .Values.postgres.password }}
+{{- else if and $existing $existing.data (hasKey $existing.data "password") }}
 {{- $password = index $existing.data "password" | b64dec }}
 {{- else }}
 {{- $password = randAlphaNum 32 }}

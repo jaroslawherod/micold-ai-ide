@@ -8,24 +8,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2071
-- **Worktree branch**: claude/project-thread-ldd729
+- **Worktree branch**: claude/project-thread-ciizs4
 - **Started**: 2026-12-01
-- **Phase**: milestone M1
-- **Next step**: CI and merge of #2077, then milestone M2
+- **Phase**: milestone M2
+- **Next step**: gate, reviews, PR for M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
-| #2077 | M1 (+ #2074 fix) | open (draft) | - |
+| #2077 | M1 (+ #2074 fix) | merged | 5d0292a73 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | state persists across stop and rerun | #2077 | PR open (draft) |
-| M2 | T016–T019 | full | survives cluster recreation and reboot | - | pending |
+| M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
+| M2 | T016–T019 | full | survives cluster recreation and reboot | - | in progress |
 | M3 | T020–T026 | full | down and reset commands | - | pending |
 
 ## Decisions
@@ -59,6 +59,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Declined review findings
 
+- M2 Review A nit (EXIT trap prints "kept cluster" after the not-Ready error; EPHEMERAL deletes the cluster): declined, the same trap runs for every failure path and EPHEMERAL deleting is its documented meaning.
+- M2 Review A nit (`mise run local-stack-down` does not exist yet): kept, T016 and the contract require the wording; M3 adds the task.
+
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
@@ -74,5 +77,5 @@ None.
 
 - M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording).
 - T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
-- Review A F3 (M1): left for M2 by the orchestrator's decision.
+- Review A F3 (M1): done in M2 T018 (the live check deletes the cluster, reruns, asserts the marker row).
 - Commit 4b4105e56 (orchestrator, #2074 podman-docker) rides in the M1 PR; local-stack-kind.test.sh missing-tool case now ignores its `docker --version` probe.

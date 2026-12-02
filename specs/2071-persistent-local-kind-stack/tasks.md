@@ -37,10 +37,10 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 
 **Independent test**: quickstart step 3.
 
-- [ ] T016 [US2] Tests in `scripts/tests/local-stack-kind.test.sh`: existing cluster with a stopped node container runs `$RT start micold-local-control-plane` and `kubectl wait node --for=condition=Ready --timeout=120s`; a failed wait exits 1 naming `mise run local-stack-down` and keeps data; a missing cluster with an existing data dir is created with the same mount and data untouched (FR-008)
-- [ ] T017 [US2] Implement the stopped-node restart in `scripts/local-stack-kind.sh` (Design 3) so T016 passes
-- [ ] T018 [US2] Extend `scripts/local-stack-kind-live.sh`: `kind delete cluster --name micold-local`, rerun, assert the session is listed (SC-002)
-- [ ] T019 [US2] Add the reboot/recreation behaviour to `docs/user-guide/web-client.md`
+- [x] T016 [US2] Tests in `scripts/tests/local-stack-kind.test.sh`: existing cluster with a stopped node container runs `$RT start micold-local-control-plane` and `kubectl wait node --for=condition=Ready --timeout=120s`; a failed wait exits 1 naming `mise run local-stack-down` and keeps data; a missing cluster with an existing data dir is created with the same mount and data untouched (FR-008)
+- [x] T017 [US2] Implement the stopped-node restart in `scripts/local-stack-kind.sh` (Design 3) so T016 passes
+- [x] T018 [US2] Extend `scripts/local-stack-kind-live.sh`: `kind delete cluster --name micold-local`, rerun, assert the session is listed (SC-002)
+- [x] T019 [US2] Add the reboot/recreation behaviour to `docs/user-guide/web-client.md`
 
 ## Phase 5: User Story 3 - Reset on purpose (P2)
 

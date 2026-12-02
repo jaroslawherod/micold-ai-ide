@@ -66,6 +66,13 @@ done
 probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"
 rm -f "$probe"
 NODE_DATA=/var/micold-local
+# The Postgres password is kept beside the data it protects: a new cluster has no Secret, but the
+# kept PGDATA still holds the old password. Generated once, 0600, passed to the chart (postgres.password).
+PGPASS="$DATA/postgres-password"
+if [ ! -s "$PGPASS" ]; then
+  err="$(umask 077 && od -An -N24 -tx1 /dev/urandom | tr -d ' \n' 2>&1 >"$PGPASS")" || unwritable "$err"
+fi
+chmod 600 "$PGPASS"
 
 forwards=()
 stop() {
@@ -93,6 +100,24 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   if ! printf '%s\n' "$mounts" | grep -qxF "$NODE_DATA=$DATA"; then
     say "cluster $CLUSTER has no data mount for $DATA; run kind delete cluster --name $CLUSTER, then rerun" >&2
     exit 1
+  fi
+  # A host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and
+  # wait for the API server; the data stays either way.
+  if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; then
+    say "the node of cluster $CLUSTER is stopped; starting it"
+    # The API server's published port can change with the restart: refresh the kubeconfig, then
+    # wait (bounded) until the API answers, since kubectl wait fails at once on a refused connection.
+    ready=0
+    if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
+      for _ in $(seq 1 60); do
+        kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
+        sleep 2
+      done
+    fi
+    if [ "$ready" != 1 ] || ! kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-; then
+      say "the node of cluster $CLUSTER did not become Ready; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
+      exit 1
+    fi
   fi
 else
   kind_config="$(mktemp)"
@@ -130,7 +155,7 @@ for img in micold-orchestrator micold-web; do
 done
 
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true

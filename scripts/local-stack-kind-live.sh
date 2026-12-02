@@ -9,7 +9,9 @@
 #      forwards on 18730/18731
 #   3. rerun in the background to exercise reuse; the marker and the daemons must still be there
 #      (SC-001: state survives stop and rerun), and Postgres' files must be in the data directory; TERM
-#   4. a last run with MICOLD_LOCAL_EPHEMERAL=1; probe; TERM; the cluster must be gone
+#   4. stop the node container, rerun (a host reboot); the marker must survive
+#   5. delete the cluster, rerun (a new cluster, #2071 US2); the marker and the daemons must survive
+#   6. a last run with MICOLD_LOCAL_EPHEMERAL=1; probe; TERM; the cluster must be gone
 # Prints each phase's duration, for the ledger.
 
 set -euo pipefail
@@ -21,6 +23,9 @@ LOG="$(mktemp)"
 export MICOLD_LOCAL_DATA_DIR
 MICOLD_LOCAL_DATA_DIR="$(mktemp -d)/data"
 started=$SECONDS
+# shellcheck source=container-runtime.sh
+. "$ROOT/scripts/container-runtime.sh"
+detect_container_runtime || { say "no container runtime"; exit 1; }
 
 # up [env...]: start the stack in its own session and wait for helm to return (the forwards start).
 up() {
@@ -79,6 +84,27 @@ probe reuse
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by the rerun"; exit 1; }
 [ -n "$(ls -A "$MICOLD_LOCAL_DATA_DIR/postgres" 2>/dev/null)" ] || { say "Postgres wrote nothing to $MICOLD_LOCAL_DATA_DIR/postgres"; exit 1; }
 say "state survived stop and rerun"
+down
+
+# A stopped node (US2.2, a host reboot): the container is stopped, and a rerun starts it again.
+"$CONTAINER_RT" stop micold-local-control-plane
+up
+grep -q "is stopped; starting it" "$LOG" || { say "the rerun did not start the stopped node"; exit 1; }
+probe restarted
+[ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive a node restart"; exit 1; }
+say "state survived a stopped node"
+down
+
+# Recreation (US2, SC-002, FR-008): the cluster is deleted, the data directory stays, and a rerun
+# creates a new cluster that finds the marker and the daemons again.
+kind delete cluster --name micold-local
+kind get clusters | grep -qx micold-local && { say "kind delete cluster left the cluster"; exit 1; }
+up
+grep -q "reusing cluster" "$LOG" && { say "the rerun reused a deleted cluster"; exit 1; }
+probe recreated
+[ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive cluster recreation"; exit 1; }
+[ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by recreation"; exit 1; }
+say "state survived cluster recreation"
 down
 
 up MICOLD_LOCAL_EPHEMERAL=1
