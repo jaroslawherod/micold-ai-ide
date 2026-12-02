@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xlzdns
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator waits on CI for the M4c3a PR (Jira backend) and merges; M4c2 (#2085, other thread) merges; then M4c3b (T083–T084, client ticket picker). M4c1 merged #2084 08379c01c.
+- **Next step**: orchestrator waits on CI for the M4c3a PR (Jira backend) and merges; M4c2 merged #2085 e10a0ec; then M4c3b (T083–T084, client ticket picker). M4c1 merged #2084 08379c01c.
 
 ## Pull requests
 
@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
 | #2084 | M4c1 | merged | 08379c01c |
-| #2085 | M4c2 | open (other thread) | — |
+| #2085 | M4c2 | merged | e10a0ec |
 | #2087 | M4c3a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
@@ -51,9 +51,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
-| M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | open, other thread |
+| M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | merged e10a0ec |
 | M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | PR open; diff-coverage tests added (fake loopback Jira server) |
-| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | waits on M4c2 |
+| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | pending (M4c2 merged) |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -106,6 +106,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f70:e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
 | M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
 | M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
+- M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
+- M4c2 review B: not run — this unit had no subagent (Agent) tool; the orchestrator should dispatch it on the PR.
 
 ## Declined review findings
 
@@ -128,6 +130,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | A r2 | F3 replies on one socket no longer in request order while a create_worktree runs | Contract says so; the daemon serialises catalog writes itself, and a worktree created for a project forgotten meanwhile is git's own worktree, listed again if the project is re-added. |
 | M4a | A r2 | F4 `operation` takes the first OperationOk of REQ whatever its result | The daemon answers each correlated request once; REQ is unique on a conversation of one operation. |
 | M4c1 | A r1 | nit: `ReadingFailure::Passing` → `github_failed`, not `offline` | Passing also covers an unreadable answer; `github_failed` is retryable too, and RateLimited keeps its own code |
+- M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
 
@@ -143,7 +146,9 @@ None.
 - M4c3a: an unpaged Jira listing can take up to 10 s per page against the relay's 30 s deadline (desktop's cap, 100 per page); a very large project may time out as `timed_out` at the orchestrator. M4c3b may lower the cap if seen.
 - M4c3a diff coverage: server.rs TicketList non-repo reject (2 lines) and directory.rs "no ticket list" else-arm left uncovered: neither is reachable through the WS without a race; the rest is now tested.
 - M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
-- M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
+- M4c1: GitHub reads await on the socket loop (30 s deadline), as create_session does.
+- M4c2: the daemon refuses the whole `ReviewStatus` when its issue reads fail (no `gh`, no GitHub remote) even while pull request status is off, so the client then shows the refusal, not "PR status off"; answering `pull_requests: false` with bare rows there is a daemon change for M5 or a follow-up.
+- M4c2: the issue's type comes from the daemon's default label mapping (`bug`→fix, `enhancement`→feat, `documentation`→docs, else feat) mirrored in the client; a user's own mapping in the daemon's settings is not sent to the web yet (M5 settings).
 - M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).
 - M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
 - M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.
@@ -191,3 +196,4 @@ None.
 
 
 - M4a CI red (diff coverage 78.9%): added default-refusal test for M4a LinkDirectory methods.
+- M4c2 review B: CLEAN (3 nits; T078 wording fixed; dialog keeps issue name when switching back to New branch, logged).

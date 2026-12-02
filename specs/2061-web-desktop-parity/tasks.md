@@ -135,6 +135,13 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T074 [US2] Red then green: the daemon answers `IssueList` and `ReviewStatus` with its own machine's `gh` (D7 A; an injected `GithubSource` in tests); refusals `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `github_failed`
 - [x] T075 [US2] Red then green: the orchestrator relays `list_issues` (optional `search`) → `issues` and `review_status` → `review_status` (rows by location id); read access; contracts/projects-ws.md; generated client types
 
+### M4c2: issue picker and PR/CI status in the web client
+
+- [x] T076 [US2] Red then green: the protocol client's `listIssues(daemon, project, search?)` → `IssueListing` and `reviewStatus(daemon, project)` → `ReviewReading` (rows by location id, `pullRequests`, `issues`), real (35 s deadline) and mock
+- [x] T077 [US2] Red then green: New worktree dialog *From a GitHub issue*: the open issues, narrowed locally when the listing is complete and by a GitHub search otherwise; the branch is named from the issue as the desktop does (`{type}/{number}_{name}`, editable) and created as a new branch; the ten GitHub refusals translated; en+pl
+- [x] T078 [US2] Red then green: sidebar review badges per worktree (PR number, state, checks, review, conflict; a closed issue), read on change and every 3 minutes; `pull_requests: false` shows "PR status off", never "no PR"; a failed read translated; en+pl
+- [x] T079 [US2] Stack e2e in `e2e/stack/projects.spec.ts`: a project without a GitHub remote says why in the sidebar and in the issue picker; user guide section
+
 ### M4c3: Jira tickets
 
 M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds on M4c2's New worktree issue picker and waits for it to merge.
@@ -261,7 +268,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 ### M4c: issues, tickets, PR and CI status (provisional)
 
-- **Tasks**: T072 (design pass); the rest is split into M4c1, M4c2 and M4c3 below. The M4c2 and M4c3 task sections are not written yet (M4c3 waits on its Jira design; M4c2 on M4c1 merging).
+- **Tasks**: T072 (design pass); the rest is split into M4c1, M4c2 and M4c3 below. The M4c3 task section is not written yet (it waits on its Jira design).
 - **Deliverable**: per its design pass: a worktree from a GitHub issue or Jira ticket; PR, CI and issue status on worktrees.
 - **Satisfies**: US2 scenarios 2 (issue, ticket), 3; FR-020, FR-021
 - **Verify**: the verify of M4c1, M4c2 and M4c3
@@ -276,6 +283,14 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_github`
 - **Depends on**: M4b
 - **Tier**: full
+
+### M4c2: issue picker and PR/CI status in the web client
+
+- **Tasks**: T076–T079
+- **Deliverable**: in the web client a user creates a worktree from a GitHub issue (branch named from it) and sees each worktree's PR, CI and issue status, or "PR status off", in en and pl.
+- **Satisfies**: US2 scenarios 2 (issue), 3; FR-021
+- **Verify**: `pnpm --filter @micold/client test` (`tests/projects/issues.test.tsx`, `tests/review/review.test.tsx`); `mise run client-e2e-stack` (`projects.spec.ts`)
+- **Depends on**: M4c1
 
 ### M4c3: Jira tickets
 

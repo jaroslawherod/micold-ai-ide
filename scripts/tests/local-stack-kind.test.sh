@@ -27,6 +27,7 @@ case "$tool \$*" in
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
+  "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config" ;;
   *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n' ;;
 esac
@@ -37,7 +38,7 @@ done
 # PATH with the stubs and the base tools only, so a real kind on the host is never reached.
 base="$tmp/base"
 mkdir "$base"
-for t in bash env seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp od tr stat; do
+for t in bash env seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp od tr stat head ls unlink ln; do
   p="$(command -v "$t")" && ln -s "$p" "$base/$t"
 done
 
@@ -81,7 +82,7 @@ has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/
 has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web 8731:8731" && pass "web forwarded to 8731" || fail "no web forward"
 has "$l" "rollout restart" && fail "a fresh cluster was restarted" || pass "a fresh cluster is not restarted"
 has "$l" "kind delete cluster" && fail "TERM deleted the cluster" || pass "TERM keeps the cluster"
-grep -qF "local-stack: kept cluster micold-local (kind delete cluster --name micold-local removes it; its data stays in $data)" "$l.out" && pass "the kept cluster is named with how to remove it" || fail "no kept message: $(cat "$l.out")"
+grep -qF "local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes $data)" "$l.out" && pass "the kept cluster is named with how to remove it" || fail "no kept message: $(cat "$l.out")"
 # The data directory (FR-005): default XDG path, one subdirectory per writer.
 [ -d "$data/postgres" ] && [ -d "$data/orchestrator" ] && [ -d "$data/daemon-0" ] && pass "the default data directory has postgres, orchestrator and daemon-0" || fail "data dir: $(ls -la "$data" 2>&1)"
 # The Postgres password lives in the data directory (a new cluster has no Secret, but PGDATA keeps the
@@ -144,13 +145,19 @@ for m in "" "/var/micold-local=$tmp/elsewhere"; do
   : >"$tmp/nomount"
   env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/nomount" STUB_CLUSTERS=micold-local STUB_MOUNTS="$m" "$SCRIPT" >"$tmp/nomount.out" 2>&1
   rc=$?
-  [ "$rc" = 1 ] && grep -qF "local-stack: cluster micold-local has no data mount for $data; run kind delete cluster --name micold-local, then rerun" "$tmp/nomount.out" && ! grep -q '^docker build' "$tmp/nomount" && pass "reuse without the data mount is refused (mounts: ${m:-none})" || fail "no mount ($rc): $(cat "$tmp/nomount.out")"
+  [ "$rc" = 1 ] && grep -qF "local-stack: cluster micold-local has no data mount for $data; run mise run local-stack-down, then rerun" "$tmp/nomount.out" && ! grep -q '^docker build' "$tmp/nomount" && pass "reuse without the data mount is refused (mounts: ${m:-none})" || fail "no mount ($rc): $(cat "$tmp/nomount.out")"
 done
 
 # The lock (FR-014): a second run while one runs, even for another data directory, is refused
 # before any tool call and writes nothing.
 start_stack "$tmp/holder"
 holder=$stack
+for sub in down reset; do
+  : >"$tmp/held-$sub"
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/held-$sub" "$SCRIPT" "$sub" >"$tmp/held-$sub.out" 2>&1
+  rc=$?
+  [ "$rc" = 1 ] && grep -qF "another local-stack is running" "$tmp/held-$sub.out" && [ ! -s "$tmp/held-$sub" ] && [ -d "$data/postgres" ] && pass "$sub is refused while a stack holds the lock" || fail "held $sub ($rc): $(cat "$tmp/held-$sub.out" "$tmp/held-$sub")"
+done
 : >"$tmp/second"
 env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/second" MICOLD_LOCAL_DATA_DIR="$tmp/second-data" "$SCRIPT" >"$tmp/second.out" 2>&1
 rc=$?
@@ -159,6 +166,37 @@ rc=$?
 kill -KILL "$holder"; wait "$holder" 2>/dev/null
 run_stack "$tmp/after"
 has "$tmp/after" "helm upgrade" && pass "a run after a killed holder, its forwards still alive, proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
+
+# down and reset (FR-006, FR-010, FR-015). sub <log> <subcommand> <env...> runs one with the stubs.
+sub() {
+  local name="$1" cmd="$2"; shift 2
+  : >"$tmp/$name"
+  env -i PATH="${SUB_PATH:-$tmp/bin:$base}" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/$name" "$@" "$SCRIPT" "$cmd" >"$tmp/$name.out" 2>&1
+}
+echo keep >"$data/postgres/marker"
+sub down down
+[ $? = 0 ] && has "$tmp/down" "kind delete cluster --name micold-local" && [ "$(cat "$data/postgres/marker")" = keep ] && pass "down deletes the cluster and keeps the data" || fail "down: $(cat "$tmp/down.out" "$tmp/down")"
+sub down-none down MICOLD_LOCAL_DATA_DIR="$tmp/absent"
+[ $? = 0 ] && [ ! -e "$tmp/absent" ] && pass "down exits 0 with no cluster and no data directory, and creates none" || fail "down none: $(cat "$tmp/down-none.out")"
+sub reset-none reset MICOLD_LOCAL_DATA_DIR="$tmp/absent"
+[ $? = 0 ] && grep -qF "local-stack: nothing to remove at $tmp/absent" "$tmp/reset-none.out" && has "$tmp/reset-none" "kind delete cluster --name micold-local" && [ ! -e "$tmp/absent" ] && pass "reset with nothing there exits 0: nothing to remove" || fail "reset none: $(cat "$tmp/reset-none.out")"
+mkdir -p "$tmp/rd/postgres"; echo x >"$tmp/rd/postgres/f"
+sub reset reset MICOLD_LOCAL_DATA_DIR="$tmp/rd"
+[ $? = 0 ] && [ ! -e "$tmp/rd" ] && grep -qF "local-stack: removed $tmp/rd" "$tmp/reset.out" && has "$tmp/reset" "kind delete cluster --name micold-local" && ! has "$tmp/reset" "docker run" && pass "reset deletes the cluster and the data directory" || fail "reset: $(cat "$tmp/reset.out" "$tmp/reset")"
+# Files the host rm cannot remove (the pods' UIDs): an rm that fails until the container rm ran.
+mkdir -p "$tmp/rmbin" "$tmp/rf/postgres" "$tmp/rf/daemon-0"; : >"$tmp/rmflag"
+printf '#!/usr/bin/env bash\n[ -e "$STUB_RM_FAIL" ] && exit 1\nexec %s "$@"\n' "$(command -v rm)" >"$tmp/rmbin/rm"; chmod +x "$tmp/rmbin/rm"
+SUB_PATH="$tmp/rmbin:$tmp/bin:$base" sub reset-rf reset MICOLD_LOCAL_DATA_DIR="$tmp/rf" STUB_RM_FAIL="$tmp/rmflag"
+[ $? = 0 ] && [ ! -e "$tmp/rf" ] && grep -qE "^docker run --rm -v $tmp/rf:/d:z --entrypoint sh kindest/node:[^ ]+ -c find /d -mindepth 1 -delete" "$tmp/reset-rf" && pass "reset removes container-written files through the runtime when the host rm fails" || fail "reset rm fail: $(cat "$tmp/reset-rf.out" "$tmp/reset-rf")"
+# A container rm that cannot help either: exit 1, naming what is left.
+mkdir -p "$tmp/rk/postgres"; : >"$tmp/rmflag2"
+SUB_PATH="$tmp/rmbin:$tmp/bin:$base" sub reset-left reset MICOLD_LOCAL_DATA_DIR="$tmp/rk" STUB_RM_FAIL="$tmp/rmflag2" STUB_KEEP=1
+[ $? = 1 ] && grep -qF "local-stack: could not remove all of $tmp/rk" "$tmp/reset-left.out" && pass "reset that cannot remove everything exits 1 naming the leftover path" || fail "reset left: $(cat "$tmp/reset-left.out")"
+# Safety: /, $HOME, an ancestor of $HOME and a path with an empty last component are refused, nothing deleted.
+for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
+  sub reset-bad reset MICOLD_LOCAL_DATA_DIR="$bad"
+  [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
+done
 
 # Ports overridable.
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731

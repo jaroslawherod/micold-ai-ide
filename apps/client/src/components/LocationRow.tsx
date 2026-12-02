@@ -3,12 +3,13 @@
 import React from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
-import type { LocationStatus, RowKey, SessionId } from "@micold/protocol";
+import type { LocationReviewRow, LocationStatus, RowKey, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../features/sidebar/store";
 import { useT } from "../i18n/IntlProvider";
 import { sessionLabel } from "../features/session/label";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
+import { ReviewBadges } from "./ReviewBadges";
 import { StateIndicator } from "./StateIndicator";
 
 /** A worktree that is not clean shows a glyph and a word for it (#2061 M4b, FR-021). */
@@ -75,9 +76,11 @@ export interface LocationRowProps {
   onSelect: (key: RowKey) => void;
   /** Makes a session row a button that opens its content (FR-014b). */
   onOpenSession?: (id: SessionId) => void;
+  /** Its pull request and issue status, when read (#2061 M4c2). */
+  review?: LocationReviewRow;
 }
 
-function LocationRowView({ row, stale, selected, onSelect, onOpenSession }: LocationRowProps) {
+function LocationRowView({ row, stale, selected, onSelect, onOpenSession, review }: LocationRowProps) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -112,6 +115,7 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession }: Loca
           </Text>
         ) : null}
       </Pressable>
+      {review ? <ReviewBadges review={review} /> : null}
       {row.sessions.length === 0 ? (
         <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, paddingStart: spacing.lg }}>
           {t("sidebar.noSessions")}
@@ -130,6 +134,7 @@ export function sameRow(a: LocationRowProps, b: LocationRowProps): boolean {
     a.selected === b.selected &&
     a.onSelect === b.onSelect &&
     a.onOpenSession === b.onOpenSession &&
+    a.review === b.review &&
     a.row.location === b.row.location &&
     a.row.project === b.row.project &&
     a.row.sessions.length === b.row.sessions.length &&

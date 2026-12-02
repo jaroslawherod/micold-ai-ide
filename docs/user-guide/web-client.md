@@ -44,11 +44,22 @@ a message to delete it first.
 - If the cluster is deleted (by hand, by a kind upgrade, or a container runtime reset), run the
   command again: it creates a new cluster that mounts the same data directory, so Postgres data,
   worktrees and sessions are back.
-- To remove the cluster, run `kind delete cluster --name micold-local`; its data stays in the
-  data directory, and the next run starts from it.
-- To remove the data too, delete the cluster first, then the directory. Its files belong to the
-  pods' users, so use `podman unshare rm -rf <dir>` with rootless podman and `sudo rm -rf <dir>`
-  with docker (until a reset command exists).
+
+Remove the cluster, or the cluster and its data, with:
+
+```sh
+mise run local-stack-down    # deletes the cluster; the data directory stays, and the next run starts from it
+mise run local-stack-reset   # deletes the cluster and the data directory: the next run starts empty
+```
+
+Both take the same one-at-a-time lock (stop a running stack first) and exit 0 when there is
+nothing to remove; `local-stack-reset` prints `removed <dir>` or `nothing to remove at <dir>`. It
+needs no `sudo`: files the pods wrote belong to their users, so it removes them inside a container
+run by your container runtime. With podman (or docker absent), set
+`MICOLD_CONTAINER_RUNTIME=podman` for these commands as for `mise run local-stack`. It refuses a
+data directory of `/`, your home directory, or a path ending in `/`. If something is still left,
+it exits 1 and names the path.
+
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
 Before anything starts, both ports are checked. If one is already in use, for example by a stack
@@ -192,6 +203,11 @@ project and its worktrees then appear in the sidebar.
 - **Existing branch**: type to narrow the project's local and remote branches, then pick one. A
   branch already checked out in another worktree is listed but cannot be picked. A remote branch
   gets a local branch that tracks it.
+- **From a GitHub issue**: pick one of the project's open issues; type to narrow them by title or
+  number (when the project has more open issues than the daemon holds, the search asks GitHub). The
+  branch is named from the issue as the desktop app named it, `<type>/<number>_<title>` (for example
+  `fix/42_login-crashes-on-an-empty-password`; the type comes from the label: `bug` → `fix`,
+  `documentation` → `docs`, otherwise `feat`), and you can change it before you create it.
 
 Creating a worktree can take a few minutes when the repository runs setup scripts or has
 submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
@@ -199,6 +215,18 @@ new worktree already chosen.
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
+
+Each worktree with a pull request shows it under its name: its number and state, its checks
+(running, passing or failing), its review decision and a merge conflict. A worktree named from an
+issue that has since been closed says so.
+
+GitHub is read by the daemon that owns the project, with that machine's own `gh` sign-in; the web
+client never sees a GitHub token. Pull request status is off on a daemon until it is turned on in its
+settings: until then the project says **PR status off** (not that its worktrees have no pull
+request). When the daemon cannot read GitHub (no `gh`, not signed in, no GitHub remote, offline,
+rate-limited) the issue list and the project say why instead (**GitHub status unavailable: …**). The
+status is read again every few minutes, not after a refusal that would only repeat (no `gh`, no
+GitHub remote, GitHub issues off) until the project's worktrees change.
 
 **Forget** beside a project removes it from the list after you confirm. Its running sessions stop.
 No files on disk are removed: the repository and its worktrees stay where they are, and you can add
