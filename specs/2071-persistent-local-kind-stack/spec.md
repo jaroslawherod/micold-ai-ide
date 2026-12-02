@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Closed 2026-12-02 — shipped in PRs #2072, #2077, #2080, #2086, #2089, #2091, CLOSE_PR
+**Status**: Closed 2026-12-02 — shipped in PRs #2072, #2077, #2080, #2086, #2089, #2091, #2096
 
 **Input**: Issue #2071 "Local kind stack with the web client keeps its state across restarts".
 User description: "where I can start kind with web client and work there with persistent state".

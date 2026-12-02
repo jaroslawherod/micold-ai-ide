@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2086 | M3 | merged | 6cae0880a |
 | #2089 | red-main fix (chart-local render compare) | merged | 5b861be |
 | #2091 | M4 | merged | f4002a381 |
-| CLOSE_PR | close PR (converge, tdd-verify rerun, M4 minors, T039–T043) | open | - |
+| #2096 | close PR (converge, tdd-verify rerun, M4 minors, T039–T043) | open | - |
 
 ## Milestones
 
