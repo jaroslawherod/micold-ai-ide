@@ -177,6 +177,49 @@ because the daemon's `ProjectAdd` accepts any folder. `create_worktree` maps `fr
 `naming::dir_name_from_branch`, so the location id is known before the feed shows it. Location
 `status` is optional on the wire, so older clients and the mock fixture are unchanged.
 
+## M4c design (T072, 2026-12-01)
+
+**Where the calls ran.** The retired desktop listed GitHub issues with the user's own `gh` login
+(`micold_core::github::load_listing`, `list_args`, `search_args`), read Jira with a per-project
+token stored on the desktop machine (`store::jira_token_path`), and polled PR/CI status with `gh`.
+The daemon stores only the Jira switch, connections and base URLs ("never holds a token",
+`ServiceSettings.jira_connections`) and has no issue, ticket or PR/CI message. Its only GitHub
+credential is the scoped session token (`gh_shim`, `credential_config`), chosen per repository for
+agent sessions.
+
+**Where they run now.** On the daemon that owns the project (it has the checkout and its
+`origin`), behind new `ClientMsg` requests relayed by the orchestrator as M4a's are: `list_issues`
+/ `search_issues` (GitHub), `list_tickets` / `search_tickets` (Jira, the saved JQL filter),
+`location_review_status` (PR, CI, issue state of a worktree's branch), and `create_worktree` gains
+`from: issue | ticket` (branch named by the desktop's issue/ticket naming). The web never sees a
+token. **Credential (D7, jaro 2026-12-02, option A):** the daemon uses its own machine's `gh` login
+(the `gh` found as `DaemonState::issue_lookup` finds it: the project's environment-include `PATH`,
+then the daemon's) and, for M4c3, a Jira token file on that machine. The web never sends, stores or
+sees a token; a daemon without `gh` or without a sign-in answers a typed refusal the client
+translates (`gh_missing`, `not_signed_in`, ...). The scoped session token stays for agent sessions
+only.
+
+**M4c1 wire.** Protocol 87 → 88: `ClientMsg::IssueList {project, search}` →
+`OperationResult::Issues {issues, total_open, complete}` (the desktop's `load_listing`, or
+`search_open` for a search), and `ClientMsg::ReviewStatus {project}` →
+`OperationResult::ReviewStatus {rows, pull_requests, issues}`: per included worktree its branch, the pull request
+`PullRequestSource::read` shows for it (number, title, url, state, checks, review, `conflict`) and, when the
+directory names an issue number, whether that issue is open. Pull request status is a daemon setting, off by
+default: then no PR is read and `pull_requests` is `false` (likewise `issues`), so the client can show "off"
+rather than "none". Issue state reads run 6 at a time within a 12 s budget (an unreadable one is left out; all
+failing refuses with their reason). A failure is `OperationError {kind: Refused}` whose `detail` is the code.
+The orchestrator relays them as `list_issues` and
+`review_status` (read requests). Creating a worktree from an issue goes with the picker (M4c2):
+the client names the branch from the issue and sends `create_worktree` as for a new branch.
+
+**Sub-milestones.**
+
+| ID | Scope | Scenario |
+|---|---|---|
+| M4c1 | GitHub: daemon issue list/search + PR/CI/issue status with the D7 credential; orchestrator relay; tests only | US2-2 (issue), US2-3 |
+| M4c2 | Client: issue picker in New worktree, status badges on worktrees; en+pl; stack e2e (fake `gh`) | US2-2 (issue), US2-3 |
+| M4c3 | Jira: daemon ticket list/search with the D7 credential, relay, client ticket picker; en+pl | US2-2 (ticket) |
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

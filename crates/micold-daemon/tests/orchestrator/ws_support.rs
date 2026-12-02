@@ -86,10 +86,21 @@ impl Api {
     }
 
     /// Daemon `id` linked with `catalog`, stamped with its id, once it is listed online.
-    pub async fn daemon(&self, id: &str, mut catalog: Catalog) -> LinkedDaemon {
+    pub async fn daemon(&self, id: &str, catalog: Catalog) -> LinkedDaemon {
+        self.daemon_with(id, catalog, |_| {}).await
+    }
+
+    /// [`Self::daemon`], with its state set up by `setup` before it links.
+    pub async fn daemon_with(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+        setup: impl FnOnce(&DaemonState),
+    ) -> LinkedDaemon {
         catalog.set_daemon_id(id.parse().unwrap());
-        let daemon =
-            LinkedDaemon::link_state(&self.orchestrator, id, Arc::new(DaemonState::new(catalog)));
+        let state = Arc::new(DaemonState::new(catalog));
+        setup(&state);
+        let daemon = LinkedDaemon::link_state(&self.orchestrator, id, state);
         daemon.listed_online(&self.orchestrator).await;
         daemon
     }

@@ -553,6 +553,29 @@ pub enum ClientMsg {
         /// Project path.
         project: PathBuf,
     },
+    /// The project repository's open GitHub issues, most recently updated first, read with this
+    /// machine's own `gh` login (#2061 M4c1, decision D7): the desktop's listing, or GitHub's
+    /// search for `search`. Answered [`OperationResult::Issues`], or an `OperationError` of kind
+    /// `Refused` whose `detail` is the reason's code (`github_disabled`, `no_github_remote`,
+    /// `gh_missing`, ...; see `micold_daemon::github_reads::GithubRefusal`).
+    IssueList {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// Search text; `None` lists the open issues.
+        search: Option<String>,
+    },
+    /// The pull request, check and issue status of each of the project's worktrees, read with
+    /// this machine's own `gh` login (#2061 M4c1). Answered [`OperationResult::ReviewStatus`], or
+    /// refused as [`ClientMsg::IssueList`] is but never `github_disabled`: a part turned off in
+    /// Settings (pull requests, issues) is left out of the rows instead.
+    ReviewStatus {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+    },
     /// The SSH host aliases that the user's machine resolves to github.com or ssh.github.com with
     /// `ssh -G` (#1475), lower-cased. A container daemon has no `~/.ssh/config` to resolve them
     /// with itself, so the client tells it. The daemon adds them to the set it already holds and
@@ -2609,6 +2632,25 @@ pub enum OperationResult {
         /// Whether the daemon's git calls it a repository root.
         is_repo_root: bool,
     },
+    /// The answer to [`ClientMsg::IssueList`] (#2061 M4c1).
+    Issues {
+        /// Most recently updated first.
+        issues: Vec<IssueRow>,
+        /// GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).
+        total_open: u64,
+        /// Every open issue is held.
+        complete: bool,
+    },
+    /// The answer to [`ClientMsg::ReviewStatus`] (#2061 M4c1): one row per worktree with a branch.
+    ReviewStatus {
+        /// The rows, in the snapshot's worktree order.
+        rows: Vec<WorktreeReview>,
+        /// Pull requests were read: `false` while pull request status is off in Settings, so a
+        /// row without one says nothing.
+        pull_requests: bool,
+        /// Issue states were read: `false` while GitHub issues are off in Settings.
+        issues: bool,
+    },
     /// A queued message moved back into the asking window's composer (feature 941,
     /// [`ClientMsg::QueueTake`]): its text and pictures, to that window only.
     Taken {
@@ -2617,6 +2659,101 @@ pub enum OperationResult {
         /// Its pictures, in order.
         images: Vec<ImageAttachment>,
     },
+}
+
+/// One open GitHub issue (#2061 M4c1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueRow {
+    /// Its number in the repository.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its label names.
+    pub labels: Vec<String>,
+    /// When it was last updated, as GitHub writes it (RFC 3339).
+    pub updated_at: String,
+    /// Who opened it; empty when unknown.
+    pub author: String,
+}
+
+/// The state of a worktree's pull request (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PullRequestState {
+    /// Open and ready for review.
+    Open,
+    /// Open, marked as a draft.
+    Draft,
+    /// Merged.
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// The combined result of a pull request's checks (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChecksState {
+    /// No checks, or the pull request is merged or closed.
+    None,
+    /// No check failed, at least one is queued or running.
+    Pending,
+    /// Every check passed.
+    Passing,
+    /// At least one check failed.
+    Failing,
+}
+
+/// GitHub's review decision on a pull request (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReviewDecision {
+    /// No decision.
+    None,
+    /// Approved.
+    Approved,
+    /// Changes were requested.
+    ChangesRequested,
+    /// A review is required and has not been given.
+    ReviewRequired,
+}
+
+/// The pull request a worktree's branch is shown with (#2061 M4c1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestRow {
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its address on GitHub.
+    pub url: String,
+    /// Open, draft, merged or closed.
+    pub state: PullRequestState,
+    /// Its checks.
+    pub checks: ChecksState,
+    /// Its review decision.
+    pub review: ReviewDecision,
+    /// GitHub reports a merge conflict.
+    pub conflict: bool,
+}
+
+/// The issue a worktree's directory names (#2061 M4c1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueState {
+    /// Its number.
+    pub number: u64,
+    /// Still open.
+    pub open: bool,
+}
+
+/// One worktree's review status (#2061 M4c1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeReview {
+    /// The worktree's directory name.
+    pub dir_name: String,
+    /// Its branch.
+    pub branch: String,
+    /// The pull request its branch is shown with; `None` for none.
+    pub pull_request: Option<PullRequestRow>,
+    /// The issue its directory names, when it names one and it could be read.
+    pub issue: Option<IssueState>,
 }
 
 /// Why a [`ClientMsg::ReadStructuredEvents`] was refused (#1732 R9).

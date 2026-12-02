@@ -86,6 +86,9 @@ pub struct DrainedSignals {
 type IssueLookupFactory =
     Arc<dyn Fn(&Path) -> Option<Arc<dyn micold_core::github::IssueLookup>> + Send + Sync>;
 
+type GithubSourceFactory =
+    Arc<dyn Fn(&Path) -> Option<Arc<dyn crate::github_reads::GithubSource>> + Send + Sync>;
+
 /// One input batch held while its session starts: serial, bytes and the targeted process.
 type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
 
@@ -148,6 +151,9 @@ pub struct DaemonState {
     /// Where `create_worktree`'s `github_issue` reads the issue (550): `None` outside tests, which
     /// locates the user's `gh` per call.
     issue_lookup: Mutex<Option<IssueLookupFactory>>,
+    /// Where the web's issue list and review status read GitHub (#2061 M4c1): `None` outside
+    /// tests, which locates this machine's `gh` per call (decision D7).
+    github_source: Mutex<Option<GithubSourceFactory>>,
     /// Every session start that has finished, whoever asked for it: each connection loop listens,
     /// so a window already viewing a session builds its stream once the session is live, including
     /// one an agent created (feature 034).
@@ -1342,6 +1348,7 @@ impl DaemonState {
             details_bound: Mutex::new(micold_core::issue_details::DETAILS_BOUND),
             prompt_lookup_bound: Mutex::new(PROMPT_LOOKUP_BOUND),
             issue_lookup: Mutex::new(None),
+            github_source: Mutex::new(None),
             session_started: tokio::sync::broadcast::channel(64).0,
             auth_token: std::sync::OnceLock::new(),
             terminal_colors: TerminalColors::default(),
@@ -1731,12 +1738,48 @@ impl DaemonState {
         if let Some(factory) = injected {
             return factory(project);
         }
+        Some(Arc::new(self.host_gh(project)?))
+    }
+
+    /// Replace how the web's issue list and review status reach GitHub, so a test injects a fake
+    /// (#2061 M4c1). The factory answers `None` for "no `gh` on this machine".
+    pub fn set_github_source(
+        &self,
+        factory: impl Fn(&Path) -> Option<Arc<dyn crate::github_reads::GithubSource>>
+            + Send
+            + Sync
+            + 'static,
+    ) {
+        *self.github_source.lock().expect("github source poisoned") = Some(Arc::new(factory));
+    }
+
+    /// What reads issues and pull requests for the web in `project` (#2061 M4c1, decision D7):
+    /// the injected source, else this machine's own `gh`, found as [`Self::issue_lookup`] finds
+    /// it. `None` when there is no `gh`. **Blocking**: it may source the environment.
+    pub fn github_source(
+        &self,
+        project: &Path,
+    ) -> Option<Arc<dyn crate::github_reads::GithubSource>> {
+        let injected = self
+            .github_source
+            .lock()
+            .expect("github source poisoned")
+            .clone();
+        if let Some(factory) = injected {
+            return factory(project);
+        }
+        Some(Arc::new(self.host_gh(project)?))
+    }
+
+    /// This machine's own `gh` for a call in `project`: the project's environment-include `PATH`,
+    /// then the process's. `None` when there is none. **Blocking**: it may source the environment.
+    fn host_gh(&self, project: &Path) -> Option<micold_core::github::GhCli> {
         let vars = self.env_include_vars_for(project);
         let gh = micold_core::github::locate_gh_on_host(
             micold_core::github::env_include_path(&vars),
             &std::env::var("PATH").unwrap_or_default(),
         )?;
-        Some(Arc::new(micold_core::github::GhCli::new(gh)))
+        Some(micold_core::github::GhCli::new(gh))
     }
 
     /// The label-to-type mapping as it is saved now (550 FR-005). **Blocking.**
@@ -3336,6 +3379,11 @@ impl DaemonState {
     /// Whether the GitHub issues integration is on (feature 1102).
     pub fn github_issues_enabled(&self) -> bool {
         self.lock().catalog.settings_wire().github_issues_enabled
+    }
+
+    /// Whether pull request status may be read from GitHub (feature 040, FR-030; #2061 M4c1).
+    pub fn pr_status_enabled(&self) -> bool {
+        self.lock().catalog.settings_wire().pr_status_enabled
     }
 
     /// Upsert or remove one project's Jira connection (feature 533, FR-006). Pushes
