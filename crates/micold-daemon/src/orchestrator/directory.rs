@@ -201,6 +201,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, path);
         async { Err(unsupported()) }.boxed()
     }
+    /// Clone GitHub repository `repo` on `daemon` and add it as a project; answers the project's
+    /// id as soon as it is registered, before the clone ends (#2081).
+    fn add_project_url<'a>(
+        &'a self,
+        daemon: &'a str,
+        repo: &'a micold_core::github_url::RepoIdentity,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        let _ = (daemon, repo);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Remove `project` from its daemon's list; no file is touched (#2061 M4a).
     fn forget_project<'a>(
         &'a self,
@@ -879,6 +889,25 @@ impl InProcess {
         Ok(())
     }
 
+    /// Add by URL (#2081): the daemon registers the project `cloning` and answers at once.
+    async fn add_url(
+        &self,
+        daemon: &str,
+        repo: &micold_core::github_url::RepoIdentity,
+    ) -> Result<String, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let add = ClientMsg::ProjectAddUrl {
+            req: REQ,
+            url: repo.clone_url(),
+        };
+        match Self::operation(&mut conversation, &add, CREATE_DEADLINE).await? {
+            OperationResult::ProjectAdded { daemon, identity } => {
+                Ok(format!("{daemon}:{identity}"))
+            }
+            _ => Err(ApiError::new(ErrorCode::Internal, "no project added")),
+        }
+    }
+
     async fn forget(&self, daemon: &str, project: &str) -> Result<(), ApiError> {
         let (mut conversation, path) = self.project(daemon, project).await?;
         let remove = ClientMsg::ProjectRemove { req: REQ, path };
@@ -1242,6 +1271,14 @@ impl LinkDirectory for InProcess {
         self.add(daemon, path).boxed()
     }
 
+    fn add_project_url<'a>(
+        &'a self,
+        daemon: &'a str,
+        repo: &'a micold_core::github_url::RepoIdentity,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        self.add_url(daemon, repo).boxed()
+    }
+
     fn forget_project<'a>(
         &'a self,
         daemon: &'a str,
@@ -1403,6 +1440,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         id: id.clone(),
         daemon_id: daemon_id.to_owned(),
         name: project.display_name.clone(),
+        clone: project.clone.as_ref().map(Into::into),
     });
     out.locations.push(Location {
         id: location_id(&id, None),

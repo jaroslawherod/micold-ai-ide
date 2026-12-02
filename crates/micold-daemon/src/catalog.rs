@@ -487,6 +487,7 @@ impl Catalog {
                     available: p.availability == Availability::Available,
                     worktrees,
                     sessions,
+                    clone: None,
                 }
             })
             .collect();

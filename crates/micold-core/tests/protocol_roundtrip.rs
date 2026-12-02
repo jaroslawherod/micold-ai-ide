@@ -237,6 +237,10 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             req: 1,
             path: PathBuf::from("/a"),
         },
+        ClientMsg::ProjectAddUrl {
+            req: 1,
+            url: "https://github.com/o/r".into(),
+        },
         ClientMsg::ProjectActivate {
             req: 1,
             path: PathBuf::from("/a"),
@@ -564,6 +568,10 @@ fn sample_catalog() -> CatalogSnapshot {
             daemon: Default::default(),
             identity: Default::default(),
             pane_layout: Some("{\"layout_version\":1}".into()),
+            clone: Some(micold_core::protocol::messages::CloneStateWire::Failed {
+                repo: "o/r".into(),
+                reason: micold_core::protocol::messages::CloneReasonWire::DiskFull,
+            }),
             path: PathBuf::from("/a"),
             display_name: "Alpha".into(),
             is_git_repo: true,
@@ -1057,7 +1065,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 88);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 89);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

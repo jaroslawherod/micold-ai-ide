@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default (user asked low effort, 2-3 milestones)
 - **Supervised**: no
 - **Issue**: #2081
-- **Worktree branch**: claude/project-thread-v3xuxa
+- **Worktree branch**: claude/project-thread-30eadb
 - **Started**: 2026-12-02
 - **Phase**: tasks
 - **Next step**: orchestrator dispatches the tasks review (rubrics/tasks.md) and speckit-analyze on the design PR; then M1. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.

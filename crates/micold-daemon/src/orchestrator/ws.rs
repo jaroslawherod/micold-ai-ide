@@ -19,7 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::client_api::classify::{classify, Access, KINDS};
 use micold_core::client_api::log::Since;
 use micold_core::client_api::messages::{
-    Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
+    clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
 };
 use micold_core::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
@@ -543,13 +543,37 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
-            RequestBody::AddProject { daemon, path } => {
-                self.directory
-                    .add_project(&daemon, &path)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Ok
-            }
+            RequestBody::AddProject { daemon, path, url } => match (path, url) {
+                (Some(path), None) => {
+                    self.directory
+                        .add_project(&daemon, &path)
+                        .await
+                        .map_err(|e| Box::new(e.to_message(id)))?;
+                    ServerBody::Ok
+                }
+                (None, Some(url)) => {
+                    let repo = micold_core::github_url::parse_github_url(&url).map_err(|_| {
+                        Box::new(ServerMessage::refused(
+                            id,
+                            clone_refusal::INVALID_URL,
+                            "not a GitHub repository URL",
+                        ))
+                    })?;
+                    let project = self
+                        .directory
+                        .add_project_url(&daemon, &repo)
+                        .await
+                        .map_err(|e| Box::new(e.to_message(id)))?;
+                    ServerBody::ProjectAdded { project }
+                }
+                _ => {
+                    return Err(Box::new(ServerMessage::refused(
+                        id,
+                        clone_refusal::BAD_REQUEST,
+                        "give exactly one of `path` and `url`",
+                    )))
+                }
+            },
             RequestBody::ForgetProject { daemon, project } => {
                 self.directory
                     .forget_project(&daemon, &project)

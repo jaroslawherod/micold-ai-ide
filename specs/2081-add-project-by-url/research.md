@@ -16,7 +16,7 @@ Restart: a `cloning` entry becomes `failed(interrupted)` at startup, after the `
 Decision: extend `add_project` with an alternative `url` (exactly one of `path`, `url`); new daemon
 message `ClientMsg::ProjectAddUrl {req, url}` answered `ProjectAdded {req, project}`; state as an optional
 `clone` object on the project in the feed (`{"state":"cloning"}`, `{"state":"failed","reason":"..."}`;
-absent = ready). Retry = re-add (FR-009); Remove = `forget_project`. `PROTOCOL_VERSION` 88.
+absent = ready). Retry = re-add (FR-009); Remove = `forget_project`. `PROTOCOL_VERSION` 89.
 Rejected: separate `clone_project`/`retry_clone` requests (more surface for no gain); a new feed
 event stream for progress (the snapshot already fans out to every socket).
 
