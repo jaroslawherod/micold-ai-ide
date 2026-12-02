@@ -32,6 +32,17 @@ const REASONS = [
   "not_a_repository",
   "invalid_path",
   "invalid_branch",
+  // GitHub reads (#2061 M4c1, crates/micold-daemon/src/github_reads.rs).
+  "github_disabled",
+  "no_github_remote",
+  "gh_missing",
+  "not_signed_in",
+  "no_access",
+  "offline",
+  "rate_limited",
+  "timed_out",
+  "github_unavailable",
+  "github_failed",
 ];
 
 describe("refusal reasons", () => {

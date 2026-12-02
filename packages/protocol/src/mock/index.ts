@@ -1,8 +1,8 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
-import { locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type IssueRow, type LocationReviewRow, type PullRequestBadge, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, ConnectionState, Snapshot } from "../types";
 import { applyChanges } from "../order";
 import { buildFixture, mockContent } from "./fixture";
@@ -29,6 +29,20 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 ];
 
 let tokenCounter = 0;
+
+const MOCK_ISSUES: IssueRow[] = [
+  { number: 42, title: "Login crashes on an empty password", labels: ["bug"], author: "ana", updatedAt: "2026-11-30T10:00:00Z" },
+  { number: 41, title: "Add a dark theme", labels: ["enhancement"], author: "ben", updatedAt: "2026-11-29T10:00:00Z" },
+  { number: 37, title: "Document the setup scripts", labels: ["documentation"], author: "cy", updatedAt: "2026-11-20T10:00:00Z" },
+];
+
+/** Pull requests the mock's worktrees cycle through; `number` and `url` are set per row. */
+const MOCK_PULL_REQUESTS: Omit<PullRequestBadge, "number" | "url">[] = [
+  { title: "Work in progress", state: "draft", checks: "pending", review: "none", conflict: false },
+  { title: "Ready for review", state: "open", checks: "passing", review: "review_required", conflict: false },
+  { title: "Needs a fix", state: "open", checks: "failing", review: "changes_requested", conflict: true },
+  { title: "Shipped", state: "merged", checks: "none", review: "approved", conflict: false },
+];
 
 export function createMockApi(): { api: Api; control: MockControl } {
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
@@ -247,6 +261,24 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (snap.locations.some((l) => l.id === id)) throw new ApiError("refused", "already_exists");
         pushBatch([{ kind: "upsert", entity: { type: "location", value: { id, projectId: project, name: dir, branch: name, isDefault: false } } }]);
         return id;
+      },
+      async listIssues(_daemon, project, search) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        const q = search?.trim().toLowerCase();
+        const issues = MOCK_ISSUES.filter((i) => !q || i.title.toLowerCase().includes(q) || String(i.number) === q).map((i) => ({ ...i, labels: [...i.labels] }));
+        return q ? { issues, totalOpen: issues.length, complete: false } : { issues, totalOpen: issues.length, complete: true };
+      },
+      async reviewStatus(_daemon, project) {
+        // The second project of each daemon has pull request status off, as a daemon's default is.
+        const on = !project.endsWith("-p2");
+        const rows = new Map<LocationId, LocationReviewRow>();
+        snap.locations
+          .filter((l) => l.projectId === project)
+          .forEach((l, i) => {
+            const pr = on && !l.isDefault ? MOCK_PULL_REQUESTS[i % MOCK_PULL_REQUESTS.length] : undefined;
+            rows.set(l.id, pr ? { pullRequest: { ...pr, number: 100 + i, url: `https://github.com/example/app/pull/${100 + i}` } } : {});
+          });
+        return { rows, pullRequests: on, issues: true };
       },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
     },
