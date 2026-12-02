@@ -289,6 +289,191 @@ mod tests {
         }
     }
 
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
+
+    use micold_core::jira::FakeJiraSource;
+    use micold_core::settings::{JiraChange, JiraConnectionChange, JsonFileSettingsStore};
+    use micold_core::store::JsonFileStore;
+
+    use crate::catalog::Catalog;
+
+    const PAGE: &str = r#"{"issues":[{"key":"ABC-7","fields":{"summary":"Login fails","labels":["bug"],"updated":"2026-12-01T10:00:00.000+0000","issuetype":{"name":"Bug"},"reporter":{"displayName":"Ada"},"status":{"statusCategory":{"key":"new"}}}}],"isLast":true}"#;
+
+    /// A one-shot loopback HTTP server: answers the first request with `status` and `body`, and
+    /// hands back the request it read (head and body).
+    fn serve(status: &str, body: &'static str) -> (JiraConnection, JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let site = format!("http://{}", listener.local_addr().expect("addr"));
+        let status = status.to_owned();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).expect("read");
+                seen.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&seen).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if seen.len() >= end + 4 + length || n == 0 {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nLocation: https://elsewhere.example/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).expect("write");
+            String::from_utf8_lossy(&seen).to_string()
+        });
+        (connection(&site), handle)
+    }
+
+    fn connection(site: &str) -> JiraConnection {
+        JiraConnection::parse(site, "ABC", "ada@acme.io").expect("connection")
+    }
+
+    fn token() -> ApiToken {
+        ApiToken::parse("s3cret").expect("token")
+    }
+
+    #[test]
+    fn a_listing_posts_one_search_with_basic_auth_and_reads_the_page() {
+        let (conn, server) = serve("200 OK", PAGE);
+        let page = JiraCloud::default()
+            .list_open(&conn, &token(), Some("next"))
+            .expect("page");
+        assert_eq!(page.issues.len(), 1);
+        assert_eq!(page.issues[0].ticket(), "ABC-7");
+        let request = server.join().expect("server");
+        assert!(
+            request.starts_with("POST /rest/api/3/search/jql "),
+            "{request}"
+        );
+        let credentials = base64::engine::general_purpose::STANDARD.encode("ada@acme.io:s3cret");
+        assert!(
+            request.contains(&format!("Basic {credentials}")),
+            "{request}"
+        );
+        assert!(request.contains("\"nextPageToken\":\"next\""), "{request}");
+        assert!(request.contains("\"maxResults\":100"), "{request}");
+    }
+
+    #[test]
+    fn a_search_asks_for_fifty_hits_and_a_blank_search_asks_nothing() {
+        let (conn, server) = serve("200 OK", PAGE);
+        let hits = JiraCloud::default()
+            .search_open(&conn, &token(), "login")
+            .expect("hits");
+        assert_eq!(hits.len(), 1);
+        let request = server.join().expect("server");
+        assert!(request.contains("\"maxResults\":50"), "{request}");
+        assert!(request.contains("login"), "{request}");
+        // No server listens here: a blank search must not send anything.
+        let none = JiraCloud::default()
+            .search_open(&connection("http://127.0.0.1:9"), &token(), "   ")
+            .expect("no hits");
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn a_refused_status_or_a_redirect_is_classified() {
+        let (conn, server) = serve("401 Unauthorized", "{}");
+        let refused = JiraCloud::default().list_open(&conn, &token(), None);
+        server.join().expect("server");
+        assert_eq!(refused.err(), Some(IssueLoadError::CredentialsRefused));
+        let (conn, server) = serve("302 Found", "");
+        let redirected = JiraCloud::default().list_open(&conn, &token(), None);
+        server.join().expect("server");
+        assert_eq!(redirected.err(), Some(classify(&Outcome::Redirected)));
+    }
+
+    #[test]
+    fn an_unreachable_or_silent_site_is_offline_or_timed_out() {
+        let closed = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let site = format!("http://{}", closed.local_addr().expect("addr"));
+        drop(closed);
+        let offline = JiraCloud::default().list_open(&connection(&site), &token(), None);
+        assert!(
+            matches!(offline, Err(IssueLoadError::Unreachable(ref m)) if !m.contains("s3cret")),
+            "{offline:?}"
+        );
+        let silent = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let site = format!("http://{}", silent.local_addr().expect("addr"));
+        let quick = JiraCloud {
+            timeout: Duration::from_millis(200),
+        };
+        let timed_out = quick.list_open(&connection(&site), &token(), None);
+        assert_eq!(timed_out.err(), Some(IssueLoadError::TimedOut));
+        drop(silent);
+    }
+
+    /// A daemon with Jira on, `project` connected, its token stored and reads going to `source`.
+    fn ready_state(store: &Path, project: &Path, source: FakeJiraSource) -> Arc<DaemonState> {
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(store.join("settings.json"))),
+        ));
+        state.set_jira_enabled(true).expect("enable");
+        state
+            .set_jira_connection(&JiraConnectionChange {
+                project: micold_core::jira::connection_key(project),
+                change: JiraChange::Upsert(connection("https://acme.atlassian.net")),
+            })
+            .expect("connect");
+        let tokens = store.join("jira");
+        std::fs::create_dir_all(&tokens).expect("tokens dir");
+        std::fs::write(
+            micold_core::store::jira_token_path(&tokens, project),
+            "s3cret",
+        )
+        .expect("token");
+        state.set_jira_reads(Arc::new(source), tokens);
+        Arc::new(state)
+    }
+
+    #[tokio::test]
+    async fn a_failed_search_is_refused_with_its_code() {
+        let store = tempfile::tempdir().expect("tempdir");
+        let project = store.path().join("repo");
+        let source = FakeJiraSource::new().with_search(Err(IssueLoadError::RateLimited));
+        let state = ready_state(store.path(), &project, source);
+        let refused = ticket_list(&state, project, Some("login".into()))
+            .await
+            .expect_err("refused");
+        assert_eq!(refused.code, "rate_limited");
+        assert!(!refused.message.contains("s3cret"), "{}", refused.message);
+    }
+
+    #[test]
+    fn without_an_injected_source_jira_cloud_and_the_data_dir_are_used() {
+        let store = tempfile::tempdir().expect("tempdir");
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.path().join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        ));
+        assert_eq!(state.jira_token_dir(), micold_core::store::jira_token_dir());
+        let source = state.jira_source();
+        // Jira Cloud refuses a blank search without a request.
+        let hits = source.search_open(&connection("http://127.0.0.1:9"), &token(), " ");
+        assert_eq!(hits.ok(), Some(Vec::new()));
+    }
+
     #[test]
     fn list_and_search_bodies_ask_for_the_status() {
         let body = request_body("project = ABC", Some("next"), PAGE_SIZE);

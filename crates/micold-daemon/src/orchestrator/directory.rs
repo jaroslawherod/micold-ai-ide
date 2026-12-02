@@ -1612,6 +1612,7 @@ mod tests {
         assert_unsupported(d.add_project("d", "/repo").await);
         assert_unsupported(d.forget_project("d", "p").await);
         assert_unsupported(d.list_branches("d", "p").await);
+        assert_unsupported(d.list_tickets("d", "p", None).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,
