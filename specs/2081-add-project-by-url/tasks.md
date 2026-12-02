@@ -53,7 +53,7 @@ or `mise run check`; the full gate is `mise run gate`.
 
 - [x] T017 [US3] Tests first: dedupe against every catalog identity (cloned, path-added, concurrent adds, failed re-add restarts, cloning returned unchanged) and restart recovery order (sweep `.partial-*`, `cloning` to `failed(interrupted)`, drop orphan entries) in `crates/micold-daemon/tests/orchestrator/ws_projects.rs` (dedupe) and a new `crates/micold-daemon/tests/clone_restart.rs` (restart recovery, `kill_mid_clone_leaves_no_partial`), adding `mod clone_restart;` to `crates/micold-daemon/tests/main.rs` or `every_test_file_is_wired` fails; plus a `clones.json` ledger round-trip and atomic-write test (FR-009, FR-010, FR-013)
 - [x] T018 [US3] Implement the `clones.json` ledger (`{version, entries}` atomic write like `projects.json`), per-identity job registry and `project_clone::recover` (run after catalog load, before the socket accepts) in `crates/micold-daemon/src/project_clone.rs`, `state.rs`, `catalog.rs`
-- [ ] T019 [US3] Run `mise run gate` for M1 and fix findings
+- [x] T019 [US3] Run `mise run gate` for M1 and fix findings
 
 ## Phase 6: Web client (US1, US2 surfaces)
 

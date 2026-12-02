@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2081
 - **Worktree branch**: claude/project-thread-30eadb
 - **Started**: 2026-12-02
-- **Phase**: implement (M1)
+- **Phase**: review (M1)
 - **Next step**: M1 diff review (orchestrator dispatches reviewers), then open the M1 PR from pr-m1.md. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
 
 ## Pull requests
@@ -77,3 +77,4 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 ## Handover (2026-12-02)
 
 Design PR #2083 squash-merged as e242951eb (jaro approved on a decision card). Branch claude/project-thread-v3xuxa has main merged in. Next: milestone M1 (T001-T019, daemon/wire/API, tier full) in a fresh thread via `/speckit-autopilot resume`. Cloud: units lack the Agent tool, so the orchestrator dispatches reviewers; skip branch-start.sh, never rebase/force-push; squash-merge via `gh api` after jaro's card. Open minors from tasks review round 2: kill_mid_clone_leaves_no_partial owned by both T013 and T017 (keep one); CloneInfo vs CloneStateWire type name (pick one).
+- M1 gate (cloud, scripts/gate.sh without nextest; cargo test --workspace instead): fmt and clippy clean; test failures only root/environment ones unrelated to #2081: micold-core settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers (2), daemon settings_service_write_refuses_failed_read, mutation_semantics::worktree_delete_blocked_by_an_unremovable_path (permission bits as root), session_extras a_signed_commit_succeeds_with_the_delivered_key (signing env), scripts/tests container-runtime and local-stack-kind (no runtime).
