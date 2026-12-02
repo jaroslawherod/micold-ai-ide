@@ -24,6 +24,7 @@ say() { echo "local-stack-kind-live: $*"; }
 stack=""
 LOG="$(mktemp)"
 export MICOLD_LOCAL_DATA_DIR
+export MICOLD_LOCAL_DEMO=1 # the probe needs the seeded session (BUG-2093)
 MICOLD_LOCAL_DATA_DIR="$(mktemp -d)/data"
 started=$SECONDS
 # shellcheck source=container-runtime.sh

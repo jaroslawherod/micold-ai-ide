@@ -119,11 +119,11 @@ Added 2026-11-17. Tests first; nothing here needs a cluster except T052.
 
 ## Phase 7: Bugfix BUG-2093 (no demo project in the local stack)
 
-- [ ] T056 [BUG-2093] Regression test, failing first: `scripts/tests/local-stack.test.sh` (default seed writes no `seed/demo`, no `projects.json`, no `[[projects]]`; `SEED_DEMO=1` keeps today's output; a rerun leaves an existing `projects.json` alone) and `scripts/tests/chart-local.test.sh` (`daemons.demo=true` renders `SEED_DEMO`; default renders none).
-- [ ] T057 [BUG-2093] `deploy/helm/micold/files/seed-catalog.sh`: demo only with `SEED_DEMO=1`; otherwise no repo, `projects.json` or `[[projects]]`; an existing `projects.json` is never touched.
-- [ ] T058 [BUG-2093] `daemons.demo` (values.yaml, values.schema.json, deployment.yaml seed env, chart README); `scripts/local-stack.sh` maps `MICOLD_LOCAL_DEMO` to `SEED_DEMO`, `scripts/local-stack-kind.sh` to `--set daemons.demo=true`.
-- [ ] T059 [BUG-2093] Tests that need a session opt in: `apps/client/e2e/stack/stackProcess.ts` and `scripts/local-stack-kind-live.sh` set `MICOLD_LOCAL_DEMO=1`; `mise.toml` descriptions drop "seeded".
-- [ ] T060 [P] [BUG-2093] Docs: `docs/user-guide/web-client.md` (no demo project; how tests opt in), `specs/2071-persistent-local-kind-stack/data-model.md`, and the seeded-session references in this spec (user story 3, SC-008), plan.md, quickstart.md and research.md.
+- [x] T056 [BUG-2093] Regression test, failing first: `scripts/tests/local-stack.test.sh` (default seed writes no `seed/demo`, no `projects.json`, no `[[projects]]`; `SEED_DEMO=1` keeps today's output; a rerun leaves an existing `projects.json` alone) and `scripts/tests/chart-local.test.sh` (`daemons.demo=true` renders `SEED_DEMO`; default renders none).
+- [x] T057 [BUG-2093] `deploy/helm/micold/files/seed-catalog.sh`: demo only with `SEED_DEMO=1`; otherwise no repo, `projects.json` or `[[projects]]`; an existing `projects.json` is never touched.
+- [x] T058 [BUG-2093] `daemons.demo` (values.yaml, values.schema.json, deployment.yaml seed env, chart README); `scripts/local-stack.sh` maps `MICOLD_LOCAL_DEMO` to `SEED_DEMO`, `scripts/local-stack-kind.sh` to `--set daemons.demo=true`.
+- [x] T059 [BUG-2093] Tests that need a session opt in: `apps/client/e2e/stack/stackProcess.ts` and `scripts/local-stack-kind-live.sh` set `MICOLD_LOCAL_DEMO=1`; `mise.toml` descriptions drop "seeded".
+- [x] T060 [P] [BUG-2093] Docs: `docs/user-guide/web-client.md` (no demo project; how tests opt in), `specs/2071-persistent-local-kind-stack/data-model.md`, and the seeded-session references in this spec (user story 3, SC-008), plan.md, quickstart.md and research.md.
 
 ## Dependencies and order
 

@@ -3,7 +3,7 @@
 # (scripts/local-stack.sh, MICOLD_LOCAL_MODE=kind, the default). Creates or reuses the kind cluster
 # micold-local (deploy/kind/local.yaml), builds micold-orchestrator:local (Dockerfile.orchestrator)
 # and micold-web:local (Dockerfile.web, for the forwarded API address), `kind load`s both, installs
-# the chart with ci/local.yaml (Postgres state, a seeded daemon sidecar, the web client), and
+# the chart with ci/local.yaml (Postgres state, a daemon sidecar, the web client), and
 # port-forwards the API and the web client to loopback. All state (Postgres, the orchestrator, each
 # daemon) lives in a host data directory mounted into the node at /var/micold-local (#2071), and
 # Ctrl+C stops the forwards but keeps the cluster, so a rerun finds the same projects and sessions.
@@ -14,6 +14,7 @@
 #   MICOLD_LOCAL_API_PORT     the API's loopback port (8730)
 #   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
+#   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
 #   MICOLD_LOCAL_EPHEMERAL=1  delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
@@ -205,8 +206,11 @@ for img in micold-orchestrator micold-web; do
   fi
 done
 
+# MICOLD_LOCAL_DEMO=1: the chart seeds the demo project (tests only, BUG-2093).
+DEMO_SET=""
+[ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true

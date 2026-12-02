@@ -63,6 +63,7 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
       ...process.env,
       ...(options.pathFirst ? { PATH: `${options.pathFirst}${delimiter}${process.env.PATH ?? ""}` } : {}),
       MICOLD_LOCAL_MODE: "process",
+      MICOLD_LOCAL_DEMO: "1",
       MICOLD_LOCAL_DIR: dir,
       MICOLD_LOCAL_API_PORT: String(STACK_API_PORT),
       MICOLD_LOCAL_WEB_PORT: String(STACK_WEB_PORT),

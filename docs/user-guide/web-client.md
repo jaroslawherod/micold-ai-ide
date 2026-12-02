@@ -21,9 +21,10 @@ installs the last three at the versions the project uses). It creates a kind clu
 | Postgres | none; only the orchestrator uses it |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
-runs reuse the build cache. The daemon serves a small demo project with a second worktree and two
-sessions. Open `http://127.0.0.1:8731`, choose **Sign in with Local orchestrator**, and the daemon,
-its project, the worktrees and both sessions are listed.
+runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
+orchestrator**, and the daemon is listed; add your own project from there. The tests need a session
+to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a second worktree and
+two sessions; you do not need it.
 
 Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
 images and restarts the pods on them, and the web client lists the same projects, worktrees and
