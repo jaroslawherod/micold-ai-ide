@@ -94,6 +94,23 @@ or **SSH** daemon it is also remembered: the next time the application writes `d
 daemon (before it next connects or starts it), the project is in the file, so a later restart serves
 it too.
 
+#### Adding a project by GitHub URL
+
+A client can add a project by its GitHub URL (`https://github.com/<owner>/<repo>` or
+`git@github.com:<owner>/<repo>.git`) instead of a folder. The daemon clones it to
+`<clone_root>/<owner>/<repo>`, so it needs `[storage] clone_root`; without one the request is
+refused. The project appears at once as *cloning* and is ready when the clone ends; until then no
+worktree or session can be started in it.
+
+- **Private repositories** need the daemon's own `gh` login: run `gh auth login` as the user the
+  daemon runs as. The daemon passes `gh` to git for that one clone only and never changes your git
+  configuration. Without `gh` it clones anonymously, which works for public repositories.
+- **A failed clone** shows why (not found or no access, GitHub unreachable, disk full, interrupted,
+  other); git's own message is in the daemon's log, with any credential removed. Adding the URL
+  again retries; removing the project deletes what was cloned.
+- **A daemon stopped mid-clone** deletes the half-made clone when it next starts and shows the
+  project as interrupted.
+
 ### `[git]`
 
 | Key | Default | Meaning |

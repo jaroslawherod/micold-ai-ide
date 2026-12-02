@@ -487,6 +487,7 @@ impl Catalog {
                     available: p.availability == Availability::Available,
                     worktrees,
                     sessions,
+                    clone: None,
                 }
             })
             .collect();
@@ -1781,6 +1782,16 @@ impl Catalog {
     pub fn add_project(&mut self, path: &Path, scanner: &dyn FolderScanner) -> io::Result<()> {
         self.workspace.open_or_activate(path.to_path_buf(), scanner);
         self.persist()
+    }
+
+    /// Re-read project `path`'s folder facts once its clone has landed (#2081), forget its cached
+    /// identity and persist.
+    pub fn rescan_project(&mut self, path: &Path, scanner: &dyn FolderScanner) -> io::Result<()> {
+        self.identities.lock().expect("identity cache").remove(path);
+        if self.workspace.rescan(path, scanner) {
+            self.persist()?;
+        }
+        Ok(())
     }
 
     /// Make an already-known project the active one and persist it as `last_active` (FR-010, 002

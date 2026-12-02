@@ -6,10 +6,11 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use micold_core::protocol::messages::CloneFailureWire;
+pub use micold_core::provision::CancelToken;
 
 /// The retired environment variable that named the directory every clone must lie under (read only
 /// with `test-env`, #1537).
@@ -61,27 +62,167 @@ fn checked_dest(root: Option<&Path>, dest: &str) -> Result<PathBuf, CloneFailure
 }
 
 fn git(dir: Option<&Path>, args: &[&str]) -> Result<(), CloneFailureWire> {
+    run_git(dir, args, &[], None, false)
+}
+
+/// `git` with `config` as leading `-c` pairs, killed when `cancel` fires (research R4). A
+/// cancelled run is `Other("cancelled")`.
+pub fn run_git(
+    dir: Option<&Path>,
+    args: &[&str],
+    config: &[String],
+    cancel: Option<&CancelToken>,
+    isolated: bool,
+) -> Result<(), CloneFailureWire> {
     let mut cmd = Command::new("git");
+    for pair in config {
+        cmd.arg("-c").arg(pair);
+    }
     if let Some(dir) = dir {
         cmd.arg("-C").arg(dir);
     }
     micold_core::process::no_window(&mut cmd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C");
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
     if std::env::var_os("GIT_SSH_COMMAND").is_none() {
         cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
-    let out = cmd
-        .output()
+    if isolated {
+        // No system or user config: a `url.insteadOf` there cannot redirect the clone.
+        cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", NULL_DEVICE);
+    }
+    let mut child = cmd
+        .spawn()
         .map_err(|e| refuse(format!("could not run git: {e}")))?;
-    if out.status.success() {
+    let mut stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(err) = stderr.as_mut() {
+            let _ = std::io::Read::read_to_string(err, &mut text);
+        }
+        text
+    });
+    let status = loop {
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return Err(refuse(CANCELLED));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => return Err(refuse(format!("could not wait for git: {e}"))),
+        }
+    };
+    let text = reader.join().unwrap_or_default();
+    if status.success() {
         Ok(())
     } else {
-        Err(CloneFailureWire::classify(&String::from_utf8_lossy(
-            &out.stderr,
-        )))
+        Err(CloneFailureWire::classify(&text))
     }
+}
+
+#[cfg(windows)]
+const NULL_DEVICE: &str = "NUL";
+#[cfg(not(windows))]
+const NULL_DEVICE: &str = "/dev/null";
+
+/// The failure text of a cancelled [`run_git`].
+pub const CANCELLED: &str = "cancelled";
+
+/// The `-c` pairs that make `gh` the only credential helper for one command (FR-012): the empty
+/// value clears any configured helper, so the global git config is neither read for credentials
+/// nor written. No `gh` gives no pairs: an anonymous clone.
+pub fn gh_credential_config(gh: Option<&Path>) -> Vec<String> {
+    match gh {
+        Some(gh) => vec![
+            "credential.helper=".to_owned(),
+            format!(
+                "credential.helper=!'{}' auth git-credential",
+                gh.display().to_string().replace('\'', "'\\''")
+            ),
+        ],
+        None => Vec::new(),
+    }
+}
+
+/// Clone `repo` from `base` (`https://github.com` outside tests) into `<root>/<owner>/<repo>`,
+/// authenticated by `gh` when given (FR-004, FR-012). Atomic like [`ensure_clone`]; a cancel kills
+/// git and removes the partial directory.
+pub fn ensure_clone_github(
+    root: &Path,
+    base: &str,
+    repo: &micold_core::github_url::RepoIdentity,
+    gh: Option<&Path>,
+    cancel: &CancelToken,
+) -> Result<PathBuf, CloneFailureWire> {
+    let dest = root.join(repo.owner()).join(repo.repo());
+    let url = github_clone_url(base, repo);
+    let lock = lock_for(&dest);
+    let _held = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if dest.join(".git").exists() {
+        return Ok(dest);
+    }
+    // What a failed attempt left that is not a clone is the daemon's own: cleared before a retry.
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)
+            .map_err(|e| refuse(format!("could not clear {}: {e}", dest.display())))?;
+    }
+    let partial = partial_beside(&dest)?;
+    let config = gh_credential_config(gh);
+    let cloned = run_git(
+        None,
+        &["clone", "--", &url, &partial.to_string_lossy()],
+        &config,
+        Some(cancel),
+        true,
+    )
+    .and_then(|()| {
+        // A clone from a test seam answers to GitHub like a real one, so its identity holds.
+        let origin = github_clone_url("https://github.com", repo);
+        run_git(
+            Some(&partial),
+            &["remote", "set-url", "origin", &origin],
+            &[],
+            Some(cancel),
+            true,
+        )
+    });
+    settle(cloned, &partial, &dest).map(|()| dest)
+}
+
+/// The URL git clones `repo` from: `<base>/<owner>/<repo>.git`.
+pub fn github_clone_url(base: &str, repo: &micold_core::github_url::RepoIdentity) -> String {
+    format!(
+        "{}/{}/{}.git",
+        base.trim_end_matches('/'),
+        repo.owner(),
+        repo.repo()
+    )
+}
+
+/// A fresh `.partial-<name>-<pid>-<nonce>` path beside `dest`, its parent created.
+fn partial_beside(dest: &Path) -> Result<PathBuf, CloneFailureWire> {
+    let Some(parent) = dest.parent() else {
+        return Err(refuse("the destination has no parent directory"));
+    };
+    std::fs::create_dir_all(parent)
+        .map_err(|e| refuse(format!("could not create {}: {e}", parent.display())))?;
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Ok(parent.join(format!(".partial-{name}-{}-{nonce:x}", std::process::id())))
 }
 
 /// Clone `url` to `dest`, or fetch when `dest` already holds a clone. `root` is the daemon's
@@ -99,20 +240,7 @@ pub fn ensure_clone(root: Option<&Path>, url: &str, dest: &str) -> Result<(), Cl
         }
         return git(Some(&dest), &["fetch", "--all", "--prune"]);
     }
-    let Some(parent) = dest.parent() else {
-        return Err(refuse("the destination has no parent directory"));
-    };
-    std::fs::create_dir_all(parent)
-        .map_err(|e| refuse(format!("could not create {}: {e}", parent.display())))?;
-    let name = dest
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let partial = parent.join(format!(".partial-{name}-{}-{nonce:x}", std::process::id()));
+    let partial = partial_beside(&dest)?;
     let cloned = git(None, &["clone", "--", url, &partial.to_string_lossy()]);
     settle(cloned, &partial, &dest)
 }
@@ -330,5 +458,96 @@ mod tests {
         std::fs::write(partial.join("f"), "f").unwrap();
         settle(Ok(()), &partial, &dest).unwrap();
         assert!(!partial.exists() && dest.join("f").is_file());
+    }
+
+    fn github_fixture(base: &Path) -> micold_core::github_url::RepoIdentity {
+        let origin = bare(&base.join("src"));
+        std::fs::create_dir_all(base.join("o")).unwrap();
+        std::fs::rename(origin, base.join("o").join("r.git")).unwrap();
+        micold_core::github_url::parse_github_url("https://github.com/o/r").unwrap()
+    }
+
+    #[test]
+    fn a_github_clone_lands_under_owner_and_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = github_fixture(tmp.path());
+        let root = tmp.path().join("root");
+        let base = format!("file://{}", tmp.path().display());
+        let dest = ensure_clone_github(&root, &base, &repo, None, &CancelToken::new()).unwrap();
+        assert_eq!(dest, root.join("o").join("r"));
+        assert!(dest.join("a.txt").exists());
+        assert_eq!(entries(&root.join("o")), vec!["r".to_owned()]);
+    }
+
+    #[test]
+    fn a_cancelled_clone_kills_git_and_leaves_no_partial() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = github_fixture(tmp.path());
+        let root = tmp.path().join("root");
+        let base = format!("file://{}", tmp.path().display());
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let err = ensure_clone_github(&root, &base, &repo, None, &cancel).unwrap_err();
+        assert_eq!(err, CloneFailureWire::Other(CANCELLED.into()));
+        assert!(entries(&root.join("o")).is_empty());
+    }
+
+    #[test]
+    fn the_clone_command_uses_only_gh_as_its_credential_helper() {
+        let repo = micold_core::github_url::parse_github_url("git@github.com:O/R.git").unwrap();
+        assert_eq!(
+            github_clone_url("https://github.com", &repo),
+            format!("https://github.com/{}/{}.git", repo.owner(), repo.repo())
+        );
+        assert_eq!(
+            gh_credential_config(Some(Path::new("/usr/bin/gh"))),
+            vec![
+                "credential.helper=".to_owned(),
+                "credential.helper=!'/usr/bin/gh' auth git-credential".to_owned()
+            ]
+        );
+        assert!(gh_credential_config(None).is_empty());
+    }
+
+    #[test]
+    fn a_retry_clears_a_destination_that_is_not_a_clone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = github_fixture(tmp.path());
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join("o/r/junk")).unwrap();
+        let base = format!("file://{}", tmp.path().display());
+        let dest = ensure_clone_github(&root, &base, &repo, None, &CancelToken::new()).unwrap();
+        assert!(dest.join(".git").exists());
+        assert!(!dest.join("junk").exists());
+    }
+
+    #[test]
+    fn a_github_clone_ignores_the_user_and_system_git_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("cfg"),
+            "[url \"file:///nowhere/\"]\n\tinsteadOf = file:///\n",
+        )
+        .unwrap();
+        let out = std::process::Command::new("git")
+            .env("GIT_CONFIG_GLOBAL", home.join("cfg"))
+            .args(["config", "--global", "--get-regexp", "insteadof"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "the fixture config is read without isolation"
+        );
+        // With isolation the same variable is overridden: run_git sets GIT_CONFIG_GLOBAL itself.
+        let isolated = run_git(
+            None,
+            &["config", "--global", "--get-regexp", "insteadof"],
+            &[],
+            None,
+            true,
+        );
+        assert!(isolated.is_err(), "no global insteadOf is visible");
     }
 }

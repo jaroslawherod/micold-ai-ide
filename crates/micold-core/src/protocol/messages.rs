@@ -451,6 +451,14 @@ pub enum ClientMsg {
         /// Project path.
         path: PathBuf,
     },
+    /// Add a project by GitHub URL (#2081): the daemon registers it `cloning`, answers at once
+    /// with the project, and clones in the background. Refused `invalid_url` or `no_clone_root`.
+    ProjectAddUrl {
+        /// Correlation id.
+        req: u64,
+        /// The repository's URL, as the user gave it.
+        url: String,
+    },
     /// Record that a project already in the catalog is now the active one, so it is the project
     /// the next launch restores (002 FR-010/FR-011, BUG-003). Refused as `NotFound` when the path
     /// is unknown or its folder is unavailable — the catalog never names such a project as last
@@ -1191,6 +1199,50 @@ pub enum CloneFailureWire {
     Unreachable,
     /// Anything else, with git's own words (or the daemon's refusal).
     Other(String),
+}
+
+/// A project's clone that is not yet ready (#2081, FR-005). Ready is the absence of this.
+/// Externally tagged: postcard cannot decode an internally tagged enum. The client API's
+/// `client_api::messages::CloneState` is the `state`-tagged JSON form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CloneStateWire {
+    /// The clone is running.
+    Cloning {
+        /// The repository, `owner/repo`.
+        repo: String,
+    },
+    /// The clone failed; re-adding the URL retries it.
+    Failed {
+        /// The repository, `owner/repo`.
+        repo: String,
+        /// Why, as a class only: git's words stay in the daemon's log (FR-014).
+        reason: CloneReasonWire,
+    },
+}
+
+impl CloneStateWire {
+    /// The repository, `owner/repo`.
+    pub fn repo(&self) -> &str {
+        match self {
+            Self::Cloning { repo } | Self::Failed { repo, .. } => repo,
+        }
+    }
+}
+
+/// Why a clone by URL failed (#2081, FR-007). No free text: the client translates it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloneReasonWire {
+    /// The repository does not exist or the daemon's `gh` login cannot see it.
+    NotFoundOrNoAccess,
+    /// GitHub could not be reached.
+    Unreachable,
+    /// The daemon's volume is full.
+    DiskFull,
+    /// The daemon stopped while cloning.
+    Interrupted,
+    /// Anything else.
+    Other,
 }
 
 /// A message from the daemon to a client.
@@ -2310,6 +2362,10 @@ pub struct ProjectSnapshot {
     pub worktrees: Vec<WorktreeSnapshot>,
     /// Its sessions.
     pub sessions: Vec<SessionSummary>,
+    /// Its clone by URL while not ready (#2081). Before `pane_layout`, which postcard
+    /// can only omit as the last field; `None` once ready or for any other project.
+    #[serde(default)]
+    pub clone: Option<CloneStateWire>,
     /// Its stored terminal-pane layout, as JSON (feature 484).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_layout: Option<String>,
@@ -2540,6 +2596,13 @@ pub enum BranchContainment {
 pub enum OperationResult {
     /// No payload — the operation simply succeeded.
     Ack,
+    /// `ProjectAddUrl` registered the project, or found it present (#2081).
+    ProjectAdded {
+        /// The daemon holding it.
+        daemon: crate::protocol::routing::WireDaemonId,
+        /// Its identity: `remote:github.com/<owner>/<repo>` from the start of its clone.
+        identity: crate::project_identity::ProjectIdentity,
+    },
     /// A session was created.
     SessionCreated {
         /// The new session's identity.
@@ -2787,6 +2850,12 @@ pub enum ErrorKind {
     /// The operation ends work in progress and needs the user's confirmation first; the message
     /// says what would end (#943 FR-021).
     NeedsConfirmation,
+    /// The URL is not a GitHub repository URL (#2081, FR-002).
+    InvalidUrl,
+    /// The daemon has no clone root configured, so it cannot clone by URL (#2081).
+    NoCloneRoot,
+    /// The project's clone is not ready yet, or failed (#2081, FR-006).
+    NotReady,
 }
 
 /// Where the daemon writes its log.
@@ -3372,6 +3441,46 @@ mod terminal_log_wire_tests {
             },
         ] {
             assert_eq!(through_json(&msg), msg);
+        }
+    }
+}
+
+#[cfg(test)]
+mod clone_state_tests {
+    use super::*;
+
+    #[test]
+    fn a_clone_state_survives_both_wires_and_carries_no_free_text() {
+        for state in [
+            CloneStateWire::Cloning { repo: "o/r".into() },
+            CloneStateWire::Failed {
+                repo: "o/r".into(),
+                reason: CloneReasonWire::NotFoundOrNoAccess,
+            },
+        ] {
+            let bytes = postcard::to_stdvec(&state).unwrap();
+            assert_eq!(
+                postcard::from_bytes::<CloneStateWire>(&bytes).unwrap(),
+                state
+            );
+            let json = serde_json::to_string(&state).unwrap();
+            assert_eq!(
+                serde_json::from_str::<CloneStateWire>(&json).unwrap(),
+                state
+            );
+            assert_eq!(state.repo(), "o/r");
+        }
+        for (reason, text) in [
+            (
+                CloneReasonWire::NotFoundOrNoAccess,
+                "not_found_or_no_access",
+            ),
+            (CloneReasonWire::Unreachable, "unreachable"),
+            (CloneReasonWire::DiskFull, "disk_full"),
+            (CloneReasonWire::Interrupted, "interrupted"),
+            (CloneReasonWire::Other, "other"),
+        ] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), text);
         }
     }
 }

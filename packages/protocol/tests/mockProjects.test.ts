@@ -18,6 +18,14 @@ describe("mock projects and worktrees (#2061 M4b)", () => {
     await expect(api.orchestrator.addProject(d1, "/home/u/not-a-repo")).rejects.toEqual(new ApiError("refused", "not_a_repository"));
   });
 
+  it("adds a project by GitHub URL, and refuses a non-GitHub URL", async () => {
+    const { api } = createMockApi();
+    const id = await api.orchestrator.addProjectByUrl(d1, "https://github.com/Owner/Repo.git");
+    const snap = await api.orchestrator.getSnapshot();
+    expect(snap.projects.find((x) => x.id === id)).toMatchObject({ daemonId: "d1", name: "repo" });
+    await expect(api.orchestrator.addProjectByUrl(d1, "https://gitlab.com/o/r")).rejects.toEqual(new ApiError("refused", "invalid_url"));
+  });
+
   it("forgets a project with its worktrees and sessions", async () => {
     const { api } = createMockApi();
     const p = projectId("d1-p1");

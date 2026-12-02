@@ -27,6 +27,7 @@ fn project(id: &str, daemon_id: &str) -> Project {
         id: id.into(),
         daemon_id: daemon_id.into(),
         name: format!("{id} repo"),
+        clone: None,
     }
 }
 

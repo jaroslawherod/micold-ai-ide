@@ -237,8 +237,12 @@ export type ClientRequest1 =
       /**
        * The repository's path on the daemon's host.
        */
-      path: string;
+      path?: string | null;
       type: "add_project";
+      /**
+       * A GitHub repository's URL (#2081).
+       */
+      url?: string | null;
     }
   | {
       /**
@@ -460,6 +464,13 @@ export type ServerMessage1 =
     }
   | {
       type: "ok";
+    }
+  | {
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "project_added";
     }
   | {
       /**
@@ -691,6 +702,32 @@ export type Role = "user" | "assistant" | "system";
  * A worktree's state on disk (#2061 M4a).
  */
 export type LocationStatus = "clean" | "missing" | "locked" | "prunable";
+/**
+ * A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).
+ */
+export type CloneState =
+  | {
+      /**
+       * The repository, `owner/repo`.
+       */
+      repo: string;
+      state: "cloning";
+    }
+  | {
+      /**
+       * Why, as a class the client translates.
+       */
+      reason: CloneReason;
+      /**
+       * The repository, `owner/repo`.
+       */
+      repo: string;
+      state: "failed";
+    };
+/**
+ * Why a clone failed (#2081, FR-007).
+ */
+export type CloneReason = "not_found_or_no_access" | "unreachable" | "disk_full" | "interrupted" | "other";
 /**
  * One change of the feed.
  */
@@ -1086,6 +1123,10 @@ export interface Location {
  * A project on a daemon.
  */
 export interface Project {
+  /**
+   * Its clone by URL while not ready; absent once ready or for a project added by path (#2081).
+   */
+  clone?: CloneState | null;
   /**
    * The daemon holding it.
    */
