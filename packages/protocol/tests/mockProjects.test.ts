@@ -42,4 +42,19 @@ describe("mock projects and worktrees (#2061 M4b)", () => {
     await expect(api.orchestrator.createWorktree(d1, p, "fix/login", "new")).rejects.toEqual(new ApiError("refused", "already_exists"));
     await expect(api.orchestrator.createWorktree(d1, p, "  ", "new")).rejects.toEqual(new ApiError("refused", "invalid_branch"));
   });
+
+  it("lists and searches issues, and reads review status with pull requests off on a second project", async () => {
+    const { api } = createMockApi();
+    const all = await api.orchestrator.listIssues(d1, projectId("d1-p1"));
+    expect(all.complete).toBe(true);
+    expect(all.issues.length).toBeGreaterThan(1);
+    const hit = await api.orchestrator.listIssues(d1, projectId("d1-p1"), "theme");
+    expect(hit).toMatchObject({ complete: false, issues: [{ number: 41 }] });
+    const on = await api.orchestrator.reviewStatus(d1, projectId("d1-p1"));
+    expect(on.pullRequests).toBe(true);
+    expect([...on.rows.values()].some((r) => r.pullRequest)).toBe(true);
+    const off = await api.orchestrator.reviewStatus(d1, projectId("d1-p2"));
+    expect(off.pullRequests).toBe(false);
+    expect([...off.rows.values()].every((r) => !r.pullRequest)).toBe(true);
+  });
 });

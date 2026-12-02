@@ -13,9 +13,10 @@ import { AddProjectDialog } from "../projects/AddProjectDialog";
 import { ForgetProjectDialog } from "../projects/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../projects/NewWorktreeDialog";
 import { AttentionList } from "../attention/AttentionList";
+import { useReviewStatus } from "../review/useReviewStatus";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "./SnapshotProvider";
-import { isStale, sidebarTree, type DaemonGroup } from "./store";
+import { isStale, sidebarTree, type DaemonGroup, type ProjectGroup } from "./store";
 
 /** The dialog the sidebar shows, if any (#2061 M4b). */
 type OpenDialog =
@@ -45,6 +46,64 @@ export function Notice({ id, alert = false }: { id: MessageId; alert?: boolean }
   return (
     <View accessible accessibilityRole={alert ? "alert" : "text"} style={{ padding: spacing.md }}>
       <Text variant="bodyMedium">{t(id)}</Text>
+    </View>
+  );
+}
+
+/** A project's header, actions and worktrees, with their review status (#2061 M4c2). */
+function ProjectSection({
+  project,
+  online,
+  stale,
+  selected,
+  onSelect,
+  onOpenSession,
+  onDialog,
+}: {
+  project: ProjectGroup;
+  online: boolean;
+  stale: boolean;
+  selected?: RowKey;
+  onSelect: (k: RowKey) => void;
+  onOpenSession?: (id: SessionId) => void;
+  onDialog?: (dialog: OpenDialog) => void;
+}) {
+  const t = useT();
+  const theme = useTheme();
+  const live = online && !stale;
+  const review = useReviewStatus(project.project, project.locations.map((l) => l.location.id).join("\n"), live);
+  const reading = live && review.kind === "ready" ? review.reading : undefined;
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+        <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
+          {project.project.name}
+        </Text>
+        {onDialog && live ? (
+          <>
+            <Button compact testID="new-worktree-action" onPress={() => onDialog({ kind: "new-worktree", project: project.project })} accessibilityLabel={t("worktree.new.label", { project: project.project.name })}>
+              {t("worktree.new.action")}
+            </Button>
+            <Button compact testID="forget-project-action" onPress={() => onDialog({ kind: "forget-project", project: project.project })} accessibilityLabel={t("project.forget.label", { name: project.project.name })}>
+              {t("project.forget.action")}
+            </Button>
+          </>
+        ) : null}
+      </View>
+      {reading && !reading.pullRequests ? (
+        // Off is not "no pull request": the daemon did not look (pull request status is off by default).
+        <Text testID="review-off" variant="labelSmall" accessibilityLabel={t("review.prOffHint")} style={{ color: theme.colors.onSurfaceVariant }}>
+          {t("review.prOff")}
+        </Text>
+      ) : null}
+      {live && review.kind === "failed" ? (
+        <Text testID="review-failed" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          {t("review.failed", { reason: t(review.reason) })}
+        </Text>
+      ) : null}
+      {project.locations.map((row) => (
+        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} review={reading?.rows.get(row.location.id)} />
+      ))}
     </View>
   );
 }
@@ -85,26 +144,16 @@ function DaemonSection({
       ) : null}
       {group.projects.length === 0 ? <Notice id="sidebar.noProjects" /> : null}
       {group.projects.map((project) => (
-        <View key={project.key} style={{ gap: spacing.xs }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-            <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
-              {project.project.name}
-            </Text>
-            {onDialog && group.daemon.status === "online" && !stale ? (
-              <>
-                <Button compact testID="new-worktree-action" onPress={() => onDialog({ kind: "new-worktree", project: project.project })} accessibilityLabel={t("worktree.new.label", { project: project.project.name })}>
-                  {t("worktree.new.action")}
-                </Button>
-                <Button compact testID="forget-project-action" onPress={() => onDialog({ kind: "forget-project", project: project.project })} accessibilityLabel={t("project.forget.label", { name: project.project.name })}>
-                  {t("project.forget.action")}
-                </Button>
-              </>
-            ) : null}
-          </View>
-          {project.locations.map((row) => (
-            <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} />
-          ))}
-        </View>
+        <ProjectSection
+          key={project.key}
+          project={project}
+          online={group.daemon.status === "online"}
+          stale={stale}
+          selected={selected}
+          onSelect={onSelect}
+          onOpenSession={onOpenSession}
+          onDialog={onDialog}
+        />
       ))}
     </View>
   );

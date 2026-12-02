@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-xz5nvu
+- **Worktree branch**: claude/project-thread-q8mic2
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4c2 milestone unit (client: issue picker, PR/CI status badges; `pull_requests: false` shows "PR status off"); new thread runs `/speckit-autopilot resume`. Handover: M4c1 merged #2084 08379c0 (review A 3 rounds, B CLEAN after docs fixes; jest OOM fixed).
+- **Next step**: M4c2 reviews (A high, B conformance), then draft PR on claude/project-thread-q8mic2.
 
 ## Pull requests
 
@@ -48,7 +48,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
-| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | — | pushed, PR to open |
+| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c0 |
+| M4c2 | T076–T079 | full | web client: worktree from a GitHub issue, PR/CI/issue badges, "PR status off"; en+pl | — | implemented, reviews next |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -135,7 +136,9 @@ None.
 ## Follow-ups not done
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
 - M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
-- M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
+- M4c1: GitHub reads await on the socket loop (30 s deadline), as create_session does.
+- M4c2: the daemon refuses the whole `ReviewStatus` when its issue reads fail (no `gh`, no GitHub remote) even while pull request status is off, so the client then shows the refusal, not "PR status off"; answering `pull_requests: false` with bare rows there is a daemon change for M5 or a follow-up.
+- M4c2: the issue's type comes from the daemon's default label mapping (`bug`→fix, `enhancement`→feat, `documentation`→docs, else feat) mirrored in the client; a user's own mapping in the daemon's settings is not sent to the web yet (M5 settings).
 - M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).
 - M4b: review A round 3 fixes are not re-reviewed (round limit). A preselected location removed from the feed keeps the "waiting" note until the user picks another (pre-existing class, logged).
 - M4b local checks (cloud, no mise): client lint, typecheck, jest 407 passed; Playwright mock (smoke, pseudo, screenshots) 20 passed and stack terminal+projects 8 passed, Chromium only. No Rust change.

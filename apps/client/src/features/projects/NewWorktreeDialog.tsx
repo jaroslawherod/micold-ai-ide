@@ -1,6 +1,6 @@
-// Creating a worktree (#2061 US2 scenario 2): on a new branch, or on an existing one found by
-// typeahead over the project's branches; a branch checked out elsewhere is listed but cannot be
-// picked. Creating can take minutes (setup scripts), so the dialog says so while it waits.
+// Creating a worktree (#2061 US2 scenario 2): on a new branch, on an existing one found by
+// typeahead over the project's branches (a branch checked out elsewhere is listed but cannot be
+// picked), or on a new branch named from a GitHub issue (M4c2). Creating can take minutes (setup scripts), so the dialog says so while it waits.
 import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
@@ -11,6 +11,8 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
+import { issueBranch } from "./issueBranch";
+import { IssuePicker } from "./IssuePicker";
 import { useRequest } from "./useRequest";
 
 /** At most this many branches are listed; typing narrows them. */
@@ -26,8 +28,10 @@ export function matchBranches(rows: BranchRow[], query: string): BranchRow[] {
 export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: Project; onDismiss(): void; onCreated(location: LocationId): void }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [existing, setExisting] = useState(false);
+  const [source, setSource] = useState<"new" | "existing" | "issue">("new");
+  const existing = source === "existing";
   const [name, setName] = useState("");
+  const [issue, setIssue] = useState<number | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [branches, setBranches] = useState<BranchRow[]>([]);
   const [listFailure, setListFailure] = useState<MessageId | null>(null);
@@ -54,7 +58,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   // Only a branch the user can see is the one sent: typing it out of the list unpicks it, and a
   // branch past the shown cap is not sent either.
   const chosen = picked ? shown.find((b) => branchKey(b) === branchKey(picked) && !b.blocked) : undefined;
-  const ready = existing ? chosen !== undefined : name.trim() !== "";
+  const ready = existing ? chosen !== undefined : source === "issue" ? issue !== undefined && name.trim() !== "" : name.trim() !== "";
   const dismiss = () => {
     if (!busy) onDismiss();
   };
@@ -71,8 +75,17 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
           <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
             <Text variant="labelLarge">{t("worktree.new.source")}</Text>
             <View accessibilityRole="radiogroup">
-              <Choice checked={!existing} onPress={() => setExisting(false)} label={t("worktree.new.fromNew")} />
-              <Choice checked={existing} onPress={() => setExisting(true)} label={t("worktree.new.fromExisting")} />
+              <Choice checked={source === "new"} onPress={() => setSource("new")} label={t("worktree.new.fromNew")} />
+              <Choice checked={existing} onPress={() => setSource("existing")} label={t("worktree.new.fromExisting")} />
+              <Choice
+                checked={source === "issue"}
+                onPress={() => {
+                  setSource("issue");
+                  setIssue(undefined);
+                  setName("");
+                }}
+                label={t("worktree.new.fromIssue")}
+              />
             </View>
             {existing ? (
               <>
@@ -109,6 +122,36 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                   </Text>
                 ) : shown.length === 0 ? (
                   <Text variant="bodySmall">{t("worktree.new.noMatch")}</Text>
+                ) : null}
+              </>
+            ) : source === "issue" ? (
+              <>
+                <IssuePicker
+                  t={t}
+                  orchestrator={orchestrator}
+                  project={project}
+                  picked={issue}
+                  disabled={busy}
+                  onPick={(i) => {
+                    setIssue(i.number);
+                    setName(issueBranch(i));
+                  }}
+                />
+                {issue !== undefined ? (
+                  <>
+                    <TextInput
+                      testID="worktree-branch-name"
+                      label={t("worktree.new.branch")}
+                      accessibilityLabel={t("worktree.new.branch")}
+                      value={name}
+                      onChangeText={setName}
+                      onSubmitEditing={create}
+                      disabled={busy}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                    <Text variant="bodySmall">{t("worktree.new.issueBranchHint")}</Text>
+                  </>
                 ) : null}
               </>
             ) : (

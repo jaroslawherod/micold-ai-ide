@@ -1,7 +1,7 @@
 // #2061 T068: projects and worktrees on the real client, over a fake socket (contracts/projects-ws.md).
 import { ApiError } from "../../src/api";
 import { RealOrchestratorApi } from "../../src/real/RealOrchestratorApi";
-import { daemonId, projectId } from "../../src/types";
+import { daemonId, locationId, projectId } from "../../src/types";
 import { FakeClock, FakeTransport } from "../fakes";
 
 const location = (extra: Record<string, unknown> = {}) => ({ id: "d1:p1#x", project_id: "d1:p1", name: "x", branch: "x", is_default: false, ...extra });
@@ -87,5 +87,48 @@ describe("RealOrchestratorApi projects and worktrees (#2061 M4b)", () => {
     const { snap } = await connected([location({ status: "missing" }), location({ id: "d1:p1#y", status: "clean" })]);
     expect(snap.locations[0]!.status).toBe("missing");
     expect(snap.locations[1]).not.toHaveProperty("status");
+  });
+});
+
+describe("RealOrchestratorApi GitHub reads (#2061 M4c2)", () => {
+  it("lists issues, and sends a search only when it has text", async () => {
+    const { api, transport, lastId } = await connected();
+    const all = api.listIssues(d1, p1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "list_issues", daemon: "d1", project: "d1:p1" });
+    transport.deliver({ id: lastId(), type: "issues", issues: [{ number: 7, title: "Crash", labels: ["bug"], author: "ana", updated_at: "2026-11-30T10:00:00Z" }], total_open: 1, complete: true });
+    await expect(all).resolves.toEqual({ issues: [{ number: 7, title: "Crash", labels: ["bug"], author: "ana", updatedAt: "2026-11-30T10:00:00Z" }], totalOpen: 1, complete: true });
+    void api.listIssues(d1, p1, "  crash ").catch(() => undefined);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "list_issues", search: "crash" });
+    void api.listIssues(d1, p1, "   ").catch(() => undefined);
+    expect(transport.sent.at(-1)).not.toHaveProperty("search");
+  });
+
+  it("passes a GitHub refusal's reason through", async () => {
+    const { api, transport, lastId } = await connected();
+    const refused = api.listIssues(d1, p1);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "gh_missing", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "gh_missing"));
+  });
+
+  it("waits past the usual deadline for a GitHub read", async () => {
+    const { api, transport, clock, lastId } = await connected();
+    const reading = api.reviewStatus(d1, p1);
+    clock.advance(15_000);
+    transport.deliver({
+      id: lastId(),
+      type: "review_status",
+      pull_requests: true,
+      issues: false,
+      rows: [
+        { location: "d1:p1#x", branch: "x", pull_request: { number: 9, title: "T", url: "https://github.com/o/r/pull/9", state: "open", checks: "failing", review: "approved", conflict: true }, issue: { number: 3, open: false } },
+        { location: "d1:p1#y", branch: "y", pull_request: null, issue: null },
+      ],
+    });
+    const got = await reading;
+    expect(transport.sent.find((m) => m.type === "review_status")).toMatchObject({ daemon: "d1", project: "d1:p1" });
+    expect(got.pullRequests).toBe(true);
+    expect(got.issues).toBe(false);
+    expect(got.rows.get(locationId("d1:p1#x"))).toEqual({ pullRequest: { number: 9, title: "T", url: "https://github.com/o/r/pull/9", state: "open", checks: "failing", review: "approved", conflict: true }, issue: { number: 3, open: false } });
+    expect(got.rows.get(locationId("d1:p1#y"))).toEqual({});
   });
 });
