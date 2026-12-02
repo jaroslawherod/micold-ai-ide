@@ -60,7 +60,7 @@ No violations; Complexity Tracking empty.
 |---|---|
 | FR-001 | M2: `apps/client/src/features/projects/AddProjectDialog.tsx` URL field default, path form kept. |
 | FR-002 | M1: `micold_core::github_url` (new): `parse_github_url` -> `RepoIdentity` or `InvalidUrl`. Used by the daemon, and by the client API for early `invalid_url`. |
-| FR-003, FR-010 | M1: `clone_job` registry in daemon (`crates/micold-daemon/src/project_clone.rs`, new); reply `ok` before cloning; one job per identity. |
+| FR-003, FR-010 | M1: `clone_job` registry in daemon (`crates/micold-daemon/src/project_clone.rs`, new); reply `project_added` before cloning; one job per identity. |
 | FR-004 | M1: `repo_clone::ensure_clone_github` runs `git -c credential.helper= -c credential.helper=!<gh> auth git-credential clone -- https://github.com/o/r.git`; `gh` from `locate_gh_on_host`; absent -> anonymous. |
 | FR-005 | M1: `CloneState` on `ProjectSnapshot` (daemon wire) and `Project` (client API); persisted in `clones.json`. |
 | FR-006 | M1: `DaemonDirectory::worktree` and the session-create path in `orchestrator/directory.rs` refuse `not_ready` from the project's `clone` field; daemon re-checks in `ClientMsg::WorktreeCreate`/session start. Test: `tests/orchestrator/ws_projects.rs::not_ready_while_cloning`. |
