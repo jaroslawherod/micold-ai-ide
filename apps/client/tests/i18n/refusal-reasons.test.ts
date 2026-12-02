@@ -32,6 +32,10 @@ const REASONS = [
   "not_a_repository",
   "invalid_path",
   "invalid_branch",
+  // Adding a project by GitHub URL (#2081).
+  "invalid_url",
+  "no_clone_root",
+  "not_ready",
   // GitHub reads (#2061 M4c1, crates/micold-daemon/src/github_reads.rs).
   "github_disabled",
   "no_github_remote",

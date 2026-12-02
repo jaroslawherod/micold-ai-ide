@@ -26,6 +26,32 @@ describe("mock projects and worktrees (#2061 M4b)", () => {
     await expect(api.orchestrator.addProjectByUrl(d1, "https://gitlab.com/o/r")).rejects.toEqual(new ApiError("refused", "invalid_url"));
   });
 
+  it("clones by URL: cloning until finished, then ready with its root worktree, or failed and retried", async () => {
+    const { api, control } = createMockApi();
+    const id = await api.orchestrator.addProjectByUrl(d1, "git@github.com:o/app.git");
+    const project = async () => (await api.orchestrator.getSnapshot()).projects.find((x) => x.id === id);
+    expect((await project())?.clone).toEqual({ state: "cloning", repo: "o/app" });
+    control.finishClone(id, "unreachable");
+    expect((await project())?.clone).toEqual({ state: "failed", repo: "o/app", reason: "unreachable" });
+    await api.orchestrator.addProjectByUrl(d1, "https://github.com/o/app");
+    expect((await project())?.clone).toEqual({ state: "cloning", repo: "o/app" });
+    control.finishClone(id);
+    expect((await project())?.clone).toBeUndefined();
+    expect((await api.orchestrator.getSnapshot()).locations.filter((l) => l.projectId === id)).toEqual([expect.objectContaining({ isDefault: true, name: "app" })]);
+    // Re-adding a ready project changes nothing; finishing a ready or unknown one is a no-op.
+    expect(await api.orchestrator.addProjectByUrl(d1, "https://github.com/o/app")).toBe(id);
+    control.finishClone(id, "other");
+    control.finishClone(projectId("nope"));
+    expect((await project())?.clone).toBeUndefined();
+  });
+
+  it("fails a repository it cannot see at once", async () => {
+    const { api } = createMockApi();
+    const id = await api.orchestrator.addProjectByUrl(d1, "https://github.com/o/no-access");
+    const snap = await api.orchestrator.getSnapshot();
+    expect(snap.projects.find((x) => x.id === id)?.clone).toEqual({ state: "failed", repo: "o/no-access", reason: "not_found_or_no_access" });
+  });
+
   it("forgets a project with its worktrees and sessions", async () => {
     const { api } = createMockApi();
     const p = projectId("d1-p1");

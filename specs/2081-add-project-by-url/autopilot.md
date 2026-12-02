@@ -8,23 +8,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default (user asked low effort, 2-3 milestones)
 - **Supervised**: no
 - **Issue**: #2081
-- **Worktree branch**: claude/project-thread-30eadb
+- **Worktree branch**: claude/project-thread-3tweic
 - **Started**: 2026-12-02
-- **Phase**: review (M1)
-- **Next step**: M1 diff review (orchestrator dispatches reviewers), then open the M1 PR from pr-m1.md. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
+- **Phase**: pr (M2)
+- **Next step**: M2 PR open as draft; orchestrator waits on CI, dispatches a fresh-context diff review, merges after jaro's card, then close the spec.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2083 | Design | merged | e242951eb |
+| #2088 | M1 | merged | e42259260 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T019 | full | daemon, wire and API clone by URL | - | in progress |
-| M2 | T020–T026 | full | web client, translations, user guide | - | pending |
+| M1 | T001–T019 | full | daemon, wire and API clone by URL | #2088 | merged |
+| M2 | T020–T026 | full | web client, translations, user guide | (see PRs) | PR open |
 
 ## Decisions
 
@@ -43,6 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Diff A | 2 | 907b109..51f909c | 51f909c | - | APPROVE (sonnet); nit: insteadOf test near-vacuous, follow-up |
 | Plan | 2 | plan wording fixes | c26281525 | - | APPROVE after wording fixes |
 | Review A (M1 diff) | 1 | e242951eb..907b109 | 907b109 | - | CHANGES: 2 major, 3 minor, 1 test gap; all applied with tests |
+| Review A (M2 diff) | 1 | e42259260..HEAD | - | - | SELF-REVIEW only: the M2 unit had no Agent tool; orchestrator should dispatch a fresh-context review on the PR |
 
 ## Declined review findings
 
@@ -73,6 +75,8 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
 
+- M2: the Forget dialog says "No files on disk are removed" for a URL-added project once ready, but the daemon deletes its clone folder; the client cannot tell URL-added from path-added after the clone (Project carries no origin). Needs a wire field.
+- M2: T026 browser e2e (`mise run client-e2e`, three browsers) not run in cloud: no mise, no Playwright browsers; Jest component tests cover the dialog and rows.
 - M1: strengthen `a_github_clone_ignores_the_user_and_system_git_config` (repo_clone.rs) with a GIT_CONFIG_GLOBAL insteadOf fixture.
 
 

@@ -37,6 +37,7 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     await press(screen.getByRole("button", { name: "Add project" }));
     const dialog = screen.getByTestId("add-project-dialog");
     expect(within(dialog).getByRole("button", { name: "Add" })).toBeDisabled();
+    await press(screen.getByRole("radio", { name: "Path on the daemon" }));
     await act(async () => fireEvent.changeText(screen.getByTestId("add-project-path"), "/home/u/not-a-repo"));
     await press(within(dialog).getByRole("button", { name: "Add" }));
     expect(screen.getByRole("alert")).toHaveTextContent("That folder is not the root of a git repository.");
@@ -47,6 +48,66 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     await press(within(dialog).getByRole("button", { name: "Add" }));
     expect(screen.queryByTestId("add-project-dialog")).toBeNull();
     expect(screen.getAllByTestId("project-header").map((h) => h.props.children)).toContain("shop");
+  });
+
+  it("adds a project by GitHub URL by default; a bad URL is translated and keeps the form (#2081)", async () => {
+    await sidebar();
+    await press(screen.getByRole("button", { name: "Add project" }));
+    const dialog = screen.getByTestId("add-project-dialog");
+    expect(screen.getByRole("radio", { name: "GitHub URL" })).toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Add" })).toBeDisabled();
+    await act(async () => fireEvent.changeText(screen.getByTestId("add-project-url"), "https://gitlab.com/o/r"));
+    await press(within(dialog).getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Give a GitHub repository URL/);
+    // The path form is kept beside it, with its own value.
+    await press(screen.getByRole("radio", { name: "Path on the daemon" }));
+    expect(screen.getByTestId("add-project-path").props.value).toBe("");
+    await press(screen.getByRole("radio", { name: "GitHub URL" }));
+    expect(screen.getByTestId("add-project-url").props.value).toBe("https://gitlab.com/o/r");
+    await act(async () => fireEvent.changeText(screen.getByTestId("add-project-url"), "  https://github.com/o/shop  "));
+    await press(within(dialog).getByRole("button", { name: "Add" }));
+    expect(screen.queryByTestId("add-project-dialog")).toBeNull();
+    expect(screen.getAllByTestId("project-header").map((h) => h.props.children)).toContain("shop");
+    expect(screen.getByTestId("clone-status")).toHaveTextContent("Cloning o/shop…");
+  });
+
+  it("shows a daemon without a clone root in Polish", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.addProjectByUrl = () => Promise.reject(new ApiError("refused", "no_clone_root"));
+    localeStore.getState().setLocale("pl");
+    await sidebar(mock);
+    await press(screen.getByRole("button", { name: "Dodaj projekt" }));
+    await act(async () => fireEvent.changeText(screen.getByTestId("add-project-url"), "https://github.com/o/r"));
+    await press(within(screen.getByTestId("add-project-dialog")).getByRole("button", { name: "Dodaj" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Ten demon nie ma folderu do klonowania\./);
+  });
+
+  it("shows a cloning row without project actions, then the ready project (#2081 US2)", async () => {
+    const { mock } = await sidebar();
+    const id = await act(() => mock.api.orchestrator.addProjectByUrl(daemonId("d1"), "https://github.com/o/app"));
+    expect(screen.getByTestId("clone-status")).toHaveTextContent("Cloning o/app…");
+    expect(screen.queryByRole("button", { name: "New worktree in app" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry cloning app" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove project app" })).toBeTruthy();
+    await act(async () => mock.control.finishClone(id));
+    expect(screen.queryByTestId("clone-status")).toBeNull();
+    expect(screen.getByRole("button", { name: "New worktree in app" })).toBeTruthy();
+  });
+
+  it("shows a failed clone with its reason, retries it and removes it (#2081 US2)", async () => {
+    const { mock } = await sidebar();
+    const id = await act(() => mock.api.orchestrator.addProjectByUrl(daemonId("d1"), "https://github.com/o/no-access"));
+    expect(screen.getByTestId("clone-status")).toHaveTextContent("Could not clone o/no-access: the repository does not exist or the daemon has no access to it.");
+    const retry = jest.spyOn(mock.api.orchestrator, "addProjectByUrl").mockRejectedValueOnce(new ApiError("refused", "no_clone_root"));
+    await press(screen.getByRole("button", { name: "Retry cloning no-access" }));
+    expect(retry).toHaveBeenCalledWith("d1", "https://github.com/o/no-access");
+    expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent(/^This daemon has no folder to clone into\./);
+    await act(async () => mock.control.finishClone(id, "disk_full"));
+    expect(screen.getByTestId("clone-status")).toHaveTextContent("Could not clone o/no-access: the daemon's disk is full.");
+    await press(screen.getByRole("button", { name: "Remove project no-access" }));
+    expect(screen.getByTestId("forget-project-dialog")).toHaveTextContent(/its clone folder is deleted/);
+    await press(within(screen.getByTestId("forget-project-dialog")).getByRole("button", { name: "Forget" }));
+    expect(screen.queryByTestId("clone-status")).toBeNull();
   });
 
   it("never swaps a picked daemon that went offline for another", async () => {
