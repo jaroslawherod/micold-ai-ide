@@ -91,3 +91,7 @@ Design PR #2083 squash-merged as e242951eb (jaro approved on a decision card). B
 ## Handover (2026-12-02, after M1)
 
 M1 PR #2088 squash-merged as e42259260 (jaro approved on a card). Branch claude/project-thread-30eadb has main merged in. Next: milestone M2 (T020–T026: web client, translations, user guide; tier full) in a fresh thread via `/speckit-autopilot resume`, then close. Cloud: units lack Agent, orchestrator dispatches reviewers; never rebase/force-push; squash via gh api after jaro's card. Web diff coverage gate (80%) applies to packages/ and apps/ changes: test the mock too. structured_session::an_exit_mid_turn_ends_the_turn_with_a_note flaked once in CI (unrelated).
+
+## Handover (2026-12-02, after M2)
+
+M2 PR #2090 (T020-T025) approved by a fresh-context reviewer (opus, round 1, APPROVE, 4 minors) and merged on jaro's card. Real-stack e2e needed the path radio picked first (fixed). T026 three-browser visual pass not done in cloud (CI's three-browser e2e green). Next: close unit in a fresh thread via `/speckit-autopilot resume`. Follow-ups for close: (1) alias CloneReason/ProjectClone in packages/protocol/src/types.ts to generated client-api.ts types; (2) test unknown clone reason fallback in Sidebar.tsx; (3) Retry failure text should clear when clone state leaves `failed`; (4) projects.test.tsx Polish test should reset locale; (5) Forget dialog for a URL-added ready project says no files are removed though the daemon deletes the clone (needs a wire field).

@@ -268,5 +268,21 @@
   "project.clone.retryLabel": "Ponów klonowanie {name}",
   "project.clone.remove": "Usuń",
   "project.clone.removeLabel": "Usuń projekt {name}",
-  "project.forget.cloneBody": "{name} znika z listy. Klonowanie zostaje anulowane, a folder klonu usunięty."
+  "project.forget.cloneBody": "{name} znika z listy. Klonowanie zostaje anulowane, a folder klonu usunięty.",
+  "refusal.jira.disabled": "Jira jest wyłączona w ustawieniach demona.",
+  "refusal.jira.notConnected": "Ten projekt nie ma połączenia z Jirą na swoim demonie.",
+  "refusal.jira.noToken": "Maszyna demona nie ma tokenu API Jiry dla tego projektu.",
+  "refusal.jira.credentialsRefused": "Jira odrzuciła token API demona.",
+  "refusal.jira.noAccess": "Token Jiry demona nie widzi tego projektu Jira.",
+  "refusal.jira.offline": "Demon nie może teraz połączyć się z Jirą.",
+  "refusal.jira.rateLimited": "Przekroczono limit zapytań Jiry. Spróbuj później.",
+  "refusal.jira.timedOut": "Jira nie odpowiedziała na czas.",
+  "refusal.jira.notJiraCloud": "Adres Jiry nie odpowiada jak Jira Cloud.",
+  "refusal.jira.failed": "Odczyt z Jiry się nie powiódł.",
+  "worktree.new.fromTicket": "Z biletu Jira",
+  "worktree.new.ticketSearch": "Znajdź bilet",
+  "worktree.new.ticketOption": "{key} {title}",
+  "worktree.new.ticketsLoading": "Wczytywanie biletów…",
+  "worktree.new.noTicket": "Żaden otwarty bilet nie pasuje.",
+  "worktree.new.ticketBranchHint": "Gałąź nazwano od biletu; możesz ją zmienić."
 }

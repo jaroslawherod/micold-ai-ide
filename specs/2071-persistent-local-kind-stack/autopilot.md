@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2071
 - **Worktree branch**: claude/project-thread-66xe9m
 - **Started**: 2026-12-01
-- **Phase**: milestone M3
-- **Next step**: wait on M3 PR CI and merge, then close
+- **Phase**: milestone M4
+- **Next step**: M4 PR in CI (wait for `ci complete`), then merge, then a new close unit (speckit-converge)
 
 ## Pull requests
 
@@ -20,7 +20,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
 | #2077 | M1 (+ #2074 fix) | merged | 5d0292a73 |
 | #2080 | M2 | merged | ce46e2d80 |
-| #2086 | M3 | open (draft) | - |
+| #2086 | M3 | merged | 6cae0880a |
+| #2089 | red-main fix (chart-local render compare) | merged | 5b861be |
+| #2091 | M4 | open | - |
 
 ## Milestones
 
@@ -28,9 +30,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | state persists across stop and rerun | #2077 | merged |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | #2080 | merged |
-| M3 | T020–T026 | full | down and reset commands | #2086 | PR open |
+| M3 | T020–T026 | full | down and reset commands | #2086 | merged |
+| M4 | T027–T038 | full | TDD remediation: FR-011 chart test fixed, live down/reset and SC-003 checks | #2091 | in review |
 
 ## Decisions
+
+- M4 (2026-12-02): live `down`/`reset` run after the recreation step, before the EPHEMERAL run (a kept cluster is needed; avoids a fourth `up`). Local-stack test scripts (`local-stack.test.sh`, `local-stack-tools.test.sh`, `local-stack-docs.test.sh`) joined `micold-kube`, pinned in classify-change.test.sh; `mise.toml` deliberately not added.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
@@ -60,6 +65,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Diff B | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | CHANGES: 3 MAJOR, 2 MINOR; all fixed in 864a1617e (drift-M1.md, tdd/cycle-log.md) |
 | Diff A | 1 | M3 | 4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | 804b77f44dc9d5ec6801e7f639cc887ea2c4fe6a:4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | CHANGES: 1 MAJOR, 2 MINOR; all fixed (--entrypoint sh, find -delete, ancestor-of-HOME refusal) |
 | Diff B | 1 | M3 | 4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | 804b77f44dc9d5ec6801e7f639cc887ea2c4fe6a:4dd8684f9c6e601cae680ca6ba9a158ee85cfafa | CHANGES: 3 MAJOR, 2 MINOR; all fixed (cycle-log M3 rows with after-the-fact red, drift-M3.md, Verify green with /usr/bin first, SC-003 note) |
+| Diff A | 2 | M3 fix diff 4dd8684f9..d2f18f55b (scoped, sonnet) | d2f18f55bd6d3b5ef7c463abcdeb7edaaccfa187 | 4dd8684f9..d2f18f55b | CLEAN |
+| Diff B | 2 | M3 fix diff 4dd8684f9..d2f18f55b (scoped, sonnet) | d2f18f55bd6d3b5ef7c463abcdeb7edaaccfa187 | 4dd8684f9..d2f18f55b | CLEAN |
 
 ## Declined review findings
 
@@ -68,6 +75,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+
+- Close (2026-12-02): plan-drift M1 recorded in drift-M1.md, M2 drift recorded in new drift-M2.md (postgres.password), M3 none. speckit-tdd-verify verdict FAIL (tdd/verification.md, F1 HIGH: chart-local.test.sh FR-011 case skips on PRs and fails on main, so the live kind job did not run on main for M1/M2). Remediation T027–T038 cut as M4. Converge not run: verification covered unbuilt work; rerun at next close.
 
 ## Handover
 
@@ -80,7 +89,7 @@ None.
 ## Follow-ups not done
 
 - M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording): done in M3.
-- M3 reviews A and B round 1 run by the orchestrator on 4dd8684f9; findings fixed. Round 2 pending (orchestrator). Gate: script tests only (no Rust changed, mise and shellcheck absent).
+- M3 reviews A and B round 1 run by the orchestrator on 4dd8684f9; findings fixed. Round 2 CLEAN (scoped, sonnet, d2f18f55b). Gate: script tests only (no Rust changed, mise and shellcheck absent).
 - T026 live SC-003 timing: comes from CI's `local-stack-kind` job on PR #2086 (no kind in the cloud).
 - T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
 - Review A F3 (M1): done in M2 T018 (the live check deletes the cluster, reruns, asserts the marker row).

@@ -291,7 +291,9 @@
 /// `OperationResult::{Issues, ReviewStatus}` and their row types.
 /// And 88 → 89 for #2081's add by URL: `ClientMsg::ProjectAddUrl`, `ProjectSnapshot.clone`,
 /// `CloneStateWire` and `CloneReasonWire`.
-pub const PROTOCOL_VERSION: u32 = 89;
+/// And 89 → 90 for #2061's Jira reads: `ClientMsg::TicketList`, `OperationResult::Tickets`,
+/// `TicketRow`.
+pub const PROTOCOL_VERSION: u32 = 90;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

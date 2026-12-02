@@ -144,3 +144,41 @@ describe("RealOrchestratorApi GitHub reads (#2061 M4c2)", () => {
     expect(got.rows.get(locationId("d1:p1#y"))).toEqual({});
   });
 });
+
+describe("RealOrchestratorApi Jira reads (#2061 M4c3b)", () => {
+  it("lists tickets, and sends a search only when it has text", async () => {
+    const { api, transport, lastId } = await connected();
+    const all = api.listTickets(d1, p1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "list_tickets", daemon: "d1", project: "d1:p1" });
+    transport.deliver({
+      id: lastId(),
+      type: "tickets",
+      tickets: [
+        { key: "ABC-7", number: 7, title: "Login fails", labels: ["bug"], updated_at: "2026-12-01T10:00:00.000+0000", author: "Ada", type_name: "Bug" },
+        { key: "ABC-8", number: 8, title: "Theme", labels: [], updated_at: "2026-12-01T09:00:00.000+0000", author: "Bo", type_name: null },
+      ],
+      total_open: 2,
+      complete: true,
+    });
+    await expect(all).resolves.toEqual({
+      tickets: [
+        { key: "ABC-7", number: 7, title: "Login fails", labels: ["bug"], updatedAt: "2026-12-01T10:00:00.000+0000", author: "Ada", typeName: "Bug" },
+        { key: "ABC-8", number: 8, title: "Theme", labels: [], updatedAt: "2026-12-01T09:00:00.000+0000", author: "Bo" },
+      ],
+      totalOpen: 2,
+      complete: true,
+    });
+    void api.listTickets(d1, p1, " ABC-7 ").catch(() => undefined);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "list_tickets", search: "ABC-7" });
+    void api.listTickets(d1, p1, "  ").catch(() => undefined);
+    expect(transport.sent.at(-1)).not.toHaveProperty("search");
+  });
+
+  it("passes a Jira refusal's reason through, and waits past the usual deadline", async () => {
+    const { api, transport, clock, lastId } = await connected();
+    const refused = api.listTickets(d1, p1);
+    clock.advance(15_000);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "no_token", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "no_token"));
+  });
+});

@@ -10,9 +10,9 @@ use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChecksState, ContentEntry, Daemon, DaemonStatus, ErrorCode,
-    GithubIssue, IssueStatus, Location, LocationReview, LocationStatus, NewSessionKind, Project,
-    PullRequest, PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session, SessionKind,
-    SessionState, Snapshot, TerminalPosition,
+    GithubIssue, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus, NewSessionKind,
+    Project, PullRequest, PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session,
+    SessionKind, SessionState, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::orchestrator::{DaemonRecord, Health};
@@ -240,6 +240,17 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, search);
         async { Err(unsupported()) }.boxed()
     }
+    /// `project`'s open Jira tickets, or the hits for `search`: the tickets, how many are held
+    /// and whether every open ticket is held (#2061 M4c3).
+    fn list_tickets<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        search: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<TicketListing, ApiError>> {
+        let _ = (daemon, project, search);
+        async { Err(unsupported()) }.boxed()
+    }
     /// The pull request, check and issue status of `project`'s worktrees (#2061 M4c1).
     fn review_status<'a>(
         &'a self,
@@ -265,10 +276,13 @@ pub trait LinkDirectory: Send + Sync {
 /// The answer to `list_issues`: the issues, GitHub's count, and whether every open issue is held.
 pub type IssueListing = (Vec<GithubIssue>, u64, bool);
 
+/// The answer to `list_tickets`: the tickets, how many are held, and whether every open ticket is.
+pub type TicketListing = (Vec<JiraTicket>, u64, bool);
+
 /// The answer to `review_status`: the rows, and whether pull requests and issues were read.
 pub type ReviewListing = (Vec<LocationReview>, bool, bool);
 
-/// How long a daemon has for a GitHub read; it is awaited on the socket loop, as a create is.
+/// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// How long a daemon has to create and start a session.
@@ -939,7 +953,8 @@ impl InProcess {
             .collect())
     }
 
-    /// A GitHub read: its result, or a refusal whose reason is the daemon's code (#2061 M4c1).
+    /// A GitHub or Jira read: its result, or a refusal whose reason is the daemon's code (#2061
+    /// M4c1, M4c3).
     async fn github(
         conversation: &mut Conversation,
         request: &ClientMsg,
@@ -983,6 +998,41 @@ impl InProcess {
             })
             .collect();
         Ok((issues, total_open, complete))
+    }
+
+    async fn tickets(
+        &self,
+        daemon: &str,
+        project: &str,
+        search: Option<&str>,
+    ) -> Result<TicketListing, ApiError> {
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let list = ClientMsg::TicketList {
+            req: REQ,
+            project: path,
+            search: search.map(str::to_owned),
+        };
+        let OperationResult::Tickets {
+            tickets,
+            total_open,
+            complete,
+        } = Self::github(&mut conversation, &list).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no ticket list"));
+        };
+        let tickets = tickets
+            .into_iter()
+            .map(|t| JiraTicket {
+                key: t.key,
+                number: t.number,
+                title: t.title,
+                labels: t.labels,
+                updated_at: t.updated_at,
+                author: t.author,
+                type_name: t.type_name,
+            })
+            .collect();
+        Ok((tickets, total_open, complete))
     }
 
     async fn reviews(&self, daemon: &str, project: &str) -> Result<ReviewListing, ApiError> {
@@ -1321,6 +1371,15 @@ impl LinkDirectory for InProcess {
     ) -> BoxFuture<'a, Result<ReviewListing, ApiError>> {
         self.reviews(daemon, project).boxed()
     }
+
+    fn list_tickets<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        search: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<TicketListing, ApiError>> {
+        self.tickets(daemon, project, search).boxed()
+    }
 }
 
 /// `fut` within `deadline`, a timeout and a lost conversation as the client sees them.
@@ -1591,6 +1650,7 @@ mod tests {
         assert_unsupported(d.add_project("d", "/repo").await);
         assert_unsupported(d.forget_project("d", "p").await);
         assert_unsupported(d.list_branches("d", "p").await);
+        assert_unsupported(d.list_tickets("d", "p", None).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,

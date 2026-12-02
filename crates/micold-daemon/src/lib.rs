@@ -30,6 +30,7 @@ pub mod hooks;
 pub mod http;
 pub mod idle;
 pub mod input_driver;
+pub mod jira_reads;
 pub mod logging;
 pub mod mcp;
 pub mod ops;

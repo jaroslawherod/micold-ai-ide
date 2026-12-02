@@ -61,7 +61,11 @@ run() {
 rm "$stubs/kind"
 run
 check "missing tool exits 1 naming it" '[ "$rc" -eq 1 ] && grep -q "kind" <<<"$out"'
-check "missing tool: no cluster work" '! grep -v "^docker --version" "$calls" | grep -q "^kubectl\\|^helm\\|^docker"'
+# Exactly nothing beside the runtime probe (docker --version) and the platform probe (uname).
+only_probes() { [ -z "$(grep -vxE 'docker --version|uname -[sm]' "$1")" ]; }
+check "missing tool: no cluster work" 'only_probes "$calls"'
+printf 'docker --version\nkubectl get pods\n' >"$work/probe-check"
+check "only_probes rejects a kubectl call" '! only_probes "$work/probe-check"'
 stub kind 'exit 0'
 
 run STUB_OS=Darwin STUB_ARCH=arm64

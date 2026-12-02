@@ -54,6 +54,13 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   await page.getByRole("button", { name: `New worktree in ${name}` }).click();
   await page.getByRole("radio", { name: "From a GitHub issue" }).click();
   await expect(page.getByTestId("new-worktree-dialog").getByRole("alert")).toHaveText(githubRefusal, { timeout: 40_000 });
+  // Jira on the daemon (#2061 T084): this project has no Jira connection (and Jira may be off on the
+  // daemon), so the ticket picker says why in words.
+  await page.getByRole("radio", { name: "From a Jira ticket" }).click();
+  await expect(page.getByTestId("new-worktree-dialog").getByRole("alert")).toHaveText(
+    /This project has no Jira connection on its daemon\.|Jira is turned off in the daemon's settings\./,
+    { timeout: 40_000 },
+  );
   await page.getByRole("radio", { name: "New branch" }).click();
   await page.getByTestId("worktree-branch-name").fill("e2e-wt");
   await page.getByTestId("new-worktree-dialog").getByRole("button", { name: "Create" }).click();

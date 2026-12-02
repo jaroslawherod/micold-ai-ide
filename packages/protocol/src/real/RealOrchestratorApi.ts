@@ -18,6 +18,8 @@ import {
   type PermissionChoice,
   type PromptImage,
   type ReviewReading,
+  type TicketListing,
+  type TicketRow,
   type SessionRef,
   type TerminalEvent,
   type TerminalHandle,
@@ -297,6 +299,22 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "issues") throw new ApiError("internal");
     return {
       issues: reply.issues.map((i) => ({ number: i.number, title: i.title, labels: [...i.labels], author: i.author, updatedAt: i.updated_at })),
+      totalOpen: reply.total_open,
+      complete: reply.complete,
+    };
+  }
+
+  async listTickets(daemon: DaemonId, project: ProjectId, search?: string): Promise<TicketListing> {
+    const ask = search?.trim() ? { type: "list_tickets", daemon, project, search: search.trim() } : { type: "list_tickets", daemon, project };
+    // Jira reads have 30 s on the daemon, as GitHub's do.
+    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "tickets") throw new ApiError("internal");
+    return {
+      tickets: reply.tickets.map((r) => {
+        const row: TicketRow = { key: r.key, number: r.number, title: r.title, labels: [...r.labels], author: r.author, updatedAt: r.updated_at };
+        if (r.type_name) row.typeName = r.type_name;
+        return row;
+      }),
       totalOpen: reply.total_open,
       complete: reply.complete,
     };

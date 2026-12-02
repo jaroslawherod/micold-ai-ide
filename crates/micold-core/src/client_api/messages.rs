@@ -211,6 +211,17 @@ pub enum RequestBody {
         /// The project's id.
         project: String,
     },
+    /// The project's open Jira tickets, or Jira's hits for `search`, read with the daemon's own
+    /// stored token; answered `tickets`, or refused with a Jira reason (#2061 M4c3).
+    ListTickets {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// Search text; absent lists the open tickets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+    },
     /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
     CreateWorktree {
         /// The daemon's id.
@@ -321,6 +332,26 @@ pub struct IssueStatus {
     pub open: bool,
 }
 
+/// One open Jira ticket (#2061 M4c3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JiraTicket {
+    /// Its key, `<PROJECT>-<number>`.
+    pub key: String,
+    /// The number in its key.
+    pub number: u64,
+    /// Its summary.
+    pub title: String,
+    /// Its labels.
+    pub labels: Vec<String>,
+    /// When it was last updated, as Jira writes it.
+    pub updated_at: String,
+    /// Who reported it.
+    pub author: String,
+    /// Its issue type's name (`Bug`, `Story`, ...); absent when Jira named none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_name: Option<String>,
+}
+
 /// One worktree's review status (#2061 M4c1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LocationReview {
@@ -367,6 +398,7 @@ impl RequestBody {
             | Self::ListBranches { daemon, .. }
             | Self::ListIssues { daemon, .. }
             | Self::ReviewStatus { daemon, .. }
+            | Self::ListTickets { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
@@ -619,6 +651,15 @@ pub enum ServerBody {
         /// GitHub's count of open issues ; for a search, how many hits are held (not a GitHub total).
         total_open: u64,
         /// Every open issue is held, so a search can stay in the client.
+        complete: bool,
+    },
+    /// The answer to `list_tickets` (#2061 M4c3).
+    Tickets {
+        /// Most recently updated first.
+        tickets: Vec<JiraTicket>,
+        /// How many tickets are held: Jira gives no total.
+        total_open: u64,
+        /// Every open ticket is held, so a search can stay in the client; never for a search.
         complete: bool,
     },
     /// The answer to `review_status` (#2061 M4c1): one row per worktree with a branch.
@@ -1329,6 +1370,8 @@ mod tests {
             json!({"id":7,"type":"list_issues","daemon":"d1","project":"d1:p1"}),
             json!({"id":8,"type":"list_issues","daemon":"d1","project":"d1:p1","search":"login"}),
             json!({"id":9,"type":"review_status","daemon":"d1","project":"d1:p1"}),
+            json!({"id":10,"type":"list_tickets","daemon":"d1","project":"d1:p1"}),
+            json!({"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
@@ -1343,6 +1386,11 @@ mod tests {
         round_trips_server(json!({"id":7,"type":"issues","issues":[{"number":12,
             "title":"Login fails","labels":["bug"],"updated_at":"2026-12-01T10:00:00Z",
             "author":"octo"}],"total_open":40,"complete":false}));
+        round_trips_server(json!({"id":10,"type":"tickets","tickets":[{"key":"ABC-7",
+            "number":7,"title":"Login fails","labels":["bug"],
+            "updated_at":"2026-12-01T10:00:00.000+0000","author":"Ada","type_name":"Bug"},
+            {"key":"ABC-8","number":8,"title":"Docs","labels":[],"updated_at":"","author":"Bo"}],
+            "total_open":2,"complete":true}));
         round_trips_server(json!({"id":9,"type":"review_status","rows":[
             {"location":"d1:p1#fix-12_login","branch":"fix/12_login",
              "pull_request":{"number":30,"title":"Fix login",

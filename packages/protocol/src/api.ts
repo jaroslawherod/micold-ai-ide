@@ -49,6 +49,8 @@ export interface OrchestratorApi {
   createWorktree(daemon: DaemonId, project: ProjectId, branch: string, from: WorktreeSource): Promise<LocationId>;
   /** A project's open GitHub issues, or GitHub's hits for `search`, read with the daemon's own `gh` (#2061 M4c2). */
   listIssues(daemon: DaemonId, project: ProjectId, search?: string): Promise<IssueListing>;
+  /** A project's open Jira tickets, or Jira's hits for `search`, read with the daemon's own token file (#2061 M4c3b). */
+  listTickets(daemon: DaemonId, project: ProjectId, search?: string): Promise<TicketListing>;
   /** Each worktree's pull request, checks and issue state (#2061 M4c2). */
   reviewStatus(daemon: DaemonId, project: ProjectId): Promise<ReviewReading>;
 }
@@ -67,6 +69,28 @@ export interface IssueRow {
 export interface IssueListing {
   issues: IssueRow[];
   /** GitHub's count of open issues; for a search, the hits held. */
+  totalOpen: number;
+  complete: boolean;
+}
+
+/** One open Jira ticket (#2061 M4c3b). */
+export interface TicketRow {
+  /** `<PROJECT>-<number>`. */
+  key: string;
+  number: number;
+  title: string;
+  labels: string[];
+  author: string;
+  /** As Jira writes it. */
+  updatedAt: string;
+  /** Its issue type's name (`Bug`, `Story`, ...), when Jira named one. */
+  typeName?: string;
+}
+
+/** What `listTickets` returns: `complete` when every open ticket is held, so a search can stay local. */
+export interface TicketListing {
+  tickets: TicketRow[];
+  /** Jira gives no total: the tickets held. */
   totalOpen: number;
   complete: boolean;
 }

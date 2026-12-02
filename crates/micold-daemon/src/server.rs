@@ -2357,7 +2357,24 @@ where
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
                     let answer = crate::github_reads::issue_list(&state, project, search).await;
-                    send_github_answer(&state, id, req, answer);
+                    send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
+                });
+            }
+            ClientMsg::TicketList {
+                req,
+                project,
+                search,
+            } => {
+                if state.project_repo(&project).is_none() {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::jira_reads::ticket_list(&state, project, search)
+                        .await
+                        .map_err(|r| (r.code, r.message));
+                    send_refusable_answer(&state, id, req, answer);
                 });
             }
             ClientMsg::ReviewStatus { req, project } => {
@@ -2368,7 +2385,7 @@ where
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
                     let answer = crate::github_reads::review_status(&state, project).await;
-                    send_github_answer(&state, id, req, answer);
+                    send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
                 });
             }
             ClientMsg::BranchList { req, project } => {
@@ -3395,20 +3412,21 @@ fn merged_branch_answer(
 const UNKNOWN_PROJECT: &str =
     "unknown project: this daemon's catalog does not hold it (it was never added here)";
 
-/// Answer a GitHub read (#2061 M4c1): its result, or a refusal whose `detail` is the code.
-fn send_github_answer(
+/// Answer a GitHub or Jira read (#2061 M4c1, M4c3): its result, or a refusal `(code, message)`
+/// whose `detail` is the code.
+fn send_refusable_answer(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,
     req: u64,
-    answer: Result<OperationResult, crate::github_reads::GithubRefusal>,
+    answer: Result<OperationResult, (&'static str, String)>,
 ) {
     let msg = match answer {
         Ok(result) => DaemonMsg::OperationOk { req, result },
-        Err(refusal) => DaemonMsg::OperationError {
+        Err((code, message)) => DaemonMsg::OperationError {
             req,
             kind: ErrorKind::Refused,
-            message: refusal.message,
-            detail: Some(refusal.code.to_owned()),
+            message,
+            detail: Some(code.to_owned()),
         },
     };
     state.send(id, msg);
