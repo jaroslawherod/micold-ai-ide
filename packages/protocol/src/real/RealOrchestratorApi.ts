@@ -10,11 +10,14 @@ import {
   type Clock,
   type ConnectionOptions,
   type Handle,
+  type IssueListing,
   type LocationRef,
+  type LocationReviewRow,
   type NewSessionKind,
   type OrchestratorApi,
   type PermissionChoice,
   type PromptImage,
+  type ReviewReading,
   type SessionRef,
   type TerminalEvent,
   type TerminalHandle,
@@ -54,6 +57,8 @@ const MAX_TRACKED_TERMINAL_REQUESTS = 1024;
 const ADD_PROJECT_TIMEOUT_MS = 70_000;
 /** `create_worktree` has 5 minutes on the server (setup scripts, submodules); wait a little longer. */
 const CREATE_WORKTREE_TIMEOUT_MS = 310_000;
+/** GitHub reads have 30 s on the orchestrator (contracts/projects-ws.md); wait a little longer. */
+const GITHUB_READ_TIMEOUT_MS = 35_000;
 
 /** One open terminal stream's listeners. */
 interface TerminalStream {
@@ -284,6 +289,31 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "create_worktree", daemon, project, branch, from }, CREATE_WORKTREE_TIMEOUT_MS);
     if (reply.type !== "worktree_created") throw new ApiError("internal");
     return locationId(reply.location);
+  }
+
+  async listIssues(daemon: DaemonId, project: ProjectId, search?: string): Promise<IssueListing> {
+    const ask = search?.trim() ? { type: "list_issues", daemon, project, search: search.trim() } : { type: "list_issues", daemon, project };
+    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "issues") throw new ApiError("internal");
+    return {
+      issues: reply.issues.map((i) => ({ number: i.number, title: i.title, labels: [...i.labels], author: i.author, updatedAt: i.updated_at })),
+      totalOpen: reply.total_open,
+      complete: reply.complete,
+    };
+  }
+
+  async reviewStatus(daemon: DaemonId, project: ProjectId): Promise<ReviewReading> {
+    const reply = await this.request({ type: "review_status", daemon, project }, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "review_status") throw new ApiError("internal");
+    const rows = new Map<LocationId, LocationReviewRow>();
+    for (const r of reply.rows) {
+      const row: LocationReviewRow = {};
+      const pr = r.pull_request;
+      if (pr) row.pullRequest = { number: pr.number, title: pr.title, url: pr.url, state: pr.state, checks: pr.checks, review: pr.review, conflict: pr.conflict };
+      if (r.issue) row.issue = { number: r.issue.number, open: r.issue.open };
+      rows.set(locationId(r.location), row);
+    }
+    return { rows, pullRequests: reply.pull_requests, issues: reply.issues };
   }
 
   /** The user's retry from `offline`. */

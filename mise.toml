@@ -84,7 +84,7 @@ pnpm --filter @micold/client start:mock
 """
 
 [tasks.local-stack]
-description = "Run the orchestrator (Postgres state), one seeded daemon and the web client in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same sessions; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
+description = "Run the orchestrator (Postgres state), one seeded daemon and the web client in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same sessions; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
 dir = "{{config_root}}"
 run = "scripts/local-stack.sh"
 # kind mode's tools, task-scoped so `mise run local-stack` on a fresh checkout fetches them and no
@@ -92,6 +92,18 @@ run = "scripts/local-stack.sh"
 # scripts/tests/local-stack-tools.test.sh fails when the two drift. a container runtime (docker, or podman) stays a prerequisite: the
 # CLI is useless without a daemon, which mise cannot provide.
 tools = { kind = "0.33.0", kubectl = "1.37.2", helm = "4.3.2" }
+
+[tasks.local-stack-down]
+description = "Delete the kind cluster micold-local of `mise run local-stack`; its data in MICOLD_LOCAL_DATA_DIR stays, so the next run starts from it. Exit 0 when there is no cluster (#2071)"
+dir = "{{config_root}}"
+run = "scripts/local-stack.sh down"
+tools = { kind = "0.33.0" }
+
+[tasks.local-stack-reset]
+description = "Delete the kind cluster micold-local and its data directory (MICOLD_LOCAL_DATA_DIR), without sudo: files the pods wrote are removed through docker or podman (MICOLD_CONTAINER_RUNTIME picks). Exit 0 when nothing is there (#2071)"
+dir = "{{config_root}}"
+run = "scripts/local-stack.sh reset"
+tools = { kind = "0.33.0" }
 
 [tasks.client-e2e]
 description = "Web client: Playwright smoke, pseudo-locale and screenshot specs in Chromium, Firefox and WebKit against the mock export (#1735, T055)"

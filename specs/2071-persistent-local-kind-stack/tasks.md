@@ -46,16 +46,16 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 
 **Independent test**: quickstart steps 5-6.
 
-- [ ] T020 [US3] Tests in `scripts/tests/local-stack-kind.test.sh`: `down` and `reset` take the lock and exit 0 with the data dir absent; `down` deletes the cluster, keeps the data, exits 0 with no cluster; `reset` deletes cluster and data, prints `removed <dir>` / `nothing to remove at <dir>`, exits 0 when absent; reset runs the container `rm -rf` when the host `rm` of container-written files fails; reset refuses `/`, `$HOME` and a path with an empty last component; a held lock refuses both (FR-006, FR-010, FR-015)
-- [ ] T021 [US3] Test in `scripts/tests/local-stack.test.sh`: `scripts/local-stack.sh down|reset` passes the subcommand to `local-stack-kind.sh`
-- [ ] T022 [US3] Implement `down` and `reset` subcommands in `scripts/local-stack-kind.sh` (Design 7) and the pass-through in `scripts/local-stack.sh`; T020-T021 pass
-- [ ] T023 [US3] Add `local-stack-down` and `local-stack-reset` tasks to `mise.toml`; point the kept-cluster message and the FR-009 message at them
-- [ ] T024 [US3] Document down/reset in `docs/user-guide/web-client.md`, replacing the interim `kind delete cluster` text
+- [x] T020 [US3] Tests in `scripts/tests/local-stack-kind.test.sh`: `down` and `reset` take the lock and exit 0 with the data dir absent; `down` deletes the cluster, keeps the data, exits 0 with no cluster; `reset` deletes cluster and data, prints `removed <dir>` / `nothing to remove at <dir>`, exits 0 when absent; reset runs the container `rm -rf` when the host `rm` of container-written files fails; reset refuses `/`, `$HOME` and a path with an empty last component; a held lock refuses both (FR-006, FR-010, FR-015)
+- [x] T021 [US3] Test in `scripts/tests/local-stack.test.sh`: `scripts/local-stack.sh down|reset` passes the subcommand to `local-stack-kind.sh`
+- [x] T022 [US3] Implement `down` and `reset` subcommands in `scripts/local-stack-kind.sh` (Design 7) and the pass-through in `scripts/local-stack.sh`; T020-T021 pass
+- [x] T023 [US3] Add `local-stack-down` and `local-stack-reset` tasks to `mise.toml`; point the kept-cluster message and the FR-009 message at them
+- [x] T024 [US3] Document down/reset in `docs/user-guide/web-client.md`, replacing the interim `kind delete cluster` text
 
 ## Phase 6: User Story 4 - Documented how-to (P3) and Polish
 
-- [ ] T025 [US4] Check `docs/user-guide/web-client.md` covers start, URLs, persistence location, reset/teardown, opt-out, data-dir variable and the process-mode alternative in one page (FR-012, SC-005); fix `docs/development/kube-e2e.md` if it names `MICOLD_LOCAL_KEEP`
-- [ ] T026 Run quickstart offline checks; record live-step results from CI's `local-stack-kind` job (SC-003 timing)
+- [x] T025 [US4] Check `docs/user-guide/web-client.md` covers start, URLs, persistence location, reset/teardown, opt-out, data-dir variable and the process-mode alternative in one page (FR-012, SC-005); fix `docs/development/kube-e2e.md` if it names `MICOLD_LOCAL_KEEP`
+- [x] T026 Run quickstart offline checks; record live-step results from CI's `local-stack-kind` job (SC-003 timing)
 
 ## Dependencies
 

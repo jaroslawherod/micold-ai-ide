@@ -48,6 +48,17 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_a_repository: "refusal.notARepository",
   invalid_path: "refusal.invalidPath",
   invalid_branch: "refusal.invalidBranch",
+  // GitHub reads on the daemon (#2061 M4c1, contracts/projects-ws.md).
+  github_disabled: "refusal.githubDisabled",
+  no_github_remote: "refusal.noGithubRemote",
+  gh_missing: "refusal.ghMissing",
+  not_signed_in: "refusal.notSignedIn",
+  no_access: "refusal.noAccess",
+  offline: "refusal.offline",
+  rate_limited: "refusal.rateLimited",
+  timed_out: "refusal.timedOut",
+  github_unavailable: "refusal.githubUnavailable",
+  github_failed: "refusal.githubFailed",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

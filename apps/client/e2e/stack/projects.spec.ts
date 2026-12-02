@@ -44,7 +44,15 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
   await expect(header).toBeVisible({ timeout: 70_000 });
 
+  // GitHub on the daemon (#2061 T079): this repository has no GitHub remote (and the runner may have no
+  // `gh`), so the issue reads the review status needs are refused, and the project and the issue
+  // picker say why in words, never "no PR".
+  const githubRefusal = /This project has no GitHub remote\.|The daemon's machine has no GitHub CLI \(gh\) installed\./;
+  await expect(page.getByTestId("review-failed").first()).toHaveText(githubRefusal, { timeout: 40_000 });
   await page.getByRole("button", { name: `New worktree in ${name}` }).click();
+  await page.getByRole("radio", { name: "From a GitHub issue" }).click();
+  await expect(page.getByTestId("new-worktree-dialog").getByRole("alert")).toHaveText(githubRefusal, { timeout: 40_000 });
+  await page.getByRole("radio", { name: "New branch" }).click();
   await page.getByTestId("worktree-branch-name").fill("e2e-wt");
   await page.getByTestId("new-worktree-dialog").getByRole("button", { name: "Create" }).click();
   const session = page.getByTestId("new-session-dialog");

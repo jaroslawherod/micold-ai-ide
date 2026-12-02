@@ -2,7 +2,7 @@
 # scripts/local-stack.sh in process mode (#1732, FR-017, research R12) with a stub daemon and a stub web export:
 # it seeds a project with two sessions, starts the orchestrator with the API address and both
 # allowed origins, a daemon that dials it, and the web server; it refuses a second copy; Ctrl+C
-# stops everything. The real daemon and export are exercised by the quickstart's visual pass.
+# stops everything. down and reset reach the kind script (#2071). The real daemon and export are exercised by the quickstart's visual pass.
 
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -74,6 +74,19 @@ if MICOLD_LOCAL_MODE=kind MICOLD_LOCAL_DIR="$tmp/kind" scripts/local-stack.sh >"
 elif grep -q "port $web is already in use" "$tmp/kind.out" && ! grep -q "is not installed" "$tmp/kind.out"; then
   pass "kind mode reports the port conflict before anything else"
 else fail "kind mode on a held port: $(cat "$tmp/kind.out")"; fi
+
+# down and reset (#2071) go to the kind script in any mode, even with the stack's ports held: a stub
+# kind records the subcommand reaching it (nothing else is on that PATH, so no real cluster is touched).
+mkdir -p "$tmp/kbin" "$tmp/krun"
+printf '#!/usr/bin/env bash\necho "$(basename "$0") $*" >>"$STUB_LOG.kind"\n' >"$tmp/kbin/kind"
+chmod +x "$tmp/kbin/kind"; ln -s "$tmp/kbin/kind" "$tmp/kbin/docker"
+for cmd in down reset; do
+  : >"$tmp/log.kind"
+  if PATH="$tmp/kbin:/usr/bin:/bin" XDG_RUNTIME_DIR="$tmp/krun" MICOLD_LOCAL_DATA_DIR="$tmp/kdata-$cmd" scripts/local-stack.sh "$cmd" >"$tmp/$cmd.out" 2>&1 &&
+    grep -qx "kind delete cluster --name micold-local" "$tmp/log.kind" && ! grep -q "already in use" "$tmp/$cmd.out"; then
+    pass "local-stack.sh $cmd passes the subcommand to the kind script"
+  else fail "$cmd: $(cat "$tmp/$cmd.out" "$tmp/log.kind")"; fi
+done
 
 printf '#!/usr/bin/env bash\nexit 3\n' >"$tmp/dies"
 chmod +x "$tmp/dies"

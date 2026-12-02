@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, LocationId, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -47,6 +47,55 @@ export interface OrchestratorApi {
   listBranches(daemon: DaemonId, project: ProjectId): Promise<BranchRow[]>;
   /** Creates a worktree on a new or existing branch; resolves with its location id (may take minutes). */
   createWorktree(daemon: DaemonId, project: ProjectId, branch: string, from: WorktreeSource): Promise<LocationId>;
+  /** A project's open GitHub issues, or GitHub's hits for `search`, read with the daemon's own `gh` (#2061 M4c2). */
+  listIssues(daemon: DaemonId, project: ProjectId, search?: string): Promise<IssueListing>;
+  /** Each worktree's pull request, checks and issue state (#2061 M4c2). */
+  reviewStatus(daemon: DaemonId, project: ProjectId): Promise<ReviewReading>;
+}
+
+/** One open GitHub issue (#2061 M4c2). */
+export interface IssueRow {
+  number: number;
+  title: string;
+  labels: string[];
+  author: string;
+  /** RFC 3339. */
+  updatedAt: string;
+}
+
+/** What `listIssues` returns: `complete` when every open issue is held, so a search can stay local. */
+export interface IssueListing {
+  issues: IssueRow[];
+  /** GitHub's count of open issues; for a search, the hits held. */
+  totalOpen: number;
+  complete: boolean;
+}
+
+/** The pull request a worktree's branch is shown with (#2061 M4c2). */
+export interface PullRequestBadge {
+  number: number;
+  title: string;
+  url: string;
+  state: PullRequestState;
+  checks: ChecksState;
+  review: ReviewDecision;
+  conflict: boolean;
+}
+
+/** One worktree's review status: absent fields are none (or unreadable). */
+export interface LocationReviewRow {
+  pullRequest?: PullRequestBadge;
+  issue?: { number: number; open: boolean };
+}
+
+/**
+ * Review status of a project's worktrees, by location id. `pullRequests` (or `issues`) is `false`
+ * while the daemon has that reading off, so a row without one says "off", not "none".
+ */
+export interface ReviewReading {
+  rows: ReadonlyMap<LocationId, LocationReviewRow>;
+  pullRequests: boolean;
+  issues: boolean;
 }
 
 /** One branch of a project (#2061 M4b): `remote` absent for a local one; `blocked` when checked out somewhere. */
@@ -128,7 +177,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, TurnUsage };
+export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** Where a session lives: what `read_session` needs. */
 export interface SessionRef {

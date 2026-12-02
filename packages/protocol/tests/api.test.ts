@@ -26,6 +26,8 @@ function stubApi(): Api {
     forgetProject: async () => undefined,
     listBranches: async () => [],
     createWorktree: () => Promise.reject(new ApiError("unavailable")),
+    listIssues: async () => ({ issues: [], totalOpen: 0, complete: true }),
+    reviewStatus: async () => ({ rows: new Map(), pullRequests: false, issues: false }),
     connection: { get: () => state, subscribe: () => () => undefined },
   };
   const auth: AuthService = {
