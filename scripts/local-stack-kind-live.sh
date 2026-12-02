@@ -90,10 +90,16 @@ say "SC-003: reuse up $up_s s, fresh up $fresh_s s"
 probe reuse
 [ "$(psql "SELECT v FROM local_stack_marker")" = kept ] || { say "the marker row did not survive stop and rerun"; exit 1; }
 [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by the rerun"; exit 1; }
-for sub in postgres orchestrator daemon-0; do
+# Postgres and the daemon write their state there. The orchestrator keeps its state in Postgres
+# (state.mode=postgres) and writes nothing to orchestrator/, so for it the live pod's data volume
+# must be that directory on the node.
+ls -lA "$MICOLD_LOCAL_DATA_DIR"/* || true
+for sub in postgres daemon-0; do
   [ -n "$(ls -A "$MICOLD_LOCAL_DATA_DIR/$sub" 2>/dev/null)" ] || { say "nothing was written to $MICOLD_LOCAL_DATA_DIR/$sub"; exit 1; }
 done
-say "postgres, orchestrator and daemon-0 hold files in the data directory"
+orch_vol="$(kubectl --context "$CTX" -n micold get deployment micold-orchestrator -o jsonpath='{.spec.template.spec.volumes[?(@.name=="data")].hostPath.path}')"
+[ "$orch_vol" = /var/micold-local/orchestrator ] || { say "the orchestrator's data volume is '$orch_vol', not /var/micold-local/orchestrator"; exit 1; }
+say "postgres and daemon-0 hold files in the data directory; the orchestrator's data volume is its subdirectory"
 say "state survived stop and rerun"
 down
 

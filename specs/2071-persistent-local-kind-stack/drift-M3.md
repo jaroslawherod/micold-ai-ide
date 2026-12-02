@@ -21,3 +21,8 @@ CI `local-stack-kind` job on PR #2086: fresh `up` 409 s, reuse `up` 40 s (10 per
 within SC-003's 70 percent). From M4 on, `scripts/local-stack-kind-live.sh` fails the job when the
 reuse `up` exceeds 70 percent of the fresh one.
 
+
+The T034 check that `orchestrator/` holds files was dropped after PR #2091's first live run: with
+`state.mode=postgres` the orchestrator writes nothing there (`nothing was written to .../orchestrator`).
+The live check now asserts files in `postgres/` and `daemon-0/` and that the orchestrator pod's
+`data` volume is `/var/micold-local/orchestrator`. That run measured fresh `up` 325 s, reuse 38 s.
