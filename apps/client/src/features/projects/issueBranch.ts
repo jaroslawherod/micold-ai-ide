@@ -19,9 +19,10 @@ const WINDOWS_RESERVED = new Set(["con", "prn", "aux", "nul", ...[1, 2, 3, 4, 5,
 
 /** `naming::slugify`: ASCII letters and digits, lower case, every other run one `-`, none at the ends. */
 export function slugify(raw: string): string {
+  // ASCII first, as the daemon does: a letter that only lower-cases to ASCII (`K`, Kelvin) is dropped.
   const out = raw
+    .replace(/[^A-Za-z0-9]+/g, "-")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return WINDOWS_RESERVED.has(out) ? `${out}-wt` : out;
 }
@@ -42,7 +43,7 @@ export function nameFromTitle(title: string): string {
 
 /** The type of the first mapped label, ignoring case. */
 export function typeForLabels(labels: readonly string[]): string {
-  const lower = labels.map((l) => l.toLowerCase());
+  const lower = labels.map((l) => l.trim().toLowerCase());
   return LABEL_TYPES.find(([label]) => lower.includes(label))?.[1] ?? DEFAULT_TYPE;
 }
 

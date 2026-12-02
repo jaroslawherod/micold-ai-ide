@@ -72,7 +72,7 @@ function ProjectSection({
   const theme = useTheme();
   const live = online && !stale;
   const review = useReviewStatus(project.project, project.locations.map((l) => l.location.id).join("\n"), live);
-  const reading = live && review.kind === "ready" ? review.reading : undefined;
+  const reading = !live ? undefined : review.kind === "ready" ? review.reading : review.kind === "failed" ? review.reading : undefined;
   return (
     <View style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>

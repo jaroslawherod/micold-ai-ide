@@ -49,7 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
 | M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c0 |
-| M4c2 | T076–T079 | full | web client: worktree from a GitHub issue, PR/CI/issue badges, "PR status off"; en+pl | — | implemented, reviews next |
+| M4c2 | T076–T079 | full | web client: worktree from a GitHub issue, PR/CI/issue badges, "PR status off"; en+pl | — | review A done, PR open |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -102,6 +102,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 A (code-review medium) | 2 | M4c1 fix diff | e9044b3 | f630c4f70:e9044b3 | CHANGES: PR-off refusal hid issue state; unbounded parallel gh (both fixed: PR part left out while off, issue reads 6 at a time, deduped); nits fixed |
 | M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
 | M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
+- M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
+- M4c2 review B: not run — this unit had no subagent (Agent) tool; the orchestrator should dispatch it on the PR.
 
 ## Declined review findings
 
@@ -124,6 +126,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | A r2 | F3 replies on one socket no longer in request order while a create_worktree runs | Contract says so; the daemon serialises catalog writes itself, and a worktree created for a project forgotten meanwhile is git's own worktree, listed again if the project is re-added. |
 | M4a | A r2 | F4 `operation` takes the first OperationOk of REQ whatever its result | The daemon answers each correlated request once; REQ is unique on a conversation of one operation. |
 | M4c1 | A r1 | nit: `ReadingFailure::Passing` → `github_failed`, not `offline` | Passing also covers an unreadable answer; `github_failed` is retryable too, and RateLimited keeps its own code |
+- M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
 

@@ -235,7 +235,7 @@
   "worktree.new.issueBranchHint": "Gałąź nazwano od zgłoszenia; możesz ją zmienić.",
   "review.prOff": "Status PR wyłączony",
   "review.prOffHint": "Status pull requestów jest wyłączony w tym demonie.",
-  "review.failed": "Status PR niedostępny: {reason}",
+  "review.failed": "Status GitHub niedostępny: {reason}",
   "review.pr": "PR #{number} · {details}",
   "review.state.open": "otwarty",
   "review.state.draft": "szkic",

@@ -67,6 +67,21 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
     const [branch, from]: [string, WorktreeSource] = existing && chosen ? [chosen.name, chosen.remote ? { remote: chosen.remote } : "local"] : [name.trim(), "new"];
     run(() => orchestrator.createWorktree(project.daemonId, project.id, branch, from), onCreated);
   };
+  // The branch name field, typed for a new branch or prefilled from an issue.
+  const branchName = (autoFocus: boolean) => (
+    <TextInput
+      testID="worktree-branch-name"
+      label={t("worktree.new.branch")}
+      accessibilityLabel={t("worktree.new.branch")}
+      value={name}
+      onChangeText={setName}
+      onSubmitEditing={create}
+      disabled={busy}
+      autoCapitalize="none"
+      autoCorrect={false}
+      autoFocus={autoFocus}
+    />
+  );
   return (
     <Portal>
       <Dialog visible onDismiss={dismiss} testID="new-worktree-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
@@ -80,6 +95,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
               <Choice
                 checked={source === "issue"}
                 onPress={() => {
+                  if (source === "issue") return;
                   setSource("issue");
                   setIssue(undefined);
                   setName("");
@@ -139,34 +155,13 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                 />
                 {issue !== undefined ? (
                   <>
-                    <TextInput
-                      testID="worktree-branch-name"
-                      label={t("worktree.new.branch")}
-                      accessibilityLabel={t("worktree.new.branch")}
-                      value={name}
-                      onChangeText={setName}
-                      onSubmitEditing={create}
-                      disabled={busy}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                    />
+                    {branchName(false)}
                     <Text variant="bodySmall">{t("worktree.new.issueBranchHint")}</Text>
                   </>
                 ) : null}
               </>
             ) : (
-              <TextInput
-                testID="worktree-branch-name"
-                label={t("worktree.new.branch")}
-                accessibilityLabel={t("worktree.new.branch")}
-                value={name}
-                onChangeText={setName}
-                onSubmitEditing={create}
-                disabled={busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoFocus
-              />
+              branchName(true)
             )}
             {busy ? <Text variant="bodySmall">{t("worktree.new.creating")}</Text> : null}
             {failure ? (

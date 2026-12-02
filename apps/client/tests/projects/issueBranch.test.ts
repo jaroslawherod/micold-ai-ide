@@ -7,6 +7,7 @@ describe("issue branch naming", () => {
     expect(slugify("  Login: crash!! on É ")).toBe("login-crash-on");
     expect(slugify("CON")).toBe("con-wt");
     expect(slugify("???")).toBe("");
+    expect(slugify("\u212Aelvin İstanbul")).toBe("elvin-stanbul");
   });
 
   it("keeps whole leading words of a long title within 50, else cuts the slug", () => {
@@ -22,6 +23,7 @@ describe("issue branch naming", () => {
     expect(typeForLabels(["Bug", "enhancement"])).toBe("fix");
     expect(typeForLabels(["documentation"])).toBe("docs");
     expect(typeForLabels(["question"])).toBe("feat");
+    expect(typeForLabels([" Documentation "])).toBe("docs");
   });
 
   it("names the branch {type}/{number}_{name}", () => {

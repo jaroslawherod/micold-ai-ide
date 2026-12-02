@@ -201,13 +201,15 @@ directory is gone), **locked**, or **can be pruned**.
 
 Each worktree with a pull request shows it under its name: its number and state, its checks
 (running, passing or failing), its review decision and a merge conflict. A worktree named from an
-issue that has since been closed says so. The status is read again every minute.
+issue that has since been closed says so.
 
 GitHub is read by the daemon that owns the project, with that machine's own `gh` sign-in; the web
 client never sees a GitHub token. Pull request status is off on a daemon until it is turned on in its
 settings: until then the project says **PR status off** (not that its worktrees have no pull
 request). When the daemon cannot read GitHub (no `gh`, not signed in, no GitHub remote, offline,
-rate-limited) the issue list and the project say why.
+rate-limited) the issue list and the project say why instead (**GitHub status unavailable: …**). The
+status is read again every few minutes, not after a refusal that would only repeat (no `gh`, no
+GitHub remote, GitHub issues off) until the project's worktrees change.
 
 **Forget** beside a project removes it from the list after you confirm. Its running sessions stop.
 No files on disk are removed: the repository and its worktrees stay where they are, and you can add
