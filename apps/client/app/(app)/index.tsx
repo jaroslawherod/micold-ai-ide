@@ -1,9 +1,10 @@
 // Home (US2, US3): the sidebar beside the Overview from 600 px, stacked above it below.
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { SessionId } from "@micold/protocol";
 import { LocalePicker } from "../../src/components/LocalePicker";
+import { QuickSwitcher, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
@@ -19,12 +20,18 @@ export default function Index() {
   const { width, wide } = useLayout();
   useTitle("app.title");
   const [open, setOpen] = useState<SessionId | undefined>(undefined);
+  const [switcher, setSwitcher] = useState(false);
+  const showSwitcher = useCallback(() => setSwitcher(true), []);
+  useSwitcherShortcut(showSwitcher);
   const pad = spacing.lg;
   const header = (
     <View style={{ padding: pad, gap: spacing.sm, flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch" }}>
       <Text variant="headlineMedium" accessibilityRole="header" style={{ flex: wide ? 1 : undefined }}>
         {t("app.title")}
       </Text>
+      <Button mode="outlined" compact testID="quick-switcher-open" onPress={showSwitcher} accessibilityLabel={t("switcher.open")}>
+        {t("switcher.open")}
+      </Button>
       <LocalePicker />
     </View>
   );
@@ -69,6 +76,7 @@ export default function Index() {
           </ScrollView>
         )}
       </View>
+      <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
     </SnapshotProvider>
   );
 }
