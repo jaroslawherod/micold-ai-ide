@@ -581,6 +581,22 @@ impl Connection {
                     complete,
                 }
             }
+            RequestBody::ListTickets {
+                daemon,
+                project,
+                search,
+            } => {
+                let (tickets, total_open, complete) = self
+                    .directory
+                    .list_tickets(&daemon, &project, search.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Tickets {
+                    tickets,
+                    total_open,
+                    complete,
+                }
+            }
             RequestBody::ReviewStatus { daemon, project } => {
                 let (rows, pull_requests, issues) = self
                     .directory

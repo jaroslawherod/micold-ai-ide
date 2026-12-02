@@ -829,6 +829,36 @@
           "type": "object"
         },
         {
+          "description": "The project's open Jira tickets, or Jira's hits for `search`, read with the daemon's own\nstored token; answered `tickets`, or refused with a Jira reason (#2061 M4c3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "search": {
+              "description": "Search text; absent lists the open tickets.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "list_tickets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).",
           "properties": {
             "branch": {
@@ -1263,6 +1293,56 @@
       "required": [
         "number",
         "open"
+      ],
+      "type": "object"
+    },
+    "JiraTicket": {
+      "description": "One open Jira ticket (#2061 M4c3).",
+      "properties": {
+        "author": {
+          "description": "Who reported it.",
+          "type": "string"
+        },
+        "key": {
+          "description": "Its key, `<PROJECT>-<number>`.",
+          "type": "string"
+        },
+        "labels": {
+          "description": "Its labels.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "The number in its key.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "description": "Its summary.",
+          "type": "string"
+        },
+        "type_name": {
+          "description": "Its issue type's name (`Bug`, `Story`, ...); absent when Jira named none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "description": "When it was last updated, as Jira writes it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "number",
+        "title",
+        "labels",
+        "updated_at",
+        "author"
       ],
       "type": "object"
     },
@@ -2557,6 +2637,39 @@
           "required": [
             "type",
             "issues",
+            "total_open",
+            "complete"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_tickets` (#2061 M4c3).",
+          "properties": {
+            "complete": {
+              "description": "Every open ticket is held, so a search can stay in the client; never for a search.",
+              "type": "boolean"
+            },
+            "tickets": {
+              "description": "Most recently updated first.",
+              "items": {
+                "$ref": "#/definitions/JiraTicket"
+              },
+              "type": "array"
+            },
+            "total_open": {
+              "description": "How many tickets are held: Jira gives no total.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "tickets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tickets",
             "total_open",
             "complete"
           ],

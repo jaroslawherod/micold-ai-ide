@@ -319,6 +319,17 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             req: 147,
             project: PathBuf::from("/a"),
         },
+        // #2061 M4c3: the Jira reads, listed and searched.
+        ClientMsg::TicketList {
+            req: 148,
+            project: PathBuf::from("/a"),
+            search: None,
+        },
+        ClientMsg::TicketList {
+            req: 149,
+            project: PathBuf::from("/a"),
+            search: Some("ABC-7".into()),
+        },
         // Feature 040 (FR-015): one query per merged branch, and the form with none.
         ClientMsg::MergedBranchCheck {
             req: 46,
@@ -860,6 +871,23 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             req: 9,
             result: OperationResult::RemoteList { remotes: vec![] },
         },
+        // #2061 M4c3: a ticket list.
+        DaemonMsg::OperationOk {
+            req: 148,
+            result: OperationResult::Tickets {
+                tickets: vec![micold_core::protocol::messages::TicketRow {
+                    key: "ABC-7".into(),
+                    number: 7,
+                    title: "Login fails".into(),
+                    labels: vec!["bug".into()],
+                    updated_at: "2026-12-01T10:00:00.000+0000".into(),
+                    author: "Ada".into(),
+                    type_name: Some("Bug".into()),
+                }],
+                total_open: 1,
+                complete: true,
+            },
+        },
         // #2061 M4c1: an issue list and a review status with and without a pull request.
         DaemonMsg::OperationOk {
             req: 145,
@@ -1057,7 +1085,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 88);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 89);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

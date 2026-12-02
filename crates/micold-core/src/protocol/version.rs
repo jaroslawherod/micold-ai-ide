@@ -289,7 +289,9 @@
 /// And 86 → 87 for #2061's followed structured read: `ClientMsg::ReadStructuredEvents.follow`.
 /// And 87 → 88 for #2061's GitHub reads: `ClientMsg::{IssueList, ReviewStatus}`,
 /// `OperationResult::{Issues, ReviewStatus}` and their row types.
-pub const PROTOCOL_VERSION: u32 = 88;
+/// And 88 → 89 for #2061's Jira reads: `ClientMsg::TicketList`, `OperationResult::Tickets`,
+/// `TicketRow`.
+pub const PROTOCOL_VERSION: u32 = 89;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

@@ -353,7 +353,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `ReadStructuredEvents`; 84 → 85 for #2061's terminal output log (`TerminalLog*`); 85 → 86 for its `TerminalLogEnded`;
 /// 86 → 87 for its followed structured read (`ReadStructuredEvents.follow`); 87 → 88 for its
 /// GitHub reads (`IssueList`, `ReviewStatus`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 88;
+/// 88 → 89 for its Jira reads (`TicketList`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 89;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

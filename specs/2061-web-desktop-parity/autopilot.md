@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-xz5nvu
+- **Worktree branch**: claude/project-thread-xlzdns
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator opens the M4c1 PR (body in the unit's scratchpad), waits on CI and merges; then M4c2 (client: issue picker, status badges). M4b merged #2078 46e80de.
+- **Next step**: orchestrator waits on CI for the M4c3a PR (Jira backend) and merges; M4c2 (#2085, other thread) merges; then M4c3b (T083–T084, client ticket picker). M4c1 merged #2084 08379c01c.
 
 ## Pull requests
 
@@ -29,7 +29,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
-| #2084 | M4c1 | open | — |
+| #2084 | M4c1 | merged | 08379c01c |
+| #2085 | M4c2 | open (other thread) | — |
+| M4C3A_PR | M4c3a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -48,7 +50,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
-| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | — | pushed, PR to open |
+| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
+| M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | open, other thread |
+| M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | M4C3A_PR | PR open |
+| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | waits on M4c2 |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -134,6 +139,8 @@ None.
 
 ## Follow-ups not done
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
+- M4c3a local checks (cloud, no mise): fmt, clippy -D warnings (core, daemon) clean; ws_jira, jira_reads, client_api, core `main` green except the 2 pre-existing root settings failures; api-types regenerated. Reviews A/B not run: this unit has no Agent tool.
+- M4c3a: an unpaged Jira listing can take up to 10 s per page against the relay's 30 s deadline (desktop's cap, 100 per page); a very large project may time out as `timed_out` at the orchestrator. M4c3b may lower the cap if seen.
 - M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
 - M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
 - M4b: review B ran from the orchestrator over M4a and M4b: CLEAN (also checked the round-3 fixes).

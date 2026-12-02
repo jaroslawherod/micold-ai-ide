@@ -135,6 +135,16 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T074 [US2] Red then green: the daemon answers `IssueList` and `ReviewStatus` with its own machine's `gh` (D7 A; an injected `GithubSource` in tests); refusals `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`, `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `github_failed`
 - [x] T075 [US2] Red then green: the orchestrator relays `list_issues` (optional `search`) → `issues` and `review_status` → `review_status` (rows by location id); read access; contracts/projects-ws.md; generated client types
 
+### M4c3: Jira tickets
+
+M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds on M4c2's New worktree issue picker and waits for it to merge.
+
+- [x] T080 [US2] Red then green: protocol 88 → 89, `ClientMsg::TicketList {project, search}`, `OperationResult::Tickets {tickets, total_open, complete}`, `TicketRow {key, number, title, labels, updated_at, author, type_name}`; roundtrip test
+- [x] T081 [US2] Red then green: the daemon answers `TicketList` with the project's saved Jira connection and the API token in its own machine's token file (`<data_dir>/jira/<project id>.token`, D7 A; Jira Cloud adapter ported from the desktop, an injected `JiraSource` and token dir in tests); refusals `jira_disabled`, `not_connected`, `no_token`, `credentials_refused`, `no_access`, `offline`, `rate_limited`, `timed_out`, `not_jira_cloud`, `jira_failed`; the token never in a frame
+- [x] T082 [US2] Red then green: the orchestrator relays `list_tickets` (optional `search`) → `tickets`; read access; contracts/projects-ws.md; generated client types
+- [ ] T083 [US2] Red then green (M4c3b): the protocol client's `listTickets(daemon, project, search?)`, real and mock; New worktree dialog *From a Jira ticket* beside M4c2's issue picker, branch named from the ticket as the desktop does; the ten Jira refusals translated; en+pl
+- [ ] T084 [US2] Stack e2e (M4c3b): a project without a Jira connection says why in the ticket picker; user guide section
+
 ## Dependencies
 
 T001 gates T013. T002 to T003 to T008/T009. T004 to T005 to T009. T006 to T007 to T012-T015, T020-T021. T010 to T011 to T012. T009, T011 to T013-T015. M1b needs M1a; M1c needs M1b. T018 to T019; T020 to T021 to T025, T027; T022 to T023 to T024-T025; T026 to T027 to T028 to T029. M2 depends on M1c. T043-T045 depend on M2. M3a to M3d in order; M3e needs only M2; M4a needs M3e; M4b needs M4a; M4c needs M4b.
@@ -265,6 +275,15 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US2 scenarios 2 (issue, server side), 3 (server side); FR-021
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_github`
 - **Depends on**: M4b
+- **Tier**: full
+
+### M4c3: Jira tickets
+
+- **Tasks**: T080–T082 (M4c3a, backend); T083–T084 (M4c3b, client, after M4c2 merges)
+- **Deliverable**: over `/api/ws` a client lists and searches a project's open Jira tickets, read by the daemon with its own stored token (M4c3a, tests only); in the web client a user creates a worktree from a Jira ticket, in en and pl (M4c3b).
+- **Satisfies**: US2 scenario 2 (ticket); FR-021
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_jira` (M4c3a); client tests and stack e2e (M4c3b)
+- **Depends on**: M4c1 (M4c3a); M4c2 (M4c3b)
 - **Tier**: full
 
 ### M5: review, navigation, settings (provisional)

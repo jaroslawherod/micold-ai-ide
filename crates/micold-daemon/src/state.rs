@@ -154,6 +154,9 @@ pub struct DaemonState {
     /// Where the web's issue list and review status read GitHub (#2061 M4c1): `None` outside
     /// tests, which locates this machine's `gh` per call (decision D7).
     github_source: Mutex<Option<GithubSourceFactory>>,
+    /// Where the web's ticket list reads Jira and its token files (#2061 M4c3): `None` outside
+    /// tests, which is Jira Cloud and `<data_dir>/jira`.
+    jira_reads: Mutex<Option<(Arc<dyn micold_core::jira::JiraSource>, PathBuf)>>,
     /// Every session start that has finished, whoever asked for it: each connection loop listens,
     /// so a window already viewing a session builds its stream once the session is live, including
     /// one an agent created (feature 034).
@@ -1349,6 +1352,7 @@ impl DaemonState {
             prompt_lookup_bound: Mutex::new(PROMPT_LOOKUP_BOUND),
             issue_lookup: Mutex::new(None),
             github_source: Mutex::new(None),
+            jira_reads: Mutex::new(None),
             session_started: tokio::sync::broadcast::channel(64).0,
             auth_token: std::sync::OnceLock::new(),
             terminal_colors: TerminalColors::default(),
@@ -1769,6 +1773,29 @@ impl DaemonState {
             return factory(project);
         }
         Some(Arc::new(self.host_gh(project)?))
+    }
+
+    /// Replace how the web's ticket list reaches Jira and where it finds the token files, so a
+    /// test injects a fake (#2061 M4c3).
+    pub fn set_jira_reads(&self, source: Arc<dyn micold_core::jira::JiraSource>, tokens: PathBuf) {
+        *self.jira_reads.lock().expect("jira reads poisoned") = Some((source, tokens));
+    }
+
+    /// What reads Jira for the web: the injected source, else Jira Cloud (#2061 M4c3).
+    pub fn jira_source(&self) -> Arc<dyn micold_core::jira::JiraSource> {
+        match &*self.jira_reads.lock().expect("jira reads poisoned") {
+            Some((source, _)) => Arc::clone(source),
+            None => Arc::new(crate::jira_reads::JiraCloud::default()),
+        }
+    }
+
+    /// The directory this machine's Jira token files live in (decision D7): the injected one,
+    /// else `<data_dir>/jira`; `None` when there is no data directory.
+    pub fn jira_token_dir(&self) -> Option<PathBuf> {
+        match &*self.jira_reads.lock().expect("jira reads poisoned") {
+            Some((_, dir)) => Some(dir.clone()),
+            None => micold_core::store::jira_token_dir(),
+        }
     }
 
     /// This machine's own `gh` for a call in `project`: the project's environment-include `PATH`,
@@ -3379,6 +3406,20 @@ impl DaemonState {
     /// Whether the GitHub issues integration is on (feature 1102).
     pub fn github_issues_enabled(&self) -> bool {
         self.lock().catalog.settings_wire().github_issues_enabled
+    }
+
+    /// Whether the Jira integration is on (feature 533, FR-001; #2061 M4c3).
+    pub fn jira_enabled(&self) -> bool {
+        self.lock().catalog.settings_wire().jira_enabled
+    }
+
+    /// `project`'s saved Jira connection, minus the token (#2061 M4c3).
+    pub fn jira_connection(&self, project: &Path) -> Option<micold_core::jira::JiraConnection> {
+        self.lock()
+            .catalog
+            .settings_wire()
+            .jira_connections
+            .remove(&micold_core::jira::connection_key(project))
     }
 
     /// Whether pull request status may be read from GitHub (feature 040, FR-030; #2061 M4c1).

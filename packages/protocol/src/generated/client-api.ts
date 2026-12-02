@@ -290,6 +290,21 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      /**
+       * Search text; absent lists the open tickets.
+       */
+      search?: string | null;
+      type: "list_tickets";
+    }
+  | {
+      /**
        * The branch.
        */
       branch: string;
@@ -628,6 +643,21 @@ export type ServerMessage1 =
        */
       total_open: number;
       type: "issues";
+    }
+  | {
+      /**
+       * Every open ticket is held, so a search can stay in the client; never for a search.
+       */
+      complete: boolean;
+      /**
+       * Most recently updated first.
+       */
+      tickets: JiraTicket[];
+      /**
+       * How many tickets are held: Jira gives no total.
+       */
+      total_open: number;
+      type: "tickets";
     }
   | {
       /**
@@ -1205,6 +1235,39 @@ export interface GithubIssue {
   title: string;
   /**
    * When it was last updated (RFC 3339).
+   */
+  updated_at: string;
+}
+/**
+ * One open Jira ticket (#2061 M4c3).
+ */
+export interface JiraTicket {
+  /**
+   * Who reported it.
+   */
+  author: string;
+  /**
+   * Its key, `<PROJECT>-<number>`.
+   */
+  key: string;
+  /**
+   * Its labels.
+   */
+  labels: string[];
+  /**
+   * The number in its key.
+   */
+  number: number;
+  /**
+   * Its summary.
+   */
+  title: string;
+  /**
+   * Its issue type's name (`Bug`, `Story`, ...); absent when Jira named none.
+   */
+  type_name?: string | null;
+  /**
+   * When it was last updated, as Jira writes it.
    */
   updated_at: string;
 }
