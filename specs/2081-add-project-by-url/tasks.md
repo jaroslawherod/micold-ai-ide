@@ -19,8 +19,8 @@ or `mise run check`; the full gate is `mise run gate`.
 - [x] T002 [P] Test then implement `RepoIdentity` and `parse_github_url` (https and `git@` forms, case, `.git`, trailing slash, whitespace; refuse other host, extra path, credentials, port, query as `InvalidUrl`) and `RepoIdentity::from_project_identity` (`Some` only for `remote:github.com/o/r`) in `crates/micold-core/src/github_url.rs`, exported from `crates/micold-core/src/lib.rs` (FR-002, FR-009)
 - [x] T003 [P] Test then add `ClientMsg::ProjectAddUrl {req, url}`, `CloneStateWire` (`cloning` | `failed{reason}`, serde tag `state`), `CloneReasonWire` (`not_found_or_no_access`, `unreachable`, `disk_full`, `interrupted`, `other`; no free text), `ProjectSnapshot.clone: Option<{repo: "owner/repo", state}>` in `crates/micold-core/src/protocol/messages.rs`, and `PROTOCOL_VERSION` 89 in `crates/micold-core/src/protocol/version.rs`, with round-trip tests (FR-005, FR-014)
 - [x] T004 [P] Test then add `add_project` `url` (exactly one of `path`/`url`, else `bad_request`), `ServerBody::ProjectAdded`, `Project.clone` (carries `repo` `owner/repo` beside the state), refusal reasons `invalid_url`, `no_clone_root`, `not_ready` in `crates/micold-core/src/client_api/messages.rs`, with the contract's JSON examples as round-trip tests
-- [ ] T005a Test first: cancel unit test in `crates/micold-daemon/src/repo_clone.rs` `#[cfg(test)]` (a cancelled `run_git` kills the child and leaves no `.partial-*`)
-- [ ] T005 Refactor `crates/micold-daemon/src/repo_clone.rs`: make `git` a shared cancellable `run_git` (`CancelToken`); existing tests stay green (research R4)
+- [x] T005a Test first: cancel unit test in `crates/micold-daemon/src/repo_clone.rs` `#[cfg(test)]` (a cancelled `run_git` kills the child and leaves no `.partial-*`)
+- [x] T005 Refactor `crates/micold-daemon/src/repo_clone.rs`: make `git` a shared cancellable `run_git` (`CancelToken`); existing tests stay green (research R4)
 
 ## Phase 3: User Story 1 - Add a project by pasting a GitHub URL (P1) 🎯 MVP
 
@@ -28,8 +28,8 @@ or `mise run check`; the full gate is `mise run gate`.
 **Independent test**: orchestrator ws test submits a URL against a local bare repo; project appears and accepts a worktree.
 
 - [ ] T006 [US1] Tests first: `crates/micold-daemon/tests/orchestrator/ws_projects.rs` add-by-url (`project_added` returned before clone ends, https and `git@` give one project, `invalid_url`, `no_clone_root`, worktree create works after clone) (SC-002, FR-003)
-- [ ] T007a [US1] Test first in `crates/micold-daemon/src/repo_clone.rs` `#[cfg(test)]`: assert the built command (helper args, canonical `https://github.com/o/r.git`, anonymous without `gh`), not by running `gh`
-- [ ] T007 [US1] Implement `ensure_clone_github` (canonical `https://github.com/o/r.git` into `<clone_root>/<owner>/<repo>`, per-command `gh auth git-credential` helper from `locate_gh_on_host`, anonymous when absent) in `crates/micold-daemon/src/repo_clone.rs` (FR-004, FR-012)
+- [x] T007a [US1] Test first in `crates/micold-daemon/src/repo_clone.rs` `#[cfg(test)]`: assert the built command (helper args, canonical `https://github.com/o/r.git`, anonymous without `gh`), not by running `gh`
+- [x] T007 [US1] Implement `ensure_clone_github` (canonical `https://github.com/o/r.git` into `<clone_root>/<owner>/<repo>`, per-command `gh auth git-credential` helper from `locate_gh_on_host`, anonymous when absent) in `crates/micold-daemon/src/repo_clone.rs` (FR-004, FR-012)
 - [ ] T008 [US1] Implement the clone job in `crates/micold-daemon/src/project_clone.rs` (new): register project `cloning`, spawn clone, drop state on success; wire `ClientMsg::ProjectAddUrl` in `crates/micold-daemon/src/{server,state,catalog}.rs` (FR-003, FR-005)
 - [ ] T009 [US1] Orchestrator `add_project` `url` handling and `project_added` reply in `crates/micold-daemon/src/orchestrator/ws.rs`; early `invalid_url` via `parse_github_url`
 - [ ] T010 [US1] Regenerate API types with `scripts/api-types.sh` into `packages/protocol/src/generated/client-api.ts`; add `RealOrchestratorApi.addProjectByUrl` in `packages/protocol/src/real/RealOrchestratorApi.ts` with a request-shape test in `packages/protocol/tests/real/projects.test.ts`
