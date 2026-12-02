@@ -9,29 +9,29 @@ kind runs (`scripts/local-stack-kind-live.sh`) run only in CI's `local-stack-kin
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `hostData.path: ""` with its comment to `deploy/helm/micold/values.yaml` and a string property (empty or `^/`) to `deploy/helm/micold/values.schema.json` (contracts/chart-values.md)
+- [x] T001 Add `hostData.path: ""` with its comment to `deploy/helm/micold/values.yaml` and a string property (empty or `^/`) to `deploy/helm/micold/values.schema.json` (contracts/chart-values.md)
 
 ## Phase 2: Foundational (chart and seed; blocks every story)
 
-- [ ] T002 [P] Test in `scripts/tests/chart-local.test.sh`: with `hostData.path` empty, `helm template` of `ci/default.yaml` and `ci/local.yaml` (minus the value) renders the same manifests as before (FR-011); with `hostData.path=/var/micold-local`, Postgres `data` is `hostPath /var/micold-local/postgres type: Directory` with no `volumeClaimTemplates`, orchestrator `data` is `.../orchestrator`, `daemon-<i>` is `.../daemon-<i>`, and no `<fullname>-data` PVC renders (FR-003, FR-004)
-- [ ] T003 Add a `micold.hostData` helper to `deploy/helm/micold/templates/_helpers.tpl` and use it in `templates/postgres.yaml`, `templates/deployment.yaml` and `templates/pvc.yaml` so T002 passes (plan Design 5)
-- [ ] T004 Set `hostData.path: /var/micold-local` in `deploy/helm/micold/ci/local.yaml` and drop its `state.persistence`; `scripts/chart-check.sh` passes
-- [ ] T005 Test in `scripts/tests/local-stack.test.sh` (seed-catalog case): an existing `daemon/projects.json` is left unchanged, a missing one is written, `daemon.toml` is regenerated each run
-- [ ] T006 Make `deploy/helm/micold/files/seed-catalog.sh` write `projects.json` only when absent so T005 passes (plan Design 6)
+- [x] T002 [P] Test in `scripts/tests/chart-local.test.sh`: with `hostData.path` empty, `helm template` of `ci/default.yaml` and `ci/local.yaml` (minus the value) renders the same manifests as before (FR-011); with `hostData.path=/var/micold-local`, Postgres `data` is `hostPath /var/micold-local/postgres type: Directory` with no `volumeClaimTemplates`, orchestrator `data` is `.../orchestrator`, `daemon-<i>` is `.../daemon-<i>`, and no `<fullname>-data` PVC renders (FR-003, FR-004)
+- [x] T003 Add a `micold.hostData` helper to `deploy/helm/micold/templates/_helpers.tpl` and use it for the `data` volumes in `templates/postgres.yaml` (no `volumeClaimTemplates` when set) and `templates/deployment.yaml` (orchestrator and `daemon-<i>`); `micold.persistent` is false when `hostData.path` is set, so `templates/pvc.yaml` renders no PVC, unchanged; T002 passes (plan Design 5)
+- [x] T004 Set `hostData.path: /var/micold-local` in `deploy/helm/micold/ci/local.yaml` and drop its `state.persistence`; `scripts/chart-check.sh` passes
+- [x] T005 Test in `scripts/tests/local-stack.test.sh` (seed-catalog case): an existing `daemon/projects.json` is left unchanged, a missing one is written, `daemon.toml` is regenerated each run
+- [x] T006 Make `deploy/helm/micold/files/seed-catalog.sh` write `projects.json` only when absent so T005 passes (plan Design 6)
 
 ## Phase 3: User Story 1 - Work survives stopping and rerunning (P1) 🎯 MVP
 
 **Independent test**: quickstart steps 1-2, 4, 7, 8.
 
-- [ ] T007 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: data dir resolved from `MICOLD_LOCAL_DATA_DIR` (default XDG path), canonicalised, `postgres`/`orchestrator`/`daemon-0` created; unwritable dir exits 1 with `data directory <dir> is not writable` before any `kind` call (FR-005, FR-013)
-- [ ] T008 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: generated kind config holds the extraMount of the data dir at `/var/micold-local` with `selinuxRelabel: true`; helm gets `hostData.path=/var/micold-local` (FR-003, FR-004)
-- [ ] T009 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: on TERM the cluster is kept and the `kept cluster micold-local ...` message printed; `MICOLD_LOCAL_EPHEMERAL=1` deletes it; `MICOLD_LOCAL_KEEP` is ignored; a reused cluster gets the new images (FR-001, FR-002, FR-007)
-- [ ] T010 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: the lock `${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock` is taken first; a second run while it is held exits 1 with `another local-stack is running; stop it first`, makes no tool call and writes nothing (no data dir created); two runs with different `MICOLD_LOCAL_DATA_DIR` exclude each other; a run after the holder is killed proceeds; a run proceeds after the script exits while a port-forward child is still alive (children start with `9>&-`) (FR-014)
-- [ ] T011 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: a reused cluster whose node `inspect` lacks the mount, or mounts a different source, exits 1 with the `no data mount` message (FR-009)
-- [ ] T012 [US1] Add the `__MICOLD_LOCAL_DATA_DIR__` extraMount (`selinuxRelabel: true`) to `deploy/kind/local.yaml`
-- [ ] T013 [US1] In `scripts/local-stack-kind.sh`: data dir resolution, modes and writability probe (Design 1), `flock -n` lock on fd 9 at the fixed path, taken first, background children with `9>&-` (Design 2), temp kind config from the placeholder, keep-by-default exit trap with `MICOLD_LOCAL_EPHEMERAL` (Design 3), mount check on reuse (Design 4), `hostData.path` to helm; header comments and the startup hint updated; T007-T011 pass
-- [ ] T014 [US1] Extend `scripts/local-stack-kind-live.sh`: drop `MICOLD_LOCAL_KEEP`, create a session, stop, rerun, assert the session is still listed (SC-001)
-- [ ] T015 [US1] Update `docs/user-guide/web-client.md`: keep-by-default, data dir and `MICOLD_LOCAL_DATA_DIR`, `MICOLD_LOCAL_EPHEMERAL`, `MICOLD_LOCAL_KEEP` ignored, the `kind delete cluster` interim way to remove it (FR-012); update the `local-stack` description in `mise.toml`
+- [x] T007 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: data dir resolved from `MICOLD_LOCAL_DATA_DIR` (default XDG path), canonicalised, `postgres`/`orchestrator`/`daemon-0` created; unwritable dir exits 1 with `data directory <dir> is not writable` before any `kind` call (FR-005, FR-013)
+- [x] T008 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: generated kind config holds the extraMount of the data dir at `/var/micold-local` with `selinuxRelabel: true`; helm gets `hostData.path=/var/micold-local` (FR-003, FR-004)
+- [x] T009 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: on TERM the cluster is kept and the `kept cluster micold-local ...` message printed; `MICOLD_LOCAL_EPHEMERAL=1` deletes it; `MICOLD_LOCAL_KEEP` is ignored; a reused cluster gets the new images (FR-001, FR-002, FR-007)
+- [x] T010 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: the lock `${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock` is taken first; a second run while it is held exits 1 with `another local-stack is running; stop it first`, makes no tool call and writes nothing (no data dir created); two runs with different `MICOLD_LOCAL_DATA_DIR` exclude each other; a run after the holder is killed proceeds; a run proceeds after the script exits while a port-forward child is still alive (children start with `9>&-`) (FR-014)
+- [x] T011 [US1] Tests in `scripts/tests/local-stack-kind.test.sh`: a reused cluster whose node `inspect` lacks the mount, or mounts a different source, exits 1 with the `no data mount` message (FR-009)
+- [x] T012 [US1] Add the `__MICOLD_LOCAL_DATA_DIR__` extraMount (`selinuxRelabel: true`) to `deploy/kind/local.yaml`
+- [x] T013 [US1] In `scripts/local-stack-kind.sh`: data dir resolution, modes and writability probe (Design 1), `flock -n` lock on fd 9 at the fixed path, taken first, background children with `9>&-` (Design 2), temp kind config from the placeholder, keep-by-default exit trap with `MICOLD_LOCAL_EPHEMERAL` (Design 3), mount check on reuse (Design 4), `hostData.path` to helm; header comments and the startup hint updated; T007-T011 pass
+- [x] T014 [US1] Extend `scripts/local-stack-kind-live.sh`: drop `MICOLD_LOCAL_KEEP`, create a session, stop, rerun, assert the session is still listed (SC-001)
+- [x] T015 [US1] Update `docs/user-guide/web-client.md`: keep-by-default, data dir and `MICOLD_LOCAL_DATA_DIR`, `MICOLD_LOCAL_EPHEMERAL`, `MICOLD_LOCAL_KEEP` ignored, the `kind delete cluster` interim way to remove it (FR-012); update the `local-stack` description in `mise.toml`
 
 ## Phase 4: User Story 2 - Survives cluster recreation and reboot (P2)
 

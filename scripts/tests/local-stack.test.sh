@@ -54,6 +54,17 @@ PY
 then pass "the seed has a project, a worktree and two sessions"; else fail "seed projects.json"; fi
 [ -d "$tmp/data/seed/demo/.claude/worktrees/feature" ] && pass "the worktree exists" || fail "no worktree"
 
+# The seed keeps an existing projects.json (#2071) and writes a missing one; daemon.toml follows each run.
+seed="$tmp/seed-rerun"
+SEED_NAME=one sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
+echo '{"schema_version":1,"projects":[]}' >"$seed/daemon/projects.json"
+SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
+grep -qx '{"schema_version":1,"projects":\[\]}' "$seed/daemon/projects.json" && pass "the seed leaves an existing projects.json unchanged" || fail "seed overwrote projects.json: $(cat "$seed/daemon/projects.json")"
+grep -q 'name = "two"' "$seed/daemon.toml" && pass "the seed regenerates daemon.toml each run" || fail "daemon.toml not regenerated"
+rm "$seed/daemon/projects.json"
+SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
+grep -q '"display_name":"demo"' "$seed/daemon/projects.json" && pass "the seed writes a missing projects.json" || fail "seed did not write projects.json"
+
 if MICOLD_LOCAL_DIR="$tmp/second" scripts/local-stack.sh >"$tmp/second.out" 2>&1; then
   fail "a second copy started"
 elif grep -q "port $web is already in use" "$tmp/second.out"; then pass "a second copy reports the port conflict and exits"; else fail "second copy: $(cat "$tmp/second.out")"; fi

@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2071
 - **Worktree branch**: claude/project-thread-ldd729
 - **Started**: 2026-12-01
-- **Phase**: design-pr
-- **Next step**: design PR review and merge, then milestone M1
+- **Phase**: milestone M1
+- **Next step**: CI and merge of #2077, then milestone M2
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2072 | design PR (spec, plan, tasks) | open (draft) | - |
+| #2072 | design PR (spec, plan, tasks) | merged | 6b8cc665a |
+| #2077 | M1 (+ #2074 fix) | open (draft) | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | state persists across stop and rerun | - | pending |
+| M1 | T001–T015 | full | state persists across stop and rerun | #2077 | PR open (draft) |
 | M2 | T016–T019 | full | survives cluster recreation and reboot | - | pending |
 | M3 | T020–T026 | full | down and reset commands | - | pending |
 
@@ -36,6 +37,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 3 | clarify | branch-start.sh skipped | cloud override forbids rebase/reset; no previous PR | agent | unit prompt |
 | 4 | plan | Branch reset skipped again | cloud override; no previous PR | agent | unit prompt |
 | 6 | tasks | macOS in plan/spec | dropped: Linux only; plan summary lock text fixed to flock | agent | #1897, unit prompt |
+| 7 | M1 | Reuse/no-mount and kept messages | name `kind delete cluster --name micold-local` until M3 adds local-stack-down | agent | T015 interim removal; contract messages name M3 commands |
+| 8 | M1 | Branch reset skipped | cloud override (no rebase/force-push) | agent | unit prompt |
 | 5 | plan | Single-run lock mechanism | `flock -n` on $DATA_DIR/.lock held on an fd; no PID/stale takeover | agent (orchestrator) | plan review rounds 1-3 found races in every mkdir/pid takeover; Linux only (#1897) |
 
 ## Review rounds
@@ -50,6 +53,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 3 | fix diff (scoped, sonnet) | 992d321085aadb57af037da8a7fd7fb6e7f3224c | 3842ac46638b20535324029de728775cd826596b:46f60bfa906aceedd7f718fe6f39f901f7b5b95c | CHANGES: 1 MAJOR; fixed by redesign (Decision 5) |
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES: 3 MAJOR, 2 MINOR; all fixed (lock moved to fixed per-cluster path, plan+research updated) |
 | Tasks | 1 | tasks.md, plan.md, spec.md | d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | 8c9d55ec5ddc6fb48ca32f5e802bf44764a1cf35:d1991b97083dbb9737691b0ba30d3b9bb5a4b1b4 | CHANGES |
+| M1 snapshot | - | origin/main...22f3a18b8 (M1 diff + 4b4105e56) | 22f3a18b818f256c4acf7407f4847c02af2eae4b | tree 0465b5d57d1d81f20acede5ec2929ba2875d14fa | pending: reviews A and B (orchestrator) |
+| Diff A | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | MINOR-ONLY: 3 MINOR; F1 F2 fixed in 864a1617e, F3 left for M2 |
+| Diff B | 1 | M1 | 22f3a18b818f256c4acf7407f4847c02af2eae4b | origin/main...22f3a18b8 | CHANGES: 3 MAJOR, 2 MINOR; all fixed in 864a1617e (drift-M1.md, tdd/cycle-log.md) |
 
 ## Declined review findings
 
@@ -66,4 +72,7 @@ None.
 
 ## Follow-ups not done
 
-None.
+- M3: switch the kept and no-mount messages to `mise run local-stack-down`/`-reset` (contract wording).
+- T014 live check: the client API cannot create a session, so SC-001 is checked by a Postgres marker row and the daemons surviving stop and rerun, plus Postgres files in the data dir.
+- Review A F3 (M1): left for M2 by the orchestrator's decision.
+- Commit 4b4105e56 (orchestrator, #2074 podman-docker) rides in the M1 PR; local-stack-kind.test.sh missing-tool case now ignores its `docker --version` probe.
