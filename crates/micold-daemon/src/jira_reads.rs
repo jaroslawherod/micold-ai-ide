@@ -8,12 +8,12 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
-use micold_core::github::{Issue, IssueLoadError, IssuePage};
+use micold_core::github::{load_pages, Issue, IssueListing, IssueLoadError, IssuePage};
 use micold_core::jira::{
-    classify, list_jql, load, parse_page, search_jql, ApiToken, JiraConnection, JiraSource, Outcome,
+    classify, list_jql, parse_page, search_jql, ApiToken, JiraConnection, JiraSource, Outcome,
 };
 use micold_core::protocol::messages::{OperationResult, TicketRow};
 
@@ -49,7 +49,9 @@ fn load_refusal(error: &IssueLoadError) -> JiraRefusal {
         IssueLoadError::NotJiraCloud => "not_jira_cloud",
         IssueLoadError::ToolMissing | IssueLoadError::Other(_) => "jira_failed",
     };
-    JiraRefusal::new(code, format!("could not read Jira tickets: {error:?}"))
+    // The detail stays in the daemon log; the wire carries only the code and a generic text.
+    tracing::warn!(?error, code, "a Jira read failed");
+    JiraRefusal::new(code, "could not read Jira tickets")
 }
 
 /// The stored token of `project` in `dir`; `None` when there is no file or it holds no token.
@@ -112,8 +114,14 @@ pub async fn ticket_list(
                 false,
             ),
             None => {
-                let listing =
-                    load(source.as_ref(), &connection, &token).map_err(|e| load_refusal(&e))?;
+                let listing = load_within(
+                    source.as_ref(),
+                    &connection,
+                    &token,
+                    LIST_BUDGET,
+                    REQUEST_TIMEOUT,
+                )
+                .map_err(|e| load_refusal(&e))?;
                 (listing.issues, listing.complete)
             }
         };
@@ -125,6 +133,39 @@ pub async fn ticket_list(
     })
     .await
     .unwrap_or_else(|e| Err(JiraRefusal::new("jira_failed", e.to_string())))
+}
+
+/// The whole listing's budget, under the relay's 30 s deadline for the answer.
+const LIST_BUDGET: Duration = Duration::from_secs(25);
+
+/// [`load`], but within `budget`: a page is asked for only while a whole `page_timeout` still fits,
+/// so the listing ends in time. Cut short, it answers what it holds, never `complete`.
+fn load_within(
+    source: &dyn JiraSource,
+    conn: &JiraConnection,
+    token: &ApiToken,
+    budget: Duration,
+    page_timeout: Duration,
+) -> Result<IssueListing, IssueLoadError> {
+    let deadline = Instant::now() + budget;
+    let mut cut_short = false;
+    let paged = load_pages(|cursor| {
+        if cursor.is_some() && deadline.saturating_duration_since(Instant::now()) < page_timeout {
+            cut_short = true;
+            // An empty page that hands back its cursor ends the paging, not exhausted.
+            return Ok(IssuePage {
+                issues: Vec::new(),
+                next_cursor: cursor.map(str::to_owned),
+                total_open: 0,
+            });
+        }
+        source.list_open(conn, token, cursor)
+    })?;
+    Ok(IssueListing {
+        total_open: paged.issues.len() as u64,
+        complete: paged.exhausted && !cut_short,
+        issues: paged.issues,
+    })
 }
 
 /// Where every issue search goes.
@@ -193,7 +234,8 @@ impl JiraCloud {
             .header("Content-Type", "application/json")
             .header("User-Agent", "micold-ai-ide")
             .send(body.to_string().as_bytes());
-        let mut response = sent.map_err(|e| classify(&outcome_of(&e, token)))?;
+        let mut response =
+            sent.map_err(|e| classify(&outcome_of(&e, &[token.expose(), &credentials])))?;
         let status = response.status().as_u16();
         match status {
             200..=299 => {}
@@ -205,16 +247,26 @@ impl JiraCloud {
             .body_mut()
             .as_reader()
             .read_to_end(&mut bytes)
-            .map_err(|e| classify(&Outcome::Unreachable(e.to_string())))?;
+            .map_err(|e| {
+                classify(&match e.kind() {
+                    std::io::ErrorKind::TimedOut => Outcome::TimedOut,
+                    _ => Outcome::Unreachable(e.to_string()),
+                })
+            })?;
         Ok(bytes)
     }
 }
 
-/// What a `ureq` error comes to; the token, should it ever appear in the text, is removed.
-fn outcome_of(error: &ureq::Error, token: &ApiToken) -> Outcome {
+/// What a `ureq` error comes to; each of `secrets` (the token, the encoded credentials), should it
+/// ever appear in the text, is removed.
+fn outcome_of(error: &ureq::Error, secrets: &[&str]) -> Outcome {
     match error {
         ureq::Error::Timeout(_) => Outcome::TimedOut,
-        other => Outcome::Unreachable(other.to_string().replace(token.expose(), "…")),
+        other => Outcome::Unreachable(
+            secrets
+                .iter()
+                .fold(other.to_string(), |text, secret| text.replace(secret, "…")),
+        ),
     }
 }
 
@@ -472,6 +524,70 @@ mod tests {
         // Jira Cloud refuses a blank search without a request.
         let hits = source.search_open(&connection("http://127.0.0.1:9"), &token(), " ");
         assert_eq!(hits.ok(), Some(Vec::new()));
+    }
+
+    /// A source whose every page takes `delay` and always has another after it.
+    struct SlowPages {
+        delay: Duration,
+    }
+
+    impl JiraSource for SlowPages {
+        fn list_open(
+            &self,
+            _conn: &JiraConnection,
+            _token: &ApiToken,
+            cursor: Option<&str>,
+        ) -> Result<IssuePage, IssueLoadError> {
+            std::thread::sleep(self.delay);
+            let page = parse_page(PAGE.as_bytes())?;
+            let next = format!("{}x", cursor.unwrap_or(""));
+            Ok(IssuePage {
+                next_cursor: Some(next),
+                ..page
+            })
+        }
+
+        fn search_open(
+            &self,
+            _conn: &JiraConnection,
+            _token: &ApiToken,
+            _text: &str,
+        ) -> Result<Vec<Issue>, IssueLoadError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_slowly_paging_listing_ends_within_its_budget_incomplete() {
+        let source = SlowPages {
+            delay: Duration::from_millis(40),
+        };
+        let started = Instant::now();
+        let listing = load_within(
+            &source,
+            &connection("https://acme.atlassian.net"),
+            &token(),
+            Duration::from_millis(150),
+            Duration::from_millis(40),
+        )
+        .expect("listing");
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(!listing.complete);
+        assert!(!listing.issues.is_empty());
+    }
+
+    #[test]
+    fn a_refusal_message_carries_no_error_detail() {
+        let refused = load_refusal(&IssueLoadError::Unreachable("dns: host.example".into()));
+        assert!(
+            !refused.message.contains("host.example"),
+            "{}",
+            refused.message
+        );
     }
 
     #[test]
