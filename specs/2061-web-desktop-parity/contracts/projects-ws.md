@@ -84,3 +84,29 @@ A snapshot `location` gains `status`: `missing`, `locked` or `prunable` from the
 {"id":9,"type":"review_status","rows":[{"location":"d1:p1#fix-12_login","branch":"fix/12_login","pull_request":{"number":30,"title":"Fix login","url":"https://github.com/o/r/pull/30","state":"open","checks":"passing","review":"approved","conflict":false},"issue":{"number":12,"open":true}},{"location":"d1:p1#spike","branch":"spike"}],"pull_requests":true,"issues":true}
 {"id":7,"type":"error","code":"refused","reason":"gh_missing","message":"..."}
 ```
+
+### Jira tickets (#2061 M4c3)
+
+```json
+{"id":10,"type":"list_tickets","daemon":"d1","project":"d1:p1"}
+{"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}
+```
+
+- A read request, answered by the owning daemon with the project's Jira connection saved in its
+  settings and the API token in **its own machine's token file**
+  (`<data_dir>/jira/<project id>.token`, decision D7). The web never sends, stores or sees a token;
+  no frame carries it.
+- Without `search`: the connected project's open tickets (`statusCategory != Done`), most recently
+  updated first, up to the desktop's load cap; `complete: false` when more are open. With
+  `search`: Jira's first hits (summary prefix, label, or a key of the project), always
+  `complete: false`. Jira gives no total, so `total_open` is the number held.
+- Refusal reasons: `jira_disabled` (Jira turned off in the daemon's settings), `not_connected` (no
+  connection for the project), `no_token` (no token file on the daemon's machine),
+  `credentials_refused` (401/403), `no_access` (400/404), `offline`, `rate_limited`, `timed_out`,
+  `not_jira_cloud` (a redirect or a body that is not a Jira Cloud listing), `jira_failed`. Deadline
+  30 seconds; each Jira request has 10.
+
+```json
+{"id":10,"type":"tickets","tickets":[{"key":"ABC-7","number":7,"title":"Login fails","labels":["bug"],"updated_at":"2026-12-01T10:00:00.000+0000","author":"Ada","type_name":"Bug"}],"total_open":1,"complete":true}
+{"id":10,"type":"error","code":"refused","reason":"no_token","message":"..."}
+```

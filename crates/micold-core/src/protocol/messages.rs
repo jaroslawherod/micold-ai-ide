@@ -584,6 +584,20 @@ pub enum ClientMsg {
         /// Project path.
         project: PathBuf,
     },
+    /// The connected Jira project's open tickets, most recently updated first, or Jira's hits for
+    /// `search` (#2061 M4c3, decision D7): read with the connection saved in Settings and the API
+    /// token in this machine's token file, which never leaves it. Answered
+    /// [`OperationResult::Tickets`], or an `OperationError` of kind `Refused` whose `detail` is the
+    /// reason's code (`jira_disabled`, `not_connected`, `no_token`, `credentials_refused`, ...; see
+    /// `micold_daemon::jira_reads::JiraRefusal`).
+    TicketList {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// Search text; `None` lists the open tickets.
+        search: Option<String>,
+    },
     /// The SSH host aliases that the user's machine resolves to github.com or ssh.github.com with
     /// `ssh -G` (#1475), lower-cased. A container daemon has no `~/.ssh/config` to resolve them
     /// with itself, so the client tells it. The daemon adds them to the set it already holds and
@@ -2714,6 +2728,15 @@ pub enum OperationResult {
         /// Issue states were read: `false` while GitHub issues are off in Settings.
         issues: bool,
     },
+    /// The answer to [`ClientMsg::TicketList`] (#2061 M4c3).
+    Tickets {
+        /// Most recently updated first.
+        tickets: Vec<TicketRow>,
+        /// How many tickets are held: Jira gives no total.
+        total_open: u64,
+        /// Every open ticket is held (never for a search).
+        complete: bool,
+    },
     /// A queued message moved back into the asking window's composer (feature 941,
     /// [`ClientMsg::QueueTake`]): its text and pictures, to that window only.
     Taken {
@@ -2804,6 +2827,25 @@ pub struct IssueState {
     pub number: u64,
     /// Still open.
     pub open: bool,
+}
+
+/// One open Jira ticket (#2061 M4c3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketRow {
+    /// Its key, `<PROJECT>-<number>`.
+    pub key: String,
+    /// The number in its key.
+    pub number: u64,
+    /// Its summary.
+    pub title: String,
+    /// Its labels.
+    pub labels: Vec<String>,
+    /// When it was last updated, as Jira writes it.
+    pub updated_at: String,
+    /// Who reported it.
+    pub author: String,
+    /// Its issue type's name (`Bug`, `Story`, ...), when Jira named one.
+    pub type_name: Option<String>,
 }
 
 /// One worktree's review status (#2061 M4c1).

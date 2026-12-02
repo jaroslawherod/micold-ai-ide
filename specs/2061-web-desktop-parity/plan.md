@@ -220,6 +220,14 @@ the client names the branch from the issue and sends `create_worktree` as for a 
 | M4c2 | Client: issue picker in New worktree, status badges on worktrees; en+pl; stack e2e (fake `gh`) | US2-2 (issue), US2-3 |
 | M4c3 | Jira: daemon ticket list/search with the D7 credential, relay, client ticket picker; en+pl | US2-2 (ticket) |
 
+**M4c3 wire (2026-12-02).** Protocol 88 → 89: `ClientMsg::TicketList {project, search}` →
+`OperationResult::Tickets {tickets, total_open, complete}`, relayed as `list_tickets`. The daemon
+reads the connection from its settings and the token from its own `<data_dir>/jira/<project
+id>.token` (the desktop's file and name), and calls Jira Cloud with the desktop's adapter (ported to
+the daemon: listing and search only). M4c3 is split: M4c3a backend (tests only) now, M4c3b client
+ticket picker after M4c2's issue picker merges, since it lives in the same New worktree dialog.
+Saving a token from the web is M5 (settings).
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

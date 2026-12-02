@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-q8mic2
+- **Worktree branch**: claude/project-thread-xlzdns
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator: review B on #2085, wait on CI, merge; then M4c3 (Jira) design and tasks.
+- **Next step**: orchestrator waits on CI for the M4c3a PR (Jira backend) and merges; M4c2 merged #2085 e10a0ec; then M4c3b (T083–T084, client ticket picker). M4c1 merged #2084 08379c01c.
 
 ## Pull requests
 
@@ -29,8 +29,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2073 | M3e | merged | af03aee |
 | #2076 | M4a | merged | 570d239 |
 | #2078 | M4b | merged | 46e80de |
-| #2084 | M4c1 | merged | 08379c0 |
-| #2085 | M4c2 | open (draft) | — |
+| #2084 | M4c1 | merged | 08379c01c |
+| #2085 | M4c2 | merged | e10a0ec |
+| #2087 | M4c3a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -49,8 +50,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
-| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c0 |
-| M4c2 | T076–T079 | full | web client: worktree from a GitHub issue, PR/CI/issue badges, "PR status off"; en+pl | #2085 | draft PR open; review B pending |
+| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | #2084 | merged 08379c01c |
+| M4c2 | T076–T079 | full | client issue picker, status badges | #2085 | merged e10a0ec |
+| M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | PR open; diff-coverage tests added (fake loopback Jira server) |
+| M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | — | pending (M4c2 merged) |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -96,6 +99,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3e A (code-review medium) | 3 | fix diff | b26885529 | 26eab2835:b26885529 | CHANGES: F1+F3+F4 client no longer reopens on `busy`: it closes the stream, takes no more input (no splice, no reopen loop) and the busy note stays; showing the session again reopens from `next`. Declined: F2 (try_send at 256 queued controls; waiting blocks the socket loop, round 2). Logged: F5 needs-update daemon shows the connection-lost note. Round limit reached |
 | M4a A (code-review high) | 1 | M4a diff | 7181ffe90 | 1190fba01:7181ffe90 | CHANGES: F1 create_worktree answered from its own task (socket keeps serving during the 5 min wait); F2 add_project deadline 30 s; F3 relative path refused `invalid_path`; F4 OperationOk/Error matcher shared (`operation`) by create, rename, operate |
 | M4a A (code-review medium) | 2 | fix diff | e38f353c1 | cf86eb8f0:e38f353c1 | CHANGES: F1+F2 creates held in a per-socket JoinSet (aborted with the socket, at most 2 in flight, a third refused `busy`), a lost reply logged; F5 `..` refused and the path rebuilt from its parts; F6 contract gives each add step 30 s. Declined: F3, F4 (below). Panic in a create task leaves the client to its timeout (logged) |
+| M4c3a A (code-review) | 1 | M4c3a diff | PR #2087 | - | CHANGES: F1 listing held to a 25 s budget (a page starts only while 10 s fits; cut short = complete:false); F2 slow-paging budget test; F3 encoded credentials redacted too; F4 body-read TimedOut -> timed_out; F5 generic refusal text on the wire, detail to daemon log |
 | M4b A (code-review high) | 1 | M4b | 62a0ca812356417888c974826d274fa6eead274e | 6f1b6a4fc:d6b912393 | CHANGES: preselected worktree not in feed fell back to first location; picked daemon swapped when offline (both fixed); 7 nits fixed |
 | M4b A (code-review medium) | 2 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | 09f4ff946:1f2040341 | CHANGES: add dialog stuck when picked daemon gone; waiting note for any missing pick; actions shown while disconnected; session lost if closed mid-start (all fixed); 3 nits fixed |
 | M4b A (code-review medium) | 3 | M4b fix diff | 62a0ca812356417888c974826d274fa6eead274e | ed0e2ef4c:ed0e2ef4c | CHANGES: default daemon/location could still move when offline (pinned); stale blocked pick sent after reload; old branches after failed reload; dialogs ignore lost connection (all fixed, not re-reviewed). Round limit reached |
@@ -139,6 +143,9 @@ None.
 
 ## Follow-ups not done
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
+- M4c3a local checks (cloud, no mise): fmt, clippy -D warnings (core, daemon) clean; ws_jira, jira_reads, client_api, core `main` green except the 2 pre-existing root settings failures; api-types regenerated. Reviews A/B not run: this unit has no Agent tool.
+- M4c3a: an unpaged Jira listing can take up to 10 s per page against the relay's 30 s deadline (desktop's cap, 100 per page); a very large project may time out as `timed_out` at the orchestrator. M4c3b may lower the cap if seen.
+- M4c3a diff coverage: server.rs TicketList non-repo reject (2 lines) and directory.rs "no ticket list" else-arm left uncovered: neither is reachable through the WS without a race; the rest is now tested.
 - M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
 - M4c1: GitHub reads await on the socket loop (30 s deadline), as create_session does.
 - M4c2: the daemon refuses the whole `ReviewStatus` when its issue reads fail (no `gh`, no GitHub remote) even while pull request status is off, so the client then shows the refusal, not "PR status off"; answering `pull_requests: false` with bare rows there is a daemon change for M5 or a follow-up.

@@ -39,6 +39,7 @@ pub const KINDS: &[&str] = &[
     "create_worktree",
     "list_issues",
     "review_status",
+    "list_tickets",
 ];
 
 /// Whether `request` reads or changes.
@@ -52,7 +53,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListProviders { .. }
         | RequestBody::ListBranches { .. }
         | RequestBody::ListIssues { .. }
-        | RequestBody::ReviewStatus { .. } => Access::Read,
+        | RequestBody::ReviewStatus { .. }
+        | RequestBody::ListTickets { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
@@ -124,9 +126,8 @@ mod tests {
             "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
             "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
             "add_project" => r#","daemon":"d","path":"/r""#,
-            "forget_project" | "list_branches" | "list_issues" | "review_status" => {
-                r#","daemon":"d","project":"p""#
-            }
+            "forget_project" | "list_branches" | "list_issues" | "review_status"
+            | "list_tickets" => r#","daemon":"d","project":"p""#,
             "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
             _ => "",
         };
@@ -152,6 +153,7 @@ mod tests {
             "list_branches",
             "list_issues",
             "review_status",
+            "list_tickets",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {
