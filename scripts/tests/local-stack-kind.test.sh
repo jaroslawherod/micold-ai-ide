@@ -2,7 +2,8 @@
 # scripts/local-stack.sh in kind mode (#1732 M5, FR-019, FR-023, FR-025) with stub docker, kind,
 # kubectl and helm on PATH recording their argv: mode selection, the missing-tool refusal, cluster
 # create or reuse, both images built and loaded, the chart installed with ci/local.yaml, both
-# port-forwards, and teardown on TERM (cluster deleted unless MICOLD_LOCAL_KEEP=1). No cluster is
+# port-forwards, and teardown on TERM (cluster kept unless MICOLD_LOCAL_EPHEMERAL=1); the host data
+# directory, its node mount and reuse check, and the single-run lock (#2071). No cluster is
 # needed; the live run is CI's `local-stack-kind` job.
 
 set -uo pipefail
@@ -23,6 +24,8 @@ echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
   kubectl*port-forward*) exec sleep 300 ;;
+  "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
+  "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config" ;;
   *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n' ;;
 esac
 exit 0
@@ -32,20 +35,30 @@ done
 # PATH with the stubs and the base tools only, so a real kind on the host is never reached.
 base="$tmp/base"
 mkdir "$base"
-for t in bash env sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout; do
+for t in bash env sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp; do
   p="$(command -v "$t")" && ln -s "$p" "$base/$t"
 done
 
-# run_stack <log> <env...>: start the stack in its own session, wait for both port-forwards, TERM it.
-run_stack() {
+mkdir "$tmp/run"
+tmp="$(cd "$tmp" && pwd -P)"
+data="$tmp/.local/share/micold/local-stack"
+# start_stack <log> <env...>: start the stack in its own session (pid in $stack), wait for both forwards.
+start_stack() {
   local log="$1"; shift
   : >"$log"
-  env -i PATH="$tmp/bin:$base" HOME="$tmp" STUB_LOG="$log" "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
-  local pid=$! i
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
+  stack=$!
+  local i
   for i in $(seq 1 100); do
     [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && break
+    kill -0 "$stack" 2>/dev/null || break
     sleep 0.1
   done
+}
+# run_stack <log> <env...>: start_stack, then TERM it and wait for it to stop.
+run_stack() {
+  start_stack "$@"
+  local pid=$stack i
   kill -TERM "$pid" 2>/dev/null
   for i in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   kill -0 "$pid" 2>/dev/null && { fail "the stack did not stop on TERM"; kill -KILL "$pid"; }
@@ -57,35 +70,76 @@ has() { grep -qF -- "$2" "$1"; }
 # Fresh cluster, default mode is kind.
 run_stack "$tmp/fresh"
 l="$tmp/fresh"
-has "$l" "kind create cluster --retain --name micold-local --config $ROOT/deploy/kind/local.yaml" && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
+has "$l" "kind create cluster --retain --name micold-local --config " && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
 has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && pass "orchestrator image built" || fail "orchestrator image not built"
 has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
 has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 2 ] && pass "both images loaded" || fail "images not loaded"
-has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
+has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator 8730:8730" && pass "API forwarded to 8730" || fail "no API forward"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web 8731:8731" && pass "web forwarded to 8731" || fail "no web forward"
 has "$l" "rollout restart" && fail "a fresh cluster was restarted" || pass "a fresh cluster is not restarted"
-has "$l" "kind delete cluster --name micold-local" && pass "TERM deletes the cluster" || fail "cluster not deleted"
+has "$l" "kind delete cluster" && fail "TERM deleted the cluster" || pass "TERM keeps the cluster"
+grep -qF "local-stack: kept cluster micold-local (kind delete cluster --name micold-local removes it; its data stays in $data)" "$l.out" && pass "the kept cluster is named with how to remove it" || fail "no kept message: $(cat "$l.out")"
+# The data directory (FR-005): default XDG path, one subdirectory per writer.
+[ -d "$data/postgres" ] && [ -d "$data/orchestrator" ] && [ -d "$data/daemon-0" ] && pass "the default data directory has postgres, orchestrator and daemon-0" || fail "data dir: $(ls -la "$data" 2>&1)"
+# The kind config mounts it (FR-003, FR-004).
+c="$l.kind-config"
+grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "$c" && grep -qF "selinuxRelabel: true" "$c" && ! grep -q __MICOLD "$c" && pass "the kind config mounts the data directory at /var/micold-local with selinuxRelabel" || fail "kind config: $(cat "$c" 2>&1)"
 
-# Rerun with the cluster present and KEEP: no create, still build, load, upgrade, restart; kept.
-run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=1
+# MICOLD_LOCAL_DATA_DIR, through a symlink: created and resolved; EPHEMERAL deletes the cluster.
+mkdir "$tmp/real"; ln -s "$tmp/real" "$tmp/link"
+run_stack "$tmp/custom" MICOLD_LOCAL_DATA_DIR="$tmp/link/d" MICOLD_LOCAL_EPHEMERAL=1
+l="$tmp/custom"
+grep -qF "hostPath: $tmp/real/d" "$l.kind-config" && [ -d "$tmp/real/d/daemon-0" ] && pass "MICOLD_LOCAL_DATA_DIR is created and canonicalised" || fail "custom data dir: $(cat "$l.kind-config" "$l.out")"
+has "$l" "kind delete cluster --name micold-local" && pass "MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster" || fail "EPHEMERAL kept the cluster"
+
+# An unwritable data directory (a path under a file, refused even for root) stops before any kind call (FR-013).
+: >"$tmp/afile"
+: >"$tmp/unw"
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/unw" MICOLD_LOCAL_DATA_DIR="$tmp/afile/d" "$SCRIPT" >"$tmp/unw.out" 2>&1
+rc=$?
+[ "$rc" = 1 ] && grep -qF "local-stack: data directory $tmp/afile/d is not writable: " "$tmp/unw.out" && ! grep -q '^kind' "$tmp/unw" && pass "an unwritable data directory exits 1 by name before any kind call" || fail "unwritable ($rc): $(cat "$tmp/unw.out" "$tmp/unw")"
+
+# Reuse with the mount: no create, still build, load, upgrade, restart; kept. MICOLD_LOCAL_KEEP is ignored.
+run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/reuse"
 has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse skips kind create"
 [ "$(grep -c '^docker build' "$l")" = 2 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 2 ] && pass "reuse rebuilds and reloads both images" || fail "reuse build/load: $(cat "$l")"
 has "$l" "helm upgrade --install micold" && pass "reuse upgrades the release" || fail "reuse no helm upgrade"
 has "$l" "kubectl --context kind-micold-local -n micold rollout restart deployment" && pass "reuse restarts the deployments" || fail "reuse no restart"
-has "$l" "kind delete cluster" && fail "KEEP still deleted the cluster" || pass "KEEP keeps the cluster"
+has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster" || pass "MICOLD_LOCAL_KEEP is ignored, the cluster is kept"
+
+# Reuse without the mount, or with another source: refused, nothing built (FR-009).
+for m in "" "/var/micold-local=$tmp/elsewhere"; do
+  : >"$tmp/nomount"
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/nomount" STUB_CLUSTERS=micold-local STUB_MOUNTS="$m" "$SCRIPT" >"$tmp/nomount.out" 2>&1
+  rc=$?
+  [ "$rc" = 1 ] && grep -qF "local-stack: cluster micold-local has no data mount for $data; run kind delete cluster --name micold-local, then rerun" "$tmp/nomount.out" && ! grep -q '^docker build' "$tmp/nomount" && pass "reuse without the data mount is refused (mounts: ${m:-none})" || fail "no mount ($rc): $(cat "$tmp/nomount.out")"
+done
+
+# The lock (FR-014): a second run while one runs, even for another data directory, is refused
+# before any tool call and writes nothing.
+start_stack "$tmp/holder"
+holder=$stack
+: >"$tmp/second"
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/second" MICOLD_LOCAL_DATA_DIR="$tmp/second-data" "$SCRIPT" >"$tmp/second.out" 2>&1
+rc=$?
+[ "$rc" = 1 ] && grep -qF "local-stack: another local-stack is running; stop it first" "$tmp/second.out" && [ ! -s "$tmp/second" ] && [ ! -e "$tmp/second-data" ] && pass "a second run is refused, runs nothing and writes nothing" || fail "second run ($rc): $(cat "$tmp/second.out" "$tmp/second")"
+# A killed holder whose port-forward children live on does not hold the lock (children get 9>&-).
+kill -KILL "$holder"; wait "$holder" 2>/dev/null
+run_stack "$tmp/after"
+has "$tmp/after" "helm upgrade" && pass "a run after a killed holder, its forwards still alive, proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
 
 # Ports overridable.
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731
 has "$tmp/ports" "port-forward deployment/micold-orchestrator 9730:8730" && has "$tmp/ports" "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:9730/api/ws" && has "$tmp/ports" "port-forward service/micold-web 9731:8731" && pass "port overrides reach the build and the forwards" || fail "port overrides"
 
-# A missing tool: named, with the process hint, non-zero, nothing created.
+# A missing tool: named, with the process hint, non-zero, nothing created (the runtime probe, docker --version, aside).
 rm "$tmp/bin/kind"
 : >"$tmp/missing"
-if env -i PATH="$tmp/bin:$base" HOME="$tmp" STUB_LOG="$tmp/missing" "$SCRIPT" >"$tmp/missing.out" 2>&1; then
+if env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/missing" "$SCRIPT" >"$tmp/missing.out" 2>&1; then
   fail "a missing kind exited 0"
-elif grep -q "kind is not installed" "$tmp/missing.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing.out" && [ ! -s "$tmp/missing" ]; then
+elif grep -q "kind is not installed" "$tmp/missing.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing.out" && ! grep -qv "^docker --version" "$tmp/missing"; then
   pass "a missing tool is named with the process hint and nothing runs"
 else fail "missing tool: $(cat "$tmp/missing.out" "$tmp/missing")"; fi
 

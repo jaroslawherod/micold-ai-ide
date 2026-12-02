@@ -4,13 +4,18 @@
 # micold-local (deploy/kind/local.yaml), builds micold-orchestrator:local (Dockerfile.orchestrator)
 # and micold-web:local (Dockerfile.web, for the forwarded API address), `kind load`s both, installs
 # the chart with ci/local.yaml (Postgres state, a seeded daemon sidecar, the web client), and
-# port-forwards the API and the web client to loopback. Ctrl+C stops the forwards and deletes the
-# cluster, unless MICOLD_LOCAL_KEEP=1. A rerun with the cluster present skips `kind create`, still
-# builds, loads and upgrades, then restarts the Deployments so the new images run.
+# port-forwards the API and the web client to loopback. All state (Postgres, the orchestrator, each
+# daemon) lives in a host data directory mounted into the node at /var/micold-local (#2071), and
+# Ctrl+C stops the forwards but keeps the cluster, so a rerun finds the same projects and sessions.
+# A rerun with the cluster present skips `kind create`, checks the node mounts this data directory,
+# still builds, loads and upgrades, then restarts the Deployments so the new images run. One run at
+# a time: a flock on ${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock, taken first.
 #
-#   MICOLD_LOCAL_API_PORT  the API's loopback port (8730)
-#   MICOLD_LOCAL_WEB_PORT  the web client's loopback port (8731)
-#   MICOLD_LOCAL_KEEP=1    keep the cluster at exit
+#   MICOLD_LOCAL_API_PORT     the API's loopback port (8730)
+#   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
+#   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
+#   MICOLD_LOCAL_EPHEMERAL=1  delete the cluster at exit (the data directory stays)
+#   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/container-runtime.sh),
 # kind, kubectl and helm (scripts/install-kube-tools.sh pins kind, kubectl and helm).
@@ -28,6 +33,12 @@ WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
 
 say() { echo "local-stack: $*"; }
 
+# One run at a time, before anything else is run or written (FR-014). The kernel drops the lock when
+# the script exits or dies. Background children, and kind and the runtime (rootless podman's conmon
+# and pause processes outlive the call), run with 9>&- so they never hold it.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock"
+flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1; }
+
 # shellcheck source=container-runtime.sh
 . "$ROOT/scripts/container-runtime.sh"
 detect_container_runtime || {
@@ -36,10 +47,25 @@ detect_container_runtime || {
 }
 for tool in kind kubectl helm; do
   command -v "$tool" >/dev/null 2>&1 || {
-    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl and helm; `mise run local-stack` fetches the last three; scripts/install-kube-tools.sh installs them too). MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
+    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl and helm; mise run local-stack fetches the last three; scripts/install-kube-tools.sh installs them too). MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
     exit 1
   }
 done
+
+# The host data directory (FR-005, FR-013): created, resolved (the node mount and the reuse check
+# compare this path), one subdirectory per writer, and probed before any cluster is touched. The
+# subdirectories are 0777 so the pods' UIDs (70, 65532) can write; the 0700 parent keeps other host
+# users out.
+DATA_REQ="${MICOLD_LOCAL_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack}"
+unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
+err="$(mkdir -p "$DATA_REQ" 2>&1 && chmod 700 "$DATA_REQ" 2>&1)" || unwritable "$err"
+DATA="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
+for sub in postgres orchestrator daemon-0; do
+  err="$(mkdir -p "$DATA/$sub" 2>&1 && chmod 777 "$DATA/$sub" 2>&1)" || unwritable "$err"
+done
+probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"
+rm -f "$probe"
+NODE_DATA=/var/micold-local
 
 forwards=()
 stop() {
@@ -47,10 +73,10 @@ stop() {
   local pid
   for pid in "${forwards[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${forwards[@]}"; do wait "$pid" 2>/dev/null || true; done
-  if [ "${MICOLD_LOCAL_KEEP:-0}" = 1 ]; then
-    say "kept cluster $CLUSTER (kind delete cluster --name $CLUSTER removes it)"
-  else
+  if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
     kind delete cluster --name "$CLUSTER" || true
+  else
+    say "kept cluster $CLUSTER (kind delete cluster --name $CLUSTER removes it; its data stays in $DATA)"
   fi
   say "stopped"
 }
@@ -61,29 +87,40 @@ reuse=0
 if kind get clusters | grep -qx "$CLUSTER"; then
   reuse=1
   say "reusing cluster $CLUSTER"
+  # A cluster from before #2071, or one made for another MICOLD_LOCAL_DATA_DIR, would run without
+  # this data (FR-009).
+  mounts="$("$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)"
+  if ! printf '%s\n' "$mounts" | grep -qxF "$NODE_DATA=$DATA"; then
+    say "cluster $CLUSTER has no data mount for $DATA; run kind delete cluster --name $CLUSTER, then rerun" >&2
+    exit 1
+  fi
 else
+  kind_config="$(mktemp)"
+  sed "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" "$ROOT/deploy/kind/local.yaml" >"$kind_config"
   # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
-  if ! kind create cluster --retain --name "$CLUSTER" --config "$ROOT/deploy/kind/local.yaml"; then
+  if ! kind create cluster --retain --name "$CLUSTER" --config "$kind_config" 9>&-; then
     node="$CLUSTER-control-plane"
     say "kind could not start the node $node; its last log lines:" >&2
-    "$CONTAINER_RT" logs --tail 40 "$node" >&2 2>&1 || true
+    "$CONTAINER_RT" logs --tail 40 "$node" 9>&- >&2 2>&1 || true
     if [ "$CONTAINER_RT" = podman ] && [ "$(id -u)" != 0 ]; then
       say "rootless podman: kind needs the cpu, memory and pids cgroup controllers delegated to your user." >&2
       say "  delegated now: $(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>/dev/null || echo unknown)" >&2
       say "  fix once: https://kind.sigs.k8s.io/docs/user/rootless/ (Delegate=yes), or run: systemd-run --scope --user -p Delegate=yes mise run local-stack" >&2
     fi
     kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+    rm -f "$kind_config"
     exit 1
   fi
+  rm -f "$kind_config"
 fi
 
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT"
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT"
-kind_load_image "$CLUSTER" micold-orchestrator:local
-kind_load_image "$CLUSTER" micold-web:local
+"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
+"$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
+kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
+kind_load_image "$CLUSTER" micold-web:local 9>&-
 # pullPolicy: Never runs only what the node's containerd holds under the chart's exact name:
 # check it now, rather than leaving a pod in ErrImageNeverPull.
-node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 2>/dev/null || true)"
+node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
 for img in micold-orchestrator micold-web; do
   if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
     say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
@@ -93,7 +130,7 @@ for img in micold-orchestrator micold-web; do
 done
 
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true
@@ -107,12 +144,13 @@ if [ "$reuse" = 1 ]; then
 fi
 
 # The API listens on the pod's loopback only (no TLS until #1733): a port-forward reaches it there.
-kubectl --context "$CONTEXT" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" &
+kubectl --context "$CONTEXT" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
 forwards+=("$!")
-kubectl --context "$CONTEXT" -n "$NS" port-forward "service/$RELEASE-web" "$WEB_PORT:8731" &
+kubectl --context "$CONTEXT" -n "$NS" port-forward "service/$RELEASE-web" "$WEB_PORT:8731" 9>&- &
 forwards+=("$!")
 
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
-say "web client    http://127.0.0.1:$WEB_PORT  (Ctrl+C stops the forwards and deletes the cluster unless MICOLD_LOCAL_KEEP=1)"
+say "data          $DATA"
+say "web client    http://127.0.0.1:$WEB_PORT  (Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 wait -n || true
 say "a port-forward exited; stopping"

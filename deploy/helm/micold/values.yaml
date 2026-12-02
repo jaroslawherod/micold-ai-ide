@@ -43,6 +43,10 @@ orchestrator:
   # Origins allowed to open /api/ws: one `--allow-origin` each.
   allowOrigins: []
 
+hostData:
+  # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
+  # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
+  path: ""
 daemons:
   # Seeded daemons run as sidecars of the orchestrator pod, dialling its socket (#1732 M5, FR-021).
   count: 0

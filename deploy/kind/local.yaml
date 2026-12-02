@@ -6,3 +6,10 @@ apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    # The host data directory (#2071): scripts/local-stack-kind.sh replaces the placeholder with
+    # MICOLD_LOCAL_DATA_DIR, resolved. The chart's hostData.path keeps all state under it, so it
+    # outlives the cluster. selinuxRelabel: SELinux hosts (Fedora) deny the node access otherwise.
+    extraMounts:
+      - hostPath: __MICOLD_LOCAL_DATA_DIR__
+        containerPath: /var/micold-local
+        selinuxRelabel: true

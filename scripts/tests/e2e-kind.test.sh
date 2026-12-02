@@ -61,7 +61,7 @@ run() {
 rm "$stubs/kind"
 run
 check "missing tool exits 1 naming it" '[ "$rc" -eq 1 ] && grep -q "kind" <<<"$out"'
-check "missing tool: no cluster work" '! grep -q "^kubectl\|^helm\|^docker" "$calls"'
+check "missing tool: no cluster work" '! grep -v "^docker --version" "$calls" | grep -q "^kubectl\\|^helm\\|^docker"'
 stub kind 'exit 0'
 
 run STUB_OS=Darwin STUB_ARCH=arm64
