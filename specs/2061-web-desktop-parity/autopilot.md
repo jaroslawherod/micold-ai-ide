@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xz5nvu
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M4c1 implemented (T073–T075); review A, gate, push. M4b merged #2078 46e80de.
+- **Next step**: orchestrator opens the M4c1 PR (body in the unit's scratchpad), waits on CI and merges; then M4c2 (client: issue picker, status badges). M4b merged #2078 46e80de.
 
 ## Pull requests
 
@@ -47,7 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | T043, T064–T067 | full | projects and worktrees backend (add, forget, branches, create worktree, location status), busy note, e2e export | #2076 | merged 570d239 |
 | M4b | T068–T071 | full | projects and worktrees in the web client | #2078 | merged 46e80de (review B CLEAN) |
 | M4c | T072 | full | design pass done (plan.md *M4c design*); split M4c1 GitHub backend, M4c2 client, M4c3 Jira | — | D7 answered |
-| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | — | implementing |
+| M4c1 | T073–T075 | full | GitHub issue list/search and PR/CI/issue status over WS via the daemon's own `gh` (tests only) | — | pushed, PR to open |
 | M5 | T045 (provisional) | full | review, navigation, settings | — | pending |
 
 ## Decisions
@@ -176,5 +176,7 @@ None.
 - Plan decision: daemon raw output log (4 MiB ring, byte offsets) instead of grid frames, research R1; rename reuses WorktreeRename (R7); T001 (M1a) confirms shell-primary create (R3).
 
 
+- M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
+- M4c2 must show `pull_requests: false` as "PR status off" (daemon setting, default off), not "no PR"; web settings arrive in M5.
 - M4c1: create a worktree from an issue is left to M4c2 (client names the branch from the issue, sends `create_worktree` new); GitHub reads await on the socket loop (30 s deadline), as create_session does.
 - M4a CI red (diff coverage 78.9%): added default-refusal test for M4a LinkDirectory methods.
