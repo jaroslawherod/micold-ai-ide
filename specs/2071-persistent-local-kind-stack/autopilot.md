@@ -76,7 +76,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+2026-12-02, orchestrator of the M3 thread: M3 merged (#2086, 6cae0880a). Close unit returned NEW MILESTONES: M4 (T027–T038, TDD remediation, tdd/verification.md verdict FAIL). Next thread: `/speckit-autopilot resume`, dispatch milestone M4, then a new close unit (run speckit-converge). Main was red on ce46e2d80 (fmt + clippy, local stack on kind, helm chart jobs; chart-local.test.sh FR-011 skips on PR CI, fails on main); check main's CI at 6cae0880a first.
 
 ## Open escalation
 
