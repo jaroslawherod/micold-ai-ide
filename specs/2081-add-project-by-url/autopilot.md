@@ -40,6 +40,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan | 1 | plan.md, research.md, data-model.md, contracts | f3398dab6 | - | CHANGES: 5 findings, all applied |
 | Spec | 2 | fix diff | 3d71f2627 | - | CHANGES (wording only), applied; approved after these fixes |
 | Tasks | 1 | tasks.md | 9b46333ee | - | CHANGES: 6 findings (F1-F6), all applied |
+| Diff A | 2 | 907b109..51f909c | 51f909c | - | APPROVE (sonnet); nit: insteadOf test near-vacuous, follow-up |
 | Plan | 2 | plan wording fixes | c26281525 | - | APPROVE after wording fixes |
 | Review A (M1 diff) | 1 | e242951eb..907b109 | 907b109 | - | CHANGES: 2 major, 3 minor, 1 test gap; all applied with tests |
 
@@ -71,6 +72,8 @@ None. <or, one question:>
 Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
+
+- M1: strengthen `a_github_clone_ignores_the_user_and_system_git_config` (repo_clone.rs) with a GIT_CONFIG_GLOBAL insteadOf fixture.
 
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
