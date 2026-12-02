@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-30eadb
 - **Started**: 2026-12-02
 - **Phase**: implement (M1)
-- **Next step**: orchestrator dispatches the tasks review (rubrics/tasks.md) and speckit-analyze on the design PR; then M1. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
+- **Next step**: M1 diff review (orchestrator dispatches reviewers), then open the M1 PR from pr-m1.md. Cloud thread: gate via scripts/gate.sh, gh api only, merge main, never force-push.
 
 ## Pull requests
 
@@ -49,9 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 unit 1 (2026-12-02), branch claude/project-thread-30eadb, commits 6c9e722 and the next. Done: T002 (`micold_core::github_url`), T003 (`ClientMsg::ProjectAddUrl`, `CloneStateWire` externally tagged because postcard cannot decode an internally tagged enum, `CloneReasonWire`, `ProjectSnapshot.clone` placed before `pane_layout`, `OperationResult::ProjectAdded {daemon, identity}`, PROTOCOL_VERSION 89 since main already used 88), T004 (`add_project` `path`/`url` both Option, `ServerBody::ProjectAdded`, `Project.clone: Option<CloneState>` tagged `state`, `clone_refusal` reason consts), T012 (`crates/micold-daemon/src/project_clone.rs`: `Ledger` load/save/start/fail/recover, `dest_of`, `sweep_partials`, `reason_of`, `scrub`, unit tests). Partial: T009 (orchestrator ws.rs routes `url` through `parse_github_url` to `Directory::add_project_url`, which sends `ProjectAddUrl` and expects `OperationResult::ProjectAdded`; the daemon does not answer it yet), T018 (ledger file + recover logic, not wired). Minors resolved: one `CloneStateWire` type (no CloneInfo); `kill_mid_clone_leaves_no_partial` owned by T017 only.
-
-Next, in order: T001 bare-repo fixture; T005 cancellable `run_git` in repo_clone.rs; T007 `ensure_clone_github` (`git -c credential.helper= -c 'credential.helper=!<gh> auth git-credential'` from `locate_gh_on_host`, see state.rs:1778); T008 daemon: hold `Ledger` (file beside projects.json) + job registry in State, `ClientMsg::ProjectAddUrl` in server.rs (refuse `ErrorKind` new variants `InvalidUrl`/`NoCloneRoot`/`NotReady` so directory.rs `refusal_reason` snake-cases them; register path via `catalog.add_project`, reply `OperationResult::ProjectAdded`, spawn clone, on success drop the entry and rescan `is_git_repo` (workspace `open_or_activate` does not rescan it)); catalog.rs:489 `clone: None` must read the ledger, and `project_identity` must answer `remote:github.com/o/r` for a ledger entry so the id does not change when the clone lands; T006/T013/T017 tests; T010/T011; T014-T016; T018 wiring of recover before the socket accepts; T019 gate. Known env failures (root user): micold-core tests settings_refuses_save_over_failed_read and settings_write_is_logged fail as uid 0, unrelated.
+None.
 
 ## Open escalation
 

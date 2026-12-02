@@ -2843,19 +2843,19 @@ where
                 ),
                 Err(e) => send_io_error(state, id, req, "failed to record the active project", &e),
             },
-            ClientMsg::ProjectRemove { req, path } => match {
+            ClientMsg::ProjectRemove { req, path } => {
                 crate::project_clone::forget(state, &path);
-                state.forget_project(&path)
-            } {
-                Ok(ptys) => {
-                    for pty in ptys {
-                        let _ = pty.kill();
+                match state.forget_project(&path) {
+                    Ok(ptys) => {
+                        for pty in ptys {
+                            let _ = pty.kill();
+                        }
+                        state.broadcast_catalog();
+                        send_ack(state, id, req);
                     }
-                    state.broadcast_catalog();
-                    send_ack(state, id, req);
+                    Err(e) => send_io_error(state, id, req, "failed to remove the project", &e),
                 }
-                Err(e) => send_io_error(state, id, req, "failed to remove the project", &e),
-            },
+            }
             ClientMsg::ProjectRename {
                 req,
                 path,
