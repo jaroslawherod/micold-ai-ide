@@ -42,7 +42,7 @@ jest.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: jest.fn(() => ({}))
 
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
-async function mount() {
+async function mount(props: { focus?: boolean } = {}) {
   mockTerm.written = [];
   const mock = createMockApi();
   const sent: { data: string; serial: number }[] = [];
@@ -62,7 +62,7 @@ async function mount() {
     opens.push(from);
     return handle;
   };
-  const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} />, mock);
+  const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} {...props} />, mock);
   await view;
   const send = (e: TerminalEvent) => act(async () => emit(e));
   return { sent, resized, send, mock, opens };
@@ -70,6 +70,38 @@ async function mount() {
 
 describe("TerminalView (web)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("takes keyboard focus when shown, but not when reached by Back/Forward (#2061 T088)", async () => {
+    mockTerm.focus.mockClear();
+    await mount();
+    expect(mockTerm.focus).toHaveBeenCalled();
+    mockTerm.focus.mockClear();
+    await mount({ focus: false });
+    expect(mockTerm.focus).not.toHaveBeenCalled();
+  });
+
+  // Review B F1: focus regained while the shown terminal changes at once: only the new one takes it.
+  it("gives regained focus to the terminal shown now, not the one that was", async () => {
+    const { Terminal } = jest.requireMock("@xterm/xterm") as { Terminal: jest.Mock };
+    const focusA = jest.fn();
+    const focusB = jest.fn();
+    Terminal.mockImplementationOnce(() => Object.assign(Object.create(mockTerm), { focus: focusA }));
+    Terminal.mockImplementationOnce(() => Object.assign(Object.create(mockTerm), { focus: focusB }));
+    const pair = (activeA: boolean, focus: boolean) => (
+      <>
+        <TerminalView daemon={daemonId("d1")} sessionId={"a" as never} active={activeA} focus={focus} />
+        <TerminalView daemon={daemonId("d1")} sessionId={"b" as never} active={!activeA} focus={focus} />
+      </>
+    );
+    const { view, rerender } = renderWithApi(pair(false, false));
+    await view;
+    await act(async () => {});
+    focusA.mockClear();
+    focusB.mockClear();
+    await act(async () => rerender(pair(true, true)));
+    expect(focusA).toHaveBeenCalled();
+    expect(focusB).not.toHaveBeenCalled();
+  });
 
   it("writes output in order, with 10 000 lines of scrollback", async () => {
     const { send } = await mount();

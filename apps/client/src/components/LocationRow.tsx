@@ -15,7 +15,7 @@ import { StateIndicator } from "./StateIndicator";
 /** A worktree that is not clean shows a glyph and a word for it (#2061 M4b, FR-021). */
 const STATUS_GLYPH: Record<LocationStatus, string> = { missing: "⚠", locked: "⊘", prunable: "⌫" };
 
-function SessionRow({ row, onOpen }: { row: SessionRowModel; onOpen?: (id: SessionId) => void }) {
+function SessionRow({ row, onOpen, open }: { row: SessionRowModel; onOpen?: (id: SessionId) => void; open: boolean }) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -58,11 +58,12 @@ function SessionRow({ row, onOpen }: { row: SessionRowModel; onOpen?: (id: Sessi
       testID="session-row"
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ selected: open }}
       focusable
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
       onPress={() => onOpen(session.id)}
-      style={[rowStyle, { paddingVertical: spacing.xs, borderRadius: 8 }, ring.style]}
+      style={[rowStyle, { paddingVertical: spacing.xs, borderRadius: 8 }, open ? { backgroundColor: theme.colors.secondaryContainer } : null, ring.style]}
     >
       {content}
     </Pressable>
@@ -76,11 +77,13 @@ export interface LocationRowProps {
   onSelect: (key: RowKey) => void;
   /** Makes a session row a button that opens its content (FR-014b). */
   onOpenSession?: (id: SessionId) => void;
+  /** The session open in the content pane: its row is marked selected (#2061 T089). */
+  openSession?: SessionId;
   /** Its pull request and issue status, when read (#2061 M4c2). */
   review?: LocationReviewRow;
 }
 
-function LocationRowView({ row, stale, selected, onSelect, onOpenSession, review }: LocationRowProps) {
+function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSession, review }: LocationRowProps) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -121,7 +124,7 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession, review
           {t("sidebar.noSessions")}
         </Text>
       ) : (
-        row.sessions.map((s) => <SessionRow key={s.key} row={s} onOpen={onOpenSession} />)
+        row.sessions.map((s) => <SessionRow key={s.key} row={s} onOpen={onOpenSession} open={s.session.id === openSession} />)
       )}
     </View>
   );
@@ -134,6 +137,7 @@ export function sameRow(a: LocationRowProps, b: LocationRowProps): boolean {
     a.selected === b.selected &&
     a.onSelect === b.onSelect &&
     a.onOpenSession === b.onOpenSession &&
+    a.openSession === b.openSession &&
     a.review === b.review &&
     a.row.location === b.row.location &&
     a.row.project === b.row.project &&

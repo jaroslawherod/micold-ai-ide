@@ -8,7 +8,8 @@ jest.mock("expo-router", () => {
     Slot: () => <View testID="slot" />,
     Redirect: () => null,
     usePathname: () => "/sign-in",
-    useRouter: () => ({ replace: jest.fn() }),
+    useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+    useGlobalSearchParams: () => ({}),
   };
 });
 

@@ -4,7 +4,12 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
+import { createMockApi } from "@micold/protocol/mock";
+import { loadPage, routerCalls } from "../support/mockRouter";
 import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
+beforeEach(() => loadPage());
 
 it("opens from the header and shows the picked session", async () => {
   localeStore.getState().setLocale("en");
@@ -17,4 +22,49 @@ it("opens from the header and shows the picked session", async () => {
   await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
   await act(async () => {});
   expect(screen.queryByTestId("overview-card")).toBeNull();
+});
+
+// #2061 T089, T090: the open session's row is selected, its header shows where it is, and the status
+// bar counts daemons, sessions and attention, in both languages.
+it("shows the breadcrumb, marks the open row and counts in the status bar", async () => {
+  localeStore.getState().setLocale("en");
+  const { view, mock } = renderWithApi(<Index />);
+  await view;
+  await act(async () => {});
+  const snap = await mock.api.orchestrator.getSnapshot();
+  const online = snap.daemons.filter((d) => d.status === "online").length;
+  expect(screen.getByTestId("status-bar-0")).toHaveTextContent("Connected");
+  expect(screen.getByTestId("status-bar-1")).toHaveTextContent(`Daemons online: ${online} of ${snap.daemons.length}`);
+  expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sessions: ${snap.sessions.length}`);
+  expect(screen.getByTestId("status-bar-3")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.attention).length}`);
+  await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
+  await act(async () => {});
+  expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));
+  expect(screen.getAllByTestId("session-row")[0]).toHaveProp("accessibilityState", expect.objectContaining({ selected: true }));
+  expect(screen.getAllByTestId("session-row")[1]).toHaveProp("accessibilityState", expect.objectContaining({ selected: false }));
+  await act(async () => localeStore.getState().setLocale("pl"));
+  expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sesje: ${snap.sessions.length}`);
+  expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
+});
+
+// Review B F2: connected but no snapshot yet, only the connection is shown, not zero counts.
+it("shows only the connection while the first snapshot is pending", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  mock.api.orchestrator.getSnapshot = () => new Promise(() => undefined);
+  const { view } = renderWithApi(<Index />, mock);
+  await view;
+  await act(async () => {});
+  expect(screen.getByTestId("status-bar-0")).toHaveTextContent("Connected");
+  expect(screen.queryByTestId("status-bar-1")).toBeNull();
+});
+
+// Review B F3 reverted: a new session may be opened before the snapshot lists it.
+it("does not replace to the Overview for a ?session id not yet in the snapshot", async () => {
+  localeStore.getState().setLocale("en");
+  loadPage({ session: "not-yet-listed" });
+  const { view } = renderWithApi(<Index />);
+  await view;
+  await act(async () => {});
+  expect(routerCalls.replace).not.toHaveBeenCalled();
 });

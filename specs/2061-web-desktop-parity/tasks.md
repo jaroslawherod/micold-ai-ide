@@ -83,6 +83,14 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T085 [US4] Red then green: `QuickSwitcher` dialog lists every session of the snapshot as "project / worktree / session", filters by every typed word (case-insensitive, matches session, worktree or project name), arrow keys move the pick, Enter opens it; Ctrl+K / Cmd+K and a header button open it; en+pl
 - [x] T086 [US4] Pseudo-locale Playwright check of the switcher; user guide section
 
+### M5b: navigation
+
+- [x] T087 [US4] Red then green: `features/navigation/history.ts`: opening a session (or the Overview) pushes a browser history entry `?session=<id>`; Back/Forward (popstate) reopen the entry's session or the Overview; a page loaded with `?session=` opens it; an id no longer in the snapshot falls back to the Overview
+- [x] T088 [US4] Red then green: a session reached by Back/Forward keeps keyboard focus with the app: `TerminalView` takes `focus` (default true) and is not focused on show when false (jaro's decision)
+- [x] T089 [US4] Red then green: Alt+ArrowDown / Alt+ArrowUp open the next / previous session in sidebar order (`neighbourSession` in `matches.ts`); the sidebar's open session row is marked selected
+- [x] T090 [US4] Red then green: session header breadcrumb "[daemon /] project / worktree" above the title; status bar at the foot of the home screen: connection, daemons online "n of m", sessions, sessions needing attention; en+pl
+- [x] T091 [US4] Playwright: open two sessions, Back returns to the first, Forward to the second, focus not in the terminal; pseudo-locale check of breadcrumb and status bar; user guide section
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -331,4 +339,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US4 scenario 2; FR-040 (quick switcher)
 - **Verify**: `npm test -- tests/navigation` in apps/client; Playwright pseudo check
 - **Depends on**: M4c
+- **Tier**: full
+
+### M5b: navigation
+
+- **Tasks**: T087–T091
+- **Deliverable**: Back/Forward move between opened sessions (browser history), Alt+ArrowUp/Down move through the sidebar's sessions, the session header shows its breadcrumb, a status bar shows connection, daemons, sessions and attention
+- **Satisfies**: FR-040 (keyboard, back/forward); SC-006 inventory (breadcrumb, status bar)
+- **Verify**: `npm test -- tests/navigation` in apps/client; Playwright `e2e/navigation.spec.ts` and pseudo check
+- **Depends on**: M5a
 - **Tier**: full

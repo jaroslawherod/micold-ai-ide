@@ -1,12 +1,13 @@
 // The quick switcher (#2061 US4 scenario 2, FR-040): type part of a session, worktree or project
 // name, move with the arrow keys, Enter opens the picked session. Ctrl+K / Cmd+K opens it on web.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, View } from "react-native";
 import { Dialog, List, Portal, Text, TextInput, useTheme } from "react-native-paper";
 import type { SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { sessionLabel } from "../session/label";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { isSessionStepKey } from "./keys";
 import { filterEntries, switcherEntries } from "./matches";
 
 /** Rows shown at once; the window follows the pick, so every match is reachable by keyboard. */
@@ -101,18 +102,50 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
   );
 }
 
-/** Calls `onOpen` on Ctrl+K / Cmd+K in a browser, unless something focused already took the key. */
-export function useSwitcherShortcut(onOpen: () => void) {
+/** A document keydown listener on web, while mounted; `handle` returns true when it took the key. */
+function useWebKeydown(handle: (e: KeyboardEvent) => boolean) {
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     const listener = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        onOpen();
-      }
+      if (!e.defaultPrevented && handle(e)) e.preventDefault();
     };
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
-  }, [onOpen]);
+  }, [handle]);
+}
+
+/** Calls `onOpen` on Ctrl+K / Cmd+K in a browser, unless something focused already took the key. */
+export function useSwitcherShortcut(onOpen: () => void) {
+  useWebKeydown(
+    useCallback(
+      (e: KeyboardEvent) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return false;
+        onOpen();
+        return true;
+      },
+      [onOpen],
+    ),
+  );
+}
+
+/** Whether the key goes to a text field (not the terminal's own) or an open dialog, which keep it. */
+function keptByTarget(e: KeyboardEvent): boolean {
+  if (document.querySelector('[aria-modal="true"]')) return true;
+  const el = e.target instanceof Element ? e.target : null;
+  if (!el || el.closest(".xterm")) return false;
+  return el.matches("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+}
+
+/** Alt+ArrowDown / Alt+ArrowUp: the next / previous session in sidebar order (#2061 T089). */
+export function useSessionStepShortcut(onStep: (step: 1 | -1) => void) {
+  useWebKeydown(
+    useCallback(
+      (e: KeyboardEvent) => {
+        if (!isSessionStepKey(e) || keptByTarget(e)) return false;
+        onStep(e.key === "ArrowDown" ? 1 : -1);
+        return true;
+      },
+      [onStep],
+    ),
+  );
 }

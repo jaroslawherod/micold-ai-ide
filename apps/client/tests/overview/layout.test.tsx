@@ -7,6 +7,7 @@ import { localeStore } from "../../src/i18n/localeStore";
 import { CARD_GAP, CARD_MIN_WIDTH, gridColumns } from "../../src/theme/layout";
 import { renderWithApi } from "../support/renderWithApi";
 
+jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
 const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
 

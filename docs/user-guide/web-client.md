@@ -267,6 +267,21 @@ one daemon is connected). Type part of any of those names (several
 words narrow it further, in any order and case), move with the arrow keys, and press **Enter** to
 open the picked session; **Esc** closes it.
 
+## Moving between sessions
+
+- **Back and Forward.** Each session you open, and the Overview, is an entry in the browser's
+  history (the address shows `?session=<id>`), so the browser's Back and Forward buttons return to
+  the sessions you opened before. A session reached this way does
+  not take the keyboard: press Tab or click the terminal to type in it. A copied address opens the
+  same session, after sign-in if needed; one that has ended opens the Overview.
+- **Alt+Down / Alt+Up** open the next / previous session in the sidebar's order, also from the
+  terminal; not while a text field or a dialog has the keyboard. The open session's row is
+  highlighted in the sidebar.
+- **Where you are.** Above a session's name, its header shows its project and worktree (and daemon,
+  with more than one).
+- **Status bar.** The line at the foot of the page shows whether the client is connected and, while
+  it is, how many daemons are online, how many sessions there are, and how many need you.
+
 ## The connection
 
 The list follows the orchestrator live: a session created, renamed or ended appears within about two

@@ -1,25 +1,56 @@
 // Home (US2, US3): the sidebar beside the Overview from 600 px, stacked above it below.
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { SessionId } from "@micold/protocol";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import type { SessionId } from "@micold/protocol";
 import { LocalePicker } from "../../src/components/LocalePicker";
-import { QuickSwitcher, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
+import { useSessionHistory } from "../../src/features/navigation/history";
+import { neighbourSession } from "../../src/features/navigation/matches";
+import { QuickSwitcher, useSessionStepShortcut, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
+import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
+import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { useT } from "../../src/i18n/IntlProvider";
 import { useTitle } from "../../src/i18n/useTitle";
 import { SIDEBAR_WIDTH, useLayout } from "../../src/theme/layout";
 import { spacing } from "../../src/theme/tokens.generated";
 
 export default function Index() {
+  return (
+    <SnapshotProvider>
+      <Home />
+    </SnapshotProvider>
+  );
+}
+
+function Home() {
   const t = useT();
   const theme = useTheme();
   const { width, wide } = useLayout();
   useTitle("app.title");
-  const [open, setOpen] = useState<SessionId | undefined>(undefined);
+  const history = useSessionHistory();
+  const setOpen = history.go;
+  const snapshot = useSnapshot((s) => s.snapshot);
+  // A session named by the URL or history that is gone (or never was) shows the Overview (T087).
+  const open = history.open && (!snapshot || snapshot.sessions.some((s) => s.id === history.open)) ? history.open : undefined;
+  // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
+  const listed = useRef(new Set<SessionId>());
+  for (const s of snapshot?.sessions ?? []) listed.current.add(s.id);
+  const gone = history.open !== undefined && open === undefined && listed.current.has(history.open);
+  // Its entry is replaced, so Back skips a session that has ended.
+  useEffect(() => {
+    if (gone) history.replace(undefined);
+  }, [gone, history.replace]);
+  const step = useCallback(
+    (by: 1 | -1) => {
+      const next = snapshot ? neighbourSession(snapshot, open, by) : undefined;
+      if (next) setOpen(next);
+    },
+    [snapshot, open, setOpen],
+  );
+  useSessionStepShortcut(step);
   const [switcher, setSwitcher] = useState(false);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
@@ -47,7 +78,7 @@ export default function Index() {
           <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
             {t("overview.title")}
           </Button>
-          <SessionContent sessionId={open} onEnded={() => setOpen(undefined)} />
+          <SessionContent sessionId={open} focus={!history.fromHistory} onEnded={() => history.replace(undefined)} />
         </View>
       ) : (
         <Overview wide={wide} estimatedWidth={estimatedWidth} />
@@ -55,7 +86,7 @@ export default function Index() {
     </View>
   );
   return (
-    <SnapshotProvider>
+    <>
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
         {wide ? (
           <>
@@ -75,8 +106,9 @@ export default function Index() {
             </View>
           </ScrollView>
         )}
+        <StatusBar />
       </View>
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
-    </SnapshotProvider>
+    </>
   );
 }
