@@ -9,8 +9,9 @@ owning daemon, applies the edit with `ReviewEdit` (when there is one) and reads 
 | `get_review {daemon, project, location}` | read | `review {comments, sending, marks}` |
 | `edit_review {daemon, project, location, edit}` | write | `review {comments, sending, marks}` |
 | `set_reviewed {daemon, project, location, path, reviewed, pr?}` | write | `review {comments, sending, marks}` |
-| `send_review {daemon, project, location}` | write | `review {comments, sending, marks}` |
+| `send_review {daemon, project, location, pr?}` | write | `review {comments, sending, marks}` |
 | `list_pr_changes {daemon, project, pr}` | read | `pr_change_list {files, total, omitted}` |
+| `pr_file_diff {daemon, project, location, pr, path, force_large?}` | read | `pr_file_diff {diff, pr}` |
 
 `location` is `project#dir` (an empty dir is the project root). A foreign daemon is `not_permitted`
 (as every daemon-scoped request); an unknown project or location is `not_found`.
@@ -52,7 +53,7 @@ no change to mark is `refused` `not_changed`; a path that is not relative is `in
 
 `send_review` types the location's working-tree drafts into its session (`ReviewSend`, no
 outdated list) and answers once typed. The daemon's refusals (no session, nothing to send, a send
-in progress) are `refused` with its reason. A pull request's send comes with M5e6.
+in progress) are `refused` with its reason. A pull request's send is below (M5e6b).
 
 ## Pull requests (M5e5)
 
@@ -70,5 +71,29 @@ before any read). In `review`, a pull request's mark is `current` while it is on
 now; the orchestrator reads `PrChanges` once per pull request with a mark, at most 10 s in all; a refused
 read leaves only that pull request's marks without `current`, and any other failure, or the 10 s
 bound, stops the remaining reads (their marks and a file past the listed ones are also without
-`current`). A pull request's per-file diff, its comment
-anchors and its send come with M5e6.
+`current`).
+
+## A pull request's file diff, anchors and send (M5e6b)
+
+`pr_file_diff` reads one file of a pull request for a worktree: the daemon takes the worktree's
+branch, reads the branch's pull requests (`PrHead`) and the file's patch (`PrFileDiff`, protocol
+97) and answers `pr_file_diff {diff, pr}`: `diff` is `file_diff`'s (`text`, `binary`, `not_utf8`,
+`mode_only`, `too_large`; `force_large` as there), `pr` is `{number, title, head_branch, state,
+head_commit}` as read just before the diff. Refusals (`refused` with the daemon's reason):
+`pr_not_found` (not one of the branch's pull requests), `not_in_pr` (the file is not in it),
+`pr_moved` (pushed to while read), `diff_too_large`, `pr_too_large`, `github_disabled` and the
+reads' codes above. `pr` 0 and the project root (no branch) are `invalid_input`; an unknown
+location is `not_found`.
+
+`edit_review` `add` takes `pr: {number, head_branch, head_commit}`, the `pr` a `pr_file_diff` came
+with, so the comment names the commit its lines were read at; the daemon checks it (a number
+above 0, a head branch, 40 or 64 hex digits for the commit; else `invalid_input`). The comment is
+`pr: <number>` in `review`, a draft until sent.
+
+`send_review` with `pr` reads the pull request's head (`PrHead`: `pr_not_found`, `github_disabled`
+and the reads' codes) and types that pull request's drafts with `ReviewSend {pr}`, so the prompt
+names its number, title, branch and head commit. `pr` 0 and the project root are `invalid_input`.
+Without `pr` it sends the working tree's drafts as before.
+
+Strings: the client shows `pr_not_found`, `not_in_pr`, `pr_moved` and `diff_too_large` from
+`refusal.*` in `en.json` and `pl.json`.

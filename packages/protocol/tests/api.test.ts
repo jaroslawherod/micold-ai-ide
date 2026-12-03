@@ -31,6 +31,7 @@ function stubApi(): Api {
     reviewStatus: async () => ({ rows: new Map(), pullRequests: false, issues: false }),
     listChanges: async () => ({ base: { kind: "head" }, files: [], total: 0, omitted: 0 }),
     fileDiff: async () => ({ kind: "text", hunks: [] }),
+    prFileDiff: async () => ({ diff: { kind: "text", hunks: [] }, pr: { number: 1, title: "t", headBranch: "b", state: "open", headCommit: "ab".repeat(20) } }),
     getReview: async () => ({ comments: [], sending: false, marks: [] }),
     editReview: async () => ({ comments: [], sending: false, marks: [] }),
     listPrChanges: async () => ({ files: [], total: 0, omitted: 0 }),

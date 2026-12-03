@@ -1057,6 +1057,50 @@
           "type": "object"
         },
         {
+          "description": "One file's diff in a project's pull request `pr`, read for `location`'s branch, with the\nhead it was read at; answered `pr_file_diff`, or refused with the daemon's reason (#2061\nM5e6b).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "force_large": {
+              "description": "Send a diff over the size limits too.",
+              "type": "boolean"
+            },
+            "location": {
+              "description": "The worktree whose branch the pull request is on (`project#dir`).",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file, relative to the repository, `/`-separated, as `list_pr_changes` lists it.",
+              "type": "string"
+            },
+            "pr": {
+              "description": "The pull request's number, above 0.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "pr_file_diff",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location",
+            "pr",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A location's review comments; answered `review` (#2061 M5e2).",
           "properties": {
             "daemon": {
@@ -1169,7 +1213,7 @@
           "type": "object"
         },
         {
-          "description": "Type a location's working-tree drafts into its session as one prompt; answered `review`\nonce typed (#2061 M5e3).",
+          "description": "Type a location's drafts, of the working tree or of pull request `pr`, into its session\nas one prompt; answered `review` once typed (#2061 M5e3, M5e6b).",
           "properties": {
             "daemon": {
               "description": "The daemon's id.",
@@ -1178,6 +1222,15 @@
             "location": {
               "description": "The location's id.",
               "type": "string"
+            },
+            "pr": {
+              "description": "The pull request whose drafts to send; absent for the working tree's.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "project": {
               "description": "The project's id.",
@@ -2726,6 +2779,45 @@
       ],
       "type": "object"
     },
+    "PrHead": {
+      "description": "A pull request as `pr_file_diff` read it (#2061 M5e6b).",
+      "properties": {
+        "head_branch": {
+          "description": "Its head branch.",
+          "type": "string"
+        },
+        "head_commit": {
+          "description": "The head commit the diff was read at.",
+          "type": "string"
+        },
+        "number": {
+          "description": "The pull request's number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PullRequestState"
+            }
+          ],
+          "description": "Open, draft, merged or closed."
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "head_branch",
+        "state",
+        "head_commit"
+      ],
+      "type": "object"
+    },
     "Project": {
       "description": "A project on a daemon.",
       "properties": {
@@ -3131,6 +3223,17 @@
               "description": "The file, relative to the location, `/`-separated.",
               "type": "string"
             },
+            "pr": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ReviewPrAnchor"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The pull request whose diff the lines are on, as `pr_file_diff` answered it; absent\nfor the working tree (#2061 M5e6b)."
+            },
             "quote": {
               "description": "Those lines' text, one entry per line.",
               "items": {
@@ -3330,6 +3433,31 @@
           "type": "string"
         }
       ]
+    },
+    "ReviewPrAnchor": {
+      "description": "The pull request a comment is anchored on: the number and head branch, and the head commit\nof the diff the comment's lines were read at (#2061 M5e6b).",
+      "properties": {
+        "head_branch": {
+          "description": "Its head branch.",
+          "type": "string"
+        },
+        "head_commit": {
+          "description": "The head commit of the diff shown (40 or 64 hex digits).",
+          "type": "string"
+        },
+        "number": {
+          "description": "The pull request's number, above 0.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "head_branch",
+        "head_commit"
+      ],
+      "type": "object"
     },
     "ReviewSide": {
       "description": "Which version of a file a review comment's lines are numbered in (#2061 M5e2).",
@@ -4185,6 +4313,37 @@
           "required": [
             "type",
             "diff"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `pr_file_diff` (#2061 M5e6b): the file's diff and the pull request as it\nwas when the diff was read.",
+          "properties": {
+            "diff": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FileDiff"
+                }
+              ],
+              "description": "The file's diff."
+            },
+            "pr": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PrHead"
+                }
+              ],
+              "description": "The pull request; a comment on the diff's lines is anchored on it."
+            },
+            "type": {
+              "const": "pr_file_diff",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "diff",
+            "pr"
           ],
           "type": "object"
         },

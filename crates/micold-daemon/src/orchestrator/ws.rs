@@ -35,7 +35,7 @@ use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
 use super::directory::{
-    ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory, ReviewedFile,
+    ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest, ReviewedFile,
 };
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, Sent, TerminalHandle};
@@ -764,6 +764,26 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::FileDiff { diff }
             }
+            RequestBody::PrFileDiff {
+                daemon,
+                project,
+                location,
+                pr,
+                path,
+                force_large,
+            } => {
+                let file = PrFileRequest {
+                    pr,
+                    path,
+                    force_large,
+                };
+                let (diff, pr) = self
+                    .directory
+                    .pr_file_diff(&daemon, &project, &location, &file)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::PrFileDiff { diff, pr }
+            }
             RequestBody::GetReview {
                 daemon,
                 project,
@@ -825,10 +845,11 @@ impl Connection {
                 daemon,
                 project,
                 location,
+                pr,
             } => {
                 let (comments, sending, marks) = self
                     .directory
-                    .send_review(&daemon, &project, &location)
+                    .send_review(&daemon, &project, &location, pr)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Review {

@@ -8,7 +8,7 @@ use micold_core::client_api::messages::{
 };
 use micold_core::protocol::messages::ReviewEditOp;
 use micold_core::review::comment::{
-    CommentId, CommentState, Outcome, ReviewComment as WireComment, Scope,
+    CommentId, CommentState, Outcome, PrAnchor, ReviewComment as WireComment, Scope,
 };
 use micold_core::review::marks::{ChangeId, ReviewMark as WireMark};
 use micold_core::review::{RelPath, Side};
@@ -30,8 +30,8 @@ fn comment_id(id: &str) -> Result<CommentId, ApiError> {
         .map_err(|_| ApiError::refused("invalid_input", format!("{id:?} is not a comment id")))
 }
 
-/// The daemon's edit for the web's `edit`; a working-tree edit only for `add` (a pull request's
-/// anchor needs its head commit, M5e6).
+/// The daemon's edit for the web's `edit`; an `add` on a pull request carries its anchor, which
+/// the daemon checks again (W18).
 pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
     Ok(match edit {
         ReviewEdit::Add {
@@ -41,6 +41,7 @@ pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
             end,
             quote,
             text,
+            pr,
         } => ReviewEditOp::Add {
             path: path.clone(),
             side: match side {
@@ -51,7 +52,11 @@ pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
             end: *end,
             quote: quote.clone(),
             text: text.clone(),
-            pr: None,
+            pr: pr
+                .as_ref()
+                .map(|a| PrAnchor::checked(a.number, &a.head_branch, &a.head_commit))
+                .transpose()
+                .map_err(|e| ApiError::refused("invalid_input", format!("{e:?}")))?,
         },
         ReviewEdit::SetText { id, text } => ReviewEditOp::SetText {
             id: comment_id(id)?,

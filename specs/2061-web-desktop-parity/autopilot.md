@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-01yvxc
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e6b (T131–T133): `pr_file_diff` web relay, `add` with a PR anchor, `send_review` with `pr` (via `PrHead`), real/mock API, en+pl for `pr_not_found`, `not_in_pr`, `pr_moved`.
+- **Next step**: review A (`high`) and B (conformance) of M5e6b owed (this unit has no Agent tool); then M5f (review client, own design pass).
 
 ## Pull requests
 
@@ -45,6 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2114 | M5e4 | merged | 5b523f6 |
 | #2118 | M5e5 | merged | 907086d |
 | #2124 | M5e6a | merged | b7f8647 |
+| PR_NUM | M5e6b | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -80,7 +81,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
 | M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
 | M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
-| M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | — | pending |
+| M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | PR_NUM | open (review A/B owed: no Agent tool in this unit) |
 | M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions

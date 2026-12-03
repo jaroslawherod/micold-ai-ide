@@ -189,3 +189,12 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 | r1 F1 | a push between the head and diff reads is refused `pr_moved` | written with the fix: not seen red | `github_reads` 13 passed |
 | r1 F2 | a `large` file is `TooLarge` unless `force_large`; over the wire budget `diff_too_large` | written with the fix: not seen red | same run |
 | r1 F3 | an unknown worktree is `not_found` | written with the fix: not seen red | same run |
+
+### M5e6b
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T131 | `pr_file_diff`, its answer, `add` with `pr`, `send_review` with `pr` round-trip; `pr_file_diff` is a read | written with the types (a round-trip needs them): not seen red | `cargo test -p micold-core --lib client_api` 53 passed; `api-types.sh --check` current |
+| T132 | diff with head; `pr_not_found`, `not_in_pr`, `pr_moved`, `invalid_input` (0, root), `not_found`; anchored comment; bad anchor refused; send reads `PrHead` first | written with the code: not seen red; the diff test failed first on its fixture (line continuations strip the context line's space) | `cargo test -p micold-daemon --test orchestrator ws_review` 13 passed |
+| T133 | real and mock `prFileDiff`, `editReview` anchor, `sendReview` with `pr`; en and pl refusal text | written with the code: not seen red | client jest 599 passed, lint and typecheck clean |
+

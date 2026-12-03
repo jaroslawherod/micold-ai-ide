@@ -146,9 +146,9 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T129 [P] [US4] Red then green: protocol 96 → 97 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::PrHead`, `ClientMsg::PrFileDiff`, `OperationResult::PrHead {pr}`, `OperationResult::PrFileDiff {diff, pr}`
 - [x] T130 [US4] Red then green: `github_reads::pr_head` and `pr_file_diff` (head from `list_branches` on the worktree's branch, `pr_not_found`, `not_in_pr`, `diff_too_large`, `github_disabled`) and the `server.rs` handlers; daemon lib tests with `FakePullRequestSource`; docs/daemon.md line
 
-- [ ] T131 [P] [US4] Red then green: `client_api::messages` round-trips `pr_file_diff` and its answer, `edit_review` `add` with `pr`, `send_review` with `pr`; `classify` marks `pr_file_diff` Read; schema and TS types regenerated
-- [ ] T132 [US4] Red then green: `LinkDirectory::pr_file_diff`, `add` with a pull request anchor, `send_review` with `pr` (`PrHead` then `ReviewSend`); `tests/orchestrator/ws_review_pr.rs`: diff with head, `pr_not_found`, `not_in_pr`, anchored comment, send
-- [ ] T133 [US4] Red then green: `OrchestratorApi` `prFileDiff`, `editReview` add with `pr`, `sendReview` with `pr`, real and mock; en and pl text for `pr_not_found`, `not_in_pr`, `pr_moved`; `contracts/review-ws.md`
+- [x] T131 [P] [US4] Red then green: `client_api::messages` round-trips `pr_file_diff` and its answer, `edit_review` `add` with `pr`, `send_review` with `pr`; `classify` marks `pr_file_diff` Read; schema and TS types regenerated
+- [x] T132 [US4] Red then green: `LinkDirectory::pr_file_diff`, `add` with a pull request anchor, `send_review` with `pr` (`PrHead` then `ReviewSend`); `tests/orchestrator/ws_review_pr.rs`: diff with head, `pr_not_found`, `not_in_pr`, anchored comment, send
+- [x] T133 [US4] Red then green: `OrchestratorApi` `prFileDiff`, `editReview` add with `pr`, `sendReview` with `pr`, real and mock; en and pl text for `pr_not_found`, `not_in_pr`, `pr_moved`; `contracts/review-ws.md`
 
 ### M5b-M5g (tasks written by each one's own pass)
 

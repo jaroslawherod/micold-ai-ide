@@ -5,7 +5,9 @@
 #![cfg(unix)]
 
 use micold_core::github::FakeIssueSource;
-use micold_core::pull_request::{DiffReadFailure, FakePullRequestSource};
+use micold_core::pull_request::{
+    BranchPrState, BranchPullRequest, CheckStatus, DiffReadFailure, FakePullRequestSource,
+};
 use serde_json::{json, Value};
 
 use crate::ws_github::{ask, linked_with, Scripted};
@@ -221,4 +223,212 @@ async fn a_refused_pull_request_leaves_the_next_ones_marks_current() {
         marks.contains(&json!({"path":"b.txt","pr":31,"current":true})),
         "{read}"
     );
+}
+
+/// `diff`, with its context line's leading space kept (the line continuations of `diff` strip it).
+fn readable_diff(line: &str) -> String {
+    diff(line).replace("\nkeep\n", "\n keep\n")
+}
+
+/// The head commit the scripted pull request is at.
+fn head() -> String {
+    "ab".repeat(20)
+}
+
+/// Pull request `number` of the branch `spike`, as the branch list answers it.
+fn branch_pr(number: u64) -> BranchPullRequest {
+    BranchPullRequest {
+        number,
+        title: "Parity".into(),
+        url: format!("https://github.com/octo/repo/pull/{number}"),
+        state: BranchPrState::Open,
+        created_at: "2026-12-03T00:00:00Z".into(),
+        base: "main".into(),
+        head: head(),
+        head_branch: "spike".into(),
+        checks: CheckStatus::None,
+    }
+}
+
+/// A worktree on the branch `spike`: its location.
+async fn spike(ws: &mut crate::ws_support::Ws, project: &str) -> Value {
+    let created = ask(
+        ws,
+        90,
+        "create_worktree",
+        project,
+        json!({"branch":"spike","from":"new"}),
+    )
+    .await;
+    created["location"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_requests_file_diff_comes_with_its_head_and_each_way_it_cannot_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let prs = FakePullRequestSource::new()
+        // The diff: the head before, the diff, the head after.
+        .with_list_answer(vec![branch_pr(30)])
+        .with_diff_answer(readable_diff("new"))
+        .with_list_answer(vec![branch_pr(30)])
+        // A file the pull request does not change: the head, the diff.
+        .with_list_answer(vec![branch_pr(30)])
+        .with_diff_answer(readable_diff("new"))
+        // A pull request that is not the branch's.
+        .with_list_answer(vec![]);
+    let (api, _daemon) = linked_with(dir.path(), scripted(prs), true).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let location = spike(&mut ws, &project).await;
+    let diff_of = |id: u64, extra: Value| {
+        let mut extra = extra;
+        extra["location"] = location.clone();
+        (id, extra)
+    };
+
+    let (id, extra) = diff_of(1, json!({"pr":30,"path":"src/a.rs"}));
+    let read = ask(&mut ws, id, "pr_file_diff", &project, extra).await;
+    assert_eq!(read["type"], "pr_file_diff", "{read}");
+    assert_eq!(
+        read["pr"],
+        json!({"number":30,"title":"Parity","head_branch":"spike","state":"open",
+               "head_commit":head()}),
+        "{read}"
+    );
+    let lines = &read["diff"]["hunks"][0]["lines"];
+    assert_eq!(lines[1]["kind"], "added", "{read}");
+    assert_eq!(lines[1]["text"], "new", "{read}");
+
+    let (id, extra) = diff_of(2, json!({"pr":30,"path":"missing.rs"}));
+    let outside = ask(&mut ws, id, "pr_file_diff", &project, extra).await;
+    assert_eq!(outside["reason"], "not_in_pr", "{outside}");
+    let (id, extra) = diff_of(3, json!({"pr":31,"path":"src/a.rs"}));
+    let unknown = ask(&mut ws, id, "pr_file_diff", &project, extra).await;
+    assert_eq!(unknown["reason"], "pr_not_found", "{unknown}");
+
+    // Refused before the daemon is asked: none is scripted for these.
+    let (id, extra) = diff_of(4, json!({"pr":0,"path":"src/a.rs"}));
+    let zero = ask(&mut ws, id, "pr_file_diff", &project, extra).await;
+    assert_eq!(zero["reason"], "invalid_input", "{zero}");
+    let on_root = ask(
+        &mut ws,
+        5,
+        "pr_file_diff",
+        &project,
+        json!({"location":root,"pr":30,"path":"src/a.rs"}),
+    )
+    .await;
+    assert_eq!(on_root["reason"], "invalid_input", "{on_root}");
+    let nowhere = ask(
+        &mut ws,
+        6,
+        "pr_file_diff",
+        &project,
+        json!({"location":"elsewhere#","pr":30,"path":"src/a.rs"}),
+    )
+    .await;
+    assert_eq!(nowhere["code"], "not_found", "{nowhere}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pushed_pull_request_while_its_diff_is_read_is_pr_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut moved = branch_pr(30);
+    moved.head = "cd".repeat(20);
+    let prs = FakePullRequestSource::new()
+        .with_list_answer(vec![branch_pr(30)])
+        .with_diff_answer(diff("new"))
+        .with_list_answer(vec![moved]);
+    let (api, _daemon) = linked_with(dir.path(), scripted(prs), true).await;
+    let mut ws = api.client().await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    let location = spike(&mut ws, &project).await;
+    let read = ask(
+        &mut ws,
+        1,
+        "pr_file_diff",
+        &project,
+        json!({"location":location,"pr":30,"path":"src/a.rs"}),
+    )
+    .await;
+    assert_eq!(read["reason"], "pr_moved", "{read}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_comment_is_anchored_on_a_pull_request_and_its_send_reads_the_pull_request_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let prs = FakePullRequestSource::new()
+        // send_review 30 finds it; 31 is not the branch's.
+        .with_list_answer(vec![branch_pr(30)])
+        .with_list_answer(vec![]);
+    let (api, _daemon) = linked_with(dir.path(), scripted(prs), true).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let location = spike(&mut ws, &project).await;
+    let add = |pr: Value| {
+        json!({"location":location,"edit":{"kind":"add","path":"src/a.rs","side":"new",
+            "start":2,"end":2,"quote":["new"],"text":"why?","pr":pr}})
+    };
+    let anchor = json!({"number":30,"head_branch":"spike","head_commit":head()});
+
+    let added = ask(&mut ws, 1, "edit_review", &project, add(anchor)).await;
+    assert_eq!(added["type"], "review", "{added}");
+    assert_eq!(added["comments"][0]["pr"], 30, "{added}");
+    assert_eq!(added["comments"][0]["status"], "draft", "{added}");
+
+    // The daemon checks the anchor: a head commit that is not a hash is refused.
+    let bad = json!({"number":30,"head_branch":"spike","head_commit":"nothex"});
+    let refused = ask(&mut ws, 2, "edit_review", &project, add(bad)).await;
+    assert_eq!(refused["reason"], "invalid_input", "{refused}");
+    let on_root = ask(
+        &mut ws,
+        3,
+        "edit_review",
+        &project,
+        json!({"location":root,"edit":{"kind":"add","path":"a.txt","side":"new","start":1,
+            "end":1,"quote":["one"],"text":"x","pr":{"number":30,"head_branch":"spike",
+            "head_commit":head()}}}),
+    )
+    .await;
+    assert_eq!(on_root["type"], "error", "{on_root}");
+
+    // The pull request is read for the send; no session is running, so the send is refused and
+    // the drafts stay.
+    let sent = ask(
+        &mut ws,
+        4,
+        "send_review",
+        &project,
+        json!({"location":location,"pr":30}),
+    )
+    .await;
+    assert_eq!(sent["code"], "refused", "{sent}");
+    assert_ne!(sent["reason"], "pr_not_found", "{sent}");
+    let unknown = ask(
+        &mut ws,
+        5,
+        "send_review",
+        &project,
+        json!({"location":location,"pr":31}),
+    )
+    .await;
+    assert_eq!(unknown["reason"], "pr_not_found", "{unknown}");
+    let zero = ask(
+        &mut ws,
+        6,
+        "send_review",
+        &project,
+        json!({"location":location,"pr":0}),
+    )
+    .await;
+    assert_eq!(zero["reason"], "invalid_input", "{zero}");
+    let kept = ask(
+        &mut ws,
+        7,
+        "get_review",
+        &project,
+        json!({"location":location}),
+    )
+    .await;
+    assert_eq!(kept["comments"], added["comments"], "{kept}");
 }

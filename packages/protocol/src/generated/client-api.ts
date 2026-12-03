@@ -328,6 +328,33 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * Send a diff over the size limits too.
+       */
+      force_large?: boolean;
+      /**
+       * The worktree whose branch the pull request is on (`project#dir`).
+       */
+      location: string;
+      /**
+       * The file, relative to the repository, `/`-separated, as `list_pr_changes` lists it.
+       */
+      path: string;
+      /**
+       * The pull request's number, above 0.
+       */
+      pr: number;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "pr_file_diff";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The location's id (`project#dir`, an empty dir is the project root).
        */
       location: string;
@@ -392,6 +419,10 @@ export type ClientRequest1 =
        * The location's id.
        */
       location: string;
+      /**
+       * The pull request whose drafts to send; absent for the working tree's.
+       */
+      pr?: number | null;
       /**
        * The project's id.
        */
@@ -633,6 +664,11 @@ export type ReviewEdit =
        * The file, relative to the location, `/`-separated.
        */
       path: string;
+      /**
+       * The pull request whose diff the lines are on, as `pr_file_diff` answered it; absent
+       * for the working tree (#2061 M5e6b).
+       */
+      pr?: ReviewPrAnchor | null;
       /**
        * Those lines' text, one entry per line.
        */
@@ -1088,6 +1124,17 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The file's diff.
+       */
+      diff: FileDiff;
+      /**
+       * The pull request; a comment on the diff's lines is anchored on it.
+       */
+      pr: PrHead;
+      type: "pr_file_diff";
+    }
+  | {
+      /**
        * Every comment, pending and sent, in the order the daemon keeps them.
        */
       comments: ReviewComment[];
@@ -1471,6 +1518,24 @@ export interface PromptAnswer {
    * A free answer.
    */
   other?: string | null;
+}
+/**
+ * The pull request a comment is anchored on: the number and head branch, and the head commit
+ * of the diff the comment's lines were read at (#2061 M5e6b).
+ */
+export interface ReviewPrAnchor {
+  /**
+   * Its head branch.
+   */
+  head_branch: string;
+  /**
+   * The head commit of the diff shown (40 or 64 hex digits).
+   */
+  head_commit: string;
+  /**
+   * The pull request's number, above 0.
+   */
+  number: number;
 }
 /**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
@@ -1996,6 +2061,31 @@ export interface DiffLine {
    * The text.
    */
   text: string;
+}
+/**
+ * A pull request as `pr_file_diff` read it (#2061 M5e6b).
+ */
+export interface PrHead {
+  /**
+   * Its head branch.
+   */
+  head_branch: string;
+  /**
+   * The head commit the diff was read at.
+   */
+  head_commit: string;
+  /**
+   * The pull request's number.
+   */
+  number: number;
+  /**
+   * Open, draft, merged or closed.
+   */
+  state: PullRequestState;
+  /**
+   * Its title.
+   */
+  title: string;
 }
 /**
  * One review comment on a line range of one side of one file (#2061 M5e2).

@@ -290,3 +290,34 @@ describe("mock review comments (#2061 M5e2)", () => {
     await expect(api.listPrChanges(d1, projectId("nowhere"), 101)).rejects.toMatchObject({ code: "not_found" });
   });
 });
+
+describe("mock pull request diff, anchors and send (#2061 M5e6b)", () => {
+  it("reads a file's diff with its head, anchors a comment on it and sends only that pull request's drafts", async () => {
+    const { api: full } = createMockApi();
+    const api = full.orchestrator;
+    const locations = (await api.getSnapshot()).locations;
+    const projectLocations = (project: string) => locations.filter((l) => l.projectId === project);
+    const loc = locations.find((l) => !l.isDefault)!;
+    const root = locations.find((l) => l.isDefault && l.projectId === loc.projectId)!;
+    const at = [d1, loc.projectId, loc.id] as const;
+    const pr = 100 + projectLocations(loc.projectId).indexOf(loc);
+    const file = (await api.listPrChanges(d1, loc.projectId, pr)).files.find((f) => !f.binary && !f.large)!.path;
+    const read = await api.prFileDiff(...at, pr, file);
+    expect(read.pr).toMatchObject({ number: pr, headBranch: loc.branch });
+    expect(read.pr.headCommit).toMatch(/^[0-9a-f]{40}$/);
+    const anchor = { number: pr, headBranch: read.pr.headBranch, headCommit: read.pr.headCommit };
+    const added = await api.editReview(...at, { kind: "add", path: file, side: "new", start: 1, end: 1, quote: ["x"], text: "why?", pr: anchor });
+    expect(added.comments).toMatchObject([{ pr, status: "draft" }]);
+    await expect(api.editReview(...at, { kind: "add", path: file, side: "new", start: 1, end: 1, quote: ["x"], text: "why?", pr: { ...anchor, headCommit: "nothex" } })).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    // The working tree has no draft: its send is refused, the pull request's is not.
+    await expect(api.sendReview(...at)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await expect(api.sendReview(...at, pr + 50)).rejects.toEqual(new ApiError("refused", "pr_not_found"));
+    expect((await api.sendReview(...at, pr)).comments).toMatchObject([{ pr, status: "sent" }]);
+
+    await expect(api.prFileDiff(...at, pr + 50, file)).rejects.toEqual(new ApiError("refused", "pr_not_found"));
+    await expect(api.prFileDiff(...at, pr, "not/in/pr.txt")).rejects.toEqual(new ApiError("refused", "not_in_pr"));
+    await expect(api.prFileDiff(...at, 0, file)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await expect(api.prFileDiff(d1, root.projectId, root.id, pr, file)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await expect(api.prFileDiff(d1, loc.projectId, locationId("nowhere"), pr, file)).rejects.toMatchObject({ code: "not_found" });
+  });
+});

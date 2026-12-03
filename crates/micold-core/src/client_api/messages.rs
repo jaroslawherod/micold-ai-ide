@@ -231,6 +231,24 @@ pub enum RequestBody {
         /// The pull request's number, above 0.
         pr: u64,
     },
+    /// One file's diff in a project's pull request `pr`, read for `location`'s branch, with the
+    /// head it was read at; answered `pr_file_diff`, or refused with the daemon's reason (#2061
+    /// M5e6b).
+    PrFileDiff {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The worktree whose branch the pull request is on (`project#dir`).
+        location: String,
+        /// The pull request's number, above 0.
+        pr: u64,
+        /// The file, relative to the repository, `/`-separated, as `list_pr_changes` lists it.
+        path: String,
+        /// Send a diff over the size limits too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force_large: bool,
+    },
     /// A location's review comments; answered `review` (#2061 M5e2).
     GetReview {
         /// The daemon's id.
@@ -269,8 +287,8 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pr: Option<u64>,
     },
-    /// Type a location's working-tree drafts into its session as one prompt; answered `review`
-    /// once typed (#2061 M5e3).
+    /// Type a location's drafts, of the working tree or of pull request `pr`, into its session
+    /// as one prompt; answered `review` once typed (#2061 M5e3, M5e6b).
     SendReview {
         /// The daemon's id.
         daemon: String,
@@ -278,6 +296,9 @@ pub enum RequestBody {
         project: String,
         /// The location's id.
         location: String,
+        /// The pull request whose drafts to send; absent for the working tree's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
     },
     /// One changed file's diff in a location; answered `file_diff` (#2098).
     FileDiff {
@@ -687,6 +708,33 @@ pub struct ReviewMark {
     pub current: Option<bool>,
 }
 
+/// The pull request a comment is anchored on: the number and head branch, and the head commit
+/// of the diff the comment's lines were read at (#2061 M5e6b).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewPrAnchor {
+    /// The pull request's number, above 0.
+    pub number: u64,
+    /// Its head branch.
+    pub head_branch: String,
+    /// The head commit of the diff shown (40 or 64 hex digits).
+    pub head_commit: String,
+}
+
+/// A pull request as `pr_file_diff` read it (#2061 M5e6b).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrHead {
+    /// The pull request's number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its head branch.
+    pub head_branch: String,
+    /// Open, draft, merged or closed.
+    pub state: PullRequestState,
+    /// The head commit the diff was read at.
+    pub head_commit: String,
+}
+
 /// One change to a location's review comments (#2061 M5e2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -705,6 +753,10 @@ pub enum ReviewEdit {
         quote: Vec<String>,
         /// What the user wrote.
         text: String,
+        /// The pull request whose diff the lines are on, as `pr_file_diff` answered it; absent
+        /// for the working tree (#2061 M5e6b).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<ReviewPrAnchor>,
     },
     /// Replace a draft's text.
     SetText {
@@ -862,6 +914,7 @@ impl RequestBody {
             | Self::ListChanges { daemon, .. }
             | Self::ListPrChanges { daemon, .. }
             | Self::FileDiff { daemon, .. }
+            | Self::PrFileDiff { daemon, .. }
             | Self::GetReview { daemon, .. }
             | Self::EditReview { daemon, .. }
             | Self::SetReviewed { daemon, .. }
@@ -1184,6 +1237,14 @@ pub enum ServerBody {
     FileDiff {
         /// The file's diff.
         diff: FileDiff,
+    },
+    /// The answer to `pr_file_diff` (#2061 M5e6b): the file's diff and the pull request as it
+    /// was when the diff was read.
+    PrFileDiff {
+        /// The file's diff.
+        diff: FileDiff,
+        /// The pull request; a comment on the diff's lines is anchored on it.
+        pr: PrHead,
     },
     /// The answer to `get_review`, `edit_review`, `set_reviewed` and `send_review` (#2061 M5e2): the location's comments after
     /// the change, and whether a send is in progress.
@@ -1949,6 +2010,16 @@ mod tests {
             json!({"id":25,"type":"list_pr_changes","daemon":"d1","project":"d1:p1","pr":30}),
             json!({"id":23,"type":"send_review","daemon":"d1","project":"d1:p1",
                 "location":"d1:p1#"}),
+            json!({"id":26,"type":"send_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","pr":30}),
+            json!({"id":27,"type":"pr_file_diff","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","pr":30,"path":"b.rs","force_large":true}),
+            json!({"id":28,"type":"pr_file_diff","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","pr":30,"path":"b.rs"}),
+            json!({"id":29,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","edit":{"kind":"add","path":"b.rs","side":"new",
+                "start":3,"end":3,"quote":["a"],"text":"why?","pr":{"number":30,
+                "head_branch":"feat/x","head_commit":"abababababababababababababababababababab"}}}),
             json!({"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}),
         ] {
             let request: ClientRequest =
@@ -1975,6 +2046,11 @@ mod tests {
         round_trips_server(json!({"id":25,"type":"pr_change_list","files":[
             {"path":"b.rs","status":"added","untracked":false,"added":3,"removed":0,
              "binary":false,"large":false}],"total":2,"omitted":1}));
+        round_trips_server(
+            json!({"id":27,"type":"pr_file_diff","diff":{"kind":"binary"},
+            "pr":{"number":30,"title":"Parity","head_branch":"feat/x","state":"open",
+            "head_commit":"abababababababababababababababababababab"}}),
+        );
         round_trips_server(json!({"id":12,"type":"change_list","base":{"kind":"head"},
             "files":[],"total":0,"omitted":0}));
         round_trips_server(
