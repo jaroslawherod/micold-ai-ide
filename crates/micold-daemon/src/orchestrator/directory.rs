@@ -15,10 +15,11 @@ use micold_core::client_api::messages::{
     SessionKind, SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
+use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Health};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
-    OperationResult, ProjectSnapshot, PromptId, SessionProcess, SessionSummary,
+    OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
     StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
@@ -263,6 +264,26 @@ pub trait LinkDirectory: Send + Sync {
         change: &'a SettingsChange,
     ) -> BoxFuture<'a, Result<Settings, ApiError>> {
         let _ = (daemon, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Whether `project`'s Jira token is stored on its daemon's machine (#2061 M5c2). `token`:
+    /// `None` only reads; `Some(None)` removes the token; `Some(Some(t))` stores `t`.
+    fn jira_token<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        token: Option<Option<&'a SecretText>>,
+    ) -> BoxFuture<'a, Result<bool, ApiError>> {
+        let _ = (daemon, project, token);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s label mapping, after replacing it with `entries` when given (#2061 M5c2).
+    fn label_mapping<'a>(
+        &'a self,
+        daemon: &'a str,
+        entries: Option<&'a [LabelTypeEntry]>,
+    ) -> BoxFuture<'a, Result<Vec<LabelTypeEntry>, ApiError>> {
+        let _ = (daemon, entries);
         async { Err(unsupported()) }.boxed()
     }
     /// The pull request, check and issue status of `project`'s worktrees (#2061 M4c1).
@@ -1049,6 +1070,49 @@ impl InProcess {
         Ok((tickets, total_open, complete))
     }
 
+    /// Whether `project`'s Jira token is stored, after setting it when `token` is `Some` (#2061
+    /// M5c2). The token goes to the daemon and nowhere else.
+    async fn token(
+        &self,
+        daemon: &str,
+        project: &str,
+        token: Option<Option<&SecretText>>,
+    ) -> Result<bool, ApiError> {
+        let (mut conversation, project) = self.project(daemon, project).await?;
+        let ask = match token {
+            None => ClientMsg::JiraTokenState { req: REQ, project },
+            Some(token) => ClientMsg::JiraTokenSet {
+                req: REQ,
+                project,
+                token: token.cloned(),
+            },
+        };
+        match Self::github(&mut conversation, &ask).await? {
+            OperationResult::JiraToken { saved } => Ok(saved),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no Jira token state")),
+        }
+    }
+
+    /// The daemon's label mapping, after replacing it when `entries` is `Some` (#2061 M5c2).
+    async fn mapping(
+        &self,
+        daemon: &str,
+        entries: Option<&[LabelTypeEntry]>,
+    ) -> Result<Vec<LabelTypeEntry>, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let ask = match entries {
+            None => ClientMsg::LabelMappingGet { req: REQ },
+            Some(entries) => ClientMsg::LabelMappingSet {
+                req: REQ,
+                entries: entries.to_vec(),
+            },
+        };
+        match Self::github(&mut conversation, &ask).await? {
+            OperationResult::LabelMapping { entries } => Ok(entries),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no label mapping")),
+        }
+    }
+
     /// The settings of online `daemon`, from a `Welcome` of its own.
     async fn settings(&self, daemon: &str) -> Result<Settings, ApiError> {
         let id = self.online(daemon)?;
@@ -1442,6 +1506,23 @@ impl LinkDirectory for InProcess {
         self.update(daemon, change).boxed()
     }
 
+    fn jira_token<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        token: Option<Option<&'a SecretText>>,
+    ) -> BoxFuture<'a, Result<bool, ApiError>> {
+        self.token(daemon, project, token).boxed()
+    }
+
+    fn label_mapping<'a>(
+        &'a self,
+        daemon: &'a str,
+        entries: Option<&'a [LabelTypeEntry]>,
+    ) -> BoxFuture<'a, Result<Vec<LabelTypeEntry>, ApiError>> {
+        self.mapping(daemon, entries).boxed()
+    }
+
     fn list_tickets<'a>(
         &'a self,
         daemon: &'a str,
@@ -1734,6 +1815,8 @@ mod tests {
         assert_unsupported(d.forget_project("d", "p").await);
         assert_unsupported(d.list_branches("d", "p").await);
         assert_unsupported(d.list_tickets("d", "p", None).await);
+        assert_unsupported(d.jira_token("d", "p", None).await);
+        assert_unsupported(d.label_mapping("d", None).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,

@@ -26,7 +26,7 @@ only for what the daemon decides: `not_a_repository`, `git_failed`, `invalid_pat
 catalog key (en, pl); the client's offline/stale state keys on code `daemon_unreachable`, as
 `features/session/errors.ts` does.
 
-## Daemon protocol (postcard), version 91
+## Daemon protocol (postcard), version 92
 `ClientMsg::ChangeList{req,project,worktree}`, `ClientMsg::ChangeDiff{req,project,worktree,path,from,
 force_large}`; `OperationResult::ChangeList{..}`, `OperationResult::ChangeDiff{diff}`; refusal as an
 `OperationError` of kind `Refused` whose `detail` is the reason code (as `TicketList`). Variants are

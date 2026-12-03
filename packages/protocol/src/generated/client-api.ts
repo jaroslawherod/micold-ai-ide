@@ -347,6 +347,50 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "get_jira_token";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      /**
+       * The token; `null` removes the stored one.
+       */
+      token?: SecretText | null;
+      type: "set_jira_token";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "get_label_mapping";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The mapping, in order.
+       */
+      entries: LabelTypeEntry[];
+      type: "set_label_mapping";
+    }
+  | {
+      /**
        * The branch.
        */
       branch: string;
@@ -413,6 +457,23 @@ export type PermissionChoice =
   | {
       kind: "decline_question";
     };
+/**
+ * A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose
+ * `Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:
+ * encoded as the `String` it holds.
+ */
+export type SecretText = string;
+/**
+ * The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).
+ *
+ * A closed enum: an invalid type is unrepresentable (Constitution Principle V). Fixed
+ * defaults this version; the whole ruleset is designed to become configurable later.
+ *
+ * Serialised as its lowercase token (`"fix"`), the same text [`ConventionalType::as_str`] gives
+ * — the label-to-type mapping in `settings.json` stores it (feature 034).
+ */
+export type ConventionalType =
+  "feat" | "fix" | "chore" | "docs" | "refactor" | "test" | "build" | "ci" | "perf" | "style";
 /**
  * Where a new worktree's branch comes from (#2061 M4a).
  */
@@ -733,6 +794,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * A token is stored for the project.
+       */
+      saved: boolean;
+      type: "jira_token";
+    }
+  | {
+      /**
+       * The mapping, in order.
+       */
+      entries: LabelTypeEntry[];
+      type: "label_mapping";
+    }
+  | {
+      /**
        * The location.
        */
       location: string;
@@ -1001,6 +1076,14 @@ export interface PromptAnswer {
    * A free answer.
    */
   other?: string | null;
+}
+/**
+ * One mapping entry: an issue label and the worktree type it selects. Stored as
+ * `{"label": …, "type": …}` (contract §3).
+ */
+export interface LabelTypeEntry {
+  label: string;
+  type: ConventionalType;
 }
 /**
  * A daemon.

@@ -439,7 +439,7 @@ owns.
 
 A refusal is an `OperationError` of kind `Refused` whose `detail` is `not_a_repository`,
 `git_failed`, `invalid_path` or `worktree_dir_gone` (the catalog lists the worktree but its directory
-is gone). An unknown project or worktree is `NotFound`. These need protocol version 91.
+is gone). An unknown project or worktree is `NotFound`. These need protocol version 92.
 
 ## Daemon id, qualified refs and the routed envelope (#1723)
 

@@ -55,7 +55,7 @@ fn load_refusal(error: &IssueLoadError) -> JiraRefusal {
 }
 
 /// The stored token of `project` in `dir`; `None` when there is no file or it holds no token.
-fn read_token(dir: &Path, project: &Path) -> Option<ApiToken> {
+pub(crate) fn read_token(dir: &Path, project: &Path) -> Option<ApiToken> {
     let text = std::fs::read_to_string(micold_core::store::jira_token_path(dir, project)).ok()?;
     ApiToken::parse(&text).ok()
 }

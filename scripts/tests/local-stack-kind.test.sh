@@ -30,7 +30,7 @@ case "$tool \$*" in
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
   "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config" ;;
-  *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n' ;;
+  *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\ndocker.io/library/micold-daemon  local  3  1MB\n' ;;
 esac
 exit 0
 STUB
@@ -87,8 +87,9 @@ run_stack "$tmp/fresh"
 l="$tmp/fresh"
 has "$l" "kind create cluster --retain --name micold-local --config " && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
 has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && pass "orchestrator image built" || fail "orchestrator image not built"
+has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micold-daemon:local $ROOT" && pass "daemon image (with git) built" || fail "daemon image not built"
 has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
-has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 2 ] && pass "both images loaded" || fail "images not loaded"
+has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
 has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --set-file postgres.password=$data/postgres-password --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator 8730:8730" && pass "API forwarded to 8730" || fail "no API forward"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web 8731:8731" && pass "web forwarded to 8731" || fail "no web forward"
@@ -127,7 +128,7 @@ rc=$?
 run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/reuse"
 has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse skips kind create"
-[ "$(grep -c '^docker build' "$l")" = 2 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 2 ] && pass "reuse rebuilds and reloads both images" || fail "reuse build/load: $(cat "$l")"
+[ "$(grep -c '^docker build' "$l")" = 3 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 3 ] && pass "reuse rebuilds and reloads all three images" || fail "reuse build/load: $(cat "$l")"
 has "$l" "helm upgrade --install micold" && pass "reuse upgrades the release" || fail "reuse no helm upgrade"
 has "$l" "kubectl --context kind-micold-local -n micold rollout restart deployment" && pass "reuse restarts the deployments" || fail "reuse no restart"
 has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster" || pass "MICOLD_LOCAL_KEEP is ignored, the cluster is kept"

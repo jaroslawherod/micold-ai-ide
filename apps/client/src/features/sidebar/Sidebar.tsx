@@ -1,6 +1,6 @@
 // The sidebar (FR-010, FR-011, FR-013): every daemon's projects, worktrees and sessions, grouped
 // by daemon and project in the orchestrator's order. An offline daemon stays listed, marked stale.
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import { assertNever, type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
@@ -55,8 +55,12 @@ function CloneRow({ project, live, onDialog }: { project: Project; live: boolean
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
-  const { busy, failure, run } = useRequest();
+  const { busy, failure, run, clear } = useRequest();
   const clone = project.clone!;
+  // A Retry refusal belongs to the failed clone: it goes once the clone leaves `failed`.
+  useEffect(() => {
+    if (clone.state !== "failed") clear();
+  }, [clone.state, clear]);
   // The wire is not validated: an unknown reason gets the generic one.
   const reason = clone.state === "failed" ? t(CLONE_REASON[clone.reason] ?? "project.clone.reason.other") : "";
   return (

@@ -10,3 +10,7 @@
 | `crates/micold-daemon/tests/change_reads.rs` | T010's test lives here, not in `server.rs` tests: a socket-level test needs the `tests/support` connection helpers. tasks.md T010 and the M1a Verify line name it. |
 
 `MISSING data-model.md` is a read-only spec input named in T005's text (the wire types are described there), not a planned edit.
+
+## Merge of main before #2103 merged (2026-12-03)
+
+#2061's settings writes (PR #2105) also took protocol 90 → 91 first, so this feature's changes reads move to 91 → 92 (`version.rs`, `tests/schema_hash.rs`, `docs/daemon.md`, contracts/changes-ws.md). Earlier mentions of "91" in tasks.md, plan.md, research.md and tdd/cycle-log.md mean this bump.

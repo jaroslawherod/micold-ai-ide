@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-9qjwu4
+- **Worktree branch**: claude/project-thread-uoivpn
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: reviews done (round 2 docs-only fixes applied); wait on CI and merge #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
+- **Next step**: wait on CI and merge the M5c2 PR; then M5d (settings in the web client) in a fresh thread.
 
 ## Pull requests
 
@@ -35,7 +35,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2092 | M4c3b | merged | 9ed7f82 |
 | #2095 | M5a | merged | 8077b96 |
 | #2101 | M5b | merged | 0dd8962 |
-| #2104 | M5c | open | — |
+| #2104 | M5c | merged | 5151a11 |
+| #2105 | M5c2 | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -61,8 +62,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5 | T045 | full | design pass done (plan.md *M5 design*); split M5a-M5g | — | done |
 | M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | merged 8077b96 (review B CLEAN) |
 | M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
-| M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | open |
-| M5c2 | (own pass) | full | Jira token save, label mapping over WS (daemon protocol change) | — | pending |
+| M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | merged 5151a11 |
+| M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | open |
 | M5d-M5g | (own passes) | full | settings client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -79,6 +80,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
 
 ## Review rounds
+
+- M5c2 review A (code-review high, snapshot 35e44758:54869ed9): 1 important (concurrent token writes), 6 nits; fixed F1-F5, F7 (lock, read-back under lock, no-dir remove, contract codes, reuse `read_token`, trimmed labels); F6 declined. Review B: not run, this unit has no Agent tool.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
@@ -121,6 +124,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b A | 2 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 23af90abeb335058af205a96a29b2f61feb2463e:bd7dd6c07233736e89207de7738fe1698a595de1 | CHANGES |
 | M5b A | 3 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | - | CHANGES |
 | M5c A+B | 2 | 2104 | e9315bdc2eae68ab4c5362f1d8019348a4ba77e2 | fix-diff | MINOR-ONLY docs-only fixes (drift-M5c.md, T094 wording) applied; no round 3 |
+| M5c2 B | 1 | 2105 | - | - | MINOR-ONLY (F1 tests, F2 contract, F3 comment) fixed |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -129,6 +133,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
 ## Declined review findings
+
+- M5c2 review A F6 (MINOR, `SecretText` repeats the redacting wrapper): declined; a wire type is declared in protocol/messages.rs for the schema hash (as `PresentedToken` notes), and a shared generic would change `PresentedToken`.
 
 - M5c A F1 / B F1 (read-only token refused `update_settings`): no read-only token exists; D1 `may_drive` is visibility (authz.rs), so a seen daemon may be driven. Covered instead: a foreign write is `not_permitted` and d1's settings stay unchanged.
 - M1a review A nit: `refuse_drive` answers a failed directory list with a typed `internal` error instead of closing the socket; a write keeps the socket open on purpose (declined).

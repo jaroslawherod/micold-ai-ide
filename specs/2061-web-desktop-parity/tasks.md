@@ -98,11 +98,18 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T094 [US4] Red: `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: `get_settings` answers the daemon's switches; `update_settings` changes only the named ones, answers the new settings and a second client reads them; a foreign daemon's write is `not_permitted` and d1's settings stay unchanged; an unknown daemon is `not_found`
 - [x] T095 [US4] Green: `LinkDirectory::get_settings`/`update_settings` in `orchestrator/directory.rs` (fresh `Welcome`, `SettingsSet`) and `ws.rs`; `Conversation::welcome_settings` in `orchestrator/list.rs`; test module registered in `tests/orchestrator/main.rs`. The daemon's `io_failed` save refusal is relayed by the shared `operation` path and not tested here (no fault hook on the settings file over WS); deferred to M5d's client error state
 
+### M5c2: Jira token and label mapping (tests only)
+
+- [x] T096 [US4] Design pass for M5c2: plan.md *M5c2 design*, contracts/settings-ws.md *M5c2*
+- [x] T097 [P] [US4] Red then green: protocol 90 → 91, `ClientMsg::{JiraTokenState, JiraTokenSet, LabelMappingGet, LabelMappingSet}`, `OperationResult::{JiraToken, LabelMapping}` in `protocol_roundtrip`; `client_api::messages` round-trips every M5c2 example of contracts/settings-ws.md; `classify` marks `get_jira_token`, `get_label_mapping` Read and `set_jira_token`, `set_label_mapping` Write; schema and TS types regenerated
+- [x] T098 [US4] Red: `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: `set_jira_token` writes the daemon's token file (mode 0600), answers `saved: true` and never the token; `get_jira_token` reads `saved`; a `null` token removes the file; a blank token is `invalid_token`; `get_label_mapping` answers the default; `set_label_mapping` saves it and a second client reads it; a blank or repeated label is `invalid_mapping`; a foreign daemon's writes are `not_permitted` and change nothing
+- [x] T099 [US4] Green: daemon handlers in `server.rs` (`DaemonState::{jira_token_saved, set_jira_token, set_label_mapping}`, `Catalog::set_label_mapping`), relay in `orchestrator/directory.rs` and `ws.rs`
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
 - M5c settings relay: done above (T092–T095)
-- M5c2 settings backend, protocol part: Jira token save into the daemon's token file, label mapping over WS
+- M5c2 Jira token save and label mapping: tasks below (T096–T099)
 - M5d settings in the web client; shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5e review backend: worktree diff, file tree, PR review comments, replies, reviewed marks
 - M5f review tab and drawer in the web client
@@ -365,4 +372,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (settings, server side); SC-006 inventory (settings)
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`
 - **Depends on**: M5b
+- **Tier**: full
+
+### M5c2: Jira token and label mapping
+
+- **Tasks**: T096–T099
+- **Deliverable**: over `/api/ws` a client saves or removes a project's Jira API token on the owning daemon's machine (never read back) and reads and saves the label-to-type mapping; tests only
+- **Satisfies**: FR-040 (settings, server side); SC-006 inventory (settings: Jira token, label mapping)
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`
+- **Depends on**: M5c
 - **Tier**: full

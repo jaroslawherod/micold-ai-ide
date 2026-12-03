@@ -946,6 +946,107 @@
           "type": "object"
         },
         {
+          "description": "Whether the project's Jira API token is stored on its daemon's machine; answered\n`jira_token` (#2061 M5c2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_jira_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Store the project's Jira API token on its daemon's machine, or remove it for `null`;\nanswered `jira_token`. The token is never sent back (#2061 M5c2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The token; `null` removes the stored one."
+            },
+            "type": {
+              "const": "set_jira_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_label_mapping",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace the daemon's label-to-type mapping; answered `label_mapping` with the mapping\nsaved (#2061 M5c2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entries": {
+              "description": "The mapping, in order.",
+              "items": {
+                "$ref": "#/definitions/LabelTypeEntry"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "set_label_mapping",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).",
           "properties": {
             "branch": {
@@ -1136,6 +1237,22 @@
         "text"
       ],
       "type": "object"
+    },
+    "ConventionalType": {
+      "description": "The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).\n\nA closed enum: an invalid type is unrepresentable (Constitution Principle V). Fixed\ndefaults this version; the whole ruleset is designed to become configurable later.\n\nSerialised as its lowercase token (`\"fix\"`), the same text [`ConventionalType::as_str`] gives\n— the label-to-type mapping in `settings.json` stores it (feature 034).",
+      "enum": [
+        "feat",
+        "fix",
+        "chore",
+        "docs",
+        "refactor",
+        "test",
+        "build",
+        "ci",
+        "perf",
+        "style"
+      ],
+      "type": "string"
     },
     "Daemon": {
       "description": "A daemon.",
@@ -1510,6 +1627,22 @@
         "labels",
         "updated_at",
         "author"
+      ],
+      "type": "object"
+    },
+    "LabelTypeEntry": {
+      "description": "One mapping entry: an issue label and the worktree type it selects. Stored as\n`{\"label\": …, \"type\": …}` (contract §3).",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/ConventionalType"
+        }
+      },
+      "required": [
+        "label",
+        "type"
       ],
       "type": "object"
     },
@@ -2209,6 +2342,10 @@
           "type": "string"
         }
       ]
+    },
+    "SecretText": {
+      "description": "A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose\n`Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:\nencoded as the `String` it holds.",
+      "type": "string"
     },
     "ServerMessage": {
       "description": "A message from the orchestrator: a reply (its request's `id`) or unsolicited (no `id`).",
@@ -2921,6 +3058,45 @@
           "required": [
             "type",
             "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).",
+          "properties": {
+            "saved": {
+              "description": "A token is stored for the project.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "jira_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "saved"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_label_mapping` and `set_label_mapping` (#2061 M5c2).",
+          "properties": {
+            "entries": {
+              "description": "The mapping, in order.",
+              "items": {
+                "$ref": "#/definitions/LabelTypeEntry"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "label_mapping",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "entries"
           ],
           "type": "object"
         },

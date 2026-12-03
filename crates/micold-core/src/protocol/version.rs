@@ -293,9 +293,11 @@
 /// `CloneStateWire` and `CloneReasonWire`.
 /// And 89 → 90 for #2061's Jira reads: `ClientMsg::TicketList`, `OperationResult::Tickets`,
 /// `TicketRow`.
-/// And 90 → 91 for #2098's changes reads: `ClientMsg::{ChangeList, ChangeDiff}`,
+/// And 90 → 91 for #2061's settings writes: `ClientMsg::{JiraTokenState, JiraTokenSet,
+/// LabelMappingGet, LabelMappingSet}`, `OperationResult::{JiraToken, LabelMapping}`, `SecretText`.
+/// And 91 → 92 for #2098's changes reads: `ClientMsg::{ChangeList, ChangeDiff}`,
 /// `OperationResult::{ChangeList, ChangeDiff}` and their row types.
-pub const PROTOCOL_VERSION: u32 = 91;
+pub const PROTOCOL_VERSION: u32 = 92;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

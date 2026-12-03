@@ -386,8 +386,26 @@ impl Catalog {
     pub fn label_mapping(&self) -> Vec<micold_core::issue_types::LabelTypeEntry> {
         match &self.settings_store {
             Some(store) => store.load().settings.issue_label_types,
-            None => Settings::default().issue_label_types,
+            None => self.settings.issue_label_types.clone(),
         }
+    }
+
+    /// Replace the label-to-type mapping in the settings file, leaving every other field as the
+    /// file has it (#2061 M5c2). Without a store (an ephemeral catalog) the mapping is kept in
+    /// memory. The caller has checked it with `issue_types::validate_mapping`.
+    pub fn set_label_mapping(
+        &mut self,
+        entries: Vec<micold_core::issue_types::LabelTypeEntry>,
+    ) -> io::Result<()> {
+        let Some(store) = &self.settings_store else {
+            self.settings.issue_label_types = entries;
+            return Ok(());
+        };
+        let write = store.update_reporting(&mut |on_disk| {
+            on_disk.issue_label_types = entries.clone();
+        });
+        tracing::info!("{}", write.log_line("daemon"));
+        write.result
     }
 
     /// The current settings projected to the wire (FR-012a, FR-012b).

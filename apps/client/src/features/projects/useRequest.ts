@@ -30,5 +30,6 @@ export function useRequest() {
       },
     );
   }, []);
-  return { busy, failure, run };
+  const clear = useCallback(() => setFailure(null), []);
+  return { busy, failure, run, clear };
 }
