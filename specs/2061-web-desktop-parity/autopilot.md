@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-bztpue
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5d (settings in the web client), this thread.
+- **Next step**: M5d PR in review; then M5e (review backend).
 
 ## Pull requests
 
@@ -64,7 +64,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
 | M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | merged 5151a11 |
 | M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | merged 40fec77 |
-| M5d-M5g | (own passes) | full | settings client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | (this PR) | in review |
+| M5d2 | proposed | full | GitHub tokens (deployment opt-in, token paste): needs protocol 92, not scheduled | — | proposed |
+| M5e-M5g | (own passes) | full | review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -170,6 +172,9 @@ None.
 None.
 
 ## Follow-ups not done
+- M5d local checks (cloud, no mise/nextest): Rust untouched; client lint, typecheck, jest, protocol tests; Playwright (installed Chrome) pseudo + axe pass. Reviews A/B run by the orchestrator.
+- M5d: GitHub API base and container name not shown (needs a daemon protocol field); GitHub tokens proposed as M5d2 (plan.md *M5d design*).
+- M5d: the closed M4c2 follow-up (issue type from the daemon's mapping) is done for issues and tickets; the client still mirrors the default only as a fallback.
 - M5c: reviews A and B not run (no Agent tool in this unit); the orchestrator runs them on the PR. Local checks (cloud, no mise/nextest): fmt, clippy -D warnings (core, daemon, all targets) clean; ws_settings 2 passed, orchestrator ws_ 70 passed, core client_api 52 + schema 5 passed; api-types regenerated and --check current; client typecheck clean. Red evidence: contract round-trip failed before the types (T093); ws_settings written before the relay but first run after it.
 - M5c: GitHub API base and container name are daemon.toml keys, not `SettingsSet` settings; M5d decides whether the web shows them read-only.
 - M5b review A round-3 fixes not re-reviewed (round limit).

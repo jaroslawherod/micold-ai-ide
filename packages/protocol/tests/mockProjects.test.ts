@@ -101,3 +101,36 @@ describe("mock projects and worktrees (#2061 M4b)", () => {
     await expect(api.orchestrator.listTickets(d1, projectId("nope"))).rejects.toEqual(new ApiError("refused", "not_found"));
   });
 });
+
+describe("mock settings (#2061 M5d)", () => {
+  it("changes only the named switches and keeps them per daemon", async () => {
+    const { api } = createMockApi();
+    const before = await api.orchestrator.getSettings(d1);
+    const after = await api.orchestrator.updateSettings(d1, { jira: true });
+    expect(after).toEqual({ ...before, jira: true });
+    expect(await api.orchestrator.getSettings(d1)).toEqual(after);
+  });
+  it("refuses a save with io_failed while the control says so", async () => {
+    const { api, control } = createMockApi();
+    control.failSettingsSave(true);
+    await expect(api.orchestrator.updateSettings(d1, { jira: true })).rejects.toEqual(new ApiError("refused", "io_failed"));
+    control.failSettingsSave(false);
+    await expect(api.orchestrator.updateSettings(d1, { jira: true })).resolves.toMatchObject({ jira: true });
+  });
+  it("stores a Jira token without reading it back, and removes it with null", async () => {
+    const { api } = createMockApi();
+    const p = projectId("d1-p1");
+    expect(await api.orchestrator.getJiraToken(d1, p)).toBe(false);
+    expect(await api.orchestrator.setJiraToken(d1, p, "ATATT3x")).toBe(true);
+    expect(await api.orchestrator.getJiraToken(d1, p)).toBe(true);
+    await expect(api.orchestrator.setJiraToken(d1, p, " ")).rejects.toEqual(new ApiError("refused", "invalid_token"));
+    expect(await api.orchestrator.setJiraToken(d1, p, null)).toBe(false);
+  });
+  it("answers the default label mapping, saves a new one and refuses a repeated label", async () => {
+    const { api } = createMockApi();
+    expect(await api.orchestrator.getLabelMapping(d1)).toContainEqual({ label: "bug", type: "fix" });
+    expect(await api.orchestrator.setLabelMapping(d1, [{ label: " ci ", type: "ci" }])).toEqual([{ label: "ci", type: "ci" }]);
+    expect(await api.orchestrator.getLabelMapping(d1)).toEqual([{ label: "ci", type: "ci" }]);
+    await expect(api.orchestrator.setLabelMapping(d1, [{ label: "a", type: "fix" }, { label: "A", type: "feat" }])).rejects.toEqual(new ApiError("refused", "invalid_mapping"));
+  });
+});

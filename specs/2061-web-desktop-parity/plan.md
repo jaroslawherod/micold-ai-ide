@@ -279,6 +279,33 @@ relayed by the orchestrator as M5c's are (contract: contracts/settings-ws.md, *M
   (read) and `set_label_mapping {daemon, entries}` (write), answered `label_mapping {entries}`.
 - A failed write is `refused` `io_failed`. Authorization is D1's `may_drive`, as `update_settings`.
 
+## M5d design (T100, 2026-12-03)
+
+Client only, over M5c/M5c2's messages; no daemon or orchestrator change. The Settings dialog (header
+button) has a section per online daemon: the six switches (`updateSettings` with the one that
+flipped, the section then shows the daemon's answer, so a refused save leaves the switch and says
+"Not saved: <reason>", including `io_failed`, the T095 deferral), the read-only default provider, the
+label mapping editor (checked for blank, repeated and unknown types before sending; the daemon checks
+again), and, while Jira is on, one token field per project (cleared after saving; only `saved` is
+shown). `pull_requests: false` shows "PR status off" beside the switch, as the sidebar already does
+from the review reading. The New worktree dialog reads `get_label_mapping` and names an issue's or
+ticket's branch type by it; the client's mirrored default is only the fallback until it is read or if
+the read fails.
+
+- **GitHub API base and container name: deferred, not shown.** They are `daemon.toml` keys; the
+  daemon's `Welcome` carries neither, so showing them read-only needs a new daemon protocol field
+  (and an orchestrator reply). Nobody changes them from a client, so it is not worth a protocol bump
+  here; a later milestone may add them to `settings` if wanted.
+- **GitHub tokens (proposed M5d2, not built).** `github_tokens` is a key of `KubeSettings`
+  (crates/micold-core/src/kube/settings.rs): a deployment-level opt-in that delivers stored GitHub
+  tokens into a pod's startup Secret, not a `DaemonSettings` field, and a token pasted from the web
+  would need a store on the orchestrator or the daemon. Design note: a `ClientMsg` pair on the
+  daemon that owns the deployment (`KubeTokensState`/`KubeTokenSet {project?, token}`, token one
+  way like the Jira token, never read back) plus a read/write of the `github_tokens` opt-in
+  (warning about who can read Secrets), relayed as `get_github_tokens`/`set_github_tokens`; then a
+  "GitHub tokens" section in the dialog. It needs protocol 91 to 92 and a security review of where
+  the token is kept, so it is a separate milestone.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

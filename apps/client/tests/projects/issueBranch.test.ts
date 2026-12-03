@@ -37,3 +37,19 @@ describe("issue branch naming", () => {
     expect(ticketBranch({ key: "ABC-9", title: "New thing", labels: [] })).toBe("feat/abc-9_new-thing");
   });
 });
+
+describe("the daemon's own label mapping (#2061 M5d)", () => {
+  const mapping = [
+    { label: "Defect", type: "fix" },
+    { label: "ci", type: "ci" },
+  ];
+  it("types by the given mapping, ignoring case, and falls back to feat when nothing matches", () => {
+    expect(typeForLabels(["defect"], mapping)).toBe("fix");
+    expect(typeForLabels(["bug"], mapping)).toBe("feat");
+    expect(typeForLabels(["x"], [])).toBe("feat");
+  });
+  it("names issue and ticket branches by it", () => {
+    expect(issueBranch({ number: 3, title: "Fix it", labels: ["CI"] }, mapping)).toBe("ci/3_fix-it");
+    expect(ticketBranch({ key: "A-1", title: "Fix it", labels: [], typeName: "Defect" }, mapping)).toBe("fix/a-1_fix-it");
+  });
+});

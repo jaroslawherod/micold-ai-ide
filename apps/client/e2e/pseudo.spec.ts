@@ -124,3 +124,13 @@ test("the pseudo-locale transforms the status bar and the session header", async
   await expect(page.getByTestId("session-breadcrumb")).toBeVisible();
   expect(await plainTextIn(page, "session-content")).toEqual([]);
 });
+
+// #2061 T102 (SC-005 for settings): the settings dialog shows no untransformed catalog string.
+test("the pseudo-locale transforms the settings dialog", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  await page.getByTestId("settings-open").click();
+  await expect(page.getByTestId("settings-dialog")).toBeVisible();
+  await expect(page.getByTestId("settings-pr-off").or(page.getByRole("switch").first())).toBeVisible();
+  expect(await plainTextIn(page, "settings-dialog")).toEqual([]);
+});

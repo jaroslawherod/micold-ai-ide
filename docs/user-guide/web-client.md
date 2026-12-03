@@ -282,6 +282,28 @@ open the picked session; **Esc** closes it.
 - **Status bar.** The line at the foot of the page shows whether the client is connected and, while
   it is, how many daemons are online, how many sessions there are, and how many need you.
 
+## Settings
+
+**Settings** in the header opens a dialog with one section per online daemon. Each switch is saved on
+that daemon as soon as you flip it, and shows what the daemon answered: when the daemon cannot write
+its settings file, the switch stays where it was and the dialog says it did not save.
+
+- **Switches.** Pull request status, GitHub issues, Jira, worktree guard, notifications and saving
+  terminal history. While pull request status is off, the section says **PR status off** (and the
+  sidebar says so under each project): nothing is wrong, the daemon just does not read pull requests.
+  The agent a new session runs by default is shown, not changed here.
+- **Branch type from issue label.** The daemon's mapping from an issue label to a branch type
+  (`bug` to `fix`, and so on). The first label an issue or ticket has that is in the list picks the
+  type of the worktree branch made from it; the New worktree dialog reads this mapping from the
+  daemon. A type is one of `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `build`, `ci`, `perf`
+  and `style`; a label may appear once.
+- **Jira tokens.** With Jira on, paste a project's Jira API token to save it on the daemon's
+  machine, or remove it. The token is sent one way: the field is cleared once saved, and the page
+  never shows it again, only whether one is saved.
+
+The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
+are daemon configuration and are not changed from the web client.
+
 ## The connection
 
 The list follows the orchestrator live: a session created, renamed or ended appears within about two

@@ -10,6 +10,7 @@ import { QuickSwitcher, useSessionStepShortcut, useSwitcherShortcut } from "../.
 import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
+import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { useT } from "../../src/i18n/IntlProvider";
@@ -51,6 +52,7 @@ function Home() {
     [snapshot, open, setOpen],
   );
   useSessionStepShortcut(step);
+  const [settings, setSettings] = useState(false);
   const [switcher, setSwitcher] = useState(false);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
@@ -62,6 +64,9 @@ function Home() {
       </Text>
       <Button mode="outlined" compact testID="quick-switcher-open" onPress={showSwitcher} accessibilityLabel={t("switcher.open")}>
         {t("switcher.open")}
+      </Button>
+      <Button mode="outlined" compact testID="settings-open" onPress={() => setSettings(true)} accessibilityLabel={t("settings.open")}>
+        {t("settings.open")}
       </Button>
       <LocalePicker />
     </View>
@@ -108,6 +113,7 @@ function Home() {
         )}
         <StatusBar />
       </View>
+      <SettingsDialog visible={settings} onDismiss={() => setSettings(false)} />
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
     </>
   );

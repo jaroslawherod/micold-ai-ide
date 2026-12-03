@@ -1,17 +1,17 @@
 // The branch a worktree made from a GitHub issue (#2061 M4c2) or a Jira ticket (M4c3b) gets: the desktop's issue naming
 // (crates/micold-core/src/naming.rs `naming_for_issue` and `derive`), so a worktree made here reads
 // the same as one made there and the daemon finds its issue number again: `{type}/{number}_{name}`.
-import type { IssueRow, TicketRow } from "@micold/protocol";
+import type { IssueRow, LabelType, TicketRow } from "@micold/protocol";
 
 /** The ticket boundary (`naming::TICKET_SEP`). */
 const TICKET_SEP = "_";
 /** The longest name an issue title is cut to (`naming::ISSUE_NAME_SLUG_MAX`). */
 const NAME_MAX = 50;
-/** The daemon's default label → type mapping (`issue_types::default_mapping`), first match wins. */
-const LABEL_TYPES: readonly (readonly [string, string])[] = [
-  ["bug", "fix"],
-  ["enhancement", "feat"],
-  ["documentation", "docs"],
+/** The daemon's default label → type mapping (`issue_types::default_mapping`), first match wins: used only until (or unless) the daemon's own mapping is read. */
+export const DEFAULT_LABEL_TYPES: readonly LabelType[] = [
+  { label: "bug", type: "fix" },
+  { label: "enhancement", type: "feat" },
+  { label: "documentation", type: "docs" },
 ];
 /** The type when no label maps: the desktop asks; here a new feature is the likeliest. */
 const DEFAULT_TYPE = "feat";
@@ -41,24 +41,24 @@ export function nameFromTitle(title: string): string {
   return slugify(whole).slice(0, NAME_MAX).replace(/-+$/, "");
 }
 
-/** The type of the first mapped label, ignoring case. */
-export function typeForLabels(labels: readonly string[]): string {
+/** The type of the first mapped label, ignoring case; `mapping` is the daemon's own (#2061 M5d). */
+export function typeForLabels(labels: readonly string[], mapping: readonly LabelType[] = DEFAULT_LABEL_TYPES): string {
   const lower = labels.map((l) => l.trim().toLowerCase());
-  return LABEL_TYPES.find(([label]) => lower.includes(label))?.[1] ?? DEFAULT_TYPE;
+  return mapping.find((e) => lower.includes(e.label.trim().toLowerCase()))?.type ?? DEFAULT_TYPE;
 }
 
 /** `naming::derive` with a ticket: `{type}/{slug(ticket)}_{name}`, typed by `typed` (`type_for_issue`). */
-function derive(ticket: string, title: string, typed: readonly string[]): string {
+function derive(ticket: string, title: string, typed: readonly string[], mapping: readonly LabelType[]): string {
   const name = slugify(nameFromTitle(title)) || "issue";
-  return `${typeForLabels(typed)}/${slugify(ticket)}${TICKET_SEP}${name}`;
+  return `${typeForLabels(typed, mapping)}/${slugify(ticket)}${TICKET_SEP}${name}`;
 }
 
 /** The new branch for `issue`, e.g. `fix/42_login-crashes-on-an-empty-password`. */
-export function issueBranch(issue: Pick<IssueRow, "number" | "title" | "labels">): string {
-  return derive(String(issue.number), issue.title, issue.labels);
+export function issueBranch(issue: Pick<IssueRow, "number" | "title" | "labels">, mapping: readonly LabelType[] = DEFAULT_LABEL_TYPES): string {
+  return derive(String(issue.number), issue.title, issue.labels, mapping);
 }
 
 /** The new branch for a Jira ticket, e.g. `fix/abc-7_login-fails`: its key is the ticket, and its issue type is matched before its labels. */
-export function ticketBranch(ticket: Pick<TicketRow, "key" | "title" | "labels" | "typeName">): string {
-  return derive(ticket.key, ticket.title, ticket.typeName ? [ticket.typeName, ...ticket.labels] : ticket.labels);
+export function ticketBranch(ticket: Pick<TicketRow, "key" | "title" | "labels" | "typeName">, mapping: readonly LabelType[] = DEFAULT_LABEL_TYPES): string {
+  return derive(ticket.key, ticket.title, ticket.typeName ? [ticket.typeName, ...ticket.labels] : ticket.labels, mapping);
 }
