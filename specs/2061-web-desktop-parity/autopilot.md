@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-ink3vy
+- **Worktree branch**: claude/project-thread-01yvxc
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M5e6b (T131–T133): `pr_file_diff` web relay, `add` with a PR anchor, `send_review` with `pr` (via `PrHead`), real/mock API, en+pl for `pr_not_found`, `not_in_pr`, `pr_moved`.
