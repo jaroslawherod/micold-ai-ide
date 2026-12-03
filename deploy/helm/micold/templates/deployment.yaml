@@ -171,6 +171,9 @@ spec:
             # #2082: log to stderr so `kubectl logs` shows it, not to a file inside the pod.
             - name: MICOLD_LOG_STDERR
               value: "1"
+            {{- with $.Values.daemons.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
           volumeMounts:

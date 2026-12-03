@@ -119,5 +119,10 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 a daemon sidecar and the web client (`Dockerfile.web`). Its script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`). User guide:
+the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which also runs the black-box
+session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
+(`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from a bare repository in the
+daemon's `/tmp/fake-github` and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
+probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
+terminal session's output. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
