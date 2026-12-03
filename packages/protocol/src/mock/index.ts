@@ -366,6 +366,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async setReviewed(_daemon, project, location, path, reviewed) {
         const found = snap.locations.find((l) => l.id === location && l.projectId === project);
         if (!found) throw new ApiError("not_found");
+        // As the daemon's RelPath::from_wire: no empty, `.` or `..` part, no NUL.
+        if (path.includes("\0") || path.split("/").some((p) => p === "" || p === "." || p === "..")) throw new ApiError("refused", "invalid_input");
         const set = marks.get(location) ?? new Set<string>();
         if (reviewed) {
           if (!mockChanges(found.isDefault).files.some((f) => f.path === path)) throw new ApiError("refused", "not_changed");

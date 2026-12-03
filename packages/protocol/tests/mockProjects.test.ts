@@ -259,6 +259,10 @@ describe("mock review comments (#2061 M5e2)", () => {
     expect((await api.getReview(...at)).marks).toEqual([{ path: changed, current: true }]);
     expect((await api.setReviewed(...at, changed, false)).marks).toEqual([]);
     await expect(api.setReviewed(...at, "not/changed.txt", true)).rejects.toEqual(new ApiError("refused", "not_changed"));
+    for (const bad of ["../x", "/abs", "", "a//b"]) {
+      await expect(api.setReviewed(...at, bad, false)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+      await expect(api.setReviewed(...at, bad, true)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    }
     await expect(api.sendReview(...at)).rejects.toEqual(new ApiError("refused", "invalid_input"));
     await api.editReview(...at, add("why"));
     expect((await api.sendReview(...at)).comments[0]!.status).toBe("sent");

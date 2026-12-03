@@ -142,3 +142,11 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 
 M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their code, so no failing run was recorded before the code. A red run now would only restate the obvious (removing the new message variants or methods breaks the build, not an assertion). Two failures were seen in the run: `protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins` (left 95, right 94) and `client_api_schema::the_checked_in_schema_equals_the_generated_one` (stale schema), plus a TS typecheck failure on the `api.test.ts` stub missing `marks`. Behaviour tests (`ws_review` stale mark, `not_changed`, refused send) were not seen red: waived, coverage added with the code.
 
+
+### M5e3 review A round 1 fixes
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| F1 | `.git` removed after a mark: `get_review` still returns the comments, the mark without `current` | old code: `a_failed_change_read_leaves_the_review_readable_with_marks_unknown` failed at ws_review.rs:452, `{"code":"refused","id":3,"message":"not a git repository"}` left "error" right "review" | `cargo test -p micold-daemon --test orchestrator ws_review` 7 passed |
+| F2 | `set_reviewed` `../x` with `reviewed: true` refused `invalid_input` before the git read | old code: ws_review.rs:395 left "not_changed" right "invalid_input" (`../x has no change to mark`) | same run, 7 passed |
+| F3 | mock `setReviewed` refuses `../x`, `/abs`, `""`, `a//b` as `invalid_input` for both values | old mock: mockProjects.test.ts "Received promise resolved instead of rejected", 1 failed 158 passed | protocol jest 159 passed |

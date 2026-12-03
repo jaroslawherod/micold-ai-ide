@@ -1495,6 +1495,8 @@ impl InProcess {
                 path: file,
                 reviewed,
             } => {
+                // A malformed path is refused before any git read.
+                let unmark = review_relay::set_reviewed(file, None)?;
                 let change = if reviewed {
                     let read = Self::change_ids(&mut conversation, &path, &worktree).await?;
                     let change = read.get(file).cloned().ok_or_else(|| {
@@ -1505,7 +1507,10 @@ impl InProcess {
                 } else {
                     None
                 };
-                Some(edit(review_relay::set_reviewed(file, change)?))
+                Some(edit(match change {
+                    Some(change) => review_relay::set_reviewed(file, Some(change))?,
+                    None => unmark,
+                }))
             }
             ReviewAction::Send => Some(ClientMsg::ReviewSend {
                 req: REQ,
@@ -1549,10 +1554,14 @@ impl InProcess {
                 .iter()
                 .any(|m| m.scope == micold_core::review::comment::Scope::WorkingTree) =>
             {
+                // Unreadable change ids (a removed worktree, a git error) leave the marks'
+                // currency unknown; the comments still read.
                 match Self::change_ids(&mut conversation, &path, &worktree).await {
                     Ok(ids) => Some(ids),
-                    Err(e) if acted => return Err(stored(e)),
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        tracing::warn!(?e, "review marks: change ids unreadable");
+                        None
+                    }
                 }
             }
             ids => ids,

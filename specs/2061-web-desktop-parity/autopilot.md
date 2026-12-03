@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: #2113 (M5e3, draft): run review A and B, then mark ready and merge; after merge, M5e4 design pass (pull request diff via the daemon's `gh`, its anchors, marks and send).
+- **Next step**: #2113 (M5e3): scoped review A round 2 on the round-1 fix diff (F1 failed ChangeIds read leaves marks unknown, F2 path checked before the read, F3 mock path check), then merge; after merge, M5e4 design pass (pull request diff via the daemon's `gh`, its anchors, marks and send).
 
 ## Pull requests
 
@@ -139,7 +139,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A code-review high | 1 | M5e2 | 96915144fa094c4124ead4bfdd5c12effe850412 | ea0a90b8:01d01d0f | CHANGES: F1-F3 MAJOR and F4-F6 MINOR fixed; round 2 pending |
 | B conformance | 1 | M5e2 | 96915144fa094c4124ead4bfdd5c12effe850412 | ea0a90b8:01d01d0f | CHANGES: F1-F3 MAJOR and F4 MINOR fixed; round 2 pending |
 | A+B re-review (sonnet) | 2 | fix diff 01d01d0f..96915144 | f246515a8adbae46845dfeeab0549c65b17d4cc7 | f246515a8adbae46845dfeeab0549c65b17d4cc7 | CLEAN |
-| M5e3 A | 1 | M5e3 | 98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | CLEAN |
+| M5e3 A | 1 | M5e3 | 98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | CHANGES F1 F2 F3 fixed (re-run; the earlier CLEAN was an empty 12 s review, replaced) |
 | M5e3 B | 1 | M5e3 | 4955c7c0211d1854bd691b52ad2d80622f581890 | 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | MINOR-ONLY F1 F2 fixed, prose only |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
@@ -179,6 +179,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e3 review A round 1 re-run on 98c5bc5: CHANGES. F1 MAJOR get_review failed whole on an unreadable ChangeIds read, now marks `current` unknown with a warn; F2 set_reviewed path validated before the git read; F3 mock refuses malformed paths `invalid_input`. Round 2 (scoped, fix diff) owed: this unit has no Agent tool.
 - 2026-12-03: M5e3 cut by its design pass: this PR does working-tree marks and send; M5e4 (own pass) does the pull request diff and everything scoped to a pull request.
 - 2026-12-03: M5e2 merged #2112 5367216 (web review relay). Next: M5e3 design pass.
 - 2026-12-03: M5e merged #2111 a087637 (protocol 94). Next: M5e2.
