@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
 - **Phase**: review M3 (PR #2116)
-- **Next step**: reviews A/B of PR #2116 (orchestrator), CI, merge; then close
+- **Next step**: review A and B round 2 on PR #2116 (fixes in 516d363899e0a66ce7ade8f01200f3321a01a2b3), CI, merge; then close
 
 ## Pull requests
 
@@ -57,6 +57,8 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Review A (code) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (e2e ArrowDown, listbox focus, changesOf not cleared, e2e duplicate project) + 2 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
 | Review B (conformance) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (drift-M2, task names, SC timings, cycle-log) + 1 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
 | Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 8fee1453c47b88b4db3574dca258878caa435529:0898d428930d9ccaf93d4e027b09d8f05f7ffc2c | CLEAN |
+| Review A (code) | 1 | M3 | 516d363899e0a66ce7ade8f01200f3321a01a2b3 | - | CHANGES: 3 MAJOR (Refresh drops Show anyway, badge not re-read, transient failure wipes list), 3 MINOR (stale diff, reaped pid, ledger row); all fixed test-first in 516d363899e0a66ce7ade8f01200f3321a01a2b3 |
+| Review B (conformance) | 1 | M3 | 516d363899e0a66ce7ade8f01200f3321a01a2b3 | - | CHANGES: 3 MAJOR (drift-M3.md, local-stack shell test, M3 cycle log), 1 MINOR (US3 e2e order: kept last, already adds the project itself when run alone); MAJORs fixed in 516d363899e0a66ce7ade8f01200f3321a01a2b3 |
 
 ## Declined review findings
 
