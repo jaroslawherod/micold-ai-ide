@@ -189,3 +189,13 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 | r1 F1 | a push between the head and diff reads is refused `pr_moved` | written with the fix: not seen red | `github_reads` 13 passed |
 | r1 F2 | a `large` file is `TooLarge` unless `force_large`; over the wire budget `diff_too_large` | written with the fix: not seen red | same run |
 | r1 F3 | an unknown worktree is `not_found` | written with the fix: not seen red | same run |
+
+### M5e6b
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T131 | `pr_file_diff`, its answer, `add` with `pr`, `send_review` with `pr` round-trip; `pr_file_diff` is a read | written with the types (a round-trip needs them): not seen red (see the M5e6b red-run waiver) | `cargo test -p micold-core --lib client_api` 53 passed; `api-types.sh --check` current |
+| T132 | diff with head; `pr_not_found`, `not_in_pr`, `pr_moved`, `invalid_input` (0, root), `not_found`; anchored comment; bad anchor refused; send reads `PrHead` first | not seen red before the code; red run after the fact: with `directory.rs`, `ws.rs`, `review_relay.rs` reverted to the M5e6a version, `cargo test -p micold-daemon --test orchestrator ws_review_pr` does not compile (`E0027: pattern does not mention field pr` in `review_relay.rs`; see the waiver). The diff test failed first on its fixture (line continuations strip the context line's space) | `cargo test -p micold-daemon --test orchestrator ws_review` 13 passed |
+| T133 | real and mock `prFileDiff`, `editReview` anchor, `sendReview` with `pr`; en and pl refusal text | red run after the fact: with `RealOrchestratorApi.ts` reverted to the M5e6a version, `jest packages/protocol/tests/real/review.test.ts` fails: `TypeError: api.prFileDiff is not a function` (1 failed, 162 passed); restored, 163 passed | client jest 599 passed, lint and typecheck clean |
+
+M5e6b red-run waiver (review round 1): T131 and T132 were written with their code. T131 is a round-trip over new message variants: without the types the test does not compile (E0599), so no assertion can fail. T132 was run against `directory.rs`, `ws.rs` and `review_relay.rs` reverted to M5e6a: the daemon crate fails to build (E0027 on `ReviewEdit::Add` missing `pr`, because the core types stay), so the contract tests cannot run red on behaviour; the new refusal reasons (`pr_not_found`, `not_in_pr`, `pr_moved`, `invalid_input`) have no code path before the change. T133 has a real red run (above) for `prFileDiff`; the mock and i18n tests were not seen red and are waived on the same ground as M5e3's.

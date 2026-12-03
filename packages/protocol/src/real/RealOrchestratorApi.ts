@@ -9,6 +9,7 @@ import {
   type BranchRow,
   type ChangeList,
   type PrChangeList,
+  type PrFileDiff,
   type ChangedFile,
   type DiffLine,
   type FileDiff,
@@ -373,15 +374,17 @@ export class RealOrchestratorApi implements OrchestratorApi {
   }
 
   async editReview(daemon: DaemonId, project: ProjectId, location: LocationId, edit: ReviewEdit): Promise<ReviewEntry> {
-    return this.review({ type: "edit_review", daemon, project, location, edit });
+    // The anchor's keys are the wire's; every other edit is already in the wire's shape.
+    const wire = edit.kind === "add" && edit.pr ? { ...edit, pr: { number: edit.pr.number, head_branch: edit.pr.headBranch, head_commit: edit.pr.headCommit } } : edit;
+    return this.review({ type: "edit_review", daemon, project, location, edit: wire });
   }
 
   async setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean, pr?: number): Promise<ReviewEntry> {
     return this.review({ type: "set_reviewed", daemon, project, location, path, reviewed, ...(pr === undefined ? {} : { pr }) });
   }
 
-  async sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry> {
-    return this.review({ type: "send_review", daemon, project, location });
+  async sendReview(daemon: DaemonId, project: ProjectId, location: LocationId, pr?: number): Promise<ReviewEntry> {
+    return this.review({ type: "send_review", daemon, project, location, ...(pr === undefined ? {} : { pr }) });
   }
 
   private async review(ask: Record<string, unknown>): Promise<ReviewEntry> {
@@ -411,26 +414,16 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (options?.forceLarge) ask.force_large = true;
     const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
     if (reply.type !== "file_diff") throw new ApiError("internal");
-    const diff = reply.diff;
-    if (diff.kind !== "text") return diff;
-    return {
-      kind: "text",
-      hunks: diff.hunks.map((h) => ({
-        oldStart: h.old_start,
-        oldLen: h.old_len,
-        newStart: h.new_start,
-        newLen: h.new_len,
-        section: h.section,
-        lines: h.lines.map((l) => {
-          const line: DiffLine = { kind: l.kind, text: l.text };
-          if (l.old != null) line.old = l.old;
-          if (l.new != null) line.new = l.new;
-          return line;
-        }),
-        oldNoNewline: h.old_no_newline,
-        newNoNewline: h.new_no_newline,
-      })),
-    };
+    return diffFromWire(reply.diff);
+  }
+
+  async prFileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, pr: number, path: string, options?: { forceLarge?: boolean }): Promise<PrFileDiff> {
+    const ask: Record<string, unknown> = { type: "pr_file_diff", daemon, project, location, pr, path };
+    if (options?.forceLarge) ask.force_large = true;
+    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "pr_file_diff") throw new ApiError("internal");
+    const head = reply.pr;
+    return { diff: diffFromWire(reply.diff), pr: { number: head.number, title: head.title, headBranch: head.head_branch, state: head.state, headCommit: head.head_commit } };
   }
 
   async getSettings(daemon: DaemonId): Promise<DaemonSettings> {
@@ -795,4 +788,27 @@ function changedFile(f: { path: string; from?: string | null; status: ChangedFil
   const file: ChangedFile = { path: f.path, status: f.status, untracked: f.untracked, added: f.added, removed: f.removed, binary: f.binary, large: f.large };
   if (f.from != null) file.from = f.from;
   return file;
+}
+
+/** The client's diff for the wire's: the same, with the hunks' keys in camel case. */
+function diffFromWire(diff: Extract<Wire.ServerMessage, { type: "file_diff" }>["diff"]): FileDiff {
+  if (diff.kind !== "text") return diff;
+  return {
+    kind: "text",
+    hunks: diff.hunks.map((h) => ({
+      oldStart: h.old_start,
+      oldLen: h.old_len,
+      newStart: h.new_start,
+      newLen: h.new_len,
+      section: h.section,
+      lines: h.lines.map((l) => {
+        const line: DiffLine = { kind: l.kind, text: l.text };
+        if (l.old != null) line.old = l.old;
+        if (l.new != null) line.new = l.new;
+        return line;
+      }),
+      oldNoNewline: h.old_no_newline,
+      newNoNewline: h.new_no_newline,
+    })),
+  };
 }

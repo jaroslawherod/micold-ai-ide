@@ -102,7 +102,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       return pr ? { path, pr, current: true } : { path, current: true };
     }),
   });
-  const sendDrafts = (location: LocationId) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === undefined ? { ...c, status: "sent" } : c)));
+  const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
@@ -356,6 +356,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
         return mockDiff(file.path, options?.forceLarge === true);
       },
+      async prFileDiff(_daemon, project, location, pr, path, options) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        // As the daemon: a pull request's number starts at 1, the project root has none, and status can be off.
+        if (pr < 1 || found.isDefault) throw new ApiError("refused", "invalid_input");
+        if (project.endsWith("-p2")) throw new ApiError("refused", "github_disabled");
+        // The mock's pull request of a worktree is the one `reviewStatus` shows for it.
+        const index = snap.locations.filter((l) => l.projectId === project).indexOf(found);
+        if (pr !== 100 + index) throw new ApiError("refused", "pr_not_found");
+        if (!mockPrChanges().files.some((f) => f.path === path)) throw new ApiError("refused", "not_in_pr");
+        const head = MOCK_PULL_REQUESTS[index % MOCK_PULL_REQUESTS.length]!;
+        return { diff: mockDiff(path, options?.forceLarge === true), pr: { number: pr, title: head.title, headBranch: found.branch, state: head.state, headCommit: "ab".repeat(20) } };
+      },
       async getReview(_daemon, project, location) {
         const found = snap.locations.find((l) => l.id === location && l.projectId === project);
         if (!found) throw new ApiError("not_found");
@@ -391,11 +404,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
         marks.set(location, set);
         return reviewEntry(location);
       },
-      async sendReview(_daemon, project, location) {
+      async sendReview(_daemon, project, location, pr) {
         const found = snap.locations.find((l) => l.id === location && l.projectId === project);
         if (!found) throw new ApiError("not_found");
-        if (!(reviews.get(location) ?? []).some((c) => c.status === "draft" && c.pr === undefined)) throw new ApiError("refused", "invalid_input");
-        sendDrafts(location);
+        if (pr !== undefined) {
+          if (pr < 1 || found.isDefault) throw new ApiError("refused", "invalid_input");
+          const index = snap.locations.filter((l) => l.projectId === project).indexOf(found);
+          if (pr !== 100 + index) throw new ApiError("refused", "pr_not_found");
+        }
+        if (!(reviews.get(location) ?? []).some((c) => c.status === "draft" && c.pr === pr)) throw new ApiError("refused", "invalid_input");
+        sendDrafts(location, pr);
         return reviewEntry(location);
       },
       async getSettings(daemon) {
@@ -528,7 +546,10 @@ function applyReviewEdit(comments: ReviewComment[], edit: ReviewEdit, nextId: ()
       const text = edit.text.trim();
       const bad = edit.path === "" || edit.path.startsWith("/") || edit.path.split("/").includes("..");
       if (text === "" || bad || edit.start < 1 || edit.end < edit.start || edit.quote.length !== edit.end - edit.start + 1) throw invalid();
-      return [...comments, { id: nextId(), path: edit.path, side: edit.side, start: edit.start, end: edit.end, quote: [...edit.quote], text, status: "draft" }];
+      if (edit.pr && (edit.pr.number < 1 || edit.pr.headBranch === "" || !/^([0-9a-f]{40}|[0-9a-f]{64})$/i.test(edit.pr.headCommit))) throw invalid();
+      const comment: ReviewComment = { id: nextId(), path: edit.path, side: edit.side, start: edit.start, end: edit.end, quote: [...edit.quote], text, status: "draft" };
+      if (edit.pr) comment.pr = edit.pr.number;
+      return [...comments, comment];
     }
     case "set_text": {
       const text = edit.text.trim();

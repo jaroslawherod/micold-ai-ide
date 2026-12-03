@@ -53,6 +53,11 @@ const REASONS = [
   "not_changed",
   "not_listed",
   "pr_too_large",
+  // A pull request's file diff and send (#2061 M5e6b).
+  "pr_not_found",
+  "not_in_pr",
+  "pr_moved",
+  "diff_too_large",
 ];
 
 describe("refusal reasons", () => {

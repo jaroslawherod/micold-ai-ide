@@ -13,7 +13,7 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ContentEntry, Daemon, DaemonStatus, DiffLine, DiffLineKind, ErrorCode, FileDiff,
     GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus,
-    NewSessionKind, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
+    NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
     ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind, SessionState,
     Settings, SettingsChange, Snapshot, TerminalPosition,
 };
@@ -360,6 +360,18 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, pr);
         async { Err(unsupported()) }.boxed()
     }
+    /// One file's diff in `project`'s pull request, read for `location`'s branch, with the head
+    /// it was read at (#2061 M5e6b).
+    fn pr_file_diff<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        file: &'a PrFileRequest,
+    ) -> BoxFuture<'a, Result<(FileDiff, PrHead), ApiError>> {
+        let _ = (daemon, project, location, file);
+        async { Err(unsupported()) }.boxed()
+    }
     /// The review comments of `location` and whether a send is in progress (#2061 M5e2).
     fn get_review<'a>(
         &'a self,
@@ -393,14 +405,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, location, file);
         async { Err(unsupported()) }.boxed()
     }
-    /// Type `location`'s working-tree drafts into its session; the entry read after (#2061 M5e3).
+    /// Type `location`'s drafts, of the working tree or of pull request `pr`, into its session;
+    /// the entry read after (#2061 M5e3, M5e6b).
     fn send_review<'a>(
         &'a self,
         daemon: &'a str,
         project: &'a str,
         location: &'a str,
+        pr: Option<u64>,
     ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        let _ = (daemon, project, location);
+        let _ = (daemon, project, location, pr);
         async { Err(unsupported()) }.boxed()
     }
     /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
@@ -448,8 +462,8 @@ enum ReviewAction<'a> {
     Edit(&'a ReviewEdit),
     /// Mark or unmark a file of the working tree or a pull request on its change now.
     SetReviewed(ReviewedFile<'a>),
-    /// Type the working tree's drafts into the session.
-    Send,
+    /// Type the drafts of the working tree, or of a pull request, into the session.
+    Send(Option<u64>),
 }
 
 /// The answer to `review_status`: the rows, and whether pull requests and issues were read.
@@ -481,6 +495,17 @@ pub struct FileDiffRequest {
     pub path: String,
     /// The old path of a rename.
     pub from: Option<String>,
+    /// Send a diff over the size limits too.
+    pub force_large: bool,
+}
+
+/// What `pr_file_diff` asks about one file of a pull request (#2061 M5e6b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrFileRequest {
+    /// The pull request's number.
+    pub pr: u64,
+    /// The file's path, relative to the repository.
+    pub path: String,
     /// Send a diff over the size limits too.
     pub force_large: bool,
 }
@@ -1611,13 +1636,21 @@ impl InProcess {
                     None => unmark,
                 }))
             }
-            ReviewAction::Send => Some(ClientMsg::ReviewSend {
-                req: REQ,
-                project: path.clone(),
-                worktree_dir: worktree_dir.clone(),
-                outdated: Vec::new(),
-                pr: None,
-            }),
+            ReviewAction::Send(pr) => {
+                let pr = match pr {
+                    None => None,
+                    Some(number) => {
+                        Some(Self::pr_head(&mut conversation, &path, &worktree, number).await?)
+                    }
+                };
+                Some(ClientMsg::ReviewSend {
+                    req: REQ,
+                    project: path.clone(),
+                    worktree_dir: worktree_dir.clone(),
+                    outdated: Vec::new(),
+                    pr,
+                })
+            }
         };
         let acted = ask.is_some();
         if let Some(ask) = ask {
@@ -1708,6 +1741,87 @@ impl InProcess {
         ))
     }
 
+    /// The daemon's `PrHead` for pull request `number` of the worktree's branch, as a send names
+    /// it (#2061 M5e6b). The project root has no branch to ask about.
+    async fn pr_head(
+        conversation: &mut Conversation,
+        project: &std::path::Path,
+        worktree: &Option<String>,
+        number: u64,
+    ) -> Result<micold_core::protocol::messages::PrSend, ApiError> {
+        if number == 0 {
+            return Err(ApiError::refused("invalid_input", "pull request 0"));
+        }
+        let Some(worktree) = worktree else {
+            return Err(ApiError::refused(
+                "invalid_input",
+                "the project root has no pull request",
+            ));
+        };
+        let ask = ClientMsg::PrHead {
+            req: REQ,
+            project: project.to_path_buf(),
+            worktree: worktree.clone(),
+            number,
+        };
+        match Self::github(conversation, &ask).await? {
+            OperationResult::PrHead { pr } => Ok(pr),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no pull request head")),
+        }
+    }
+
+    /// One file's diff of a pull request and its head, from the daemon's `PrFileDiff` (#2061
+    /// M5e6b).
+    async fn pr_diff(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        file: &PrFileRequest,
+    ) -> Result<(FileDiff, PrHead), ApiError> {
+        if file.pr == 0 {
+            return Err(ApiError::refused("invalid_input", "pull request 0"));
+        }
+        let (mut conversation, path, worktree) =
+            self.changes_location(daemon, project, location).await?;
+        let Some(worktree) = worktree else {
+            return Err(ApiError::refused(
+                "invalid_input",
+                "the project root has no pull request",
+            ));
+        };
+        let ask = ClientMsg::PrFileDiff {
+            req: REQ,
+            project: path,
+            worktree,
+            number: file.pr,
+            path: file.path.clone(),
+            force_large: file.force_large,
+        };
+        let OperationResult::PrFileDiff { diff, pr } =
+            Self::github(&mut conversation, &ask).await?
+        else {
+            return Err(ApiError::new(
+                ErrorCode::Internal,
+                "no pull request file diff",
+            ));
+        };
+        let state = match pr.state {
+            micold_core::pull_request::BranchPrState::Open => PullRequestState::Open,
+            micold_core::pull_request::BranchPrState::Draft => PullRequestState::Draft,
+            micold_core::pull_request::BranchPrState::Merged => PullRequestState::Merged,
+            micold_core::pull_request::BranchPrState::Closed => PullRequestState::Closed,
+        };
+        let head = PrHead {
+            number: pr.number,
+            title: pr.title,
+            head_branch: pr.head_branch,
+            state,
+            head_commit: pr.current_head,
+        };
+        Ok((web_diff(diff), head))
+    }
+
     /// The change id of every changed file of the location, by path (#2061 M5e3).
     async fn change_ids(
         conversation: &mut Conversation,
@@ -1734,7 +1848,6 @@ impl InProcess {
         location: &str,
         file: &FileDiffRequest,
     ) -> Result<FileDiff, ApiError> {
-        use micold_core::protocol::messages as wire;
         let (mut conversation, path, worktree) =
             self.changes_location(daemon, project, location).await?;
         let ask = ClientMsg::ChangeDiff {
@@ -1749,42 +1862,7 @@ impl InProcess {
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no file diff"));
         };
-        Ok(match diff {
-            wire::ChangeFileDiff::Text { hunks } => FileDiff::Text {
-                hunks: hunks
-                    .into_iter()
-                    .map(|h| Hunk {
-                        old_start: h.old_start,
-                        old_len: h.old_len,
-                        new_start: h.new_start,
-                        new_len: h.new_len,
-                        section: h.section,
-                        lines: h
-                            .lines
-                            .into_iter()
-                            .map(|l| DiffLine {
-                                kind: match l.kind {
-                                    wire::ChangeLineKind::Context => DiffLineKind::Context,
-                                    wire::ChangeLineKind::Added => DiffLineKind::Added,
-                                    wire::ChangeLineKind::Removed => DiffLineKind::Removed,
-                                },
-                                old: l.old,
-                                new: l.new,
-                                text: l.text,
-                            })
-                            .collect(),
-                        old_no_newline: h.old_no_newline,
-                        new_no_newline: h.new_no_newline,
-                    })
-                    .collect(),
-            },
-            wire::ChangeFileDiff::Binary => FileDiff::Binary,
-            wire::ChangeFileDiff::NotUtf8 => FileDiff::NotUtf8,
-            wire::ChangeFileDiff::ModeOnly => FileDiff::ModeOnly,
-            wire::ChangeFileDiff::TooLarge { added, removed } => {
-                FileDiff::TooLarge { added, removed }
-            }
-        })
+        Ok(web_diff(diff))
     }
 
     /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
@@ -2125,8 +2203,9 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         project: &'a str,
         location: &'a str,
+        pr: Option<u64>,
     ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        self.review(daemon, project, location, ReviewAction::Send)
+        self.review(daemon, project, location, ReviewAction::Send(pr))
             .boxed()
     }
 
@@ -2138,6 +2217,16 @@ impl LinkDirectory for InProcess {
         file: &'a FileDiffRequest,
     ) -> BoxFuture<'a, Result<FileDiff, ApiError>> {
         self.diff(daemon, project, location, file).boxed()
+    }
+
+    fn pr_file_diff<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        file: &'a PrFileRequest,
+    ) -> BoxFuture<'a, Result<(FileDiff, PrHead), ApiError>> {
+        self.pr_diff(daemon, project, location, file).boxed()
     }
 
     fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {
@@ -2412,6 +2501,45 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
     );
     out.projects.extend(projects);
     out.locations.extend(locations);
+}
+
+/// The web's file diff for the daemon's.
+fn web_diff(diff: micold_core::protocol::messages::ChangeFileDiff) -> FileDiff {
+    use micold_core::protocol::messages::{ChangeFileDiff, ChangeLineKind};
+    match diff {
+        ChangeFileDiff::Text { hunks } => FileDiff::Text {
+            hunks: hunks
+                .into_iter()
+                .map(|h| Hunk {
+                    old_start: h.old_start,
+                    old_len: h.old_len,
+                    new_start: h.new_start,
+                    new_len: h.new_len,
+                    section: h.section,
+                    lines: h
+                        .lines
+                        .into_iter()
+                        .map(|l| DiffLine {
+                            kind: match l.kind {
+                                ChangeLineKind::Context => DiffLineKind::Context,
+                                ChangeLineKind::Added => DiffLineKind::Added,
+                                ChangeLineKind::Removed => DiffLineKind::Removed,
+                            },
+                            old: l.old,
+                            new: l.new,
+                            text: l.text,
+                        })
+                        .collect(),
+                    old_no_newline: h.old_no_newline,
+                    new_no_newline: h.new_no_newline,
+                })
+                .collect(),
+        },
+        ChangeFileDiff::Binary => FileDiff::Binary,
+        ChangeFileDiff::NotUtf8 => FileDiff::NotUtf8,
+        ChangeFileDiff::ModeOnly => FileDiff::ModeOnly,
+        ChangeFileDiff::TooLarge { added, removed } => FileDiff::TooLarge { added, removed },
+    }
 }
 
 /// The web's row for one of the daemon's changed files (#2098, #2061 M5e5).

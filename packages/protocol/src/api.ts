@@ -57,6 +57,8 @@ export interface OrchestratorApi {
   listChanges(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ChangeList>;
   /** One changed file's diff; a diff over the size limits is `too_large` until `forceLarge` (#2098). */
   fileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, file: { path: string; from?: string }, options?: { forceLarge?: boolean }): Promise<FileDiff>;
+  /** One file's diff of pull request `pr` of the worktree's branch with the pull request as it was read; anchor a comment on `pr` (#2061 M5e6b). Refused `pr_not_found`, `not_in_pr`, `pr_moved`, `pr_too_large`, `github_disabled`; the project root has no pull request (`invalid_input`). */
+  prFileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, pr: number, path: string, options?: { forceLarge?: boolean }): Promise<PrFileDiff>;
   /** A location's review comments and whether a send is in progress (#2061 M5e2). */
   getReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
   /** Applies one change to a location's review comments and resolves with the entry read after it; a refused edit is `refused` with the daemon's reason and changes nothing. */
@@ -65,8 +67,8 @@ export interface OrchestratorApi {
   listPrChanges(daemon: DaemonId, project: ProjectId, pr: number): Promise<PrChangeList>;
   /** Marks a file of the working tree, or of pull request `pr`, reviewed on its change now (`reviewed: false` unmarks it); a file with no change is `refused` `not_changed`, one past a pull request's listed files `not_listed` (#2061 M5e3, M5e5). */
   setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean, pr?: number): Promise<ReviewEntry>;
-  /** Types the location's working-tree drafts into its session as one prompt; resolves once typed with the entry read after it (#2061 M5e3). */
-  sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
+  /** Types the location's drafts, of the working tree or of pull request `pr`, into its session as one prompt; resolves once typed with the entry read after it. A pull request that is not the branch's is refused `pr_not_found` (#2061 M5e3, M5e6b). */
+  sendReview(daemon: DaemonId, project: ProjectId, location: LocationId, pr?: number): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
@@ -229,9 +231,31 @@ export interface ReviewEntry {
   marks: ReviewMark[];
 }
 
-/** One change to a location's review comments; `pr` picks a pull request's comments, absent is the working tree. */
+/** The pull request a comment is anchored on: the head commit of the diff its lines were read at (#2061 M5e6b). */
+export interface ReviewPrAnchor {
+  number: number;
+  headBranch: string;
+  headCommit: string;
+}
+
+/** A pull request as `prFileDiff` read it (#2061 M5e6b). */
+export interface PrHead {
+  number: number;
+  title: string;
+  headBranch: string;
+  state: PullRequestState;
+  headCommit: string;
+}
+
+/** One file's diff of a pull request, with the pull request it was read from (#2061 M5e6b). */
+export interface PrFileDiff {
+  diff: FileDiff;
+  pr: PrHead;
+}
+
+/** One change to a location's review comments; `pr` picks a pull request's comments, absent is the working tree; `add` takes the `pr` anchor from `prFileDiff`. */
 export type ReviewEdit =
-  | { kind: "add"; path: string; side: ReviewSide; start: number; end: number; quote: string[]; text: string }
+  | { kind: "add"; path: string; side: ReviewSide; start: number; end: number; quote: string[]; text: string; pr?: ReviewPrAnchor }
   | { kind: "set_text"; id: string; text: string }
   | { kind: "delete"; id: string }
   | { kind: "clear_sent"; pr?: number }

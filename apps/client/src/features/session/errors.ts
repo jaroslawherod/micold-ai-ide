@@ -70,6 +70,11 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_changed: "refusal.notChanged",
   not_listed: "refusal.notListed",
   pr_too_large: "refusal.prTooLarge",
+  // A pull request's file diff and send (#2061 M5e6b).
+  pr_not_found: "refusal.prNotFound",
+  not_in_pr: "refusal.notInPr",
+  pr_moved: "refusal.prMoved",
+  diff_too_large: "refusal.diffTooLarge",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);
