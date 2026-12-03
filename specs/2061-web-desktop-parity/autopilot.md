@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ink3vy
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e6a PR #2124 in CI; then M5e6b (T131–T133): `pr_file_diff` web relay, `add` with a PR anchor, `send_review` with `pr` (via `PrHead`), real/mock API, en+pl for `pr_not_found`, `not_in_pr`, `pr_moved`.
+- **Next step**: M5e6b (T131–T133): `pr_file_diff` web relay, `add` with a PR anchor, `send_review` with `pr` (via `PrHead`), real/mock API, en+pl for `pr_not_found`, `not_in_pr`, `pr_moved`.
 
 ## Pull requests
 
@@ -44,7 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2113 | M5e3 | merged | 071ae0b |
 | #2114 | M5e4 | merged | 5b523f6 |
 | #2118 | M5e5 | merged | 907086d |
-| #2124 | M5e6a | open | — |
+| #2124 | M5e6a | merged | b7f8647 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -79,7 +79,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
 | M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
-| M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | open |
+| M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
 | M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | — | pending |
 | M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
@@ -98,9 +98,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-- M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B not run: no Agent tool in this unit.
+- M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B (orchestrator, sonnet): CLEAN, one minor (not_in_pr checked before pr_moved; harmless).
 
-- M5e5 review A (code-review high, forked skill) r1: 3 important (unbounded serial PR reads; stale answer after timeout; cap makes marks stale), 3 nits; all fixed (bounded 10 s, stop on non-refusal failure, `not_listed`/unknown past cap, root refused early, doc comment, `ask` helper reused). r2 on the fix commit: F1 (refusal stopped later reads) fixed with red test; F2 declined (see Declined); F3 i18n en+pl for `not_changed`/`not_listed`/`pr_too_large` fixed. No r3: remaining were fixed with tests. Review B not run: no Agent tool in this unit.
+- M5e5 review A (code-review high, forked skill) r1: 3 important (unbounded serial PR reads; stale answer after timeout; cap makes marks stale), 3 nits; all fixed (bounded 10 s, stop on non-refusal failure, `not_listed`/unknown past cap, root refused early, doc comment, `ask` helper reused). r2 on the fix commit: F1 (refusal stopped later reads) fixed with red test; F2 declined (see Declined); F3 i18n en+pl for `not_changed`/`not_listed`/`pr_too_large` fixed. No r3: remaining were fixed with tests. Review B (orchestrator, sonnet): CLEAN, one minor (not_in_pr checked before pr_moved; harmless).
 
 - M5c2 review A (code-review high, snapshot 35e44758:54869ed9): 1 important (concurrent token writes), 6 nits; fixed F1-F5, F7 (lock, read-back under lock, no-dir remove, contract codes, reuse `read_token`, trimmed labels); F6 declined. Review B: not run, this unit has no Agent tool.
 - M5d review A+B (orchestrator, one reviewer): MINOR-ONLY, F1-F6 fixed
@@ -206,6 +206,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - 2026-12-03: M5b review B findings F1-F2 fixed (terminal focus on stale active, status bar with no snapshot), with tests. F3 reverted: it raced new sessions (opened before the snapshot lists them, broke the real-stack e2e); listed under Follow-ups not done.
 - 2026-12-03: M5a merged #2095 8077b96 (CI green, review B CLEAN, 3 minors in Follow-ups). Next: M5b in a fresh thread.
 - 2026-12-02: M4c3a merged #2087 5800c80 (Jira reads moved to protocol 90: #2081 took 89). Review A r1 fixed (25 s budget), r2 MINOR-ONLY (test timing margin tight; body-read error not redacted, low risk). Next: M4c3b in a fresh thread, then M5.
+- 2026-12-03: M5e6a merged #2124 b7f8647. Next: M5e6b (T131–T133) in a fresh thread with /speckit-autopilot resume.
 
 None.
 
