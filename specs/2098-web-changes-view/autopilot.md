@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
-- **Phase**: implement M2
-- **Next step**: wait on CI for the M2 PR, merge, then M3
+- **Phase**: implement M3
+- **Next step**: M3 (refresh, stale/offline, per-reason failure states), then close
 
 ## Pull requests
 
@@ -20,7 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
 | #2103 | M1a daemon change reads | merged | 99163ec |
 | #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
-| #2110 | M2 web Changes view | open (draft) | - |
+| #2110 | M2 web Changes view | merged | 43e230fb5dc0c49767d0be0f72a548816f5118d9 |
 
 ## Milestones
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
-| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | implemented, awaiting reviews A/B and PR |
+| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | #2110 | merged |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
 
 Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
@@ -64,7 +64,7 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 
 ## Handover
 
-None.
+M2 merged (#2110, 43e230f). Next: M3 T033–T037 in a fresh thread with `/speckit-autopilot resume`. Cloud: reviews A/B are dispatched by the orchestrator (units lack Agent); changes.spec.ts only runs in CI (`web client e2e on the real stack`), so read its failures via `gh api .../actions/jobs/<id>/logs` (artifacts are blocked). Rows use role option + aria-selected prop; e2e must scope clicks to the added project's `project-section` (demo project is seeded).
 
 ## Notes
 
