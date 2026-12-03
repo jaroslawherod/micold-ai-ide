@@ -3458,8 +3458,8 @@ fn merged_branch_answer(
 const UNKNOWN_PROJECT: &str =
     "unknown project: this daemon's catalog does not hold it (it was never added here)";
 
-/// Answer a GitHub or Jira read or a settings write (#2061 M4c1, M4c3, M5c2): its result, or a refusal `(code, message)`
-/// whose `detail` is the code.
+/// Answer a GitHub or Jira read or a settings write (#2061 M4c1, M4c3, M5c2): its result, or a
+/// refusal `(code, message)` whose `detail` is the code.
 fn send_refusable_answer(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,

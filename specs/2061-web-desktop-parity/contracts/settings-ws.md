@@ -55,7 +55,8 @@ Each example round-trips in `client_api::messages` tests.
 - `set_jira_token` writes the token into the owning daemon's `<data_dir>/jira/<project id>.token`
   (mode 0600); `null` removes it. The token is never sent back, logged or put in an error: the
   reply is `saved` only. A blank token is `refused` `invalid_token`.
-- `set_label_mapping` replaces the mapping (order kept; several labels may share a type). A blank
+- `set_label_mapping` replaces the mapping (order kept; labels are stored trimmed; several labels may
+  share a type). A blank
   label, or one repeating an earlier label ignoring case, is `refused` `invalid_mapping`. `type` is
   a conventional-commit type: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `build`, `ci`,
   `perf`, `style`. The reply is the mapping read back from the daemon's settings file.

@@ -67,6 +67,10 @@ async fn a_foreign_or_unknown_daemon_is_refused() {
         .await;
     assert_eq!(unknown["type"], "error", "{unknown}");
     assert_eq!(unknown["code"], "not_found", "{unknown}");
+    let label_mapping = ws
+        .ask(json!({"id":4,"type":"get_label_mapping","daemon":"d9"}))
+        .await;
+    assert_eq!(label_mapping["code"], "not_found", "{label_mapping}");
 }
 
 /// #2061 M5c2: d1 with its Jira token files in `tokens`, and a client.
@@ -146,6 +150,27 @@ async fn a_jira_token_is_stored_on_the_daemons_machine_and_never_sent_back() {
         .await;
     assert_eq!(removed, json!({"id":6,"type":"jira_token","saved":false}));
     assert!(!file.exists());
+
+    for (id, message) in [
+        (
+            7,
+            json!({"type":"get_jira_token","daemon":"d1","project":"d1:nope"}),
+        ),
+        (
+            8,
+            json!({"type":"set_jira_token","daemon":"d1","project":"d1:nope","token":"x"}),
+        ),
+        (
+            9,
+            json!({"type":"get_jira_token","daemon":"d9","project":project}),
+        ),
+    ] {
+        let mut message = message;
+        message["id"] = json!(id);
+        let reply = ws.ask(message).await;
+        assert_eq!(reply["type"], "error", "{reply}");
+        assert_eq!(reply["code"], "not_found", "{reply}");
+    }
     for reply in [none, saved, read, blank, foreign, removed] {
         assert!(!reply.to_string().contains(TOKEN), "{reply}");
     }
