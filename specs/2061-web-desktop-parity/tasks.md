@@ -438,6 +438,6 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T113–T115
 - **Deliverable**: over `/api/ws` a client reads a location's review comments (`get_review`) and edits them (`edit_review`: add, set text, delete, clear sent, discard pending, mark), each answered `review {comments, sending}` read after the edit through the daemon's `ReviewRead`; real and mock `OrchestratorApi`; no UI yet
 - **Satisfies**: FR-040 (review, server side)
-- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_review`; `cargo test -p micold-core --lib client_api`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `mise run test-core`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
 - **Depends on**: M5e
 - **Tier**: full

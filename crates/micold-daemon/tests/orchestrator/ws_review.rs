@@ -173,3 +173,119 @@ async fn a_foreign_daemon_and_an_unknown_project_or_location_are_refused() {
     let kept = review(&mut ws, 5, &project, &root, None).await;
     assert_eq!(kept["comments"], json!([]), "nothing was added: {kept}");
 }
+
+/// A daemon whose store already holds two Sent comments on the project root, as a send leaves them.
+async fn linked_with_sent(
+    dir: &std::path::Path,
+    store: &std::path::Path,
+) -> (Api, crate::linked_daemon::Daemon, [String; 2]) {
+    use micold_core::project::{Availability, Project};
+    use micold_core::review::store::ReviewFile;
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspace::Workspace;
+
+    init_repo(dir);
+    let workspace = Workspace {
+        projects: vec![Project::new(
+            dir.to_path_buf(),
+            true,
+            Availability::Available,
+        )],
+        active: Some(dir.to_path_buf()),
+        ..Default::default()
+    };
+    let projects = JsonFileStore::at(store.join("projects.json"));
+    projects.save(&workspace).unwrap();
+    let ids = [
+        "7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b",
+        "8a2d2d1f-6b1c-4e9f-8b66-1d2e3f4a5b6c",
+    ];
+    let comment = |id: &str| {
+        json!({"id":id,"path":"a.txt","side":"new","start":1,"end":1,"quote":["one"],
+            "text":"why","state":{"sent":{"at":9}},"created":5,"pr":null})
+    };
+    let file = json!({"version":2,"entries":[{"location":"default",
+        "comments":[comment(ids[0]), comment(ids[1])]}]});
+    let file = ReviewFile::from_json(&file.to_string()).expect("a stored review file");
+    projects.save_reviews(dir, &file).unwrap();
+    let catalog = micold_daemon::catalog::Catalog::load(
+        Box::new(projects),
+        Box::new(JsonFileSettingsStore::at(store.join("settings.json"))),
+    );
+    let api = Api::start().await;
+    let daemon = api.daemon("d1", catalog).await;
+    (api, daemon, ids.map(str::to_owned))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sent_comment_reads_as_sent_and_is_marked_applied_or_answered_with_its_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    let (api, _daemon, [first, second]) = linked_with_sent(dir.path(), store.path()).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    let read = review(&mut ws, 1, &project, &root, None).await;
+    assert_eq!(read["type"], "review", "{read}");
+    let statuses: Vec<_> = read["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["status"].clone())
+        .collect();
+    assert_eq!(statuses, [json!("sent"), json!("sent")], "{read}");
+    assert!(read["comments"][0].get("reply").is_none(), "{read}");
+
+    let applied = review(
+        &mut ws,
+        2,
+        &project,
+        &root,
+        Some(json!({"kind":"mark","id":first,"outcome":"applied","note":""})),
+    )
+    .await;
+    assert_eq!(applied["comments"][0]["status"], "applied", "{applied}");
+    assert!(applied["comments"][0].get("reply").is_none(), "{applied}");
+    let answered = review(
+        &mut ws,
+        3,
+        &project,
+        &root,
+        Some(json!({"kind":"mark","id":second,"outcome":"answered","note":" not needed "})),
+    )
+    .await;
+    assert_eq!(answered["comments"][1]["status"], "answered", "{answered}");
+    assert_eq!(answered["comments"][1]["reply"], "not needed", "{answered}");
+
+    let again = review(
+        &mut ws,
+        4,
+        &project,
+        &root,
+        Some(json!({"kind":"mark","id":first,"outcome":"answered","note":"x"})),
+    )
+    .await;
+    assert_eq!(
+        again["code"], "refused",
+        "a reported comment is not marked again: {again}"
+    );
+    let pr0 = review(
+        &mut ws,
+        5,
+        &project,
+        &root,
+        Some(json!({"kind":"clear_sent","pr":0})),
+    )
+    .await;
+    assert_eq!(pr0["reason"], "invalid_input", "{pr0}");
+    let cleared = review(
+        &mut ws,
+        6,
+        &project,
+        &root,
+        Some(json!({"kind":"clear_sent"})),
+    )
+    .await;
+    assert_eq!(cleared["comments"], json!([]), "{cleared}");
+}

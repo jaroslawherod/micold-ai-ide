@@ -1459,7 +1459,18 @@ impl InProcess {
             project: path,
             worktree_dir,
         };
-        match Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await? {
+        // After a stored edit a failed read is not a refused edit: the edit stands.
+        let read = Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await;
+        let read = match read {
+            Err(e) if edit.is_some() => {
+                return Err(ApiError::new(
+                    ErrorCode::Internal,
+                    format!("the edit was stored but the comments could not be read back: {e:?}"),
+                ))
+            }
+            other => other?,
+        };
+        match read {
             OperationResult::Review {
                 comments, sending, ..
             } => Ok((

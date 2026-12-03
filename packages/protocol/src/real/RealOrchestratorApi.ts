@@ -373,7 +373,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
   }
 
   private async review(ask: Record<string, unknown>): Promise<ReviewEntry> {
-    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    // An edit opens a conversation, stores, then reads back: the daemon may spend as long as `add_project`.
+    const reply = await this.request(ask, ask.type === "edit_review" ? ADD_PROJECT_TIMEOUT_MS : GITHUB_READ_TIMEOUT_MS);
     if (reply.type !== "review") throw new ApiError("internal");
     return {
       comments: reply.comments.map((c) => {

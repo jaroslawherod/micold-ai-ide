@@ -12,8 +12,13 @@ use micold_core::review::Side;
 
 use super::directory::ApiError;
 
-fn scope(pr: Option<u64>) -> Scope {
-    pr.map_or(Scope::WorkingTree, Scope::PullRequest)
+/// A pull request number is 1 or more: 0 is refused rather than sent as a scope no comment has.
+fn scope(pr: Option<u64>) -> Result<Scope, ApiError> {
+    match pr {
+        None => Ok(Scope::WorkingTree),
+        Some(0) => Err(ApiError::refused("invalid_input", "pull request 0")),
+        Some(n) => Ok(Scope::PullRequest(n)),
+    }
 }
 
 fn comment_id(id: &str) -> Result<CommentId, ApiError> {
@@ -52,8 +57,8 @@ pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
         ReviewEdit::Delete { id } => ReviewEditOp::Delete {
             id: comment_id(id)?,
         },
-        ReviewEdit::ClearSent { pr } => ReviewEditOp::ClearSent { scope: scope(*pr) },
-        ReviewEdit::DiscardPending { pr } => ReviewEditOp::DiscardPending { scope: scope(*pr) },
+        ReviewEdit::ClearSent { pr } => ReviewEditOp::ClearSent { scope: scope(*pr)? },
+        ReviewEdit::DiscardPending { pr } => ReviewEditOp::DiscardPending { scope: scope(*pr)? },
         ReviewEdit::Mark { id, outcome, note } => ReviewEditOp::Mark {
             id: comment_id(id)?,
             outcome: match outcome {
@@ -163,6 +168,9 @@ mod tests {
             wire_edit(&ReviewEdit::Delete { id: id.to_owned() }),
             Ok(ReviewEditOp::Delete { .. })
         ));
+        let zero = wire_edit(&ReviewEdit::ClearSent { pr: Some(0) }).unwrap_err();
+        assert_eq!(zero.reason.as_deref(), Some("invalid_input"));
+        assert!(wire_edit(&ReviewEdit::DiscardPending { pr: Some(0) }).is_err());
         let bad = wire_edit(&ReviewEdit::Delete {
             id: "nope".to_owned(),
         })

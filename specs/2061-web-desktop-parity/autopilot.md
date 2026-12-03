@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-d8ruok
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e2 PR open by the orchestrator; review A and B not run in this unit (no Agent tool): dispatch on the PR. Then M5e3 (own design pass: marks, PR diff, send).
+- **Next step**: M5e2 round-1 fixes pushed on PR #2112 (draft); orchestrator re-reviews (round 2, sonnet, fix diff), then merges. Then M5e3 (own design pass: marks, PR diff, send).
 
 ## Pull requests
 

@@ -24,6 +24,8 @@ export interface MockControl {
   finishClone(project: ProjectId, reason?: CloneReason): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Marks every draft comment of `location` sent, as a send to the session would (a stand-in until M5e3). */
+  markReviewSent(location: LocationId): void;
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -443,6 +445,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
+    markReviewSent: (location) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" ? { ...c, status: "sent" } : c))),
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },
@@ -467,6 +470,11 @@ export { buildFixture } from "./fixture";
 /** The daemon's rules for one edit of a location's comments (W1-W5, W14): a refused edit throws `refused` and changes nothing. */
 function applyReviewEdit(comments: ReviewComment[], edit: ReviewEdit, nextId: () => string): ReviewComment[] {
   const invalid = () => new ApiError("refused", "invalid_input");
+  const refused = () => new ApiError("refused", "refused");
+  const scoped = (pr: number | undefined) => {
+    if (pr === 0) throw invalid();
+    return pr;
+  };
   const find = (id: string) => {
     const found = comments.find((c) => c.id === id);
     if (!found) throw new ApiError("refused", "not_found");
@@ -477,24 +485,30 @@ function applyReviewEdit(comments: ReviewComment[], edit: ReviewEdit, nextId: ()
     case "add": {
       const text = edit.text.trim();
       const bad = edit.path === "" || edit.path.startsWith("/") || edit.path.split("/").includes("..");
-      if (text === "" || bad || edit.start < 1 || edit.end < edit.start) throw invalid();
+      if (text === "" || bad || edit.start < 1 || edit.end < edit.start || edit.quote.length !== edit.end - edit.start + 1) throw invalid();
       return [...comments, { id: nextId(), path: edit.path, side: edit.side, start: edit.start, end: edit.end, quote: [...edit.quote], text, status: "draft" }];
     }
     case "set_text": {
       const text = edit.text.trim();
-      if (find(edit.id).status !== "draft" || text === "") throw invalid();
+      if (text === "") throw invalid();
+      if (find(edit.id).status !== "draft") throw refused();
       return comments.map((c) => (c.id === edit.id ? { ...c, text } : c));
     }
     case "delete":
-      if (find(edit.id).status !== "draft") throw invalid();
+      if (find(edit.id).status !== "draft") throw refused();
       return comments.filter((c) => c.id !== edit.id);
-    case "clear_sent":
-      return comments.filter((c) => c.status === "draft" || !inScope(c, edit.pr));
-    case "discard_pending":
-      return comments.filter((c) => c.status !== "draft" || !inScope(c, edit.pr));
+    case "clear_sent": {
+      const pr = scoped(edit.pr);
+      return comments.filter((c) => c.status === "draft" || !inScope(c, pr));
+    }
+    case "discard_pending": {
+      const pr = scoped(edit.pr);
+      return comments.filter((c) => c.status !== "draft" || !inScope(c, pr));
+    }
     case "mark": {
       const note = edit.note.trim();
-      if (find(edit.id).status === "draft" || (edit.outcome === "answered" && note === "")) throw invalid();
+      if (edit.outcome === "answered" && note === "") throw invalid();
+      if (find(edit.id).status !== "sent") throw refused();
       return comments.map((c) => (c.id === edit.id ? { ...c, status: edit.outcome, ...(note === "" ? {} : { reply: note }) } : c));
     }
   }
