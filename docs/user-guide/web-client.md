@@ -259,6 +259,29 @@ GitHub remote, GitHub issues off) until the project's worktrees change.
 No files on disk are removed: the repository and its worktrees stay where they are, and you can add
 the project again later.
 
+### Checking a repository's changes
+
+**Changes** beside a worktree row, and beside the project's root row ("Default"), opens that location's
+changes in the right-hand pane. Close it with **Close changes** to get back to the Overview or a session.
+
+The header shows the branch, what it is compared with, and the pull request and checks badge as the
+sidebar shows it, including "PR status off" and a refused status read. A worktree is compared with the
+default branch at the point it left it, and shows how many commits it is ahead of and behind that
+branch. The project root has no base: it lists its uncommitted and untracked changes against `HEAD`,
+with no ahead or behind. When the default branch cannot be found, the header says so and the list is
+against `HEAD`.
+
+Below it is one row per changed file, sorted by path: its status (added, modified, deleted, renamed),
+the lines added and removed, and a mark for an untracked, binary or large file. A renamed file shows
+its old and new path. When more files changed than the list holds, a note says how many are not
+listed. A location with no changes says "No changes."
+
+Select a file, with the pointer or with the arrow keys and Enter, to read its diff beside the list:
+hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
+file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A
+diff over the size limits is not shown until you choose **Show anyway**. The whole view is in English
+and Polish and works with the keyboard alone.
+
 ## Going to a session quickly
 
 Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It

@@ -18,7 +18,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useApi } from "../../api/ApiProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
-import { isStale, sidebarTree, type DaemonGroup, type ProjectGroup } from "./store";
+import { isStale, sidebarTree, type DaemonGroup, type LocationRowModel, type ProjectGroup } from "./store";
 
 /** The dialog the sidebar shows, if any (#2061 M4b). */
 type OpenDialog =
@@ -115,6 +115,7 @@ function ProjectSection({
   onOpenSession,
   onDialog,
   open,
+  onOpenChanges,
 }: {
   project: ProjectGroup;
   online: boolean;
@@ -124,6 +125,7 @@ function ProjectSection({
   onOpenSession?: (id: SessionId) => void;
   onDialog?: (dialog: OpenDialog) => void;
   open?: SessionId;
+  onOpenChanges?: (row: LocationRowModel) => void;
 }) {
   const t = useT();
   const theme = useTheme();
@@ -131,7 +133,7 @@ function ProjectSection({
   const review = useReviewStatus(project.project, project.locations.map((l) => l.location.id).join("\n"), live && !project.project.clone);
   const reading = !live ? undefined : review.kind === "ready" ? review.reading : review.kind === "failed" ? review.reading : undefined;
   return (
-    <View style={{ gap: spacing.xs }}>
+    <View testID="project-section" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
         <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
           {project.project.name}
@@ -160,7 +162,7 @@ function ProjectSection({
         </Text>
       ) : null}
       {project.locations.map((row) => (
-        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} openSession={open} review={reading?.rows.get(row.location.id)} />
+        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} openSession={open} review={reading?.rows.get(row.location.id)} onOpenChanges={onOpenChanges} />
       ))}
     </View>
   );
@@ -173,6 +175,7 @@ function DaemonSection({
   onOpenSession,
   onDialog,
   open,
+  onOpenChanges,
 }: {
   group: DaemonGroup;
   selected?: RowKey;
@@ -180,6 +183,7 @@ function DaemonSection({
   onOpenSession?: (id: SessionId) => void;
   onDialog?: (dialog: OpenDialog) => void;
   open?: SessionId;
+  onOpenChanges?: (row: LocationRowModel) => void;
 }) {
   const { t, formatSince } = useTranslator();
   const theme = useTheme();
@@ -214,13 +218,14 @@ function DaemonSection({
           onOpenSession={onOpenSession}
           onDialog={onDialog}
           open={open}
+          onOpenChanges={onOpenChanges}
         />
       ))}
     </View>
   );
 }
 
-export function Sidebar({ onOpenSession, open }: { onOpenSession?: (id: SessionId) => void; open?: SessionId } = {}) {
+export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?: (id: SessionId) => void; open?: SessionId; onOpenChanges?: (row: LocationRowModel) => void } = {}) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
@@ -241,7 +246,7 @@ export function Sidebar({ onOpenSession, open }: { onOpenSession?: (id: SessionI
   else if (snapshot.daemons.length === 0) body = <Notice id="sidebar.empty" />;
   else
     body = sidebarTree(snapshot).map((group) => (
-      <DaemonSection key={group.key} group={group} selected={selected} onSelect={setSelected} onOpenSession={onOpenSession} onDialog={setDialog} open={open} />
+      <DaemonSection key={group.key} group={group} selected={selected} onSelect={setSelected} onOpenSession={onOpenSession} onDialog={setDialog} open={open} onOpenChanges={onOpenChanges} />
     ));
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>

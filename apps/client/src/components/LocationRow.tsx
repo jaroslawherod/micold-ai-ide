@@ -2,7 +2,7 @@
 // the accessible label, the state indicator first so a long name never moves it.
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationReviewRow, LocationStatus, RowKey, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../features/sidebar/store";
 import { useT } from "../i18n/IntlProvider";
@@ -81,9 +81,11 @@ export interface LocationRowProps {
   openSession?: SessionId;
   /** Its pull request and issue status, when read (#2061 M4c2). */
   review?: LocationReviewRow;
+  /** Opens the location's Changes view (#2098); the action is absent without it. */
+  onOpenChanges?: (row: LocationRowModel) => void;
 }
 
-function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSession, review }: LocationRowProps) {
+function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSession, review, onOpenChanges }: LocationRowProps) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -118,6 +120,11 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSe
           </Text>
         ) : null}
       </Pressable>
+      {onOpenChanges && !stale ? (
+        <Button compact testID="location-changes" mode="text" onPress={() => onOpenChanges(row)} accessibilityLabel={t("changes.actionLabel", { name: location.name })} style={{ alignSelf: "flex-start" }}>
+          {t("changes.action")}
+        </Button>
+      ) : null}
       {review ? <ReviewBadges review={review} /> : null}
       {row.sessions.length === 0 ? (
         <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, paddingStart: spacing.lg }}>
@@ -139,6 +146,7 @@ export function sameRow(a: LocationRowProps, b: LocationRowProps): boolean {
     a.onOpenSession === b.onOpenSession &&
     a.openSession === b.openSession &&
     a.review === b.review &&
+    a.onOpenChanges === b.onOpenChanges &&
     a.row.location === b.row.location &&
     a.row.project === b.row.project &&
     a.row.sessions.length === b.row.sessions.length &&

@@ -8,25 +8,27 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2098
-- **Worktree branch**: claude/project-thread-asw07u
+- **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
-- **Phase**: implement M1a
-- **Next step**: wait on CI for #2103, merge, then M1b
+- **Phase**: implement M2
+- **Next step**: wait on CI for the M2 PR, merge, then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
-| #2103 | M1a daemon change reads (draft) | open | - |
+| #2103 | M1a daemon change reads | merged | 99163ec |
+| #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
+| #2110 | M2 web Changes view | open (draft) | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | PR open (draft) |
-| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | pending | in review |
-| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
+| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
+| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
+| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | implemented, awaiting reviews A/B and PR |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
 
 Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
@@ -50,6 +52,10 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Review B (conformance) | 1 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CHANGES: 3 MAJOR (drift-M1a.md, T010 path and Verify, cycle-log), 2 MINOR; all fixed in dd7425ec12fb2492f38166665456d835755aae28; F5: two root-only settings tests fail on the base too, unrelated |
 | Review A (code) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | MINOR-ONLY: 2 MINOR logged as follow-ups |
 | Review B (conformance) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CLEAN |
+| Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 370bb3c0be5d9de2f52b4decc50f634aa677399f:134fc2bd10fb015285e70fa7965086c419dbe716 | CLEAN |
+| Review A (code) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (e2e ArrowDown, listbox focus, changesOf not cleared, e2e duplicate project) + 2 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
+| Review B (conformance) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (drift-M2, task names, SC timings, cycle-log) + 1 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
+| Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 8fee1453c47b88b4db3574dca258878caa435529:0898d428930d9ccaf93d4e027b09d8f05f7ffc2c | CLEAN |
 
 ## Declined review findings
 
@@ -68,6 +74,9 @@ None.
 
 - M1b: the `list_changes` answer is `type:"change_list"`, not `changes` (the feed's unsolicited batch already owns `changes`); `ServerBody::ChangeList`, contract updated. The relay reuses `Self::github` for its 30 s deadline and detail-as-reason mapping; no review round was run in this cloud thread (no orchestrator-dispatched reviewers yet), so Review A/B for M1b are pending.
 
+- M2 review fixes (A1-A6, B1-B3): `changes.spec.ts` was never executed locally; CI `client-e2e-stack` must show it green (it also asserts SC-001/SC-002 as real timings now). Web lint, typecheck, jest and `diff-coverage --lang web` (99%) green. Reviews re-run by the orchestrator.
+
+
 ## Open escalation
 
 None.
@@ -78,3 +87,7 @@ For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-pari
 
 - M1a round 2 MINOR (not changed): a forced diff of a deleted file or a huge historic blob is read into memory by `git diff` before `wire_weight` refuses it (memory only, nothing is sent).
 - M1a round 2 MINOR (not changed): an untracked FIFO or device answers `git_failed` "not a regular file" instead of an empty diff.
+
+- M2: Jest tests for useChanges run through `ChangesView.test.tsx` (no separate useChanges.test.ts). The stack e2e `changes.spec.ts` was written but not run here (no stack build in the cloud container); CI's client-e2e-stack runs it. Not run: `cargo nextest`, `mise run gate` (no mise). Web: lint, typecheck, jest all green. Reviews A/B pending.
+
+- M2 red CI (PR #2110, stack e2e): hypothesis, not confirmed by a run: `changes.spec.ts` clicked `getByTestId("location-changes").first()`, which is the seeded demo project's row (MICOLD_LOCAL_DEMO=1), not the added repository's. Fixed by scoping to the added project's `project-section`; the spec now attaches the `changes-view` text on failure.

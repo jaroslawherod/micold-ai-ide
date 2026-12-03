@@ -68,3 +68,19 @@ it("does not replace to the Overview for a ?session id not yet in the snapshot",
   await act(async () => {});
   expect(routerCalls.replace).not.toHaveBeenCalled();
 });
+
+// #2098 review A3: any route to a session (here the quick switcher) replaces the Changes view.
+it("closes the Changes view when the switcher opens a session", async () => {
+  localeStore.getState().setLocale("en");
+  const { view } = renderWithApi(<Index />);
+  await view;
+  await act(async () => {});
+  await fireEvent.press(screen.getAllByTestId("location-changes")[0]!);
+  await act(async () => {});
+  expect(screen.getByTestId("changes-view")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("quick-switcher-open"));
+  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "main");
+  await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
+  await act(async () => {});
+  expect(screen.queryByTestId("changes-view")).toBeNull();
+});

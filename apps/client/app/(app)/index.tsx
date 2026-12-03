@@ -1,6 +1,6 @@
 // Home (US2, US3): the sidebar beside the Overview from 600 px, stacked above it below.
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionId } from "@micold/protocol";
+import type { Location, Project, SessionId } from "@micold/protocol";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import { LocalePicker } from "../../src/components/LocalePicker";
@@ -8,9 +8,11 @@ import { useSessionHistory } from "../../src/features/navigation/history";
 import { neighbourSession } from "../../src/features/navigation/matches";
 import { QuickSwitcher, useSessionStepShortcut, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
 import { StatusBar } from "../../src/features/navigation/StatusBar";
+import { ChangesView } from "../../src/features/changes/ChangesView";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
+import type { LocationRowModel } from "../../src/features/sidebar/store";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { useT } from "../../src/i18n/IntlProvider";
@@ -33,6 +35,13 @@ function Home() {
   useTitle("app.title");
   const history = useSessionHistory();
   const setOpen = history.go;
+  // The location whose Changes view fills the content pane (#2098); opening a session replaces it.
+  const [changesOf, setChangesOf] = useState<{ project: Project; location: Location } | undefined>(undefined);
+  // Any way of opening or leaving a session (sidebar, switcher, shortcut, history, URL) replaces the Changes view.
+  useEffect(() => {
+    setChangesOf(undefined);
+  }, [history.open]);
+  const openChanges = useCallback((row: LocationRowModel) => setChangesOf({ project: row.project, location: row.location }), []);
   const snapshot = useSnapshot((s) => s.snapshot);
   // A session named by the URL or history that is gone (or never was) shows the Overview (T087).
   const open = history.open && (!snapshot || snapshot.sessions.some((s) => s.id === history.open)) ? history.open : undefined;
@@ -56,6 +65,13 @@ function Home() {
   const [switcher, setSwitcher] = useState(false);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
+  const openSession = useCallback(
+    (id: SessionId) => {
+      setChangesOf(undefined);
+      setOpen(id);
+    },
+    [setOpen],
+  );
   const pad = spacing.lg;
   const header = (
     <View style={{ padding: pad, gap: spacing.sm, flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch" }}>
@@ -73,12 +89,14 @@ function Home() {
   );
   const sidebar = (
     <View testID="sidebar-pane" style={wide ? { width: SIDEBAR_WIDTH, flexShrink: 0 } : { alignSelf: "stretch" }}>
-      <Sidebar onOpenSession={setOpen} open={open} />
+      <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} />
     </View>
   );
   const overview = (estimatedWidth: number) => (
     <View testID="overview-pane" style={{ flex: wide ? 1 : undefined, minWidth: 0, padding: pad }}>
-      {open ? (
+      {changesOf ? (
+        <ChangesView project={changesOf.project} location={changesOf.location} onClose={() => setChangesOf(undefined)} />
+      ) : open ? (
         <View style={{ gap: spacing.md }}>
           <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
             {t("overview.title")}
