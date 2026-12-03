@@ -47,6 +47,8 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical. Merged without a round 3 (jaro approved the merge) |
 | Review A (code) | 1 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CHANGES: 2 MAJOR (forced diff over frame cap, ignored FIFO/large file read), 2 MINOR; all fixed in dd7425ec12fb2492f38166665456d835755aae28 |
 | Review B (conformance) | 1 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CHANGES: 3 MAJOR (drift-M1a.md, T010 path and Verify, cycle-log), 2 MINOR; all fixed in dd7425ec12fb2492f38166665456d835755aae28; F5: two root-only settings tests fail on the base too, unrelated |
+| Review A (code) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | MINOR-ONLY: 2 MINOR logged as follow-ups |
+| Review B (conformance) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CLEAN |
 
 ## Declined review findings
 
@@ -70,3 +72,6 @@ None.
 ## Follow-ups not done
 
 For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-parity spec.md:265, FR-040, plan) so M5 no longer lists the changed-file list and per-file diff; they ship in #2098. Cloud overrides: no mise (use scripts/gate.sh), gh via `gh api` REST, merge main in never rebase, web diff-coverage 80%, check latest dep versions.
+
+- M1a round 2 MINOR (not changed): a forced diff of a deleted file or a huge historic blob is read into memory by `git diff` before `wire_weight` refuses it (memory only, nothing is sent).
+- M1a round 2 MINOR (not changed): an untracked FIFO or device answers `git_failed` "not a regular file" instead of an empty diff.
