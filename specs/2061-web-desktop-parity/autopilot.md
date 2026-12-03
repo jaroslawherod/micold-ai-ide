@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-d8ruok
+- **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M5e3 design pass (reviewed marks, PR diff, send_review); fresh thread with `/speckit-autopilot resume`.
