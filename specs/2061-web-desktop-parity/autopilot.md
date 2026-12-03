@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-01yvxc
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: review A (`high`) and B (conformance) of M5e6b owed (this unit has no Agent tool); then M5f (review client, own design pass).
+- **Next step**: M5f (review client, own design pass).
 
 ## Pull requests
 
@@ -45,6 +45,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2114 | M5e4 | merged | 5b523f6 |
 | #2118 | M5e5 | merged | 907086d |
 | #2124 | M5e6a | merged | b7f8647 |
+| #2125 | M5e6b | merged | 0d65d9a |
 | #2125 | M5e6b | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
@@ -81,6 +82,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
 | M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
 | M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
+| M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
 | M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | #2125 | open (review A/B owed: no Agent tool in this unit) |
 | M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
@@ -195,6 +197,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e6b merged #2125 0d65d9a. Review A CLEAN (minor anchor text fixed), B CHANGES (red-run waiver, drift notes) fixed in ae4041f. CI: sidebar latency.test.tsx timing flake (257 ms > 100 ms, untouched file) passed on one re-run. Next: M5f design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-03: M5e5 merged 907086d. M5e6 split: M5e6a (#2124, daemon `PrHead`/`PrFileDiff`, protocol 97) open; M5e6b next (tasks T131–T133 written).
 - 2026-12-03: M5e5 merged #2118 907086d (PR file list + reviewed marks, no protocol change). Review A r2 clean, B r1 fixed. Next: M5e6 design pass (per-file PR diff with head commit, protocol 97; PR-anchored comments; send).
 - 2026-12-03: M5e4 merged #2114 5b523f6 (protocol 96: daemon PrChanges). Reviews A/B round 1 fixed, round 2 CLEAN. Mutants advisory red. Next: M5e5 design pass.
