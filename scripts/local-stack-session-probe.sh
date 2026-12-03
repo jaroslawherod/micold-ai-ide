@@ -6,6 +6,13 @@
 # daemon's PATH and makes git clone https://github.com/<owner>/<repo> from /tmp/fake-github/<owner>/<repo>
 # (a bare repository this script creates in the daemon's container, with `kubectl exec`).
 #
+# #2120: the same run then drives the web client's API black-box over /api/ws (the only client API;
+# the orchestrator's HTTP side is the ops port, covered by crates/micold-e2e's `ops` suite): the
+# project's branches, a worktree, the session list and content and a rename, the settings (changed
+# and put back), the working tree's changes and one file's diff, and the review comments and marks.
+# The requests this does not make are listed in docs/development/kube-e2e.md ("Web client API
+# coverage").
+#
 #   MICOLD_LOCAL_API_PORT (8730)  MICOLD_PROBE_TIMEOUT (120, per step)
 #   MICOLD_LOCAL_CONTEXT (kind-micold-local)  MICOLD_LOCAL_NAMESPACE (micold)  MICOLD_LOCAL_RELEASE (micold)
 
@@ -35,7 +42,9 @@ CLI
   chmod +x /tmp/fake-bin/claude
 '
 
+export ctx ns release
 exec node - "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
+import { execFileSync } from "node:child_process";
 const [api, timeout] = process.argv.slice(2);
 const deadline = (s) => Date.now() + s * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -125,6 +134,59 @@ const output = await until("the fake claude's output", async () => {
 });
 if (!/fake-claude: ready in \S*\/octo\/hello\b/.test(output)) fail(`the session did not run in the clone:\n${output}`);
 say("the fake claude ran in the cloned repository and printed its README");
+const clonePath = /fake-claude: ready in (\S*\/octo\/hello)\b/.exec(output)[1];
+
+// ---- The web client's API (#2120) ----
+const expect = (cond, what) => { if (!cond) fail(`API: ${what}`); };
+const call = async (body) => ok(await conn.ask(body), body.type);
+const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
+  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
+
+// Sessions: listed, content readable, renamed.
+const listed = await call({ type: "list_sessions" });
+expect(listed.type === "sessions" && listed.rows.some((s) => s.id === session), `list_sessions lacks ${session}: ${JSON.stringify(listed)}`);
+const content = await call({ type: "read_session", daemon, project, session });
+expect(content.type === "session_content" && content.session === session, `read_session answered ${JSON.stringify(content)}`);
+expect((await call({ type: "rename_session", daemon, session, name: "api probe" })).type === "ok", "rename_session was not ok");
+say("API: list_sessions, read_session, rename_session");
+
+// Branches and a worktree on a new branch, which the next snapshot lists as a location.
+const branches = await call({ type: "list_branches", daemon, project });
+expect(branches.type === "branches" && branches.rows.some((b) => b.name === "main" && b.blocked), `list_branches: ${JSON.stringify(branches)}`);
+const wt = await call({ type: "create_worktree", daemon, project, branch: "api-probe", from: "new" });
+expect(wt.type === "worktree_created", `create_worktree answered ${JSON.stringify(wt)}`);
+const snap = await connect();
+const seen = ok(await snap.ask({ type: "subscribe" }), "subscribe");
+snap.close();
+expect(seen.snapshot.locations.some((l) => l.id === wt.location && l.branch === "api-probe"), `the snapshot lacks the worktree ${wt.location}`);
+expect((await call({ type: "list_changes", daemon, project, location: wt.location })).files.length === 0, "a fresh worktree has changes");
+say(`API: list_branches, create_worktree (${wt.location}), a clean worktree`);
+
+// Settings: read, flip one, read it back, put it back.
+const before = (await call({ type: "get_settings", daemon })).settings;
+const flipped = (await call({ type: "update_settings", daemon, notifications: !before.notifications })).settings;
+expect(flipped.notifications === !before.notifications, `update_settings did not change notifications: ${JSON.stringify(flipped)}`);
+expect((await call({ type: "get_settings", daemon })).settings.notifications === flipped.notifications, "get_settings does not show the change");
+await call({ type: "update_settings", daemon, notifications: before.notifications });
+say("API: get_settings, update_settings");
+
+// Changes and review on the cloned root: one edited file, one untracked.
+inDaemon(`cd ${clonePath} && echo "an added line" >>README.md && echo new >notes.txt`);
+const changes = await call({ type: "list_changes", daemon, project, location });
+const byPath = Object.fromEntries(changes.files.map((f) => [f.path, f]));
+expect(byPath["README.md"] && byPath["README.md"].added === 1 && !byPath["README.md"].untracked, `list_changes README.md: ${JSON.stringify(changes.files)}`);
+expect(byPath["notes.txt"]?.untracked === true, `list_changes notes.txt: ${JSON.stringify(changes.files)}`);
+const diff = await call({ type: "file_diff", daemon, project, location, path: "README.md" });
+expect(diff.type === "file_diff" && JSON.stringify(diff.diff).includes("an added line"), `file_diff lacks the added line: ${JSON.stringify(diff)}`);
+const commented = await call({ type: "edit_review", daemon, project, location, edit: { kind: "add", path: "README.md", side: "new", start: 2, end: 2, quote: ["an added line"], text: "api probe comment" } });
+expect(commented.comments.some((c) => c.text === "api probe comment" && c.status === "draft"), `edit_review: ${JSON.stringify(commented)}`);
+const marked = await call({ type: "set_reviewed", daemon, project, location, path: "README.md", reviewed: true });
+expect(marked.marks.some((m) => m.path === "README.md" && m.current === true), `set_reviewed: ${JSON.stringify(marked)}`);
+const review = await call({ type: "get_review", daemon, project, location });
+expect(review.comments.length === 1 && review.marks.length === 1, `get_review: ${JSON.stringify(review)}`);
+const refused = await conn.ask({ type: "list_changes", daemon, project, location: `${project}#no-such-dir` });
+expect(refused.type === "error", `list_changes of an unknown location answered ${JSON.stringify(refused)}`);
+say("API: list_changes, file_diff, edit_review, set_reviewed, get_review, a refused location");
 
 ok(await conn.ask({ type: "end_session", daemon, session }), "end_session");
 conn.close();
