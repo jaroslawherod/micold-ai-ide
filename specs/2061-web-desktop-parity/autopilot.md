@@ -148,6 +148,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 - M5e plan review + review B (opus, round 1, #2111): MINOR-ONLY (T112 tests for set text/delete/sending, lib tests for `Reviews::read`, split Verify, M5e2 note on marks) all fixed. Earlier: code-review skill ran (medium) and returned no findings text. Design is small (one read message, no new mechanism).
 - M5e2 round 1 (A code-review high at ea0a90b8:01d01d0f, B conformance): A F1-F3 MAJOR fixed (edit_review 70 s timeout, a read failure after a stored edit is `internal`, not a refused edit; mock refusals and Sent-only mark and quote length as the daemon), F4 (Sent/mark ws test), F5 (pr 0 refused), F6 (Verify via build-lock/mise) fixed. B F1 cycle-log rows added (red not possible for the Sent/mark reads, stated), F2 ws test added, F3 drift-M5e2.md, F4 this note. Round 2 pending.
+- M5e3 round 1 (snapshot 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7): A code-review high CLEAN; B conformance CHANGES: F1 drift-M5e3.md added; F2 cycle-log red-run waiver with reason (prose/evidence only, no code change).
 
 ## Declined review findings
 
