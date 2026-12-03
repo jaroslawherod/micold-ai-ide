@@ -14,7 +14,7 @@ use micold_core::git::GitCli;
 use micold_core::protocol::envelope::MAX_FRAME_LENGTH;
 use micold_core::protocol::messages::{
     ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
-    ChangeStatus, ChangedFile, ErrorKind, OperationResult, CHANGE_LIST_CAP,
+    ChangeStatus, ChangedFile, ErrorKind, FileChangeId, OperationResult, CHANGE_LIST_CAP,
 };
 use micold_core::review::base::{Base, BaseUnavailable, ReviewScope, Toggles};
 use micold_core::review::changes::{self, ChangeKind, Content};
@@ -191,6 +191,39 @@ pub fn list_changes_at(
         total,
         omitted,
     })
+}
+
+/// The change id of every changed file of `worktree` (the project root for `None`) of
+/// `project`, answered as [`OperationResult::ChangeIds`] (#2061 M5e3).
+pub async fn change_ids(
+    state: &Arc<DaemonState>,
+    project: PathBuf,
+    worktree: Option<String>,
+) -> Result<OperationResult, ChangeRefusal> {
+    let (dir, _) = resolve(state, &project, worktree.as_deref())?;
+    let root = worktree.is_none();
+    blocking(move || change_ids_at(&dir, root)).await
+}
+
+/// [`change_ids`] on a directory: the whole change over the scope [`list_changes_at`] uses,
+/// sorted by path; a file whose id git could not read is left out.
+pub fn change_ids_at(dir: &Path, root: bool) -> Result<OperationResult, ChangeRefusal> {
+    let git = GitCli::new();
+    let scope = scope_of(&git, dir, root);
+    let whole = git
+        .whole_change(dir, &scope)
+        .map_err(|e| ChangeRefusal::git(&e))?;
+    let ids = whole
+        .files
+        .into_iter()
+        .filter_map(|(path, file)| {
+            file.id.map(|change| FileChangeId {
+                path: path.as_str().to_owned(),
+                change,
+            })
+        })
+        .collect();
+    Ok(OperationResult::ChangeIds { ids })
 }
 
 /// The most a forced diff may weigh on the wire: half a frame ([`MAX_FRAME_LENGTH`]), so the
@@ -593,6 +626,46 @@ mod tests {
         assert_eq!(status("fresh.txt").added, 2);
         assert!(status("dir with space/n.txt").untracked);
         assert_eq!(status("sp ace/ü ñ.txt").added, 1);
+    }
+
+    fn ids(dir: &Path, root: bool) -> Vec<(String, String)> {
+        match change_ids_at(dir, root).unwrap() {
+            OperationResult::ChangeIds { ids } => ids
+                .into_iter()
+                .map(|f| (f.path, f.change.to_string()))
+                .collect(),
+            other => panic!("not change ids: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn change_ids_cover_every_changed_file_sorted_and_move_when_a_file_changes() {
+        let f = fixture();
+        let before = ids(&f.wt, false);
+        let paths: Vec<&str> = before.iter().map(|(p, _)| p.as_str()).collect();
+        for want in ["a.rs", "b.rs", "fresh.txt", "new.rs", "gone.rs"] {
+            assert!(paths.contains(&want), "{want} missing from {paths:?}");
+        }
+        let mut sorted = paths.clone();
+        sorted.sort_unstable();
+        assert_eq!(paths, sorted);
+        write(&f.wt, "b.rs", "fn b() {}\nchanged\n");
+        let after = ids(&f.wt, false);
+        let id = |list: &[(String, String)], p: &str| {
+            list.iter().find(|(q, _)| q == p).map(|(_, id)| id.clone())
+        };
+        assert_ne!(id(&before, "b.rs"), id(&after, "b.rs"));
+        assert_eq!(id(&before, "a.rs"), id(&after, "a.rs"));
+    }
+
+    #[test]
+    fn the_project_roots_change_ids_are_its_uncommitted_files() {
+        let f = fixture();
+        assert!(ids(&f.root, true).is_empty());
+        write(&f.root, "a.rs", "fn a() { edited(); }\n");
+        let got = ids(&f.root, true);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0, "a.rs");
     }
 
     #[test]

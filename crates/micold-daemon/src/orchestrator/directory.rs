@@ -12,9 +12,9 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ContentEntry, Daemon, DaemonStatus, DiffLine, DiffLineKind, ErrorCode, FileDiff,
     GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus,
-    NewSessionKind, Project, PullRequest, PullRequestState, ReviewDecision, ServerBody,
-    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
-    TerminalPosition,
+    NewSessionKind, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
+    ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind, SessionState,
+    Settings, SettingsChange, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -32,6 +32,7 @@ use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
+use super::review_relay;
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
@@ -348,6 +349,50 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, location, file);
         async { Err(unsupported()) }.boxed()
     }
+    /// The review comments of `location` and whether a send is in progress (#2061 M5e2).
+    fn get_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        let _ = (daemon, project, location);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Apply `edit` to `location`'s review comments; the entry read after it (#2061 M5e2).
+    fn edit_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        edit: &'a ReviewEdit,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        let _ = (daemon, project, location, edit);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Mark `path` of `location`'s working tree reviewed on its change now, or unmark it; the
+    /// entry read after it (#2061 M5e3).
+    fn set_reviewed<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        path: &'a str,
+        reviewed: bool,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        let _ = (daemon, project, location, path, reviewed);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Type `location`'s working-tree drafts into its session; the entry read after (#2061 M5e3).
+    fn send_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        let _ = (daemon, project, location);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
     fn create_worktree<'a>(
         &'a self,
@@ -366,6 +411,22 @@ pub type IssueListing = (Vec<GithubIssue>, u64, bool);
 
 /// The answer to `list_tickets`: the tickets, how many are held, and whether every open ticket is.
 pub type TicketListing = (Vec<JiraTicket>, u64, bool);
+
+/// The answer to the review requests: the comments, whether a send is in progress, the marks.
+pub type ReviewEntry = (Vec<ReviewComment>, bool, Vec<ReviewMark>);
+
+/// What a review request changes before the entry is read back (#2061 M5e2, M5e3).
+#[derive(Clone, Copy)]
+enum ReviewAction<'a> {
+    /// Nothing: a plain read.
+    Read,
+    /// One edit of the comments.
+    Edit(&'a ReviewEdit),
+    /// Mark or unmark a working-tree file on its change now.
+    SetReviewed { path: &'a str, reviewed: bool },
+    /// Type the working tree's drafts into the session.
+    Send,
+}
 
 /// The answer to `review_status`: the rows, and whether pull requests and issues were read.
 pub type ReviewListing = (Vec<LocationReview>, bool, bool);
@@ -1408,6 +1469,132 @@ impl InProcess {
         })
     }
 
+    /// A location's review entry, after `action` (#2061 M5e2, M5e3). The action and the read
+    /// share one conversation, so the answer is what the daemon holds after it.
+    async fn review(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        action: ReviewAction<'_>,
+    ) -> Result<ReviewEntry, ApiError> {
+        let (mut conversation, path, worktree) =
+            self.changes_location(daemon, project, location).await?;
+        let worktree_dir = worktree.clone().unwrap_or_default();
+        let edit = |edit| ClientMsg::ReviewEdit {
+            req: REQ,
+            project: path.clone(),
+            worktree_dir: worktree_dir.clone(),
+            edit,
+        };
+        let mut ids = None;
+        let ask = match action {
+            ReviewAction::Read => None,
+            ReviewAction::Edit(e) => Some(edit(review_relay::wire_edit(e)?)),
+            ReviewAction::SetReviewed {
+                path: file,
+                reviewed,
+            } => {
+                // A malformed path is refused before any git read.
+                let unmark = review_relay::set_reviewed(file, None)?;
+                let change = if reviewed {
+                    let read = Self::change_ids(&mut conversation, &path, &worktree).await?;
+                    let change = read.get(file).cloned().ok_or_else(|| {
+                        ApiError::refused("not_changed", format!("{file} has no change to mark"))
+                    })?;
+                    ids = Some(read);
+                    Some(change)
+                } else {
+                    None
+                };
+                Some(edit(match change {
+                    Some(change) => review_relay::set_reviewed(file, Some(change))?,
+                    None => unmark,
+                }))
+            }
+            ReviewAction::Send => Some(ClientMsg::ReviewSend {
+                req: REQ,
+                project: path.clone(),
+                worktree_dir: worktree_dir.clone(),
+                outdated: Vec::new(),
+                pr: None,
+            }),
+        };
+        let acted = ask.is_some();
+        if let Some(ask) = ask {
+            Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await?;
+        }
+        let ask = ClientMsg::ReviewRead {
+            req: REQ,
+            project: path.clone(),
+            worktree_dir,
+        };
+        // After a stored change a failed read is not a refusal: the change stands.
+        let stored = |e: ApiError| {
+            ApiError::new(
+                ErrorCode::Internal,
+                format!("the change was stored but the review could not be read back: {e:?}"),
+            )
+        };
+        let read = Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await;
+        let read = match read {
+            Err(e) if acted => return Err(stored(e)),
+            other => other?,
+        };
+        let OperationResult::Review {
+            comments,
+            sending,
+            marks,
+        } = read
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no review entry"));
+        };
+        let ids = match ids {
+            None if marks
+                .iter()
+                .any(|m| m.scope == micold_core::review::comment::Scope::WorkingTree) =>
+            {
+                // Unreadable change ids (a removed worktree, a git error) leave the marks'
+                // currency unknown; the comments still read.
+                match Self::change_ids(&mut conversation, &path, &worktree).await {
+                    Ok(ids) => Some(ids),
+                    Err(e) => {
+                        tracing::warn!(?e, "review marks: change ids unreadable");
+                        None
+                    }
+                }
+            }
+            ids => ids,
+        };
+        Ok((
+            comments.iter().map(review_relay::web_comment).collect(),
+            sending,
+            marks
+                .iter()
+                .map(|m| review_relay::web_mark(m, ids.as_ref()))
+                .collect(),
+        ))
+    }
+
+    /// The change id of every changed file of the location, by path (#2061 M5e3).
+    async fn change_ids(
+        conversation: &mut Conversation,
+        project: &std::path::Path,
+        worktree: &Option<String>,
+    ) -> Result<review_relay::ChangeIds, ApiError> {
+        let ask = ClientMsg::ChangeIds {
+            req: REQ,
+            project: project.to_path_buf(),
+            worktree: worktree.clone(),
+        };
+        match Self::operation(conversation, &ask, CREATE_DEADLINE).await? {
+            OperationResult::ChangeIds { ids } => {
+                Ok(ids.into_iter().map(|f| (f.path, f.change)).collect())
+            }
+            _ => Err(ApiError::new(ErrorCode::Internal, "no change ids")),
+        }
+    }
+
     async fn diff(
         &self,
         daemon: &str,
@@ -1760,6 +1947,54 @@ impl LinkDirectory for InProcess {
         self.changes(daemon, project, location).boxed()
     }
 
+    fn get_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        self.review(daemon, project, location, ReviewAction::Read)
+            .boxed()
+    }
+
+    fn edit_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        edit: &'a ReviewEdit,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        self.review(daemon, project, location, ReviewAction::Edit(edit))
+            .boxed()
+    }
+
+    fn set_reviewed<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        path: &'a str,
+        reviewed: bool,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        self.review(
+            daemon,
+            project,
+            location,
+            ReviewAction::SetReviewed { path, reviewed },
+        )
+        .boxed()
+    }
+
+    fn send_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        self.review(daemon, project, location, ReviewAction::Send)
+            .boxed()
+    }
+
     fn file_diff<'a>(
         &'a self,
         daemon: &'a str,
@@ -2101,6 +2336,11 @@ mod tests {
         assert_unsupported(d.list_tickets("d", "p", None).await);
         assert_unsupported(d.jira_token("d", "p", None).await);
         assert_unsupported(d.label_mapping("d", None).await);
+        assert_unsupported(d.get_review("d", "p", "p#").await);
+        assert_unsupported(
+            d.edit_review("d", "p", "p#", &ReviewEdit::ClearSent { pr: None })
+                .await,
+        );
         assert_unsupported(d.github_tokens("d", GithubTokensChange::Read).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)

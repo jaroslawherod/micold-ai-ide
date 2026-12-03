@@ -353,6 +353,28 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             from: None,
             force_large: false,
         },
+        // #2061 M5e3: a location's change ids.
+        ClientMsg::ChangeIds {
+            req: 172,
+            project: PathBuf::from("/a"),
+            worktree: Some("fix-12-login".into()),
+        },
+        ClientMsg::ChangeIds {
+            req: 173,
+            project: PathBuf::from("/a"),
+            worktree: None,
+        },
+        // #2061 M5e: an entry's review comments and marks, read without attaching.
+        ClientMsg::ReviewRead {
+            req: 170,
+            project: PathBuf::from("/a"),
+            worktree_dir: "fix-12-login".into(),
+        },
+        ClientMsg::ReviewRead {
+            req: 171,
+            project: PathBuf::from("/a"),
+            worktree_dir: String::new(),
+        },
         // #2061 M4c3: the Jira reads, listed and searched.
         ClientMsg::TicketList {
             req: 148,
@@ -986,6 +1008,54 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             req: 9,
             result: OperationResult::RemoteList { remotes: vec![] },
         },
+        // #2061 M5e3: change ids, none and one.
+        DaemonMsg::OperationOk {
+            req: 172,
+            result: OperationResult::ChangeIds { ids: Vec::new() },
+        },
+        DaemonMsg::OperationOk {
+            req: 173,
+            result: OperationResult::ChangeIds {
+                ids: vec![micold_core::protocol::messages::FileChangeId {
+                    path: "src/a.rs".into(),
+                    change: micold_core::review::marks::ChangeId::parse(&"ab".repeat(20)).unwrap(),
+                }],
+            },
+        },
+        // #2061 M5e: an entry's review, empty and with a comment and a mark.
+        DaemonMsg::OperationOk {
+            req: 170,
+            result: OperationResult::Review {
+                comments: Vec::new(),
+                sending: false,
+                marks: Vec::new(),
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 171,
+            result: OperationResult::Review {
+                comments: vec![micold_core::review::comment::ReviewComment {
+                    id: micold_core::review::comment::CommentId::new(),
+                    path: micold_core::review::RelPath::from_native("src/a.rs").unwrap(),
+                    side: micold_core::review::Side::New,
+                    range: micold_core::review::LineRange::new(3, 4).unwrap(),
+                    quote: vec!["a".into(), "b".into()],
+                    text: "why?".into(),
+                    state: micold_core::review::comment::CommentState::Draft,
+                    created: 5,
+                    pr: None,
+                }],
+                sending: true,
+                marks: vec![micold_core::review::marks::ReviewMark {
+                    scope: micold_core::review::comment::Scope::WorkingTree,
+                    path: micold_core::review::RelPath::from_native("src/a.rs").unwrap(),
+                    change: micold_core::review::marks::ChangeId::parse(
+                        &"0123456789abcdef".repeat(3)[..40],
+                    )
+                    .unwrap(),
+                }],
+            },
+        },
         // #2061 M5d2: the GitHub tokens' state.
         DaemonMsg::OperationOk {
             req: 162,
@@ -1298,7 +1368,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 93);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 95);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

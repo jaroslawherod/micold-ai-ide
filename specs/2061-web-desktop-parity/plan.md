@@ -335,6 +335,75 @@ pastes a fine-grained token straight to the daemon that needs it.
 - **Client.** `OrchestratorApi.getGithubTokens/setGithubTokensEnabled/setGithubToken`, mock and real;
   a "GitHub token" block in each daemon's section (opt-in switch, token field, save/remove), en + pl.
 
+## M5e design (T109, 2026-12-03)
+
+The M5e line (review backend) is larger than one PR (milestones rule 3), so it is cut by what each
+piece needs. The changes list and a file's diff are #2098's (`list_changes`, `file_diff`); this
+epic does not re-plan them. Review **comments** already live on the daemon, as the desktop used
+them: `ClientMsg::ReviewEdit` (add, set text, delete, clear sent, discard pending, mark by hand,
+reanchor, set reviewed) answered `Ack`, `ClientMsg::ReviewSend`, and the push `DaemonMsg::
+ReviewChanged`, which a client gets only after it attaches to a project. The orchestrator attaches
+to nothing (it opens one request per conversation, as for `ChangeList`), so what is missing is a
+**read**.
+
+- **M5e (T109-T112): the daemon read.** Protocol 93 to 94: `ClientMsg::ReviewRead {req, project,
+  worktree_dir}` answered `OperationResult::Review {comments, sending, marks}` (the entry exactly as
+  `ReviewChanged` carries it; an entry with nothing answers empty lists). A project the catalog does
+  not list or a worktree it lacks is `NotFound`, as `ReviewEdit` (W2). Read only: it takes no lock
+  beyond the state's, writes nothing and loads the project's review file on first use, as the push
+  on attach does. Tests: `protocol_roundtrip`, `schema_hash`, a daemon test over the socket that
+  edits through `ReviewEdit` and reads back (comments, sending flag, empty entry, refusals).
+  Tests only; nothing reaches the web yet.
+- **M5e2 (own tasks): the web relay.** `get_review {daemon, project, location}` and `edit_review
+  {..., edit}` over `/api/ws` (edit: `add`, `set_text`, `delete`, `clear_sent`, `discard_pending`,
+  `mark`), both answered `review {comments, sending}` read after the edit; web-shaped comment type
+  (id, path, side, start, end, quote, text, status draft/sent/applied/answered, reply, pr number),
+  classify (read / write), schema and TS types, real and mock `OrchestratorApi`. M5e3 extends the
+  web `review` answer with the reviewed marks (M5e2's answer carries comments and `sending` only).
+- **M5e3 (own pass): reviewed marks, PR diff, send.** A mark is made on a file's change id, which
+  only the daemon can compute from the working tree (`GitCli::whole_change`), so the web sends
+  `set_reviewed {path, reviewed}` and the daemon fills the id; a pull request's diff is fetched by
+  the daemon's `gh` (the desktop used `split_pr_diff`) and answered per file; `send_review` types
+  the drafts into the entry's session. Needs its own design for the change-id read and the `gh` call.
+- **M5f: the client** (review tab, file tree, line comments, marks) on M5e2/M5e3 and #2098.
+
+## M5e3 design (T116, 2026-12-03)
+
+M5e3 as planned (marks, a pull request's diff, send) is more than one PR, so it is cut: **M5e3**
+the working tree's reviewed marks and send, **M5e4** a pull request's diff and everything scoped
+to a pull request (its comments' anchors, its marks, its send).
+
+- **Change ids are a daemon read.** A mark is made on a file's change id, which only the daemon
+  can compute from the worktree (`GitCli::whole_change`). Protocol 94 to 95 adds
+  `ClientMsg::ChangeIds {req, project, worktree}` (the location as `ChangeList` names it: `None`
+  is the root) answered `OperationResult::ChangeIds {ids: Vec<FileChangeId {path, change}>}`,
+  sorted by path; a file whose id git could not read is left out (it cannot be marked). Same
+  scope as `ChangeList` (`scope_of`: `HEAD` for the root and a repository without a commit, the
+  merge-base otherwise), same refusals (`change_reads::resolve`: `NotFound`, `not_a_repository`,
+  `worktree_dir_gone`, `git_failed`). Read only. The existing `ReviewEditOp::SetReviewed` stays
+  the only write: the orchestrator fills its `change` from this read, so the daemon wire gains one
+  read, no second write path.
+- **`set_reviewed {daemon, project, location, path, reviewed}`** (write). The orchestrator reads
+  `ChangeIds`, then sends `ReviewEdit SetReviewed {scope: WorkingTree, path, change}`
+  (`None` when `reviewed` is false), then `ReviewRead`, on one conversation. Marking a file that
+  has no id (not changed, or unreadable) is `refused` `not_changed`; unmarking never needs the
+  read.
+- **Marks in the `review` answer.** `review {comments, sending, marks}`; `marks[]` is
+  `{path, pr?, current?}`. For a working-tree mark, `current` is true when the mark is on the
+  file's change id now, false when the file changed since (desktop's "changed since") or is no
+  longer changed; the orchestrator reads `ChangeIds` for it only when the entry has a working-tree
+  mark. A pull request's mark carries no `current` until M5e4 reads its diff.
+- **`send_review {daemon, project, location}`** (write): `ClientMsg::ReviewSend {outdated: [],
+  pr: None}`, waited on (the daemon answers once the prompt is typed into the entry's session),
+  then `ReviewRead`; answered `review`. The daemon's refusals (no session, nothing to send, a send
+  in progress) come back as `refused` with the kind in snake_case, as `edit_review`. `outdated`
+  stays empty: the web does not yet judge comments outdated (M5f).
+- **Mock and real `OrchestratorApi`**: `setReviewed`, `sendReview`; the mock marks a file current
+  and turns drafts into sent comments.
+- **M5e4 (own pass):** the daemon fetches a pull request's diff with its `gh` (`gh pr diff`,
+  `split_pr_diff`), answers it per file with change ids; `add` with a pull request anchor; marks
+  and send scoped to a pull request.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

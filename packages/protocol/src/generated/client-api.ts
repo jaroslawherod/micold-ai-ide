@@ -313,6 +313,78 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The location's id (`project#dir`, an empty dir is the project root).
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "get_review";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * What to change.
+       */
+      edit: ReviewEdit;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "edit_review";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The file, relative to the location, `/`-separated.
+       */
+      path: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      /**
+       * Mark (`true`) or unmark (`false`).
+       */
+      reviewed: boolean;
+      type: "set_reviewed";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "send_review";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * Send a diff over the size limits too.
        */
       force_large?: boolean;
@@ -528,6 +600,92 @@ export type PermissionChoice =
   | {
       kind: "decline_question";
     };
+/**
+ * One change to a location's review comments (#2061 M5e2).
+ */
+export type ReviewEdit =
+  | {
+      /**
+       * The last line (inclusive).
+       */
+      end: number;
+      kind: "add";
+      /**
+       * The file, relative to the location, `/`-separated.
+       */
+      path: string;
+      /**
+       * Those lines' text, one entry per line.
+       */
+      quote: string[];
+      /**
+       * Which version the lines are numbered in.
+       */
+      side: ReviewSide;
+      /**
+       * The first line (1-based).
+       */
+      start: number;
+      /**
+       * What the user wrote.
+       */
+      text: string;
+    }
+  | {
+      /**
+       * The comment's id.
+       */
+      id: string;
+      kind: "set_text";
+      /**
+       * Its new text.
+       */
+      text: string;
+    }
+  | {
+      /**
+       * The comment's id.
+       */
+      id: string;
+      kind: "delete";
+    }
+  | {
+      kind: "clear_sent";
+      /**
+       * The pull request; absent for the working tree.
+       */
+      pr?: number | null;
+    }
+  | {
+      kind: "discard_pending";
+      /**
+       * The pull request; absent for the working tree.
+       */
+      pr?: number | null;
+    }
+  | {
+      /**
+       * The comment's id.
+       */
+      id: string;
+      kind: "mark";
+      /**
+       * The user's note.
+       */
+      note: string;
+      /**
+       * Applied or answered.
+       */
+      outcome: ReviewOutcome;
+    };
+/**
+ * Which version of a file a review comment's lines are numbered in (#2061 M5e2).
+ */
+export type ReviewSide = "new" | "old";
+/**
+ * How a sent comment was handled, when a client marks it by hand (#2061 M5e2).
+ */
+export type ReviewOutcome = "applied" | "answered";
 /**
  * A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose
  * `Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:
@@ -896,6 +1054,21 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Every comment, pending and sent, in the order the daemon keeps them.
+       */
+      comments: ReviewComment[];
+      /**
+       * Every reviewed mark (#2061 M5e3).
+       */
+      marks: ReviewMark[];
+      /**
+       * A send of the pending comments to the location's session is in progress.
+       */
+      sending: boolean;
+      type: "review";
+    }
+  | {
+      /**
        * The daemon's settings.
        */
       settings: Settings;
@@ -1194,6 +1367,10 @@ export type FileDiff =
  * Which side a [`DiffLine`] belongs to (#2098).
  */
 export type DiffLineKind = "context" | "added" | "removed";
+/**
+ * What a review comment's state means to the user (#2061 M5e2).
+ */
+export type CommentStatus = "draft" | "sent" | "applied" | "answered";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -1785,6 +1962,69 @@ export interface DiffLine {
    * The text.
    */
   text: string;
+}
+/**
+ * One review comment on a line range of one side of one file (#2061 M5e2).
+ */
+export interface ReviewComment {
+  /**
+   * The last line (inclusive).
+   */
+  end: number;
+  /**
+   * Its identity (a UUID).
+   */
+  id: string;
+  /**
+   * The file, relative to the location, `/`-separated.
+   */
+  path: string;
+  /**
+   * The pull request whose diff the comment is on; absent for the working tree.
+   */
+  pr?: number | null;
+  /**
+   * Those lines' text when the comment was made, one entry per line.
+   */
+  quote: string[];
+  /**
+   * The latest report's reply, once reported.
+   */
+  reply?: string | null;
+  /**
+   * Which version the lines are numbered in.
+   */
+  side: ReviewSide;
+  /**
+   * The first line (1-based).
+   */
+  start: number;
+  /**
+   * Draft, sent, applied or answered.
+   */
+  status: CommentStatus;
+  /**
+   * What the user wrote.
+   */
+  text: string;
+}
+/**
+ * One file marked reviewed (#2061 M5e3).
+ */
+export interface ReviewMark {
+  /**
+   * The mark is on the file's change now (`false`: changed since, or no longer changed);
+   * absent when not known (a pull request's mark, until its diff is read).
+   */
+  current?: boolean | null;
+  /**
+   * The file, relative to the location, `/`-separated.
+   */
+  path: string;
+  /**
+   * The pull request the mark is on; absent for the working tree.
+   */
+  pr?: number | null;
 }
 /**
  * A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).

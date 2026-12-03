@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use micold_core::mcp::errors::{ErrorCategory, OpError};
-use micold_core::protocol::messages::{DaemonMsg, ErrorKind, ReviewEditOp};
+use micold_core::protocol::messages::{DaemonMsg, ErrorKind, OperationResult, ReviewEditOp};
 use micold_core::review::comment::{
     fresh_id, CommentId, CommentRef, Draft, EntryReview, Outcome, PrAnchor, Reporter,
     ReviewComment, ReviewError, Scope, SendSnapshot, Status,
@@ -96,6 +96,18 @@ impl Reviews {
         // A stable order, so a window applies them the same way every time.
         entries.sort_by(|a, b| entry_dir(a).cmp(entry_dir(b)));
         entries
+    }
+
+    /// Entry `dir` of `project` as a client reads it (#2061 M5e): its comments, whether a send is
+    /// open and its marks, all empty for an entry with nothing. Reads the review file on first use
+    /// and changes nothing.
+    pub fn read(&mut self, catalog: &Catalog, project: &Path, dir: &str) -> OperationResult {
+        let entry = self.project(catalog, project).get(dir);
+        OperationResult::Review {
+            comments: entry.map(|e| e.comments().to_vec()).unwrap_or_default(),
+            sending: entry.is_some_and(EntryReview::sending),
+            marks: entry.map(|e| e.marks().to_vec()).unwrap_or_default(),
+        }
     }
 
     /// Apply `op` to entry `dir` of `project` (W1, W3, RM1), write the project's review file
@@ -579,4 +591,60 @@ pub fn relocate(root: &Path, drafts: &[ReviewComment]) -> Relocated {
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::JsonFileStore;
+
+    fn catalog(dir: &Path) -> Catalog {
+        Catalog::load(
+            Box::new(JsonFileStore::at(dir.join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(dir.join("settings.json"))),
+        )
+    }
+
+    fn review(result: OperationResult) -> (usize, bool, usize) {
+        match result {
+            OperationResult::Review {
+                comments,
+                sending,
+                marks,
+            } => (comments.len(), sending, marks.len()),
+            other => panic!("not a review: {other:?}"),
+        }
+    }
+
+    /// #2061 M5e: an entry nobody has touched reads empty and creates nothing.
+    #[test]
+    fn reading_an_unknown_entry_answers_empty_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut reviews = Reviews::default();
+        let result = reviews.read(&catalog(dir.path()), Path::new("/p"), "feat");
+        assert_eq!(review(result), (0, false, 0));
+    }
+
+    /// #2061 M5e: an entry in the project's review file is returned whole.
+    #[test]
+    fn reading_a_stored_entry_returns_its_comments_and_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Path::new("/p");
+        let mark = micold_core::review::marks::ReviewMark {
+            scope: Scope::WorkingTree,
+            path: RelPath::from_native("a.rs").unwrap(),
+            change: micold_core::review::marks::ChangeId::parse(&"ab".repeat(20)).unwrap(),
+        };
+        let mut file = ReviewFile::default();
+        file.marks.insert("feat".into(), vec![mark]);
+        JsonFileStore::at(dir.path().join("projects.json"))
+            .save_reviews(project, &file)
+            .unwrap();
+        let mut reviews = Reviews::default();
+        let result = reviews.read(&catalog(dir.path()), project, "feat");
+        assert_eq!(review(result), (0, false, 1));
+        let other = reviews.read(&catalog(dir.path()), project, "other");
+        assert_eq!(review(other), (0, false, 0));
+    }
 }

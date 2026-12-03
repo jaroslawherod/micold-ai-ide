@@ -1990,6 +1990,23 @@ where
                     },
                 ),
             },
+            // #2061 M5e: a client that has not attached reads an entry's comments and marks.
+            ClientMsg::ReviewRead {
+                req,
+                project,
+                worktree_dir,
+            } => match state.review_read(&project, &worktree_dir) {
+                Ok(result) => state.send(id, DaemonMsg::OperationOk { req, result }),
+                Err(refusal) => state.send(
+                    id,
+                    DaemonMsg::OperationError {
+                        req,
+                        kind: refusal.kind,
+                        message: refusal.message,
+                        detail: None,
+                    },
+                ),
+            },
             // Feature 482 (W6–W9): the send waits on a terminal, so it runs off the connection
             // loop and answers when the prompt was typed or refused.
             ClientMsg::ReviewSend {
@@ -2468,6 +2485,17 @@ where
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
                     let answer = crate::change_reads::list_changes(&state, project, worktree).await;
+                    send_change_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::ChangeIds {
+                req,
+                project,
+                worktree,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::change_reads::change_ids(&state, project, worktree).await;
                     send_change_answer(&state, id, req, answer);
                 });
             }

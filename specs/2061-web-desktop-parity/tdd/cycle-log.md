@@ -120,3 +120,33 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | T107 | stored token answers git only while the opt-in is on; session git env carries the github.com helper only then; add-by-URL helper reads the file and keeps the token out of argv | written with the code: no separate red run recorded; mutation check after the gate (see below) | `cargo test -p micold-daemon --lib stored` 3 passed |
 | T108 | real and mock API; dialog block: opt-in, save, remove, refusal, load failure; en + pl; axe and pseudo e2e | written with the code: no separate red run recorded | protocol and client jest passed; Playwright chromium smoke and pseudo 17 passed |
 
+
+## M5e2 (review comments web relay)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T113 | `get_review`/`edit_review`/`review` contract round-trips; `classify` Read/Write; schema and TS types regenerated | written with the types: no separate red run recorded | core `client_api` tests passed; `scripts/api-types.sh --check` clean |
+| T114 | `ws_review`: each edit kind and read back, foreign `not_permitted`, unknown `not_found`, refusals carry the daemon's reason and change nothing | written with the relay: no separate red run recorded | `ws_review` passed |
+| T114 (review fix) | a Sent comment reads `sent`; mark `applied` and `answered` (with note) read back with status and reply; a reported comment is refused a second mark; `pr: 0` refused `invalid_input` | not possible for the Sent/mark reads: the arms existed, so the new `ws_review` test passes against the code it covers (coverage added, not behaviour); `pr: 0` and read-after-edit failure fixes written with the fix, no separate red run | `cargo test -p micold-daemon --test orchestrator ws_review` 4 passed; `--lib review_relay` 2 passed |
+| T115 | real `getReview`/`editReview` map wire to `ReviewEntry`; `edit_review` waits the 70 s `ADD_PROJECT_TIMEOUT_MS` (it opens a conversation, stores, reads back) | mapping written with the code: no separate red run recorded; the timeout change has no test (a fake-timer test would restate the constant) | protocol jest passed |
+| T115 (review fix) | mock follows the daemon: set_text/delete on a non-draft and mark on anything but Sent are `refused`; add needs `quote.length == end-start+1`; `pr: 0` is `invalid_input`; `control.markReviewSent` stands in for a send | ran `mockProjects.test.ts` against the old mock arm plus the control: 2 failed (the refusal reasons, the Sent flow) | with the fix: protocol jest 157 passed |
+
+## M5e3 (reviewed marks and send, web relay)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T117 | `ChangeIds` round-trips (protocol 95); `change_ids_at` covers every changed file sorted, an id moves when its file changes, the root lists its uncommitted files | written with the code: no separate red run recorded; the version pin test failed at 94 before its bump | `cargo test -p micold-daemon --lib change_reads` 27 passed; core `protocol_roundtrip`, `schema_hash` passed |
+| T118 | `set_reviewed`, `send_review`, `review.marks` round-trip; both Write | written with the types: no separate red run recorded; the schema test failed stale until `scripts/api-types.sh` | core `client_api` tests passed |
+| T119 | `ws_review`: mark current, stale after the file changes, unmark; unchanged file `not_changed`; bad path `invalid_input`; send without a session refused and drafts kept | written with the relay: no separate red run recorded | `cargo test -p micold-daemon --test orchestrator ws_review` 6 passed |
+| T120 | real `setReviewed`/`sendReview` and marks decoding; mock marks and send | written with the code: typecheck failed on the api stub until marks were added | protocol jest 24 passed (review, mockProjects) |
+
+M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their code, so no failing run was recorded before the code. A red run now would only restate the obvious (removing the new message variants or methods breaks the build, not an assertion). Two failures were seen in the run: `protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins` (left 95, right 94) and `client_api_schema::the_checked_in_schema_equals_the_generated_one` (stale schema), plus a TS typecheck failure on the `api.test.ts` stub missing `marks`. Behaviour tests (`ws_review` stale mark, `not_changed`, refused send) were not seen red: waived, coverage added with the code.
+
+
+### M5e3 review A round 1 fixes
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| F1 | `.git` removed after a mark: `get_review` still returns the comments, the mark without `current` | old code: `a_failed_change_read_leaves_the_review_readable_with_marks_unknown` failed at ws_review.rs:452, `{"code":"refused","id":3,"message":"not a git repository"}` left "error" right "review" | `cargo test -p micold-daemon --test orchestrator ws_review` 7 passed |
+| F2 | `set_reviewed` `../x` with `reviewed: true` refused `invalid_input` before the git read | old code: ws_review.rs:395 left "not_changed" right "invalid_input" (`../x has no change to mark`) | same run, 7 passed |
+| F3 | mock `setReviewed` refuses `../x`, `/abs`, `""`, `a//b` as `invalid_input` for both values | old mock: mockProjects.test.ts "Received promise resolved instead of rejected", 1 failed 158 passed | protocol jest 159 passed |

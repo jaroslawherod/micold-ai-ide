@@ -1027,6 +1027,137 @@
           "type": "object"
         },
         {
+          "description": "A location's review comments; answered `review` (#2061 M5e2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id (`project#dir`, an empty dir is the project root).",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change a location's review comments; answered `review`, read after the change (#2061\nM5e2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "edit": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReviewEdit"
+                }
+              ],
+              "description": "What to change."
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "edit_review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location",
+            "edit"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Mark a working-tree file of a location reviewed on its change now, or unmark it; answered\n`review`, read after the change (#2061 M5e3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file, relative to the location, `/`-separated.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "reviewed": {
+              "description": "Mark (`true`) or unmark (`false`).",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "set_reviewed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location",
+            "path",
+            "reviewed"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Type a location's working-tree drafts into its session as one prompt; answered `review`\nonce typed (#2061 M5e3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
           "description": "One changed file's diff in a location; answered `file_diff` (#2098).",
           "properties": {
             "daemon": {
@@ -1477,6 +1608,31 @@
             "reason"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "CommentStatus": {
+      "description": "What a review comment's state means to the user (#2061 M5e2).",
+      "oneOf": [
+        {
+          "const": "draft",
+          "description": "Written, not sent.",
+          "type": "string"
+        },
+        {
+          "const": "sent",
+          "description": "Typed into the session, no report yet.",
+          "type": "string"
+        },
+        {
+          "const": "applied",
+          "description": "Reported as applied.",
+          "type": "string"
+        },
+        {
+          "const": "answered",
+          "description": "Reported as answered.",
+          "type": "string"
         }
       ]
     },
@@ -2812,6 +2968,85 @@
         }
       ]
     },
+    "ReviewComment": {
+      "description": "One review comment on a line range of one side of one file (#2061 M5e2).",
+      "properties": {
+        "end": {
+          "description": "The last line (inclusive).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "Its identity (a UUID).",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file, relative to the location, `/`-separated.",
+          "type": "string"
+        },
+        "pr": {
+          "description": "The pull request whose diff the comment is on; absent for the working tree.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quote": {
+          "description": "Those lines' text when the comment was made, one entry per line.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reply": {
+          "description": "The latest report's reply, once reported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "side": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ReviewSide"
+            }
+          ],
+          "description": "Which version the lines are numbered in."
+        },
+        "start": {
+          "description": "The first line (1-based).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CommentStatus"
+            }
+          ],
+          "description": "Draft, sent, applied or answered."
+        },
+        "text": {
+          "description": "What the user wrote.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "side",
+        "start",
+        "end",
+        "quote",
+        "text",
+        "status"
+      ],
+      "type": "object"
+    },
     "ReviewDecision": {
       "description": "GitHub's review decision (#2061 M4c1).",
       "oneOf": [
@@ -2833,6 +3068,241 @@
         {
           "const": "review_required",
           "description": "A review is required.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReviewEdit": {
+      "description": "One change to a location's review comments (#2061 M5e2).",
+      "oneOf": [
+        {
+          "description": "Add a draft on lines `start..=end` of `side` of `path`, of the working tree.",
+          "properties": {
+            "end": {
+              "description": "The last line (inclusive).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "add",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file, relative to the location, `/`-separated.",
+              "type": "string"
+            },
+            "quote": {
+              "description": "Those lines' text, one entry per line.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "side": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReviewSide"
+                }
+              ],
+              "description": "Which version the lines are numbered in."
+            },
+            "start": {
+              "description": "The first line (1-based).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "text": {
+              "description": "What the user wrote.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "side",
+            "start",
+            "end",
+            "quote",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a draft's text.",
+          "properties": {
+            "id": {
+              "description": "The comment's id.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "set_text",
+              "type": "string"
+            },
+            "text": {
+              "description": "Its new text.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Delete a draft.",
+          "properties": {
+            "id": {
+              "description": "The comment's id.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "delete",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove every sent comment of the working tree, or of pull request `pr`.",
+          "properties": {
+            "kind": {
+              "const": "clear_sent",
+              "type": "string"
+            },
+            "pr": {
+              "description": "The pull request; absent for the working tree.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove every draft of the working tree, or of pull request `pr`, not inside a send.",
+          "properties": {
+            "kind": {
+              "const": "discard_pending",
+              "type": "string"
+            },
+            "pr": {
+              "description": "The pull request; absent for the working tree.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Mark a sent comment applied or answered by hand; `note` is required for `answered`.",
+          "properties": {
+            "id": {
+              "description": "The comment's id.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "mark",
+              "type": "string"
+            },
+            "note": {
+              "description": "The user's note.",
+              "type": "string"
+            },
+            "outcome": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReviewOutcome"
+                }
+              ],
+              "description": "Applied or answered."
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "outcome",
+            "note"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReviewMark": {
+      "description": "One file marked reviewed (#2061 M5e3).",
+      "properties": {
+        "current": {
+          "description": "The mark is on the file's change now (`false`: changed since, or no longer changed);\nabsent when not known (a pull request's mark, until its diff is read).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The file, relative to the location, `/`-separated.",
+          "type": "string"
+        },
+        "pr": {
+          "description": "The pull request the mark is on; absent for the working tree.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "ReviewOutcome": {
+      "description": "How a sent comment was handled, when a client marks it by hand (#2061 M5e2).",
+      "oneOf": [
+        {
+          "const": "applied",
+          "description": "The change was made.",
+          "type": "string"
+        },
+        {
+          "const": "answered",
+          "description": "Not made; the note says why.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReviewSide": {
+      "description": "Which version of a file a review comment's lines are numbered in (#2061 M5e2).",
+      "oneOf": [
+        {
+          "const": "new",
+          "description": "The file as it is now: context and added lines.",
+          "type": "string"
+        },
+        {
+          "const": "old",
+          "description": "The base version: removed lines.",
           "type": "string"
         }
       ]
@@ -3641,6 +4111,40 @@
           "required": [
             "type",
             "diff"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_review`, `edit_review`, `set_reviewed` and `send_review` (#2061 M5e2): the location's comments after\nthe change, and whether a send is in progress.",
+          "properties": {
+            "comments": {
+              "description": "Every comment, pending and sent, in the order the daemon keeps them.",
+              "items": {
+                "$ref": "#/definitions/ReviewComment"
+              },
+              "type": "array"
+            },
+            "marks": {
+              "description": "Every reviewed mark (#2061 M5e3).",
+              "items": {
+                "$ref": "#/definitions/ReviewMark"
+              },
+              "type": "array"
+            },
+            "sending": {
+              "description": "A send of the pending comments to the location's session is in progress.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "comments",
+            "sending",
+            "marks"
           ],
           "type": "object"
         },

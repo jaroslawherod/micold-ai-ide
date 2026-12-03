@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type GithubTokensState, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -24,6 +24,8 @@ export interface MockControl {
   finishClone(project: ProjectId, reason?: CloneReason): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
+  markReviewSent(location: LocationId): void;
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -86,6 +88,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const jiraTokens = new Set<ProjectId>();
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
+  // Review comments per location, and the count that names the next comment's id.
+  const reviews = new Map<LocationId, ReviewComment[]>();
+  let reviewSeq = 0;
+  // Reviewed working-tree files per location (#2061 M5e3): the mock's files never change, so a mark stays current.
+  const marks = new Map<LocationId, Set<string>>();
+  const reviewEntry = (location: LocationId): ReviewEntry => ({
+    comments: (reviews.get(location) ?? []).map((c) => ({ ...c, quote: [...c.quote] })),
+    sending: false,
+    marks: [...(marks.get(location) ?? [])].sort().map((path): ReviewMark => ({ path, current: true })),
+  });
+  const sendDrafts = (location: LocationId) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === undefined ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
@@ -339,6 +352,37 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
         return mockDiff(file.path, options?.forceLarge === true);
       },
+      async getReview(_daemon, project, location) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        return reviewEntry(location);
+      },
+      async editReview(_daemon, project, location, edit) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        reviews.set(location, applyReviewEdit(reviews.get(location) ?? [], edit, () => `00000000-0000-4000-8000-${String(++reviewSeq).padStart(12, "0")}`));
+        return reviewEntry(location);
+      },
+      async setReviewed(_daemon, project, location, path, reviewed) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        // As the daemon's RelPath::from_wire: no empty, `.` or `..` part, no NUL.
+        if (path.includes("\0") || path.split("/").some((p) => p === "" || p === "." || p === "..")) throw new ApiError("refused", "invalid_input");
+        const set = marks.get(location) ?? new Set<string>();
+        if (reviewed) {
+          if (!mockChanges(found.isDefault).files.some((f) => f.path === path)) throw new ApiError("refused", "not_changed");
+          set.add(path);
+        } else set.delete(path);
+        marks.set(location, set);
+        return reviewEntry(location);
+      },
+      async sendReview(_daemon, project, location) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        if (!(reviews.get(location) ?? []).some((c) => c.status === "draft" && c.pr === undefined)) throw new ApiError("refused", "invalid_input");
+        sendDrafts(location);
+        return reviewEntry(location);
+      },
       async getSettings(daemon) {
         return { ...settingsOf(daemon) };
       },
@@ -428,6 +472,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
+    markReviewSent: (location) => sendDrafts(location),
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },
@@ -448,3 +493,50 @@ export function createMockApi(): { api: Api; control: MockControl } {
   return { api, control };
 }
 export { buildFixture } from "./fixture";
+
+/** The daemon's rules for one edit of a location's comments (W1-W5, W14): a refused edit throws `refused` and changes nothing. */
+function applyReviewEdit(comments: ReviewComment[], edit: ReviewEdit, nextId: () => string): ReviewComment[] {
+  const invalid = () => new ApiError("refused", "invalid_input");
+  const refused = () => new ApiError("refused", "refused");
+  const scoped = (pr: number | undefined) => {
+    if (pr === 0) throw invalid();
+    return pr;
+  };
+  const find = (id: string) => {
+    const found = comments.find((c) => c.id === id);
+    if (!found) throw new ApiError("refused", "not_found");
+    return found;
+  };
+  const inScope = (c: ReviewComment, pr: number | undefined) => c.pr === pr;
+  switch (edit.kind) {
+    case "add": {
+      const text = edit.text.trim();
+      const bad = edit.path === "" || edit.path.startsWith("/") || edit.path.split("/").includes("..");
+      if (text === "" || bad || edit.start < 1 || edit.end < edit.start || edit.quote.length !== edit.end - edit.start + 1) throw invalid();
+      return [...comments, { id: nextId(), path: edit.path, side: edit.side, start: edit.start, end: edit.end, quote: [...edit.quote], text, status: "draft" }];
+    }
+    case "set_text": {
+      const text = edit.text.trim();
+      if (text === "") throw invalid();
+      if (find(edit.id).status !== "draft") throw refused();
+      return comments.map((c) => (c.id === edit.id ? { ...c, text } : c));
+    }
+    case "delete":
+      if (find(edit.id).status !== "draft") throw refused();
+      return comments.filter((c) => c.id !== edit.id);
+    case "clear_sent": {
+      const pr = scoped(edit.pr);
+      return comments.filter((c) => c.status === "draft" || !inScope(c, pr));
+    }
+    case "discard_pending": {
+      const pr = scoped(edit.pr);
+      return comments.filter((c) => c.status !== "draft" || !inScope(c, pr));
+    }
+    case "mark": {
+      const note = edit.note.trim();
+      if (edit.outcome === "answered" && note === "") throw invalid();
+      if (find(edit.id).status !== "sent") throw refused();
+      return comments.map((c) => (c.id === edit.id ? { ...c, status: edit.outcome, ...(note === "" ? {} : { reply: note }) } : c));
+    }
+  }
+}

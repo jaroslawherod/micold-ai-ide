@@ -119,6 +119,19 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T106 [US4] Red then green: `micold_core::github_tokens` store (owner-only token file, opt-in marker, `active_entry`); daemon handlers (`server.rs`, `DaemonState::{github_tokens_state, set_github_tokens_enabled, set_github_token}`), relay in `orchestrator/directory.rs` and `ws.rs`; `ws_settings.rs`: state, opt-in, save/remove (mode 0600), blank and malformed refused `invalid_token`, foreign daemon `not_permitted`, token never in a reply, never in a log or a refusal
 - [x] T107 [US4] Red then green: git, `gh`, session git env and add by URL use the stored token while the opt-in is on (`credential_config::with_stored_token` called from `git_credential.rs`, `gh_shim.rs` and `supervisor::config_git_edits`; `repo_clone::stored_token_credential_config` from `project_clone.rs`); tests for each
 - [x] T108 [US4] Red then green: `OrchestratorApi` `getGithubTokens`/`setGithubTokensEnabled`/`setGithubToken` real and mock; `features/settings/GithubTokens.tsx` in `DaemonSettingsSection.tsx`, mock `packages/protocol/src/mock/index.ts`, en + pl; `tests/settings/settings.test.tsx`, axe and pseudo e2e; user guide *Settings*
+- [x] T109 [US4] Design pass for M5e: plan.md *M5e design* (review backend cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client; protocol 94)
+- [x] T110 [P] [US4] Red then green: protocol 93 → 94 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::ReviewRead {req, project, worktree_dir}`, `OperationResult::Review {comments, sending, marks}` round-trip (empty and filled); `version.rs` note
+- [x] T111 [US4] Red then green: `Reviews::read` and `DaemonState::review_read` (W2 `NotFound` for an unlisted project or a worktree the catalog lacks, loads the review file on first use, writes nothing, empty lists for an empty entry) and the `server.rs` handler answering `OperationOk(Review)`; daemon lib tests
+- [x] T112 [US4] Red then green: `crates/micold-daemon/tests/mcp/review_edit.rs` (its `Fixture`) over the daemon connection: `ReviewEdit` add/set text/delete/mark/`SetReviewed`, then `ReviewRead` returns them; a Sent entry reads `sending: false`; unknown project and worktree refused `NotFound`; docs/daemon.md line
+- [x] T113 [P] [US4] Red then green: `client_api::messages` round-trips `get_review`, `edit_review` (each edit kind: `add`, `set_text`, `delete`, `clear_sent`, `discard_pending`, `mark`) and the `review {comments, sending}` answer with the web-shaped `ReviewComment` (id, path, side, start, end, quote, text, status draft/sent/applied/answered, reply, pr number); `classify` marks `get_review` Read and `edit_review` Write; schema and TS types regenerated (`scripts/api-types.sh`)
+- [x] T114 [US4] Red then green: `LinkDirectory::{get_review, edit_review}` (`orchestrator/directory.rs`: location check as `changes_location`, an edit through `ClientMsg::ReviewEdit` then `ClientMsg::ReviewRead` on the same conversation, wire to web comment) and the `ws.rs` arms; `tests/orchestrator/ws_review.rs` over `/api/ws`: edit each kind and read back, a Sent comment's status, a foreign daemon `not_permitted`, an unknown project or location `not_found`, a refused edit (blank text, unknown id) carries the daemon's reason and changes nothing
+- [x] T115 [US4] Red then green: `OrchestratorApi` `getReview`/`editReview` real and mock (`packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, the mock keeps comments per location and applies each edit kind), tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
+
+- [x] T116 [US4] Design pass for M5e3: plan.md *M5e3 design* (cut M5e3 working-tree marks and send, M5e4 pull request diff; protocol 95)
+- [x] T117 [P] [US4] Red then green: protocol 94 → 95 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::ChangeIds`, `OperationResult::ChangeIds {ids}`; `change_reads::change_ids` (scope as `list_changes`, unreadable ids left out) and the `server.rs` handler; daemon lib tests
+- [x] T118 [P] [US4] Red then green: `client_api::messages` round-trips `set_reviewed`, `send_review` and `review {comments, sending, marks}` (`ReviewMark {path, pr?, current?}`); `classify` marks both Write; schema and TS types regenerated
+- [x] T119 [US4] Red then green: `LinkDirectory::{set_reviewed, send_review}` and marks in `get_review`/`edit_review` (`orchestrator/directory.rs`, `review_relay.rs`, `ws.rs`); `tests/orchestrator/ws_review.rs`: mark, unmark, `not_changed`, a mark goes not current after the file changes, send with no session refused
+- [x] T120 [US4] Red then green: `OrchestratorApi` `setReviewed`/`sendReview` real and mock, tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
 
 ### M5b-M5g (tasks written by each one's own pass)
 
@@ -127,7 +140,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5c2 Jira token save and label mapping: tasks below (T096–T099)
 - M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
-- M5e review backend: worktree diff, file tree, PR review comments, replies, reviewed marks
+- M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review tab and drawer in the web client
 - M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
 
@@ -415,4 +428,31 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (settings); SC-006 inventory (GitHub tokens)
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`; `cargo test -p micold-daemon --lib stored`; `cargo test -p micold-core --test protocol_roundtrip`; `pnpm --filter @micold/client test -- tests/settings packages/protocol`; `playwright test e2e/smoke.spec.ts e2e/pseudo.spec.ts`
 - **Depends on**: M5d
+- **Tier**: full
+
+### M5e: review comments, daemon read
+
+- **Tasks**: T109–T112
+- **Deliverable**: a client of the daemon reads an entry's review comments and reviewed marks without attaching (`ReviewRead`, protocol 94); tests only
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `cargo test -p micold-daemon --test mcp m5e`; `cargo test -p micold-daemon --lib review::tests`; `cargo test -p micold-core --test main protocol_roundtrip`; `cargo test -p micold-core --test main schema_hash`
+- **Depends on**: M5d2
+- **Tier**: full
+
+### M5e2: review comments, web relay
+
+- **Tasks**: T113–T115
+- **Deliverable**: over `/api/ws` a client reads a location's review comments (`get_review`) and edits them (`edit_review`: add, set text, delete, clear sent, discard pending, mark), each answered `review {comments, sending}` read after the edit through the daemon's `ReviewRead`; real and mock `OrchestratorApi`; no UI yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `mise run test-core`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Depends on**: M5e
+- **Tier**: full
+
+### M5e3: reviewed marks and send, web relay
+
+- **Tasks**: T116–T120
+- **Deliverable**: over `/api/ws` a client marks a working-tree file reviewed (`set_reviewed`, the daemon's change id via `ChangeIds`, protocol 95), reads marks with `current` in `review`, and sends the drafts to the entry's session (`send_review`); real and mock `OrchestratorApi`; no UI yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `cargo test -p micold-daemon --lib change_reads`; `cargo test -p micold-core --test main protocol_roundtrip`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Depends on**: M5e2
 - **Tier**: full

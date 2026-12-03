@@ -441,6 +441,13 @@ A refusal is an `OperationError` of kind `Refused` whose `detail` is `not_a_repo
 `git_failed`, `invalid_path` or `worktree_dir_gone` (the catalog lists the worktree but its directory
 is gone). An unknown project or worktree is `NotFound`. These need protocol version 92.
 
+`ReviewRead { project, worktree_dir }` (protocol 94) answers an entry's review comments, whether a
+send is open and its reviewed marks, as `OperationResult::Review`, without the client attaching;
+an entry with nothing answers empty lists, an unknown project or worktree `NotFound`. It writes and
+pushes nothing; edits stay `ReviewEdit`.
+`ChangeIds { project, worktree }` (protocol 95) answers the change id of every changed file of a
+location, over the same scope as `ChangeList`: what a reviewed mark (`SetReviewed`) is made on.
+
 ## Daemon id, qualified refs and the routed envelope (#1723)
 
 A later orchestrator (#1722) talks to several daemons at once, so every object a daemon reports says
