@@ -132,5 +132,7 @@ describe("mock settings (#2061 M5d)", () => {
     expect(await api.orchestrator.setLabelMapping(d1, [{ label: " ci ", type: "ci" }])).toEqual([{ label: "ci", type: "ci" }]);
     expect(await api.orchestrator.getLabelMapping(d1)).toEqual([{ label: "ci", type: "ci" }]);
     await expect(api.orchestrator.setLabelMapping(d1, [{ label: "a", type: "fix" }, { label: "A", type: "feat" }])).rejects.toEqual(new ApiError("refused", "invalid_mapping"));
+    await expect(api.orchestrator.setLabelMapping(d1, [{ label: "a", type: "nope" as never }])).rejects.toEqual(new ApiError("refused", "invalid_mapping"));
+    expect(await api.orchestrator.setLabelMapping(d1, [{ label: "a", type: " fix " as never }])).toEqual([{ label: "a", type: "fix" }]);
   });
 });

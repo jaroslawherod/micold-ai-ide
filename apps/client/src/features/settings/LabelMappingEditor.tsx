@@ -37,6 +37,7 @@ export function LabelMappingEditor({ daemon }: { daemon: DaemonId }) {
   useEffect(() => {
     let current = true;
     setRows(undefined);
+    setLoadFailure(null);
     orchestrator.getLabelMapping(daemon).then(
       (r) => current && setRows(r),
       (err: unknown) => current && setLoadFailure(errorKeyOf(err)),

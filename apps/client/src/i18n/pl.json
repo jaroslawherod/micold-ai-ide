@@ -333,5 +333,5 @@
   "settings.jiraTokens.remove": "Usuń token Jira dla {project}",
   "settings.jiraTokens.removeAction": "Usuń",
   "refusal.invalidToken": "Token jest pusty.",
-  "refusal.invalidMapping": "Mapowanie etykiet jest nieprawidłowe: etykieta jest pusta lub się powtarza."
+  "refusal.invalidMapping": "Mapowanie etykiet jest nieprawidłowe: etykieta jest pusta lub się powtarza albo typ jest nieznany."
 }

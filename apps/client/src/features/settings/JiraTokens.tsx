@@ -6,6 +6,8 @@ import { Button, Text, TextInput } from "react-native-paper";
 import type { DaemonId, Project } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
+import { errorKeyOf } from "../session/errors";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 
@@ -26,12 +28,14 @@ function JiraTokenRow({ daemon, project }: { daemon: DaemonId; project: Project 
   const { orchestrator } = useApi();
   const [saved, setSaved] = useState<boolean | undefined>();
   const [token, setToken] = useState("");
+  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
   const { busy, failure, run } = useRequest();
   useEffect(() => {
     let current = true;
+    setLoadFailure(null);
     orchestrator.getJiraToken(daemon, project.id).then(
       (s) => current && setSaved(s),
-      () => undefined,
+      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
     );
     return () => {
       current = false;
@@ -69,6 +73,11 @@ function JiraTokenRow({ daemon, project }: { daemon: DaemonId; project: Project 
           {t("settings.jiraTokens.removeAction")}
         </Button>
       </View>
+      {loadFailure ? (
+        <Text accessibilityRole="alert" variant="bodySmall" testID="settings-jira-load-failed">
+          {t("settings.loadFailed", { reason: t(loadFailure) })}
+        </Text>
+      ) : null}
       {failure ? (
         <Text accessibilityRole="alert" variant="bodySmall">
           {t(failure)}

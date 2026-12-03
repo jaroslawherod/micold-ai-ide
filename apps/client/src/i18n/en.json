@@ -333,5 +333,5 @@
   "settings.jiraTokens.remove": "Remove Jira token for {project}",
   "settings.jiraTokens.removeAction": "Remove",
   "refusal.invalidToken": "The token is empty.",
-  "refusal.invalidMapping": "The label mapping is not valid: a label is blank or repeated."
+  "refusal.invalidMapping": "The label mapping is not valid: a label is blank or repeated, or a type is unknown."
 }

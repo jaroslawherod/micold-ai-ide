@@ -3,7 +3,7 @@
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import { daemonId, projectId } from "@micold/protocol";
+import { ApiError, daemonId, projectId } from "@micold/protocol";
 import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
@@ -97,5 +97,76 @@ describe("settings (#2061 M5d)", () => {
     await press(screen.getByRole("radio", { name: "From a GitHub issue" }));
     await press(within(screen.getByTestId("new-worktree-dialog")).getByRole("radio", { name: /Login crashes on an empty password/ }));
     expect(screen.getByTestId("worktree-branch-name").props.value).toBe("chore/42_login-crashes-on-an-empty-password");
+  });
+  it("keeps the label mapping and says why when saving it is refused (io_failed)", async () => {
+    const mock = createMockApi();
+    mock.control.failSettingsSave(true);
+    await openSettings(mock);
+    await act(async () => fireEvent.changeText(screen.getAllByLabelText("Type 1")[0]!, "chore"));
+    await press(screen.getAllByRole("button", { name: "Save label mapping" })[0]!);
+    expect(screen.getAllByRole("alert").some((a) => /file operation failed/.test(JSON.stringify(a.props.children)))).toBe(true);
+    expect(screen.getAllByLabelText("Type 1")[0]!.props.value).toBe("chore");
+    expect(await mock.api.orchestrator.getLabelMapping(daemonId("d1"))).toContainEqual({ label: "bug", type: "fix" });
+  });
+
+  it("says why the daemon refused a mapping (invalid_mapping)", async () => {
+    const mock = createMockApi();
+    await openSettings(mock);
+    jest.spyOn(mock.api.orchestrator, "setLabelMapping").mockRejectedValue(new ApiError("refused", "invalid_mapping"));
+    await press(screen.getAllByRole("button", { name: "Add label" })[0]!);
+    await act(async () => fireEvent.changeText(screen.getAllByLabelText("Label 4")[0]!, "question"));
+    await press(screen.getAllByRole("button", { name: "Save label mapping" })[0]!);
+    expect(screen.getAllByText(/or a type is unknown/).length).toBeGreaterThan(0);
+  });
+
+  it("says why a Jira token was refused and keeps what was typed", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.updateSettings(daemonId("d1"), { jira: true });
+    await openSettings(mock);
+    jest.spyOn(mock.api.orchestrator, "setJiraToken").mockRejectedValueOnce(new ApiError("refused", "invalid_token"));
+    await act(async () => fireEvent.changeText(screen.getAllByLabelText(/^Jira API token for /)[0]!, "ATATT3x"));
+    await press(screen.getAllByRole("button", { name: /^Save Jira token for / })[0]!);
+    expect(screen.getAllByText("The token is empty.").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/^Jira API token for /)[0]!.props.value).toBe("ATATT3x");
+    jest.spyOn(mock.api.orchestrator, "setJiraToken").mockRejectedValueOnce(new ApiError("refused", "io_failed"));
+    await press(screen.getAllByRole("button", { name: /^Save Jira token for / })[0]!);
+    expect(screen.getAllByLabelText(/^Jira API token for /)[0]!.props.value).toBe("ATATT3x");
+  });
+
+  it("says so when a Jira token cannot be read", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.updateSettings(daemonId("d1"), { jira: true });
+    jest.spyOn(mock.api.orchestrator, "getJiraToken").mockRejectedValue(new ApiError("refused", "io_failed"));
+    await openSettings(mock);
+    expect(screen.getAllByTestId("settings-jira-load-failed")[0]).toHaveTextContent("Settings unavailable: The daemon refused: a file operation failed.");
+  });
+
+  it("re-derives an issue's branch when the mapping arrives late, unless the name was edited", async () => {
+    const run = async (edit: boolean) => {
+      const mock = createMockApi();
+      await mock.api.orchestrator.setLabelMapping(daemonId("d1"), [{ label: "bug", type: "chore" }]);
+      const real = mock.api.orchestrator.getLabelMapping.bind(mock.api.orchestrator);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      jest.spyOn(mock.api.orchestrator, "getLabelMapping").mockImplementation(async (d) => (await gate, real(d)));
+      const { view } = renderWithApi(
+        <SnapshotProvider>
+          <Sidebar />
+        </SnapshotProvider>,
+        mock,
+      );
+      await view;
+      await act(async () => {});
+      await press(screen.getByRole("button", { name: "New worktree in project-11" }));
+      await press(screen.getByRole("radio", { name: "From a GitHub issue" }));
+      await press(within(screen.getByTestId("new-worktree-dialog")).getByRole("radio", { name: /Login crashes on an empty password/ }));
+      expect(screen.getByTestId("worktree-branch-name").props.value).toBe("fix/42_login-crashes-on-an-empty-password");
+      if (edit) await act(async () => fireEvent.changeText(screen.getByTestId("worktree-branch-name"), "mine"));
+      release();
+      await act(async () => {});
+      return screen.getByTestId("worktree-branch-name").props.value;
+    };
+    expect(await run(false)).toBe("chore/42_login-crashes-on-an-empty-password");
+    expect(await run(true)).toBe("mine");
   });
 });

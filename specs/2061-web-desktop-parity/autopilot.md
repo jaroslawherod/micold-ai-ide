@@ -84,6 +84,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 - M5c2 review A (code-review high, snapshot 35e44758:54869ed9): 1 important (concurrent token writes), 6 nits; fixed F1-F5, F7 (lock, read-back under lock, no-dir remove, contract codes, reuse `read_token`, trimmed labels); F6 declined. Review B: not run, this unit has no Agent tool.
+- M5d review A+B (orchestrator, one reviewer): MINOR-ONLY, F1-F6 fixed
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |

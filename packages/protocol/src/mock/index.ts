@@ -37,6 +37,9 @@ let tokenCounter = 0;
 /** A daemon's defaults: the project switches on but Jira and terminal history. */
 const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" };
 
+/** The conventional-commit types a label mapping may name (`ConventionalType`). */
+const COMMIT_TYPES: readonly string[] = ["feat", "fix", "chore", "docs", "refactor", "test", "build", "ci", "perf", "style"];
+
 /** The daemon's default label mapping (`issue_types::default_mapping`). */
 const DEFAULT_LABEL_MAPPING: LabelType[] = [
   { label: "bug", type: "fix" },
@@ -354,9 +357,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
           const key = e.label.trim().toLowerCase();
           if (key === "" || seen.has(key)) throw new ApiError("refused", "invalid_mapping");
           seen.add(key);
+          if (!COMMIT_TYPES.includes(e.type.trim())) throw new ApiError("refused", "invalid_mapping");
         }
         if (settingsFailure) throw new ApiError("refused", "io_failed");
-        const saved = entries.map((e) => ({ label: e.label.trim(), type: e.type }));
+        const saved = entries.map((e) => ({ label: e.label.trim(), type: e.type.trim() }) as LabelType);
         labelMappings.set(daemon, saved);
         return saved.map((e) => ({ ...e }));
       },
