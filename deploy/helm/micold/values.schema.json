@@ -226,6 +226,9 @@
         "demo": {
           "type": "boolean"
         },
+        "image": {
+          "type": "string"
+        },
         "seedImage": {
           "type": "string",
           "minLength": 1
