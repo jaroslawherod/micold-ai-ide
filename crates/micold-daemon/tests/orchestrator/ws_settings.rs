@@ -168,8 +168,9 @@ async fn the_label_mapping_is_read_and_saved() {
     );
 
     let entries = json!([{"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]);
+    let padded = json!([{"label":" bug ","type":"fix"},{"label":"feature","type":"feat"}]);
     let saved = ws
-        .ask(json!({"id":2,"type":"set_label_mapping","daemon":"d1","entries":entries}))
+        .ask(json!({"id":2,"type":"set_label_mapping","daemon":"d1","entries":padded}))
         .await;
     assert_eq!(
         saved,

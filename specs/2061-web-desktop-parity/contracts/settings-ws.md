@@ -59,4 +59,5 @@ Each example round-trips in `client_api::messages` tests.
   label, or one repeating an earlier label ignoring case, is `refused` `invalid_mapping`. `type` is
   a conventional-commit type: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `build`, `ci`,
   `perf`, `style`. The reply is the mapping read back from the daemon's settings file.
-- A failed write is `refused` `io_failed`; unknown project or daemon `not_found`.
+- A failed write is `refused` `io_failed`. An unknown project is `not_found`; an unknown daemon is
+  `not_found` for the gets and `refused` `not_permitted` for the sets (writes are authorized first).

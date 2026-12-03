@@ -1814,10 +1814,9 @@ impl DaemonState {
 
     /// Whether a Jira API token for `project` is stored on this machine (#2061 M5c2). **Blocking.**
     pub fn jira_token_saved(&self, project: &Path) -> bool {
-        self.jira_token_dir().is_some_and(|dir| {
-            std::fs::read_to_string(micold_core::store::jira_token_path(&dir, project))
-                .is_ok_and(|text| micold_core::jira::ApiToken::parse(&text).is_ok())
-        })
+        self.jira_token_dir()
+            .and_then(|dir| crate::jira_reads::read_token(&dir, project))
+            .is_some()
     }
 
     /// Store `project`'s Jira API token in this machine's token file (mode 0600), or remove the
@@ -1833,9 +1832,18 @@ impl DaemonState {
             tracing::warn!(kind = ?err.kind(), "the Jira token file could not be written");
             ("io_failed", "the Jira token could not be saved".to_owned())
         };
-        let dir = self
-            .jira_token_dir()
-            .ok_or_else(|| ("io_failed", "this machine has no data directory".to_owned()))?;
+        let Some(dir) = self.jira_token_dir() else {
+            return match token {
+                None => Ok(false),
+                Some(_) => Err(("io_failed", "this machine has no data directory".to_owned())),
+            };
+        };
+        // One token write at a time: `owner_only::write` stages every write of a file in the same
+        // temporary file, so two at once could rename an empty one into place.
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(token) = token else {
             return match std::fs::remove_file(micold_core::store::jira_token_path(&dir, project)) {
                 Ok(()) => Ok(false),
@@ -1855,11 +1863,12 @@ impl DaemonState {
     }
 
     /// Replace the label-to-type mapping (#2061 M5c2), checked first: a blank or repeated label is
-    /// refused `invalid_mapping`, a failed write `io_failed`. **Blocking.**
+    /// refused `invalid_mapping`, a failed write `io_failed`. Labels are stored trimmed. Answers the
+    /// mapping read back while no other change can land. **Blocking.**
     pub fn set_label_mapping(
         &self,
-        entries: Vec<micold_core::issue_types::LabelTypeEntry>,
-    ) -> Result<(), (&'static str, String)> {
+        mut entries: Vec<micold_core::issue_types::LabelTypeEntry>,
+    ) -> Result<Vec<micold_core::issue_types::LabelTypeEntry>, (&'static str, String)> {
         if let Err(bad) = micold_core::issue_types::validate_mapping(&entries) {
             let what = match bad.kind {
                 micold_core::issue_types::MappingErrorKind::Blank => "is blank".to_owned(),
@@ -1876,16 +1885,18 @@ impl DaemonState {
             .setting_change
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.lock()
-            .catalog
-            .set_label_mapping(entries)
-            .map_err(|err| {
-                tracing::warn!(%err, "the label mapping could not be saved");
-                (
-                    "io_failed",
-                    "the label mapping could not be saved".to_owned(),
-                )
-            })
+        for entry in &mut entries {
+            entry.label = entry.label.trim().to_owned();
+        }
+        let mut inner = self.lock();
+        inner.catalog.set_label_mapping(entries).map_err(|err| {
+            tracing::warn!(%err, "the label mapping could not be saved");
+            (
+                "io_failed",
+                "the label mapping could not be saved".to_owned(),
+            )
+        })?;
+        Ok(inner.catalog.label_mapping())
     }
 
     /// The label-to-type mapping as it is saved now (550 FR-005). **Blocking.**

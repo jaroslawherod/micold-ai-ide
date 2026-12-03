@@ -2417,12 +2417,9 @@ where
             ClientMsg::LabelMappingSet { req, entries } => {
                 let state = Arc::clone(state);
                 tokio::task::spawn_blocking(move || {
-                    let answer =
-                        state
-                            .set_label_mapping(entries)
-                            .map(|()| OperationResult::LabelMapping {
-                                entries: state.label_mapping(),
-                            });
+                    let answer = state
+                        .set_label_mapping(entries)
+                        .map(|entries| OperationResult::LabelMapping { entries });
                     send_refusable_answer(&state, id, req, answer);
                 });
             }
