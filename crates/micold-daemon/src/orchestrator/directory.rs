@@ -1581,7 +1581,7 @@ impl InProcess {
                         Some(pr) => Self::pr_ids(&mut conversation, &path, pr).await?,
                     };
                     let change = match read.ids.get(file.path) {
-                        Some(change) => change.clone(),
+                        Some(change) => *change,
                         // Past the daemon's cap the file may be changed but has no id here.
                         None if !read.complete => {
                             return Err(ApiError::refused(
@@ -1667,8 +1667,8 @@ impl InProcess {
         };
         // One `PrChanges` read per pull request with a mark, within PR_MARKS_DEADLINE in all; an
         // unreadable one (GitHub refuses, status turned off, too slow) leaves its marks' currency
-        // unknown (#2061 M5e5). The reads stop at the first failure: a timed-out read's late
-        // answer would otherwise be taken for the next one's on this conversation.
+        // unknown (#2061 M5e5). A refusal is an answer, so the next read goes on; any other
+        // failure stops them, as a late answer would be taken for the next one's.
         let prs: BTreeSet<u64> = marks
             .iter()
             .filter_map(|m| match m.scope {
@@ -1685,7 +1685,9 @@ impl InProcess {
                     }
                     Err(e) => {
                         tracing::warn!(?e, pr, "review marks: pull request ids unreadable");
-                        break;
+                        if e.code != ErrorCode::Refused {
+                            break;
+                        }
                     }
                 }
             }

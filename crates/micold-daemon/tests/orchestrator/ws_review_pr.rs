@@ -168,3 +168,57 @@ async fn a_pull_requests_file_is_marked_on_its_change_and_goes_stale_when_the_pu
     .await;
     assert_eq!(unmarked["marks"], json!([]), "{unmarked}");
 }
+
+/// Review A round 2: one pull request GitHub refuses leaves the next one's marks read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_pull_request_leaves_the_next_ones_marks_current() {
+    let dir = tempfile::tempdir().unwrap();
+    let prs = FakePullRequestSource::new()
+        // Marking 30, marking 31, and 31's answer reading 30's marks back.
+        .with_diff_answer(diff("new"))
+        .with_diff_answer(diff("new"))
+        .with_diff_answer(diff("new"))
+        // get_review: pull request 30 refused, 31 read.
+        .with_diff_failure(DiffReadFailure::TooLarge)
+        .with_diff_answer(diff("new"));
+    let (api, _daemon) = linked_with(dir.path(), scripted(prs), true).await;
+    let mut ws = api.client().await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    let created = ask(
+        &mut ws,
+        1,
+        "create_worktree",
+        &project,
+        json!({"branch":"spike","from":"new"}),
+    )
+    .await;
+    let location = created["location"].clone();
+    for (id, path, pr) in [(2, "src/a.rs", 30), (3, "b.txt", 31)] {
+        let marked = ask(
+            &mut ws,
+            id,
+            "set_reviewed",
+            &project,
+            json!({"location":location,"path":path,"reviewed":true,"pr":pr}),
+        )
+        .await;
+        assert_eq!(marked["type"], "review", "{marked}");
+    }
+    let read = ask(
+        &mut ws,
+        4,
+        "get_review",
+        &project,
+        json!({"location":location}),
+    )
+    .await;
+    let marks = read["marks"].as_array().unwrap();
+    assert!(
+        marks.contains(&json!({"path":"src/a.rs","pr":30})),
+        "{read}"
+    );
+    assert!(
+        marks.contains(&json!({"path":"b.txt","pr":31,"current":true})),
+        "{read}"
+    );
+}

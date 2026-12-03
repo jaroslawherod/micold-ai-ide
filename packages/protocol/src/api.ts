@@ -63,7 +63,7 @@ export interface OrchestratorApi {
   editReview(daemon: DaemonId, project: ProjectId, location: LocationId, edit: ReviewEdit): Promise<ReviewEntry>;
   /** A project's pull request's changed files, read with the daemon's own `gh`; refused `github_disabled` while pull request status is off (#2061 M5e5). */
   listPrChanges(daemon: DaemonId, project: ProjectId, pr: number): Promise<PrChangeList>;
-  /** Marks a file of the working tree, or of pull request `pr`, reviewed on its change now (`reviewed: false` unmarks it); a file with no change is `refused` `not_changed` (#2061 M5e3, M5e5). */
+  /** Marks a file of the working tree, or of pull request `pr`, reviewed on its change now (`reviewed: false` unmarks it); a file with no change is `refused` `not_changed`, one past a pull request's listed files `not_listed` (#2061 M5e3, M5e5). */
   setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean, pr?: number): Promise<ReviewEntry>;
   /** Types the location's working-tree drafts into its session as one prompt; resolves once typed with the entry read after it (#2061 M5e3). */
   sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;

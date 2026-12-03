@@ -49,6 +49,10 @@ const REASONS = [
   "github_failed",
   "invalid_token",
   "invalid_mapping",
+  // Reviewed marks and pull request files (#2061 M5e3, M5e5).
+  "not_changed",
+  "not_listed",
+  "pr_too_large",
 ];
 
 describe("refusal reasons", () => {
