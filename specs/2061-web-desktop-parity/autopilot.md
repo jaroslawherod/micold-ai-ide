@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-d8ruok
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e2 round-1 fixes pushed on PR #2112 (draft); orchestrator re-reviews (round 2, sonnet, fix diff), then merges. Then M5e3 (own design pass: marks, PR diff, send).
+- **Next step**: M5e2 PR #2112 round 2 CLEAN; merge on green CI, then M5e3 design pass (marks, PR diff, send).
 
 ## Pull requests
 
@@ -135,6 +135,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c2 B | 1 | 2105 | - | - | MINOR-ONLY (F1 tests, F2 contract, F3 comment) fixed |
 | A code-review high | 1 | M5e2 | 96915144fa094c4124ead4bfdd5c12effe850412 | ea0a90b8:01d01d0f | CHANGES: F1-F3 MAJOR and F4-F6 MINOR fixed; round 2 pending |
 | B conformance | 1 | M5e2 | 96915144fa094c4124ead4bfdd5c12effe850412 | ea0a90b8:01d01d0f | CHANGES: F1-F3 MAJOR and F4 MINOR fixed; round 2 pending |
+| A+B re-review (sonnet) | 2 | fix diff 01d01d0f..96915144 | f246515a8adbae46845dfeeab0549c65b17d4cc7 | f246515a8adbae46845dfeeab0549c65b17d4cc7 | CLEAN |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
