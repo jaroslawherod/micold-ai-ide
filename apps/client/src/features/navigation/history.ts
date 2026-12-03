@@ -1,56 +1,49 @@
 // Back/Forward over opened sessions (#2061 T087, FR-040): opening a session or the Overview pushes a
-// browser history entry `?session=<id>`, and the browser's Back/Forward reopen it. A session reached
-// that way is marked `fromHistory`, so the content pane leaves keyboard focus with the app (T088).
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+// browser history entry `?session=<id>` through expo-router, so its own history stays in step, and
+// the browser's Back/Forward reopen it. A session reached that way is marked `fromHistory`, so the
+// content pane leaves keyboard focus with the app (T088).
+import { useCallback, useReducer, useRef } from "react";
+import { useGlobalSearchParams, useRouter } from "expo-router";
 import { sessionId as toSessionId, type SessionId } from "@micold/protocol";
-
-const PARAM = "session";
-
-/** The session a URL's query names, if any. */
-export function sessionFromSearch(search: string): SessionId | undefined {
-  const id = new URLSearchParams(search).get(PARAM);
-  return id ? toSessionId(id) : undefined;
-}
-
-/** `search` with the session parameter set to `id`, or removed for the Overview; other parameters kept. */
-export function searchWith(search: string, id: SessionId | undefined): string {
-  const params = new URLSearchParams(search);
-  if (id) params.set(PARAM, id);
-  else params.delete(PARAM);
-  const s = params.toString();
-  return s ? `?${s}` : "";
-}
 
 export interface SessionHistory {
   open: SessionId | undefined;
   /** True when `open` was reached by Back/Forward (or the page's URL), not by a click or a key. */
   fromHistory: boolean;
   go(id: SessionId | undefined): void;
+  /** Like `go`, but replaces the current entry: for a session that ended, so Back skips it. */
+  replace(id: SessionId | undefined): void;
 }
 
-const hasHistory = () => Platform.OS === "web" && typeof window !== "undefined" && typeof window.history?.pushState === "function";
-
 export function useSessionHistory(): SessionHistory {
-  const [state, setState] = useState<{ open: SessionId | undefined; fromHistory: boolean }>(() => ({
-    open: hasHistory() ? sessionFromSearch(window.location.search) : undefined,
-    fromHistory: true,
-  }));
-  useEffect(() => {
-    if (!hasHistory()) return;
-    const listener = () => setState({ open: sessionFromSearch(window.location.search), fromHistory: true });
-    window.addEventListener("popstate", listener);
-    return () => window.removeEventListener("popstate", listener);
-  }, []);
-  const current = useRef(state.open);
-  current.current = state.open;
-  const go = useCallback((id: SessionId | undefined) => {
-    if (current.current !== id && hasHistory()) {
-      const { pathname, search, hash } = window.location;
-      window.history.pushState(window.history.state, "", `${pathname}${searchWith(search, id)}${hash}`);
-    }
-    current.current = id;
-    setState({ open: id, fromHistory: false });
-  }, []);
-  return { ...state, go };
+  const router = useRouter();
+  const { session } = useGlobalSearchParams<{ session?: string | string[] }>();
+  const raw = Array.isArray(session) ? session[0] : session;
+  const open = raw ? toSessionId(raw) : undefined;
+  // A URL change this hook asked for is by hand; any other (Back, Forward, a loaded URL) is history.
+  const asked = useRef<{ id: SessionId | undefined } | null>(null);
+  const seen = useRef<{ open: SessionId | undefined; fromHistory: boolean } | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  if (!seen.current || seen.current.open !== open) {
+    seen.current = { open, fromHistory: !(asked.current && asked.current.id === open) };
+    asked.current = null;
+  }
+  const navigate = useCallback(
+    (id: SessionId | undefined, how: "push" | "replace") => {
+      if (seen.current?.open === id) {
+        // Opened again by hand: it takes the keyboard now.
+        if (seen.current?.fromHistory) {
+          seen.current = { open: id, fromHistory: false };
+          rerender();
+        }
+        return;
+      }
+      asked.current = { id };
+      router[how]({ pathname: "/", params: id ? { session: id } : {} } as never);
+    },
+    [router],
+  );
+  const go = useCallback((id: SessionId | undefined) => navigate(id, "push"), [navigate]);
+  const replace = useCallback((id: SessionId | undefined) => navigate(id, "replace"), [navigate]);
+  return { open, fromHistory: seen.current?.fromHistory ?? true, go, replace };
 }

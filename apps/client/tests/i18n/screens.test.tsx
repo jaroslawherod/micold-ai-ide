@@ -10,7 +10,7 @@ import { localeStore } from "../../src/i18n/localeStore";
 import { createTranslator } from "../../src/i18n/translator";
 import { renderWithApi } from "../support/renderWithApi";
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ replace: jest.fn() }), useLocalSearchParams: () => ({}) }));
+jest.mock("expo-router", () => ({ ...require("../support/mockRouter").expoRouter, useLocalSearchParams: () => ({}) }));
 import SignIn from "../../app/sign-in";
 
 const fixture = buildFixture();

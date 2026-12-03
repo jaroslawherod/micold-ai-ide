@@ -16,11 +16,13 @@ export function isSignInPath(pathname: string): boolean {
 }
 
 /** Where to send a visitor, or `null` to let the route render; sign-in is always its canonical path. */
-export function guardRedirect(pathname: string, signedIn: boolean): string | null {
+export function guardRedirect(pathname: string, signedIn: boolean, search = ""): string | null {
   // The router matches case and escapes exactly: send any other spelling to the one it serves.
   if (isSignInPath(pathname)) return pathname === SIGN_IN_PATH ? null : SIGN_IN_PATH;
   if (signedIn) return null;
-  return pathname === "/" ? SIGN_IN_PATH : `${SIGN_IN_PATH}?returnTo=${encodeURIComponent(pathname)}`;
+  // The query rides along too, so a copied `/?session=<id>` opens that session after sign-in (#2061 T087).
+  const route = `${pathname}${search}`;
+  return route === "/" ? SIGN_IN_PATH : `${SIGN_IN_PATH}?returnTo=${encodeURIComponent(route)}`;
 }
 
 /** The route to open after sign-in (path, query and fragment) if it is safe, else home. */

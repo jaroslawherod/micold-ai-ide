@@ -32,9 +32,20 @@ test("Alt+ArrowDown opens the next session; the header shows its place and the s
   await signIn(page);
   await page.getByTestId("session-row").nth(0).click();
   const first = (await title(page).textContent()) ?? "";
-  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  // Clicking the row gave the terminal the keyboard; xterm leaves Alt+Down to the page.
   await page.keyboard.press("Alt+ArrowDown");
   await expect(title(page)).not.toHaveText(first);
   await expect(page.getByTestId("session-breadcrumb")).toHaveText(/project-\d+ \/ main$/);
   await expect(page.getByTestId("status-bar")).toContainText(/Sessions: \d+/);
+});
+
+test("a copied session address opens that session, through sign-in", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").nth(2).click();
+  const name = (await title(page).textContent()) ?? "";
+  const address = page.url();
+  await page.goto(address);
+  await expect(page).toHaveURL(/sign-in\?returnTo=/);
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(title(page)).toHaveText(name);
 });

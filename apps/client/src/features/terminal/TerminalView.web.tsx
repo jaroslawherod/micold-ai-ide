@@ -13,6 +13,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
+import { isSessionStepKey } from "../navigation/keys";
 import { refusalMessage } from "../session/errors";
 import { initialStream, onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
 import type { TerminalViewProps } from "./TerminalView";
@@ -176,6 +177,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     };
     pasteRef.current = paste;
     term.attachCustomKeyEventHandler((e) => {
+      // Alt+Up/Down step through the sessions (#2061 T089): xterm leaves them to the page.
+      if (isSessionStepKey(e)) return false;
       if (!isPasteKey(e)) return true;
       // The browser would also paste into xterm's textarea: one paste, not two.
       e.preventDefault();
@@ -208,6 +211,11 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
       term.dispose();
     };
   }, [orchestrator, daemon, sessionId]);
+
+  // Opened again by hand after Back/Forward: the shown terminal takes the keyboard now (T088).
+  useEffect(() => {
+    if (focus && activeRef.current) terminal.current?.focus();
+  }, [focus]);
 
   useEffect(() => {
     activeRef.current = active;

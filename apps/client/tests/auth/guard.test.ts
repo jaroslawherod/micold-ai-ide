@@ -4,6 +4,7 @@ describe("route guard", () => {
   it("sends a signed-out visitor to sign-in, carrying the asked-for route", () => {
     expect(guardRedirect("/sessions/s1", false)).toBe("/sign-in?returnTo=%2Fsessions%2Fs1");
     expect(guardRedirect("/", false)).toBe(SIGN_IN_PATH);
+    expect(guardRedirect("/", false, "?session=s1")).toBe("/sign-in?returnTo=%2F%3Fsession%3Ds1");
   });
 
   it("lets sign-in itself and every route of a signed-in person render", () => {

@@ -4,7 +4,11 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
+import { loadPage } from "../support/mockRouter";
 import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
+beforeEach(() => loadPage());
 
 it("opens from the header and shows the picked session", async () => {
   localeStore.getState().setLocale("en");
