@@ -147,8 +147,9 @@ const listed = await call({ type: "list_sessions" });
 expect(listed.type === "sessions" && listed.rows.some((s) => s.id === session), `list_sessions lacks ${session}: ${JSON.stringify(listed)}`);
 const content = await conn.ask({ type: "read_session", daemon, project, session }); // a terminal session has no structured content
 expect(content.type === "error" && content.code === "terminal_not_supported", `read_session of a terminal session answered ${JSON.stringify(content)}`);
-expect((await call({ type: "rename_session", daemon, session, name: "api probe" })).type === "ok", "rename_session was not ok");
-say("API: list_sessions, a refused read_session, rename_session");
+const rootRename = await conn.ask({ type: "rename_session", daemon, session, name: "api probe" }); // the root has no location to name
+expect(rootRename.type === "error", `rename_session of a root session answered ${JSON.stringify(rootRename)}`);
+say("API: list_sessions, a refused read_session, a refused rename_session");
 
 // Branches and a worktree on a new branch, which the next snapshot lists as a location.
 const branches = await call({ type: "list_branches", daemon, project });
@@ -160,7 +161,12 @@ const seen = ok(await snap.ask({ type: "subscribe" }), "subscribe");
 snap.close();
 expect(seen.snapshot.locations.some((l) => l.id === wt.location && l.branch === "api-probe"), `the snapshot lacks the worktree ${wt.location}`);
 expect((await call({ type: "list_changes", daemon, project, location: wt.location })).files.length === 0, "a fresh worktree has changes");
-say(`API: list_branches, create_worktree (${wt.location}), a clean worktree`);
+const inWt = await call({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" } });
+expect((await call({ type: "rename_session", daemon, session: inWt.session, name: "api probe" })).type === "ok", "rename_session of a worktree session was not ok");
+const renamed = (await call({ type: "list_sessions" })).rows.find((s) => s.id === inWt.session);
+expect(renamed?.display_name === "api probe", `the rename is not listed: ${JSON.stringify(renamed)}`);
+await call({ type: "end_session", daemon, session: inWt.session });
+say(`API: list_branches, create_worktree (${wt.location}), a clean worktree, create_session and rename_session in it`);
 
 // Settings: read, flip one, read it back, put it back.
 const before = (await call({ type: "get_settings", daemon })).settings;
