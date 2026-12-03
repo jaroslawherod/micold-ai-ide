@@ -109,7 +109,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 - **Tasks**: T013–T019
 - **Deliverable**: a signed-in client can send `list_changes` and `file_diff` to the orchestrator and get the owning daemon's answer or a typed refusal; `packages/protocol` exposes `listChanges` and `fileDiff` on the mock and real APIs.
-- **Satisfies**: US3 acceptance scenarios 2–4 (refusal side); FR-006; SC-003
+- **Satisfies**: FR-006; SC-003
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-core --all-targets`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_changes`; `pnpm --filter @micold/protocol test`; `scripts/api-types.sh --check` (quickstart §A steps 3 to 4)
 - **Depends on**: M1a
 - **Tier**: full
@@ -119,7 +119,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T020–T032
 - **Deliverable**: each worktree and project-root row has a Changes action that opens a view with header and PR/CI badge, file list and per-file diff, with loading, empty and error states, in English and Polish, keyboard operable.
 - **Satisfies**: US1 acceptance scenarios 1–4, US2 acceptance scenarios 1–5; FR-007, FR-009; SC-001, SC-002, SC-004
-- **Verify**: `pnpm --filter client test`; `mise run client-e2e-stack` (`changes.spec.ts`); quickstart §B steps 1 to 2
+- **Verify**: `pnpm --filter @micold/client test`; `mise run client-e2e-stack` (`changes.spec.ts`); quickstart §B steps 1 to 2
 - **Depends on**: M1b
 - **Tier**: full
 
@@ -128,6 +128,6 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T033–T037
 - **Deliverable**: a Refresh action re-reads list, header and open diff; an offline daemon keeps the last list marked stale; each refusal reason shows its own message, in English and Polish.
 - **Satisfies**: US3 acceptance scenarios 1–4; FR-008, FR-009; SC-004
-- **Verify**: `pnpm --filter client test`; `mise run client-e2e-stack` (`changes.spec.ts`); quickstart §B step 3
+- **Verify**: `pnpm --filter @micold/client test`; `mise run client-e2e-stack` (`changes.spec.ts`); quickstart §B step 3
 - **Depends on**: M2
 - **Tier**: full
