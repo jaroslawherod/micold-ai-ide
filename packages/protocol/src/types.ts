@@ -1,6 +1,8 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
+import type { CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
 export type Brand<B extends string> = string & { readonly [brand]: B };
@@ -24,10 +26,10 @@ export interface Daemon {
   name: string;
   status: DaemonStatus;
 }
-/** Why a clone by URL failed (#2081, FR-007). */
-export type CloneReason = "not_found_or_no_access" | "unreachable" | "disk_full" | "interrupted" | "other";
-/** A clone by URL that is not ready yet (#2081); `repo` is `owner/repo`. */
-export type ProjectClone = { state: "cloning"; repo: string } | { state: "failed"; repo: string; reason: CloneReason };
+/** Why a clone by URL failed (#2081, FR-007): the generated wire type, so the two cannot drift. */
+export type CloneReason = WireCloneReason;
+/** A clone by URL that is not ready yet (#2081); `repo` is `owner/repo`. The generated wire type. */
+export type ProjectClone = WireCloneState;
 export interface Project {
   id: ProjectId;
   daemonId: DaemonId;

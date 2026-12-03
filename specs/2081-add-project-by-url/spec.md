@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft
+**Status**: Closed 2026-12-02 — shipped in PRs #2083, #2088, #2090 and the close PR
 
 **Input**: Issue #2081. "make it possible that I will simply pass the repository url at github and
 that will be automatically cloned by orchiestrator or daemon". Adding a project in the web client
