@@ -18,6 +18,12 @@ types' terms. Only new git call: `GitCli::ahead_behind(dir, base_ref)` = `git re
 **Rejected**: porcelain `git status` parsing (duplicates `changes.rs`); serialising core types
 directly (they are not the wire contract and carry UI-only fields such as `ChangeIdentity`).
 
+## R2b. Repository with no commits (FR-002)
+Core `change_list` diffs against `HEAD`, which fails on an unborn HEAD. **Decision**: add to core a
+check (`git rev-parse --verify HEAD` via `run_read`); when unborn, the list is `untracked()` plus the
+index against the empty tree (`git diff --cached` with the empty-tree id), base `head`. Core unit test
+on a no-commit fixture and a `ws_changes.rs` case. **Rejected**: answering `git_failed` (violates FR-002).
+
 ## R3. Addressing a location
 **Decision**: client API takes the daemon, project and location ids; the orchestrator splits the
 location id (`project#dir`, empty dir = root) and checks it against the catalog; the daemon request
@@ -28,8 +34,10 @@ refused (`invalid_path`) if absolute or containing `..`.
 repository on the machine).
 
 ## R4. Read-only guarantee (FR-006, SC-005)
-**Decision**: git runs with `GIT_OPTIONAL_LOCKS=0` (no index refresh write) and only diff, ls-files,
-rev-list, merge-base, rev-parse; verified by a test that hashes tree + `.git` before and after.
+**Decision**: reads go through `run_read` (`GIT_OPTIONAL_LOCKS=0`, 20 s timeout): diff, ls-files, rev-list,
+rev-parse, symbolic-ref, hash-object --stdin-paths. `review_base` runs merge-base via `crate::git::run_git`,
+which lacks both; M1 moves it onto `run_read`. The guarantee rests on the SC-005 test that hashes tree + `.git`
+before and after both reads.
 `run_read` in `review/git.rs` already sets it; new `ahead_behind` goes through `run_read`.
 **Rejected**: trusting git not to write.
 
@@ -41,10 +49,10 @@ wire (very long lines are inside the R8 byte limit).
 **Rejected**: paging the list (SC-001 covers 500; not needed).
 
 ## R6. Offline and refusal reasons
-**Decision**: reasons are strings in `Error.reason`, one catalog key each: `daemon_offline`,
-`location_not_found`, `not_a_repository`, `git_failed`, `invalid_path`, plus existing authz refusal.
-Orchestrator maps an unreachable daemon to `daemon_offline` as the other relays do. Client keeps the
-last list marked stale on `daemon_offline` (US3).
+**Decision**: error codes `daemon_unreachable` (`MissingReason::Offline`), `not_found`, `timeout` come
+from the relay as for `review_status`; `refused` reasons `not_a_repository`, `git_failed`,
+`invalid_path`, `worktree_dir_gone` come from the daemon. One catalog key each. Client keeps the last
+list marked stale on code `daemon_unreachable` (US3).
 
 ## R7. Client structure
 **Decision**: `features/changes/ChangesView` owns state (`useChanges` hook: list state machine

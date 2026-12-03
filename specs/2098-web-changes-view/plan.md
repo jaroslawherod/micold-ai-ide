@@ -88,7 +88,7 @@ specs/2098-web-changes-view/
 ### Source Code
 
 ```text
-crates/micold-core/src/review/git.rs            # + GitCli::ahead_behind (new, read-only rev-list)
+crates/micold-core/src/review/git.rs            # + GitCli::ahead_behind, unborn-HEAD list, merge-base on run_read
 crates/micold-core/src/protocol/messages.rs     # + ClientMsg::{ChangeList, ChangeDiff}, OperationResult::{ChangeList, ChangeDiff}, row types
 crates/micold-core/src/protocol/version.rs      # 90 -> 91
 crates/micold-core/src/client_api/messages.rs   # + RequestBody::{ListChanges, FileDiff}, ServerBody::{Changes, FileDiff}

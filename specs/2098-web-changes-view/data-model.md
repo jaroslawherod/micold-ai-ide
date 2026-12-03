@@ -7,7 +7,7 @@ Field names snake_case on the wire.
 ## ChangeList (answer of `list_changes`)
 | Field | Type | Notes |
 |---|---|---|
-| branch | string? | checked-out branch; absent when detached |
+| branch | string? | the catalog worktree's `branch` (root: read-only `git symbolic-ref -q --short HEAD` via `run_read`); absent when detached |
 | base | `Base` | `{kind:"merge_base", branch}`, `{kind:"unknown", reason:"no_default_branch"\|"no_common_history"}`, `{kind:"head"}` (project root, or no commits) |
 | ahead, behind | u32? | only with `merge_base` |
 | files | ChangedFile[] | sorted by path, one per path, at most 1000 |
@@ -19,14 +19,17 @@ Field names snake_case on the wire.
 |---|---|---|
 | path | string | new path |
 | from | string? | old path of a rename |
-| status | `added\|modified\|deleted\|renamed` | from `ChangeKind` |
+| status | `added\|modified\|deleted\|renamed\|mode_only` | from `ChangeKind` |
 | untracked | bool | |
 | added, removed | u32 | 0 for binary |
 | binary | bool | binary or non-UTF-8 (`Content`) |
 | large | bool | over R8 limits: diff needs `force_large` |
 
-Validation: `path`/`from` are `RelPath` (relative, `/`-separated). Mapping from `ChangedFile` is total;
-untracked is `Origin`-independent (from the untracked merge in `changes.rs`).
+Mapping from core `ChangeKind`: Added, Modified, Deleted, Renamed map one to one; ModeOnly maps to
+`mode_only` (added to the status enum); Untracked maps to status `added` with `untracked: true`. Both
+covered by mapping tests.
+
+Validation: `path`/`from` are `RelPath` (relative, `/`-separated).
 
 ## FileDiff (answer of `file_diff`)
 Tagged `kind`: `text{hunks}`, `binary`, `not_utf8`, `mode_only`, `too_large{added,removed}`.

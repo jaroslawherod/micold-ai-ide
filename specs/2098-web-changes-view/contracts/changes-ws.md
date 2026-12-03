@@ -19,9 +19,12 @@ Renamed file: `from` is the old path; diff is against it. A path not in the curr
 answers `text` with no hunks (file unchanged since the list).
 
 ## Refusal reasons
-`daemon_offline`, `location_not_found` (unknown project/location or removed directory),
-`not_a_repository`, `git_failed`, `invalid_path`; plus the existing unauthorised/unknown-daemon codes.
-Each has a client catalog key (en, pl).
+Typed error codes, as the other relays (`directory.rs`): `daemon_unreachable` (daemon offline),
+`not_found` (unknown daemon, project or location), `timeout` (deadline). `refused` with a `reason`
+only for what the daemon decides: `not_a_repository`, `git_failed`, `invalid_path`,
+`worktree_dir_gone` (catalog entry whose directory was removed). Each code and reason has a client
+catalog key (en, pl); the client's offline/stale state keys on code `daemon_unreachable`, as
+`features/session/errors.ts` does.
 
 ## Daemon protocol (postcard), version 91
 `ClientMsg::ChangeList{req,project,worktree}`, `ClientMsg::ChangeDiff{req,project,worktree,path,from,

@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-plan round 1 snapshot (not yet reviewed; no Agent tool in plan unit): 0247df5001c0b21fc77b16ea5e18f941cba753ed:6b33344ddca672d18713223775b33d4788ddde55
+plan round 1: CHANGES (F1-F3 MAJOR, F4-F6 MINOR), all fixed in plan artifacts; snapshot 0247df5001c0b21fc77b16ea5e18f941cba753ed:6b33344ddca672d18713223775b33d4788ddde55
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
