@@ -1328,7 +1328,8 @@ pub enum ClientMsg {
     },
     /// One file's diff in pull request `number` of worktree `worktree`'s branch, with the head
     /// it was read at (#2061 M5e6a). Read-only. Answered [`OperationResult::PrFileDiff`], or
-    /// refused as [`ClientMsg::PrHead`] is, plus `not_in_pr` and `diff_too_large`.
+    /// refused as [`ClientMsg::PrHead`] is, plus `not_in_pr`, `pr_moved` (pushed to while read)
+    /// and `diff_too_large`. A large file is answered `TooLarge` unless `force_large`.
     PrFileDiff {
         /// Correlation id.
         req: u64,
@@ -1340,6 +1341,8 @@ pub enum ClientMsg {
         number: u64,
         /// The file, `/`-separated, as `PrChanges` lists it.
         path: String,
+        /// Send a diff over the size limits too, as `ChangeDiff`'s.
+        force_large: bool,
     },
     /// The files of pull request `number` of the project's GitHub repository and their change
     /// ids (#2061 M5e4), read with this machine's own `gh` as the desktop read them. Read-only.

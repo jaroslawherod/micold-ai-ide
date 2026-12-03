@@ -377,6 +377,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             worktree: "wt".into(),
             number: 2061,
             path: "src/a.rs".into(),
+            force_large: true,
         },
         // #2061 M5e4: a pull request's files.
         ClientMsg::PrChanges {

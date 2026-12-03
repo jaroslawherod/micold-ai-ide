@@ -97,6 +97,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
+- M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B not run: no Agent tool in this unit.
+
 - M5e5 review A (code-review high, forked skill) r1: 3 important (unbounded serial PR reads; stale answer after timeout; cap makes marks stale), 3 nits; all fixed (bounded 10 s, stop on non-refusal failure, `not_listed`/unknown past cap, root refused early, doc comment, `ask` helper reused). r2 on the fix commit: F1 (refusal stopped later reads) fixed with red test; F2 declined (see Declined); F3 i18n en+pl for `not_changed`/`not_listed`/`pr_too_large` fixed. No r3: remaining were fixed with tests. Review B not run: no Agent tool in this unit.
 
 - M5c2 review A (code-review high, snapshot 35e44758:54869ed9): 1 important (concurrent token writes), 6 nits; fixed F1-F5, F7 (lock, read-back under lock, no-dir remove, contract codes, reuse `read_token`, trimmed labels); F6 declined. Review B: not run, this unit has no Agent tool.
@@ -210,6 +212,8 @@ None.
 None.
 
 ## Follow-ups not done
+
+- M5e6a review A F5 (pre-existing): `GhCli::diff` decodes `gh` output lossily, so a non-UTF-8 pull request file is a text diff of U+FFFD, not `NotUtf8`.
 
 - M5e5 local checks (cloud, no mise/nextest): scripts/gate.sh fmt + clippy -D warnings clean, stopped at nextest; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path) and `mcp_create_worktree::ten_concurrent_creates_of_one_branch_leave_one_worktree` (failed once under the full run, passes alone); ws_review 10 passed; client lint, typecheck, jest (protocol + i18n) 250; api-types current. scripts/tests left to CI. Review B not run (no Agent tool).
 - M5d local checks (cloud, no mise/nextest): Rust untouched; client lint, typecheck, jest, protocol tests; Playwright (installed Chrome) pseudo + axe pass. Reviews A/B run by the orchestrator.

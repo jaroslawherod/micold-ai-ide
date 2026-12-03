@@ -13,8 +13,8 @@ use micold_core::github::{
     RemoteChoice,
 };
 use micold_core::protocol::messages::{
-    ChecksState, IssueRow, IssueState, OperationResult, PullRequestRow, PullRequestState,
-    ReviewDecision, WorktreeReview,
+    ChangeFileDiff, ChecksState, IssueRow, IssueState, OperationResult, PullRequestRow,
+    PullRequestState, ReviewDecision, WorktreeReview,
 };
 use micold_core::pull_request::{
     CheckStatus, DiffReadFailure, PrState, PullRequestSource, PullRequestStatus, ReadingFailure,
@@ -33,7 +33,7 @@ impl<T: IssueSource + PullRequestSource + Send + Sync> GithubSource for T {}
 pub struct GithubRefusal {
     /// `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
     /// `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `pr_too_large`,
-    /// `not_found`, `pr_not_found`, `not_in_pr`, `diff_too_large` or `github_failed`.
+    /// `not_found`, `pr_not_found`, `not_in_pr`, `pr_moved`, `diff_too_large` or `github_failed`.
     pub code: &'static str,
     /// What happened, for logs.
     pub message: String,
@@ -288,9 +288,7 @@ pub async fn review_status(
         let mut rows = bare(worktrees);
         if prs_on {
             let branches: Vec<String> = rows.iter().map(|r| r.branch.clone()).collect();
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
+            let now = micold_core::unix_time::unix_secs();
             let reading = source
                 .read(&repo, &branches, now)
                 .map_err(reading_refusal)?;
@@ -401,13 +399,6 @@ fn worktree_branch(
         .ok_or_else(|| GithubRefusal::new("not_found", "no such worktree with a branch"))
 }
 
-/// Unix seconds now, for `Retry-After`.
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 /// The answer to `PrHead` (#2061 M5e6a): pull request `number` of the worktree's branch.
 pub async fn pr_head(
     state: &Arc<DaemonState>,
@@ -434,13 +425,14 @@ pub async fn pr_file_diff(
     worktree: String,
     number: u64,
     path: String,
+    force_large: bool,
 ) -> Result<OperationResult, GithubRefusal> {
     require_pr_status(state)?;
     let branch = worktree_branch(state, &project, &worktree)?;
     let state = Arc::clone(state);
     blocking(move || {
         let (repo, source) = connect(&state, &project)?;
-        pr_file_diff_from(source.as_ref(), &repo, &branch, number, &path)
+        pr_file_diff_from(source.as_ref(), &repo, &branch, number, &path, force_large)
     })
     .await
 }
@@ -453,7 +445,11 @@ fn pr_head_from(
     number: u64,
 ) -> Result<micold_core::protocol::messages::PrSend, GithubRefusal> {
     let list = source
-        .list_branches(repo, &[branch.to_owned()], now_secs())
+        .list_branches(
+            repo,
+            &[branch.to_owned()],
+            micold_core::unix_time::unix_secs(),
+        )
         .map_err(reading_refusal)?;
     let found = list
         .into_iter()
@@ -473,17 +469,19 @@ fn pr_head_from(
     })
 }
 
-/// [`pr_file_diff`] once connected.
+/// [`pr_file_diff`] once connected. The head is read before and after the diff, so the answer's
+/// head is the one the lines came from: a push between the reads is refused `pr_moved`.
 fn pr_file_diff_from(
     source: &(impl PullRequestSource + ?Sized),
     repo: &GithubRepo,
     branch: &str,
     number: u64,
     path: &str,
+    force_large: bool,
 ) -> Result<OperationResult, GithubRefusal> {
     let pr = pr_head_from(source, repo, branch, number)?;
     let raw = read_pr_diff(source, repo, number)?;
-    let patch = micold_core::review::pr_diff::split_pr_diff(&raw)
+    let pr_file = micold_core::review::pr_diff::split_pr_diff(&raw)
         .files
         .into_iter()
         .find(|f| f.file.path.as_str() == path)
@@ -492,9 +490,21 @@ fn pr_file_diff_from(
                 "not_in_pr",
                 format!("the file is not in pull request {number}"),
             )
-        })?
-        .patch;
-    let diff = crate::change_reads::map_diff(micold_core::review::diff::parse_unified(&patch));
+        })?;
+    if pr_head_from(source, repo, branch, number)?.current_head != pr.current_head {
+        return Err(GithubRefusal::new(
+            "pr_moved",
+            format!("pull request {number} moved while its diff was read"),
+        ));
+    }
+    let diff = if pr_file.file.large && !force_large {
+        ChangeFileDiff::TooLarge {
+            added: pr_file.file.added,
+            removed: pr_file.file.removed,
+        }
+    } else {
+        crate::change_reads::map_diff(micold_core::review::diff::parse_unified(&pr_file.patch))
+    };
     if crate::change_reads::wire_weight(&diff) > crate::change_reads::DIFF_WIRE_BUDGET {
         return Err(GithubRefusal::new(
             "diff_too_large",
@@ -511,7 +521,7 @@ fn read_pr_diff(
     number: u64,
 ) -> Result<String, GithubRefusal> {
     source
-        .diff(repo, number, now_secs())
+        .diff(repo, number, micold_core::unix_time::unix_secs())
         .map_err(|failure| match failure {
             DiffReadFailure::TooLarge => GithubRefusal::new(
                 "pr_too_large",
@@ -646,10 +656,12 @@ Binary files /dev/null and b/img.png differ\n";
         let source = FakePullRequestSource::new()
             .with_list_answer(vec![branch_pr(7)])
             .with_list_answer(vec![branch_pr(7)])
+            .with_list_answer(vec![branch_pr(7)])
+            .with_list_answer(vec![branch_pr(7)])
             .with_diff_answer(TWO_FILES.into())
             .with_diff_answer(TWO_FILES.into());
         let OperationResult::PrFileDiff { diff, pr } =
-            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs").unwrap()
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs", false).unwrap()
         else {
             panic!("not PrFileDiff");
         };
@@ -660,7 +672,7 @@ Binary files /dev/null and b/img.png differ\n";
         let texts: Vec<&str> = hunks[0].lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["old", "new", "more"]);
         let OperationResult::PrFileDiff { diff, .. } =
-            pr_file_diff_from(&source, &repo(), "feat/x", 7, "img.png").unwrap()
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "img.png", false).unwrap()
         else {
             panic!("not PrFileDiff");
         };
@@ -676,7 +688,7 @@ Binary files /dev/null and b/img.png differ\n";
             .with_list_answer(vec![branch_pr(7)])
             .with_diff_answer(TWO_FILES.into());
         assert_eq!(
-            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/a.rs")
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/a.rs", false)
                 .unwrap_err()
                 .code,
             "not_in_pr"
@@ -685,7 +697,7 @@ Binary files /dev/null and b/img.png differ\n";
             .with_list_answer(vec![branch_pr(7)])
             .with_diff_failure(DiffReadFailure::TooLarge);
         assert_eq!(
-            pr_file_diff_from(&too_large, &repo(), "feat/x", 7, "src/z.rs")
+            pr_file_diff_from(&too_large, &repo(), "feat/x", 7, "src/z.rs", false)
                 .unwrap_err()
                 .code,
             "pr_too_large"
@@ -698,7 +710,7 @@ Binary files /dev/null and b/img.png differ\n";
             .with_list_answer(vec![])
             .with_diff_answer(TWO_FILES.into());
         assert_eq!(
-            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs")
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs", false)
                 .unwrap_err()
                 .code,
             "pr_not_found"
@@ -717,7 +729,81 @@ Binary files /dev/null and b/img.png differ\n";
             "wt".into(),
             7,
             "a".into(),
+            false,
         );
         assert_eq!(diff.await.unwrap_err().code, "github_disabled");
+    }
+
+    #[test]
+    fn a_push_between_the_head_and_the_diff_is_pr_moved() {
+        let mut moved = branch_pr(7);
+        moved.head = "cd".repeat(20);
+        let source = FakePullRequestSource::new()
+            .with_list_answer(vec![branch_pr(7)])
+            .with_list_answer(vec![moved])
+            .with_diff_answer(TWO_FILES.into());
+        assert_eq!(
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs", false)
+                .unwrap_err()
+                .code,
+            "pr_moved"
+        );
+    }
+
+    /// One added file of `lines` lines of `width` characters.
+    fn added_file(lines: usize, width: usize) -> String {
+        let mut raw = format!(
+            "diff --git a/big.txt b/big.txt\nnew file mode 100644\nindex 0000000..1111111\n\
+--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,{lines} @@\n"
+        );
+        for _ in 0..lines {
+            raw.push('+');
+            raw.push_str(&"x".repeat(width));
+            raw.push('\n');
+        }
+        raw
+    }
+
+    #[test]
+    fn a_large_file_is_too_large_unless_forced_and_over_the_wire_budget_refused() {
+        let lines = micold_core::review::limits::MAX_CHANGED_LINES as usize + 1;
+        let script = |raw: &str| {
+            FakePullRequestSource::new()
+                .with_list_answer(vec![branch_pr(7)])
+                .with_list_answer(vec![branch_pr(7)])
+                .with_diff_answer(raw.to_owned())
+        };
+        let big = added_file(lines, 1);
+        let OperationResult::PrFileDiff { diff, .. } =
+            pr_file_diff_from(&script(&big), &repo(), "feat/x", 7, "big.txt", false).unwrap()
+        else {
+            panic!("not PrFileDiff");
+        };
+        assert!(matches!(diff, ChangeFileDiff::TooLarge { .. }), "{diff:?}");
+        let forced =
+            pr_file_diff_from(&script(&big), &repo(), "feat/x", 7, "big.txt", true).unwrap();
+        assert!(matches!(
+            forced,
+            OperationResult::PrFileDiff {
+                diff: ChangeFileDiff::Text { .. },
+                ..
+            }
+        ));
+        let width = crate::change_reads::DIFF_WIRE_BUDGET / lines + 1;
+        let huge = added_file(lines, width);
+        assert_eq!(
+            pr_file_diff_from(&script(&huge), &repo(), "feat/x", 7, "big.txt", true)
+                .unwrap_err()
+                .code,
+            "diff_too_large"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_worktree_is_not_found() {
+        let state = Arc::new(DaemonState::new(crate::catalog::Catalog::ephemeral()));
+        state.set_pr_status_enabled(true).unwrap();
+        let head = pr_head(&state, PathBuf::from("/nowhere"), "wt".into(), 7).await;
+        assert_eq!(head.unwrap_err().code, "not_found");
     }
 }

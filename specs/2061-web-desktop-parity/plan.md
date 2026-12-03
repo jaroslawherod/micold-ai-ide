@@ -467,11 +467,14 @@ web relay, the anchor, the send and the client strings.
 - **`ClientMsg::PrHead {req, project, worktree, number}`** answered `OperationResult::PrHead
   {pr: PrSend}`: number, title, head branch, state and head commit, exactly what `ReviewSend`'s
   `pr` carries, so M5e6b's `send_review` with `pr` is this read then `ReviewSend`.
-- **`ClientMsg::PrFileDiff {req, project, worktree, number, path}`** answered
+- **`ClientMsg::PrFileDiff {req, project, worktree, number, path, force_large}`** answered
   `OperationResult::PrFileDiff {diff: ChangeFileDiff, pr: PrSend}`: the head is read first, then
   `PullRequestSource::diff`, `split_pr_diff`, the file's patch through `parse_unified` and mapped
-  as `ChangeDiff` maps it. A path not in the pull request is refused `not_in_pr`; a diff over the
-  wire budget `diff_too_large`, as `ChangeDiff`. The client anchors an `add` on the `pr` the diff
+  as `ChangeDiff` maps it; `force_large` as `ChangeDiff`'s (a file `PrChanges` flags `large` is
+  answered `TooLarge` without it). The head is read again after the diff, and a push between the
+  two is refused `pr_moved`, so the answer's head is the one its lines came from. A path not in the
+  pull request is refused `not_in_pr`; a diff over the wire budget `diff_too_large`, as
+  `ChangeDiff`. The client anchors an `add` on the `pr` the diff
   came with (number, head branch, head commit), so a comment always names the commit its lines
   were read at.
 - **Refusals** are `PrChanges`' (`github_disabled`, `pr_too_large`, the reads' codes) plus the
