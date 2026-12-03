@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// One mapping entry: an issue label and the worktree type it selects. Stored as
 /// `{"label": …, "type": …}` (contract §3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LabelTypeEntry {
     pub label: String,
     #[serde(rename = "type")]

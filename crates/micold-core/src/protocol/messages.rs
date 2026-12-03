@@ -99,6 +99,31 @@ pub struct TerminalLogCursor {
 #[serde(transparent)]
 pub struct PresentedToken(String);
 
+/// A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose
+/// `Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:
+/// encoded as the `String` it holds.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct SecretText(String);
+
+impl SecretText {
+    /// Wrap a secret.
+    pub fn new(secret: impl Into<String>) -> Self {
+        Self(secret.into())
+    }
+
+    /// The secret itself, for the one place that stores it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SecretText(<redacted>)")
+    }
+}
+
 /// The session a new worktree is created with (feature 776, FR-006): whole or absent, never a
 /// partial definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -597,6 +622,42 @@ pub enum ClientMsg {
         project: PathBuf,
         /// Search text; `None` lists the open tickets.
         search: Option<String>,
+    },
+    /// Whether a Jira API token for `project` is stored on this machine (#2061 M5c2). Answered
+    /// [`OperationResult::JiraToken`]; the token itself never leaves the machine.
+    JiraTokenState {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+    },
+    /// Store `project`'s Jira API token in this machine's token file (`<data_dir>/jira/<project
+    /// id>.token`, mode 0600), or remove it for `None` (#2061 M5c2). Answered
+    /// [`OperationResult::JiraToken`]; a blank token is refused `invalid_token`, a failed write
+    /// `io_failed`.
+    JiraTokenSet {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The token; `None` removes the stored one.
+        token: Option<SecretText>,
+    },
+    /// The label-to-type mapping in this machine's settings file (#2061 M5c2). Answered
+    /// [`OperationResult::LabelMapping`].
+    LabelMappingGet {
+        /// Correlation id.
+        req: u64,
+    },
+    /// Replace the label-to-type mapping in this machine's settings file, leaving every other
+    /// setting as the file has it (#2061 M5c2). Answered [`OperationResult::LabelMapping`] with the
+    /// mapping read back; a blank or repeated label is refused `invalid_mapping`, a failed write
+    /// `io_failed`.
+    LabelMappingSet {
+        /// Correlation id.
+        req: u64,
+        /// The mapping, in order.
+        entries: Vec<crate::issue_types::LabelTypeEntry>,
     },
     /// The SSH host aliases that the user's machine resolves to github.com or ssh.github.com with
     /// `ssh -G` (#1475), lower-cased. A container daemon has no `~/.ssh/config` to resolve them
@@ -2736,6 +2797,17 @@ pub enum OperationResult {
         total_open: u64,
         /// Every open ticket is held (never for a search).
         complete: bool,
+    },
+    /// The answer to [`ClientMsg::JiraTokenState`] and [`ClientMsg::JiraTokenSet`] (#2061 M5c2).
+    JiraToken {
+        /// A token is stored for the project.
+        saved: bool,
+    },
+    /// The answer to [`ClientMsg::LabelMappingGet`] and [`ClientMsg::LabelMappingSet`] (#2061
+    /// M5c2).
+    LabelMapping {
+        /// The mapping, in order.
+        entries: Vec<crate::issue_types::LabelTypeEntry>,
     },
     /// A queued message moved back into the asking window's composer (feature 941,
     /// [`ClientMsg::QueueTake`]): its text and pictures, to that window only.

@@ -42,6 +42,10 @@ pub const KINDS: &[&str] = &[
     "list_tickets",
     "get_settings",
     "update_settings",
+    "get_jira_token",
+    "set_jira_token",
+    "get_label_mapping",
+    "set_label_mapping",
 ];
 
 /// Whether `request` reads or changes.
@@ -57,7 +61,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListIssues { .. }
         | RequestBody::ReviewStatus { .. }
         | RequestBody::ListTickets { .. }
-        | RequestBody::GetSettings { .. } => Access::Read,
+        | RequestBody::GetSettings { .. }
+        | RequestBody::GetJiraToken { .. }
+        | RequestBody::GetLabelMapping { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
@@ -75,6 +81,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
         | RequestBody::UpdateSettings { .. }
+        | RequestBody::SetJiraToken { .. }
+        | RequestBody::SetLabelMapping { .. }
         | RequestBody::CreateWorktree { .. } => Access::Write,
     }
 }
@@ -122,7 +130,12 @@ mod tests {
                 r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
             }
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
-            "list_providers" | "get_settings" | "update_settings" => r#","daemon":"d""#,
+            "list_providers" | "get_settings" | "update_settings" | "get_label_mapping" => {
+                r#","daemon":"d""#
+            }
+            "set_label_mapping" => r#","daemon":"d","entries":[]"#,
+            "get_jira_token" => r#","daemon":"d","project":"p""#,
+            "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
             "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
             "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
             "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
@@ -159,6 +172,8 @@ mod tests {
             "review_status",
             "list_tickets",
             "get_settings",
+            "get_jira_token",
+            "get_label_mapping",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {

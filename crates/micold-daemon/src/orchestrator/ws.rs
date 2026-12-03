@@ -605,6 +605,38 @@ impl Connection {
                     complete,
                 }
             }
+            RequestBody::GetJiraToken { daemon, project } => ServerBody::JiraToken {
+                saved: self
+                    .directory
+                    .jira_token(&daemon, &project, None)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::SetJiraToken {
+                daemon,
+                project,
+                token,
+            } => ServerBody::JiraToken {
+                saved: self
+                    .directory
+                    .jira_token(&daemon, &project, Some(token.as_ref()))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::GetLabelMapping { daemon } => ServerBody::LabelMapping {
+                entries: self
+                    .directory
+                    .label_mapping(&daemon, None)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::SetLabelMapping { daemon, entries } => ServerBody::LabelMapping {
+                entries: self
+                    .directory
+                    .label_mapping(&daemon, Some(&entries))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
             RequestBody::GetSettings { daemon } => ServerBody::Settings {
                 settings: self
                     .directory

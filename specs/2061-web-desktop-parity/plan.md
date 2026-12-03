@@ -259,6 +259,26 @@ base and the container name are daemon configuration-file keys (`daemon.toml`), 
 client sets; the web shows them read-only at most, decided in M5d. Contract:
 contracts/settings-ws.md.
 
+## M5c2 design (T096, 2026-12-03)
+
+Protocol 90 → 91. Two settings live outside `DaemonSettings`, so each gets its own daemon request,
+relayed by the orchestrator as M5c's are (contract: contracts/settings-ws.md, *M5c2*).
+
+- **Jira token.** `ClientMsg::JiraTokenState {project}` and `JiraTokenSet {project, token}` (a
+  `None` token removes it), both answered `OperationResult::JiraToken {saved}`. The daemon writes
+  `<data_dir>/jira/<project id>.token` with `owner_only::write` (mode 0600, the desktop's file and
+  name, the one `jira_reads` reads); a token is trimmed and must not be blank (`ApiToken::parse`,
+  else refused `invalid_token`). The token goes one way: no reply, log line or error carries it,
+  and the web reads only `saved`. Client API: `get_jira_token {daemon, project}` (read) and
+  `set_jira_token {daemon, project, token}` (write), answered `jira_token {saved}`.
+- **Label mapping.** `ClientMsg::LabelMappingGet` and `LabelMappingSet {entries}`, both answered
+  `OperationResult::LabelMapping {entries}` (the mapping read back from the settings file). The
+  daemon checks a mapping with `issue_types::validate_mapping` (refused `invalid_mapping`, detail
+  names the first bad entry) and writes only `issue_label_types` in one `update` of the settings
+  file, leaving every other field as the file has it. Client API: `get_label_mapping {daemon}`
+  (read) and `set_label_mapping {daemon, entries}` (write), answered `label_mapping {entries}`.
+- A failed write is `refused` `io_failed`. Authorization is D1's `may_drive`, as `update_settings`.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

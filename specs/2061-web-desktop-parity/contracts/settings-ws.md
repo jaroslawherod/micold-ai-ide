@@ -34,3 +34,29 @@ Each example round-trips in `client_api::messages` tests.
 | `notifications` | `desktop_notifications` |
 | `save_terminal_history` | `save_terminal_history` |
 | `default_provider` | `default_ai_cli` (read only here) |
+
+## M5c2: Jira token and label mapping (protocol 91)
+
+```json
+{"id":4,"type":"get_jira_token","daemon":"d1","project":"d1:p1"}
+{"id":5,"type":"set_jira_token","daemon":"d1","project":"d1:p1","token":"ATATT3x"}
+{"id":6,"type":"set_jira_token","daemon":"d1","project":"d1:p1","token":null}
+{"id":7,"type":"get_label_mapping","daemon":"d1"}
+{"id":8,"type":"set_label_mapping","daemon":"d1","entries":[{"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}
+```
+
+```json
+{"id":5,"type":"jira_token","saved":true}
+{"id":8,"type":"label_mapping","entries":[{"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}
+```
+
+- `get_jira_token` and `get_label_mapping` are reads; `set_jira_token` and `set_label_mapping` are
+  writes (D1 `may_drive`; a daemon not seen is `not_permitted` and nothing changes).
+- `set_jira_token` writes the token into the owning daemon's `<data_dir>/jira/<project id>.token`
+  (mode 0600); `null` removes it. The token is never sent back, logged or put in an error: the
+  reply is `saved` only. A blank token is `refused` `invalid_token`.
+- `set_label_mapping` replaces the mapping (order kept; several labels may share a type). A blank
+  label, or one repeating an earlier label ignoring case, is `refused` `invalid_mapping`. `type` is
+  a conventional-commit type: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `build`, `ci`,
+  `perf`, `style`. The reply is the mapping read back from the daemon's settings file.
+- A failed write is `refused` `io_failed`; unknown project or daemon `not_found`.
