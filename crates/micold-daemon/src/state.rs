@@ -3788,6 +3788,19 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Entry `worktree_dir` of `project`'s review comments, send flag and marks, for a client that
+    /// has not attached (#2061 M5e). Unlisted project or worktree: `NotFound` (W2).
+    pub fn review_read(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+    ) -> Result<micold_core::protocol::messages::OperationResult, crate::review::Refusal> {
+        let mut inner = self.lock();
+        Self::check_entry_locked(&inner, project, worktree_dir)?;
+        let inner = &mut *inner;
+        Ok(inner.reviews.read(&inner.catalog, project, worktree_dir))
+    }
+
     /// Report a comment of `project`'s entry `worktree_dir` for the `report_review_comment` tool
     /// (feature 946, contracts/agent-tool.md) and push the entry's comments to every client (W17).
     /// Returns the reported comment and its status before.

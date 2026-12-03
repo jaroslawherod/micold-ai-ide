@@ -299,7 +299,8 @@
 /// `OperationResult::{ChangeList, ChangeDiff}` and their row types.
 /// And 92 → 93 for #2061's GitHub tokens: `ClientMsg::{GithubTokensState, GithubTokensEnable,
 /// GithubTokenSet}` and `OperationResult::GithubTokens`.
-pub const PROTOCOL_VERSION: u32 = 93;
+/// And 93 → 94 for #2061's review read: `ClientMsg::ReviewRead`, `OperationResult::Review`.
+pub const PROTOCOL_VERSION: u32 = 94;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

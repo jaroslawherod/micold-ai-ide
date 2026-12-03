@@ -119,6 +119,10 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T106 [US4] Red then green: `micold_core::github_tokens` store (owner-only token file, opt-in marker, `active_entry`); daemon handlers (`server.rs`, `DaemonState::{github_tokens_state, set_github_tokens_enabled, set_github_token}`), relay in `orchestrator/directory.rs` and `ws.rs`; `ws_settings.rs`: state, opt-in, save/remove (mode 0600), blank and malformed refused `invalid_token`, foreign daemon `not_permitted`, token never in a reply, never in a log or a refusal
 - [x] T107 [US4] Red then green: git, `gh`, session git env and add by URL use the stored token while the opt-in is on (`credential_config::with_stored_token` called from `git_credential.rs`, `gh_shim.rs` and `supervisor::config_git_edits`; `repo_clone::stored_token_credential_config` from `project_clone.rs`); tests for each
 - [x] T108 [US4] Red then green: `OrchestratorApi` `getGithubTokens`/`setGithubTokensEnabled`/`setGithubToken` real and mock; `features/settings/GithubTokens.tsx` in `DaemonSettingsSection.tsx`, mock `packages/protocol/src/mock/index.ts`, en + pl; `tests/settings/settings.test.tsx`, axe and pseudo e2e; user guide *Settings*
+- [x] T109 [US4] Design pass for M5e: plan.md *M5e design* (review backend cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client; protocol 94)
+- [x] T110 [P] [US4] Red then green: protocol 93 → 94 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::ReviewRead {req, project, worktree_dir}`, `OperationResult::Review {comments, sending, marks}` round-trip (empty and filled); `version.rs` note
+- [x] T111 [US4] Red then green: `Reviews::read` and `DaemonState::review_read` (W2 `NotFound` for an unlisted project or a worktree the catalog lacks, loads the review file on first use, writes nothing, empty lists for an empty entry) and the `server.rs` handler answering `OperationOk(Review)`; daemon lib tests
+- [x] T112 [US4] Red then green: `crates/micold-daemon/tests/mcp/review_edit.rs` (its `Fixture`) over the daemon connection: `ReviewEdit` add/set text/delete/mark/`SetReviewed`, then `ReviewRead` returns them; a Sent entry reads `sending: false`; unknown project and worktree refused `NotFound`; docs/daemon.md line
 
 ### M5b-M5g (tasks written by each one's own pass)
 
@@ -127,7 +131,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5c2 Jira token save and label mapping: tasks below (T096–T099)
 - M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
-- M5e review backend: worktree diff, file tree, PR review comments, replies, reviewed marks
+- M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 reviewed marks, PR diff, send; M5f review client (tasks by each pass)
 - M5f review tab and drawer in the web client
 - M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
 
@@ -415,4 +419,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (settings); SC-006 inventory (GitHub tokens)
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`; `cargo test -p micold-daemon --lib stored`; `cargo test -p micold-core --test protocol_roundtrip`; `pnpm --filter @micold/client test -- tests/settings packages/protocol`; `playwright test e2e/smoke.spec.ts e2e/pseudo.spec.ts`
 - **Depends on**: M5d
+- **Tier**: full
+
+### M5e: review comments, daemon read
+
+- **Tasks**: T109–T112
+- **Deliverable**: a client of the daemon reads an entry's review comments and reviewed marks without attaching (`ReviewRead`, protocol 94); tests only
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `cargo test -p micold-daemon --test mcp m5e`; `cargo test -p micold-core --test main protocol_roundtrip schema_hash`
+- **Depends on**: M5d2
 - **Tier**: full

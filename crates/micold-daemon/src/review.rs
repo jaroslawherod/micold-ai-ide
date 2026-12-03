@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use micold_core::mcp::errors::{ErrorCategory, OpError};
-use micold_core::protocol::messages::{DaemonMsg, ErrorKind, ReviewEditOp};
+use micold_core::protocol::messages::{DaemonMsg, ErrorKind, OperationResult, ReviewEditOp};
 use micold_core::review::comment::{
     fresh_id, CommentId, CommentRef, Draft, EntryReview, Outcome, PrAnchor, Reporter,
     ReviewComment, ReviewError, Scope, SendSnapshot, Status,
@@ -96,6 +96,18 @@ impl Reviews {
         // A stable order, so a window applies them the same way every time.
         entries.sort_by(|a, b| entry_dir(a).cmp(entry_dir(b)));
         entries
+    }
+
+    /// Entry `dir` of `project` as a client reads it (#2061 M5e): its comments, whether a send is
+    /// open and its marks, all empty for an entry with nothing. Reads the review file on first use
+    /// and changes nothing.
+    pub fn read(&mut self, catalog: &Catalog, project: &Path, dir: &str) -> OperationResult {
+        let entry = self.project(catalog, project).get(dir);
+        OperationResult::Review {
+            comments: entry.map(|e| e.comments().to_vec()).unwrap_or_default(),
+            sending: entry.is_some_and(EntryReview::sending),
+            marks: entry.map(|e| e.marks().to_vec()).unwrap_or_default(),
+        }
     }
 
     /// Apply `op` to entry `dir` of `project` (W1, W3, RM1), write the project's review file

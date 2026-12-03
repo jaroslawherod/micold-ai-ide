@@ -1912,3 +1912,108 @@ async fn rm5_clear_discard_a_send_and_a_report_leave_the_marks() {
         "every comment is gone, and the marks stay (FR-016)"
     );
 }
+
+/// Read entry `dir` of `project` with `ReviewRead` and unpack the answer.
+async fn read(
+    client: &mut Client,
+    req: u64,
+    project: &Path,
+    dir: &str,
+) -> Result<(Vec<ReviewComment>, bool, Vec<ReviewMark>), ErrorKind> {
+    let msg = ClientMsg::ReviewRead {
+        req,
+        project: project.to_path_buf(),
+        worktree_dir: dir.into(),
+    };
+    match request(client, req, msg).await.0 {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::Review {
+                    comments,
+                    sending,
+                    marks,
+                },
+            ..
+        } => Ok((comments, sending, marks)),
+        DaemonMsg::OperationError { kind, .. } => Err(kind),
+        other => panic!("not a review answer: {other:?}"),
+    }
+}
+
+/// #2061 M5e: `ReviewRead` answers an entry's comments, send flag and marks without the client
+/// attaching, empty for an entry with nothing, and writes and pushes nothing.
+#[tokio::test]
+async fn m5e_a_review_read_answers_the_entry_without_attaching() {
+    let f = Fixture::new();
+    let state = f.service();
+    let mut editor = connect(&state).await;
+    attach(&mut editor, &f.project()).await;
+    let comment = add_one(&mut editor, 1, &f.project(), "why?").await;
+    let (result, _) = edit(
+        &mut editor,
+        2,
+        &f.project(),
+        "feat",
+        set_reviewed(Scope::WorkingTree, "src/a.rs", Some(7)),
+    )
+    .await;
+    result.expect("a mark is accepted");
+
+    // A second client that never attached reads the same entry.
+    let mut reader = connect(&state).await;
+    let (comments, sending, marks) = read(&mut reader, 3, &f.project(), "feat").await.unwrap();
+    assert_eq!(comments, vec![comment]);
+    assert!(!sending, "no send is open");
+    assert_eq!(marks, vec![a_mark(Scope::WorkingTree, "src/a.rs", 7)]);
+
+    // The project root has nothing: empty lists, not a refusal.
+    let (comments, sending, marks) = read(&mut reader, 4, &f.project(), "").await.unwrap();
+    assert!(comments.is_empty() && !sending && marks.is_empty());
+    assert!(
+        quiet(&mut editor).await.is_empty(),
+        "a read pushes nothing to any window"
+    );
+}
+
+/// #2061 M5e, W2: a project the catalog does not list or a worktree it lacks is `NotFound`.
+#[tokio::test]
+async fn m5e_a_review_read_of_an_unknown_project_or_worktree_is_not_found() {
+    let f = Fixture::new();
+    let state = f.service();
+    let mut client = connect(&state).await;
+    assert_eq!(
+        read(&mut client, 1, &f.project(), "nope")
+            .await
+            .unwrap_err(),
+        ErrorKind::NotFound
+    );
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert_eq!(
+        read(&mut client, 2, elsewhere.path(), "")
+            .await
+            .unwrap_err(),
+        ErrorKind::NotFound
+    );
+}
+
+/// #2061 M5e: what the review file holds from an earlier run is read on first use.
+#[tokio::test]
+async fn m5e_a_review_read_loads_the_stored_file_on_first_use() {
+    let f = Fixture::new();
+    let kept = stored(1, CommentState::Draft);
+    let mut file = ReviewFile::default();
+    file.entries.insert("feat".into(), vec![kept.clone()]);
+    file.marks.insert(
+        "feat".into(),
+        vec![a_mark(Scope::WorkingTree, "src/lib.rs", 0xab)],
+    );
+    f.files().save_reviews(&f.project(), &file).unwrap();
+    let state = f.service();
+    // The daemon's own discovery lists worktrees before any client attaches.
+    state.refresh_worktrees(&f.project());
+    let mut client = connect(&state).await;
+    let (comments, sending, marks) = read(&mut client, 1, &f.project(), "feat").await.unwrap();
+    assert_eq!(comments, vec![kept]);
+    assert!(!sending);
+    assert_eq!(marks, vec![a_mark(Scope::WorkingTree, "src/lib.rs", 0xab)]);
+}

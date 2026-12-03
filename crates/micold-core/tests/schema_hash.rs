@@ -356,8 +356,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `ProjectSnapshot.clone`); 89 → 90 for #2061's Jira reads (`TicketList`); 90 → 91 for #2061's
 /// settings writes (`JiraTokenSet`, `LabelMappingSet`); 91 → 92 for #2098's changes reads
 /// (`ChangeList`, `ChangeDiff`); 92 → 93 for #2061's GitHub tokens (`GithubTokenSet`,
-/// `GithubTokensEnable`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 93;
+/// `GithubTokensEnable`); 93 → 94 for its review read (`ReviewRead`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 94;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
