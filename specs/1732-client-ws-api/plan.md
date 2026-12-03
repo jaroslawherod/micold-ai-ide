@@ -19,7 +19,7 @@ bounded ring (resume); the ordering is the orchestrator's existing stable order,
 checked-in TypeScript types that replace the #1735 stand-in. In the web client a `RealOrchestratorApi`
 implements the existing `OrchestratorApi` over a browser `WebSocket` Transport and the existing
 `ConnectionManager`; the mock stays for tests and the mock-only dev command. `mise run local-stack` starts the
-orchestrator, one daemon on a seeded data directory and the web client; Playwright in Chromium, Firefox and
+orchestrator, one daemon (on a demo seed when `MICOLD_LOCAL_DEMO=1`, BUG-2093) and the web client; Playwright in Chromium, Firefox and
 WebKit drives it. No iced code changes. One daemon wire change: `ClientMsg::ReadStructuredEvents` (R9), with a `PROTOCOL_VERSION` bump.
 
 ## Technical Context
@@ -174,7 +174,7 @@ Added 2026-11-17. Reuses #1981 (`deploy/helm/micold`, `scripts/e2e-kind.sh`,
   bumped in T043 against the kind release notes; the node image must match the kind release.
   Postgres: the official image, not the Bitnami chart (Bitnami images left the free catalogue in
   2025) and no operator, to keep the chart self-contained.
-- **Live probe**: `scripts/local-stack-probe.sh` asserts the seeded session over `/api/ws` and that
+- **Live probe**: `scripts/local-stack-probe.sh` asserts the seeded session (`MICOLD_LOCAL_DEMO=1`, BUG-2093) over `/api/ws` and that
   `http://127.0.0.1:8731/` serves the export's `index.html`; browser coverage of kind mode is out
   of scope (M6's Playwright runs on process mode). Its stub-mode test lands before T050.
 - **No cluster in cloud**: all script behaviour is tested with stub binaries on `PATH` recording

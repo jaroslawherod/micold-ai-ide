@@ -310,7 +310,7 @@ jobs:
 
   # #1732 (T039, SC-001, SC-006, US3.3): the web client against the real stack, `mise run
   # client-e2e-stack` step by step: scripts/local-stack.sh in process mode (the orchestrator, one
-  # seeded daemon, the real web export) and Playwright in Chromium, Firefox and WebKit. Gated like
+  # daemon with the demo seed, the real web export) and Playwright in Chromium, Firefox and WebKit. Gated like
   # client-e2e; the daemon build is what it adds.
   client-e2e-stack:
     name: web client e2e on the real stack

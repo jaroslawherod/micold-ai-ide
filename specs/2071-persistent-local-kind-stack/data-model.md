@@ -4,7 +4,7 @@
 $MICOLD_LOCAL_DATA_DIR/            0700, host user   (default ${XDG_DATA_HOME:-~/.local/share}/micold/local-stack)
 ├── postgres/                      0777; Postgres (UID 70) owns 18/docker (PGDATA) inside
 ├── orchestrator/                  0777; orchestrator data dir /var/lib/micold (UID 65532)
-└── daemon-<i>/                    0777; daemon i's /var/lib/micold-daemon: daemon.toml, daemon/projects.json, seed/demo, worktrees, sessions
+└── daemon-<i>/                    0777; daemon i's /var/lib/micold-daemon: daemon.toml, daemon/projects.json (and seed/demo only with `daemons.demo`, BUG-2093), worktrees, sessions
 ```
 
 - Node path: the whole tree at `/var/micold-local` in `micold-local-control-plane`.

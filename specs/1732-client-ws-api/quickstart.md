@@ -8,7 +8,7 @@
 
 ## Part B: manual visual pass
 1. `mise run local-stack` (orchestrator `127.0.0.1:8730`, web client `http://127.0.0.1:8731`; override with `MICOLD_LOCAL_API_PORT`, `MICOLD_LOCAL_WEB_PORT`).
-2. Open the web client: the seeded daemon and two sessions are listed; open one: content shown, refresh works.
+2. Open the web client: the daemon is listed (with `MICOLD_LOCAL_DEMO=1`, also two seeded sessions, BUG-2093); open one: content shown, refresh works.
 3. Stop the orchestrator process: "reconnecting" then "cannot reach the orchestrator" with Retry; restart it: list returns.
 4. Switch the language to Polish: every new string is translated.
 5. Run it again in a second terminal: the port conflict is reported and exits.

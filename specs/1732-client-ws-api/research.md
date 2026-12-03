@@ -101,7 +101,7 @@ is off; an operator sets `--api-addr` and `--allow-origin` (env `MICOLD_ORCHESTR
 ## R12 Local stack and its test data
 `scripts/local-stack.sh` (mise task `local-stack`): checks both ports free first (bash `/dev/tcp`; reports the
 holder and exits, no second copy), makes a private data directory, builds the web export with the URL, starts the
-orchestrator, a daemon configured to dial it (`[orchestrator_link]`, #1725) on a seeded catalog (a project, a worktree,
+orchestrator, a daemon configured to dial it (`[orchestrator_link]`, #1725) on an empty catalog, or with `MICOLD_LOCAL_DEMO=1` a seeded one (BUG-2093: a project, a worktree,
 two sessions) and `e2e/serve.mjs` for the export, then `wait`s; a `trap` stops all three on interrupt. The Playwright
 stack spec starts it via the same script and a fixture seed, so "a real session" needs no AI CLI. Rejected: creating
 sessions through a real AI CLI in CI (needs credentials); a mock daemon (not the real stack).
