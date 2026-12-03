@@ -1301,6 +1301,17 @@ pub enum ClientMsg {
         /// Send a diff over the size limits too.
         force_large: bool,
     },
+    /// An entry's review comments and reviewed marks, read without attaching (#2061 M5e).
+    /// Answered [`OperationResult::Review`], the entry exactly as [`DaemonMsg::ReviewChanged`]
+    /// carries it; an unlisted project or worktree is refused `NotFound` (W2).
+    ReviewRead {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry (the project root).
+        worktree_dir: String,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2901,6 +2912,16 @@ pub enum OperationResult {
     ChangeDiff {
         /// The file's diff.
         diff: ChangeFileDiff,
+    },
+    /// The answer to [`ClientMsg::ReviewRead`] (#2061 M5e): the lists of a
+    /// [`DaemonMsg::ReviewChanged`], empty for an entry with nothing.
+    Review {
+        /// Every comment of the entry, pending and sent.
+        comments: Vec<ReviewComment>,
+        /// A send is in progress for this entry.
+        sending: bool,
+        /// Every reviewed mark of the entry.
+        marks: Vec<ReviewMark>,
     },
 }
 
