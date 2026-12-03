@@ -746,6 +746,31 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::FileDiff { diff }
             }
+            RequestBody::GetReview {
+                daemon,
+                project,
+                location,
+            } => {
+                let (comments, sending) = self
+                    .directory
+                    .get_review(&daemon, &project, &location)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Review { comments, sending }
+            }
+            RequestBody::EditReview {
+                daemon,
+                project,
+                location,
+                edit,
+            } => {
+                let (comments, sending) = self
+                    .directory
+                    .edit_review(&daemon, &project, &location, &edit)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Review { comments, sending }
+            }
             RequestBody::CreateWorktree {
                 daemon,
                 project,

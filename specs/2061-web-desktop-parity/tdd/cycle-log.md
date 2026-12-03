@@ -120,3 +120,13 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | T107 | stored token answers git only while the opt-in is on; session git env carries the github.com helper only then; add-by-URL helper reads the file and keeps the token out of argv | written with the code: no separate red run recorded; mutation check after the gate (see below) | `cargo test -p micold-daemon --lib stored` 3 passed |
 | T108 | real and mock API; dialog block: opt-in, save, remove, refusal, load failure; en + pl; axe and pseudo e2e | written with the code: no separate red run recorded | protocol and client jest passed; Playwright chromium smoke and pseudo 17 passed |
 
+
+## M5e2 (review comments web relay)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T113 | `get_review`/`edit_review`/`review` contract round-trips; `classify` Read/Write; schema and TS types regenerated | written with the types: no separate red run recorded | core `client_api` tests passed; `scripts/api-types.sh --check` clean |
+| T114 | `ws_review`: each edit kind and read back, foreign `not_permitted`, unknown `not_found`, refusals carry the daemon's reason and change nothing | written with the relay: no separate red run recorded | `ws_review` passed |
+| T114 (review fix) | a Sent comment reads `sent`; mark `applied` and `answered` (with note) read back with status and reply; a reported comment is refused a second mark; `pr: 0` refused `invalid_input` | not possible for the Sent/mark reads: the arms existed, so the new `ws_review` test passes against the code it covers (coverage added, not behaviour); `pr: 0` and read-after-edit failure fixes written with the fix, no separate red run | `cargo test -p micold-daemon --test orchestrator ws_review` 4 passed; `--lib review_relay` 2 passed |
+| T115 | real `getReview`/`editReview` map wire to `ReviewEntry`; `edit_review` waits the 70 s `ADD_PROJECT_TIMEOUT_MS` (it opens a conversation, stores, reads back) | mapping written with the code: no separate red run recorded; the timeout change has no test (a fake-timer test would restate the constant) | protocol jest passed |
+| T115 (review fix) | mock follows the daemon: set_text/delete on a non-draft and mark on anything but Sent are `refused`; add needs `quote.length == end-start+1`; `pr: 0` is `invalid_input`; `control.markReviewSent` stands in for a send | ran `mockProjects.test.ts` against the old mock arm plus the control: 2 failed (the refusal reasons, the Sent flow) | with the fix: protocol jest 157 passed |

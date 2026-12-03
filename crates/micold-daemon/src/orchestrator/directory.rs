@@ -12,9 +12,9 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ContentEntry, Daemon, DaemonStatus, DiffLine, DiffLineKind, ErrorCode, FileDiff,
     GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus,
-    NewSessionKind, Project, PullRequest, PullRequestState, ReviewDecision, ServerBody,
-    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
-    TerminalPosition,
+    NewSessionKind, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
+    ReviewEdit, ServerBody, ServerMessage, Session, SessionKind, SessionState, Settings,
+    SettingsChange, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -32,6 +32,7 @@ use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
+use super::review_relay;
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
@@ -348,6 +349,27 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, location, file);
         async { Err(unsupported()) }.boxed()
     }
+    /// The review comments of `location` and whether a send is in progress (#2061 M5e2).
+    fn get_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        let _ = (daemon, project, location);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Apply `edit` to `location`'s review comments; the entry read after it (#2061 M5e2).
+    fn edit_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        edit: &'a ReviewEdit,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        let _ = (daemon, project, location, edit);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
     fn create_worktree<'a>(
         &'a self,
@@ -366,6 +388,9 @@ pub type IssueListing = (Vec<GithubIssue>, u64, bool);
 
 /// The answer to `list_tickets`: the tickets, how many are held, and whether every open ticket is.
 pub type TicketListing = (Vec<JiraTicket>, u64, bool);
+
+/// The answer to `get_review` and `edit_review`: the comments, and whether a send is in progress.
+pub type ReviewEntry = (Vec<ReviewComment>, bool);
 
 /// The answer to `review_status`: the rows, and whether pull requests and issues were read.
 pub type ReviewListing = (Vec<LocationReview>, bool, bool);
@@ -1408,6 +1433,54 @@ impl InProcess {
         })
     }
 
+    /// A location's review comments, after applying `edit` when given (#2061 M5e2). The edit and
+    /// the read share one conversation, so the answer is what the daemon holds after the edit.
+    async fn review(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        edit: Option<&ReviewEdit>,
+    ) -> Result<ReviewEntry, ApiError> {
+        let (mut conversation, path, worktree) =
+            self.changes_location(daemon, project, location).await?;
+        let worktree_dir = worktree.unwrap_or_default();
+        if let Some(edit) = edit {
+            let ask = ClientMsg::ReviewEdit {
+                req: REQ,
+                project: path.clone(),
+                worktree_dir: worktree_dir.clone(),
+                edit: review_relay::wire_edit(edit)?,
+            };
+            Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await?;
+        }
+        let ask = ClientMsg::ReviewRead {
+            req: REQ,
+            project: path,
+            worktree_dir,
+        };
+        // After a stored edit a failed read is not a refused edit: the edit stands.
+        let read = Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await;
+        let read = match read {
+            Err(e) if edit.is_some() => {
+                return Err(ApiError::new(
+                    ErrorCode::Internal,
+                    format!("the edit was stored but the comments could not be read back: {e:?}"),
+                ))
+            }
+            other => other?,
+        };
+        match read {
+            OperationResult::Review {
+                comments, sending, ..
+            } => Ok((
+                comments.iter().map(review_relay::web_comment).collect(),
+                sending,
+            )),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no review entry")),
+        }
+    }
+
     async fn diff(
         &self,
         daemon: &str,
@@ -1760,6 +1833,25 @@ impl LinkDirectory for InProcess {
         self.changes(daemon, project, location).boxed()
     }
 
+    fn get_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        self.review(daemon, project, location, None).boxed()
+    }
+
+    fn edit_review<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        edit: &'a ReviewEdit,
+    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
+        self.review(daemon, project, location, Some(edit)).boxed()
+    }
+
     fn file_diff<'a>(
         &'a self,
         daemon: &'a str,
@@ -2101,6 +2193,11 @@ mod tests {
         assert_unsupported(d.list_tickets("d", "p", None).await);
         assert_unsupported(d.jira_token("d", "p", None).await);
         assert_unsupported(d.label_mapping("d", None).await);
+        assert_unsupported(d.get_review("d", "p", "p#").await);
+        assert_unsupported(
+            d.edit_review("d", "p", "p#", &ReviewEdit::ClearSent { pr: None })
+                .await,
+        );
         assert_unsupported(d.github_tokens("d", GithubTokensChange::Read).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)

@@ -221,6 +221,27 @@ pub enum RequestBody {
         /// The location's id (`project#dir`, an empty dir is the project root).
         location: String,
     },
+    /// A location's review comments; answered `review` (#2061 M5e2).
+    GetReview {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id (`project#dir`, an empty dir is the project root).
+        location: String,
+    },
+    /// Change a location's review comments; answered `review`, read after the change (#2061
+    /// M5e2).
+    EditReview {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+        /// What to change.
+        edit: ReviewEdit,
+    },
     /// One changed file's diff in a location; answered `file_diff` (#2098).
     FileDiff {
         /// The daemon's id.
@@ -554,6 +575,121 @@ pub struct ChangedFile {
     pub large: bool,
 }
 
+/// Which version of a file a review comment's lines are numbered in (#2061 M5e2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewSide {
+    /// The file as it is now: context and added lines.
+    New,
+    /// The base version: removed lines.
+    Old,
+}
+
+/// What a review comment's state means to the user (#2061 M5e2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentStatus {
+    /// Written, not sent.
+    Draft,
+    /// Typed into the session, no report yet.
+    Sent,
+    /// Reported as applied.
+    Applied,
+    /// Reported as answered.
+    Answered,
+}
+
+/// How a sent comment was handled, when a client marks it by hand (#2061 M5e2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewOutcome {
+    /// The change was made.
+    Applied,
+    /// Not made; the note says why.
+    Answered,
+}
+
+/// One review comment on a line range of one side of one file (#2061 M5e2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewComment {
+    /// Its identity (a UUID).
+    pub id: String,
+    /// The file, relative to the location, `/`-separated.
+    pub path: String,
+    /// Which version the lines are numbered in.
+    pub side: ReviewSide,
+    /// The first line (1-based).
+    pub start: u32,
+    /// The last line (inclusive).
+    pub end: u32,
+    /// Those lines' text when the comment was made, one entry per line.
+    pub quote: Vec<String>,
+    /// What the user wrote.
+    pub text: String,
+    /// Draft, sent, applied or answered.
+    pub status: CommentStatus,
+    /// The latest report's reply, once reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply: Option<String>,
+    /// The pull request whose diff the comment is on; absent for the working tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<u64>,
+}
+
+/// One change to a location's review comments (#2061 M5e2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReviewEdit {
+    /// Add a draft on lines `start..=end` of `side` of `path`, of the working tree.
+    Add {
+        /// The file, relative to the location, `/`-separated.
+        path: String,
+        /// Which version the lines are numbered in.
+        side: ReviewSide,
+        /// The first line (1-based).
+        start: u32,
+        /// The last line (inclusive).
+        end: u32,
+        /// Those lines' text, one entry per line.
+        quote: Vec<String>,
+        /// What the user wrote.
+        text: String,
+    },
+    /// Replace a draft's text.
+    SetText {
+        /// The comment's id.
+        id: String,
+        /// Its new text.
+        text: String,
+    },
+    /// Delete a draft.
+    Delete {
+        /// The comment's id.
+        id: String,
+    },
+    /// Remove every sent comment of the working tree, or of pull request `pr`.
+    ClearSent {
+        /// The pull request; absent for the working tree.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
+    },
+    /// Remove every draft of the working tree, or of pull request `pr`, not inside a send.
+    DiscardPending {
+        /// The pull request; absent for the working tree.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
+    },
+    /// Mark a sent comment applied or answered by hand; `note` is required for `answered`.
+    Mark {
+        /// The comment's id.
+        id: String,
+        /// Applied or answered.
+        outcome: ReviewOutcome,
+        /// The user's note.
+        note: String,
+    },
+}
+
 /// One file's diff (#2098).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -674,6 +810,8 @@ impl RequestBody {
             | Self::ReviewStatus { daemon, .. }
             | Self::ListChanges { daemon, .. }
             | Self::FileDiff { daemon, .. }
+            | Self::GetReview { daemon, .. }
+            | Self::EditReview { daemon, .. }
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::UpdateSettings { daemon, .. }
@@ -982,6 +1120,14 @@ pub enum ServerBody {
     FileDiff {
         /// The file's diff.
         diff: FileDiff,
+    },
+    /// The answer to `get_review` and `edit_review` (#2061 M5e2): the location's comments after
+    /// the change, and whether a send is in progress.
+    Review {
+        /// Every comment, pending and sent, in the order the daemon keeps them.
+        comments: Vec<ReviewComment>,
+        /// A send of the pending comments to the location's session is in progress.
+        sending: bool,
     },
     /// The answer to `get_settings` and `update_settings` (#2061 M5c).
     Settings {
@@ -1711,6 +1857,25 @@ mod tests {
                 "location":"d1:p1#","path":"b.rs"}),
             json!({"id":14,"type":"file_diff","daemon":"d1","project":"d1:p1",
                 "location":"d1:p1#fix","path":"b.rs","from":"a.rs","force_large":true}),
+            json!({"id":15,"type":"get_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix"}),
+            json!({"id":16,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","edit":{"kind":"add","path":"b.rs","side":"new",
+                "start":3,"end":4,"quote":["a","b"],"text":"why?"}}),
+            json!({"id":17,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","edit":{"kind":"set_text",
+                "id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","text":"better"}}),
+            json!({"id":18,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","edit":{"kind":"delete",
+                "id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b"}}),
+            json!({"id":19,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","edit":{"kind":"clear_sent"}}),
+            json!({"id":20,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","edit":{"kind":"discard_pending","pr":12}}),
+            json!({"id":21,"type":"edit_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","edit":{"kind":"mark",
+                "id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","outcome":"answered",
+                "note":"not needed"}}),
             json!({"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}),
         ] {
             let request: ClientRequest =
@@ -1833,6 +1998,13 @@ mod tests {
             assert!(!format!("{request:?}").contains("github_pat_x1"), "{value}");
         }
         round_trips_server(json!({"id":11,"type":"github_tokens","enabled":true,"saved":false}));
+        round_trips_server(json!({"id":15,"type":"review","sending":false,"comments":[]}));
+        round_trips_server(json!({"id":16,"type":"review","sending":true,"comments":[
+            {"id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","path":"b.rs","side":"old","start":3,
+             "end":4,"quote":["a","b"],"text":"why?","status":"answered","reply":"not needed",
+             "pr":12},
+            {"id":"8f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","path":"c.rs","side":"new","start":1,
+             "end":1,"quote":["x"],"text":"fix","status":"draft"}]}));
         round_trips_server(json!({"id":8,"type":"label_mapping","entries":[
             {"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}));
     }

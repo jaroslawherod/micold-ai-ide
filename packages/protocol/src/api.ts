@@ -57,6 +57,10 @@ export interface OrchestratorApi {
   listChanges(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ChangeList>;
   /** One changed file's diff; a diff over the size limits is `too_large` until `forceLarge` (#2098). */
   fileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, file: { path: string; from?: string }, options?: { forceLarge?: boolean }): Promise<FileDiff>;
+  /** A location's review comments and whether a send is in progress (#2061 M5e2). */
+  getReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
+  /** Applies one change to a location's review comments and resolves with the entry read after it; a refused edit is `refused` with the daemon's reason and changes nothing. */
+  editReview(daemon: DaemonId, project: ProjectId, location: LocationId, edit: ReviewEdit): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
@@ -186,6 +190,40 @@ export interface ChangedFile {
   /** Over the size limits: its diff needs `forceLarge`. */
   large: boolean;
 }
+
+/** Which version of a file a review comment's lines are numbered in: `old` is a removed line (#2061 M5e2). */
+export type ReviewSide = "new" | "old";
+/** What a review comment's state means to the user. */
+export type CommentStatus = "draft" | "sent" | "applied" | "answered";
+
+/** One review comment on a line range of one side of one file; `reply` once reported, `pr` when it is on a pull request's diff (#2061 M5e2). */
+export interface ReviewComment {
+  id: string;
+  path: string;
+  side: ReviewSide;
+  start: number;
+  end: number;
+  quote: string[];
+  text: string;
+  status: CommentStatus;
+  reply?: string;
+  pr?: number;
+}
+
+/** A location's review comments and whether a send of the drafts to its session is in progress. */
+export interface ReviewEntry {
+  comments: ReviewComment[];
+  sending: boolean;
+}
+
+/** One change to a location's review comments; `pr` picks a pull request's comments, absent is the working tree. */
+export type ReviewEdit =
+  | { kind: "add"; path: string; side: ReviewSide; start: number; end: number; quote: string[]; text: string }
+  | { kind: "set_text"; id: string; text: string }
+  | { kind: "delete"; id: string }
+  | { kind: "clear_sent"; pr?: number }
+  | { kind: "discard_pending"; pr?: number }
+  | { kind: "mark"; id: string; outcome: "applied" | "answered"; note: string };
 
 /** A location's changes (#2098): `ahead` and `behind` only with a merge-base; `omitted` files are not in `files`. */
 export interface ChangeList {
