@@ -285,6 +285,7 @@ async fn concurrent_adds_make_one_project() {
         b.ask(add_url(1, "git@github.com:O/r"))
     );
     assert_eq!(one["project"], two["project"], "{one} {two}");
-    let owner = std::fs::read_dir(root.path().join("o")).unwrap().count();
+    // The clone runs in the background: its owner folder may not exist yet, which is zero clones.
+    let owner = std::fs::read_dir(root.path().join("o")).map_or(0, |d| d.count());
     assert!(owner <= 1, "one clone directory");
 }

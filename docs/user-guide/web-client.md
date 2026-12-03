@@ -197,6 +197,20 @@ one is online) and type the repository's absolute path as the daemon's machine s
 be the root of a git repository; anything else is refused with a reason, and the form stays open. The
 project and its worktrees then appear in the sidebar.
 
+### Add a project by GitHub URL
+
+**Add project** opens on **GitHub URL**: paste `https://github.com/owner/repo` or
+`git@github.com:owner/repo.git` and the daemon clones it into its clone folder (`storage.clone_root`
+in the daemon's settings). Pick **Path on the daemon** for the path form above. Another host, a
+port, credentials or extra path in the URL are refused with a reason; a daemon with no clone folder
+says so, and the form stays open.
+
+The project appears at once with **Cloning owner/repo…** under its name; it gets worktrees and
+sessions only once the clone is ready. A clone that fails says why (the repository does not exist
+or the daemon cannot see it, GitHub unreachable, disk full, interrupted), with **Retry** to clone it
+again and **Remove** to drop it. Removing a cloning or cloned project deletes its clone folder; a
+project added by path keeps its files. A private repository needs the daemon's own GitHub sign-in.
+
 **New worktree** beside a project creates a worktree under `.claude/worktrees/` in it:
 
 - **New branch**: type a name; the branch starts at the repository's current `HEAD`.

@@ -24,10 +24,16 @@ export interface Daemon {
   name: string;
   status: DaemonStatus;
 }
+/** Why a clone by URL failed (#2081, FR-007). */
+export type CloneReason = "not_found_or_no_access" | "unreachable" | "disk_full" | "interrupted" | "other";
+/** A clone by URL that is not ready yet (#2081); `repo` is `owner/repo`. */
+export type ProjectClone = { state: "cloning"; repo: string } | { state: "failed"; repo: string; reason: CloneReason };
 export interface Project {
   id: ProjectId;
   daemonId: DaemonId;
   name: string;
+  /** Present while its clone by URL is not ready (#2081). */
+  clone?: ProjectClone;
 }
 /** A worktree. */
 export interface Location {

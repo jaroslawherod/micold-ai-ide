@@ -3,7 +3,7 @@
 import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
+import { assertNever, type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
 import { LocationRow } from "../../components/LocationRow";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -15,6 +15,8 @@ import { NewWorktreeDialog } from "../projects/NewWorktreeDialog";
 import { AttentionList } from "../attention/AttentionList";
 import { useReviewStatus } from "../review/useReviewStatus";
 import { spacing } from "../../theme/tokens.generated";
+import { useApi } from "../../api/ApiProvider";
+import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
 import { isStale, sidebarTree, type DaemonGroup, type ProjectGroup } from "./store";
 
@@ -38,6 +40,55 @@ export function statusLabel(status: DaemonStatus): MessageId {
     default:
       return assertNever(status);
   }
+}
+
+const CLONE_REASON: Record<CloneReason, MessageId> = {
+  not_found_or_no_access: "project.clone.reason.notFoundOrNoAccess",
+  unreachable: "project.clone.reason.unreachable",
+  disk_full: "project.clone.reason.diskFull",
+  interrupted: "project.clone.reason.interrupted",
+  other: "project.clone.reason.other",
+};
+
+/** A project cloning by URL, or whose clone failed, with Retry and Remove (#2081 FR-005, FR-008). */
+function CloneRow({ project, live, onDialog }: { project: Project; live: boolean; onDialog?: (dialog: OpenDialog) => void }) {
+  const t = useT();
+  const theme = useTheme();
+  const { orchestrator } = useApi();
+  const { busy, failure, run } = useRequest();
+  const clone = project.clone!;
+  // The wire is not validated: an unknown reason gets the generic one.
+  const reason = clone.state === "failed" ? t(CLONE_REASON[clone.reason] ?? "project.clone.reason.other") : "";
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text testID="clone-status" accessibilityRole={clone.state === "failed" ? "alert" : "text"} variant="bodySmall" style={{ color: clone.state === "failed" ? theme.colors.error : theme.colors.onSurfaceVariant }}>
+        {clone.state === "cloning" ? t("project.clone.cloning", { repo: clone.repo }) : t("project.clone.failed", { repo: clone.repo, reason })}
+      </Text>
+      {onDialog && live ? (
+        <View style={{ flexDirection: "row", gap: spacing.xs }}>
+          {clone.state === "failed" ? (
+            <Button
+              compact
+              testID="retry-clone-action"
+              disabled={busy}
+              onPress={() => run(() => orchestrator.addProjectByUrl(project.daemonId, `https://github.com/${clone.repo}`), () => {})}
+              accessibilityLabel={t("project.clone.retryLabel", { name: project.name })}
+            >
+              {t("project.clone.retry")}
+            </Button>
+          ) : null}
+          <Button compact testID="remove-project-action" disabled={busy} onPress={() => onDialog({ kind: "forget-project", project })} accessibilityLabel={t("project.clone.removeLabel", { name: project.name })}>
+            {t("project.clone.remove")}
+          </Button>
+        </View>
+      ) : null}
+      {failure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t(failure)}
+        </Text>
+      ) : null}
+    </View>
+  );
 }
 
 /** A centred message for the loading, failed and empty states. */
@@ -71,7 +122,7 @@ function ProjectSection({
   const t = useT();
   const theme = useTheme();
   const live = online && !stale;
-  const review = useReviewStatus(project.project, project.locations.map((l) => l.location.id).join("\n"), live);
+  const review = useReviewStatus(project.project, project.locations.map((l) => l.location.id).join("\n"), live && !project.project.clone);
   const reading = !live ? undefined : review.kind === "ready" ? review.reading : review.kind === "failed" ? review.reading : undefined;
   return (
     <View style={{ gap: spacing.xs }}>
@@ -79,7 +130,7 @@ function ProjectSection({
         <Text testID="project-header" variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
           {project.project.name}
         </Text>
-        {onDialog && live ? (
+        {onDialog && live && !project.project.clone ? (
           <>
             <Button compact testID="new-worktree-action" onPress={() => onDialog({ kind: "new-worktree", project: project.project })} accessibilityLabel={t("worktree.new.label", { project: project.project.name })}>
               {t("worktree.new.action")}
@@ -90,6 +141,7 @@ function ProjectSection({
           </>
         ) : null}
       </View>
+      {project.project.clone ? <CloneRow project={project.project} live={live} onDialog={onDialog} /> : null}
       {reading && !reading.pullRequests ? (
         // Off is not "no pull request": the daemon did not look (pull request status is off by default).
         <Text testID="review-off" variant="labelSmall" accessibilityLabel={t("review.prOffHint")} style={{ color: theme.colors.onSurfaceVariant }}>

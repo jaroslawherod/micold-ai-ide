@@ -20,7 +20,7 @@ export function ForgetProjectDialog({ project, onDismiss, onForgotten }: { proje
       <Dialog visible onDismiss={dismiss} testID="forget-project-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
         <Dialog.Title>{t("project.forget.title")}</Dialog.Title>
         <Dialog.Content>
-          <Text variant="bodyMedium">{t("project.forget.body", { name: project.name })}</Text>
+          <Text variant="bodyMedium">{t(project.clone ? "project.forget.cloneBody" : "project.forget.body", { name: project.name })}</Text>
           {failure ? (
             <Text accessibilityRole="alert" variant="bodySmall">
               {t(failure)}

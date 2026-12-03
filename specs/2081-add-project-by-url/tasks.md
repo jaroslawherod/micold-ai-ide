@@ -57,12 +57,12 @@ or `mise run check`; the full gate is `mise run gate`.
 
 ## Phase 6: Web client (US1, US2 surfaces)
 
-- [ ] T020 [P] [US1] Tests first: `AddProjectDialog` component test (URL field default, path form kept, validation, `no_clone_root` and `invalid_url` messages) in `apps/client/src/features/projects/`
-- [ ] T021 [P] [US2] Tests first: sidebar cloning/failed row test (Retry, Remove, actions disabled) in `apps/client/src/features/sidebar/`
-- [ ] T022 [US1] Implement the URL field in `apps/client/src/features/projects/AddProjectDialog.tsx`, reusing existing input and dialog primitives (FR-001, Principle VIII)
-- [ ] T023 [US2] Implement cloning and failed rows with Retry (re-add `https://github.com/<repo>` from the row's `clone.repo`) and Remove in `apps/client/src/features/sidebar/Sidebar.tsx` (FR-005, FR-008)
-- [ ] T024 [US2] Add all keys, one message per reason, to `apps/client/src/i18n/en.json` and `pl.json`; parity test stays green (FR-011)
-- [ ] T025 Add the "Add a project by GitHub URL" section to `docs/user-guide/web-client.md` (Constitution VII)
+- [x] T020 [P] [US1] Tests first: `AddProjectDialog` component test (URL field default, path form kept, validation, `no_clone_root` and `invalid_url` messages) in `apps/client/src/features/projects/`
+- [x] T021 [P] [US2] Tests first: sidebar cloning/failed row test (Retry, Remove, actions disabled) in `apps/client/src/features/sidebar/`
+- [x] T022 [US1] Implement the URL field in `apps/client/src/features/projects/AddProjectDialog.tsx`, reusing existing input and dialog primitives (FR-001, Principle VIII)
+- [x] T023 [US2] Implement cloning and failed rows with Retry (re-add `https://github.com/<repo>` from the row's `clone.repo`) and Remove in `apps/client/src/features/sidebar/Sidebar.tsx` (FR-005, FR-008)
+- [x] T024 [US2] Add all keys, one message per reason, to `apps/client/src/i18n/en.json` and `pl.json`; parity test stays green (FR-011)
+- [x] T025 Add the "Add a project by GitHub URL" section to `docs/user-guide/web-client.md` (Constitution VII)
 - [ ] T026 Run `mise run gate` and quickstart A and B visual pass in the three browsers (`mise run client-e2e`)
 
 ## Dependencies and parallelism

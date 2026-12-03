@@ -1,6 +1,7 @@
-// Adding a project (#2061 US2 scenario 1): a daemon that is online and a repository path on it. The
-// orchestrator checks that the path is a git repository's root; a refusal is shown translated and
-// the form stays open. The project reaches the sidebar through the feed.
+// Adding a project (#2061 US2 scenario 1, #2081 FR-001): a daemon that is online and a GitHub URL
+// the daemon clones (the default), or a repository path on it. The orchestrator checks the URL or
+// the path; a refusal is shown translated and the form stays open. The project reaches the sidebar
+// through the feed.
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
@@ -26,14 +27,17 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
     if (picked === undefined && first !== undefined) setPicked(first);
   }, [picked, first]);
   const daemon = daemons.find((d) => d.id === (picked ?? first));
-  const [path, setPath] = useState("");
+  const [by, setBy] = useState<"url" | "path">("url");
+  const [values, setValues] = useState({ url: "", path: "" });
+  const value = values[by].trim();
   const { busy, failure, run } = useRequest();
   const dismiss = () => {
     if (!busy) onDismiss();
   };
   const add = () => {
-    if (!daemon || busy || path.trim() === "") return;
-    run(() => orchestrator.addProject(daemon.id, path.trim()), onAdded);
+    if (!daemon || busy || value === "") return;
+    if (by === "url") run(() => orchestrator.addProjectByUrl(daemon.id, value), onAdded);
+    else run(() => orchestrator.addProject(daemon.id, value), onAdded);
   };
   return (
     <Portal>
@@ -52,19 +56,24 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
               </View>
             </>
           ) : null}
+          <View accessibilityRole="radiogroup">
+            <Choice checked={by === "url"} onPress={() => setBy("url")} label={t("project.add.byUrl")} disabled={busy} />
+            <Choice checked={by === "path"} onPress={() => setBy("path")} label={t("project.add.byPath")} disabled={busy} />
+          </View>
           <TextInput
-            testID="add-project-path"
-            label={t("project.add.path")}
-            accessibilityLabel={t("project.add.path")}
-            value={path}
-            onChangeText={setPath}
+            key={by}
+            testID={`add-project-${by}`}
+            label={t(by === "url" ? "project.add.url" : "project.add.path")}
+            accessibilityLabel={t(by === "url" ? "project.add.url" : "project.add.path")}
+            value={values[by]}
+            onChangeText={(text) => setValues((v) => ({ ...v, [by]: text }))}
             onSubmitEditing={add}
             disabled={busy || !daemon}
             autoCapitalize="none"
             autoCorrect={false}
             autoFocus
           />
-          <Text variant="bodySmall">{t("project.add.hint")}</Text>
+          <Text variant="bodySmall">{t(by === "url" ? "project.add.urlHint" : "project.add.hint")}</Text>
           {failure ? (
             <Text accessibilityRole="alert" variant="bodySmall">
               {t(failure)}
@@ -75,7 +84,7 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
           <Button testID="add-project-cancel" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
             {t("common.cancel")}
           </Button>
-          <Button onPress={add} disabled={busy || !daemon || path.trim() === ""} accessibilityLabel={t("project.add.confirm")}>
+          <Button onPress={add} disabled={busy || !daemon || value === ""} accessibilityLabel={t("project.add.confirm")}>
             {t("project.add.confirm")}
           </Button>
         </Dialog.Actions>

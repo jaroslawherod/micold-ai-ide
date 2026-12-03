@@ -21,7 +21,7 @@ import {
 const status = (s: Wire.DaemonStatus): DaemonStatus => (s === "needs_update" ? "needs-update" : s);
 
 const daemon = (d: Wire.Daemon): Daemon => ({ id: daemonId(d.id), name: d.name, status: status(d.status) });
-const project = (p: Wire.Project): Project => ({ id: projectId(p.id), daemonId: daemonId(p.daemon_id), name: p.name });
+const project = (p: Wire.Project): Project => ({ id: projectId(p.id), daemonId: daemonId(p.daemon_id), name: p.name, ...(p.clone ? { clone: p.clone } : {}) });
 const location = (l: Wire.Location): Location => ({
   id: locationId(l.id),
   projectId: projectId(l.project_id),
