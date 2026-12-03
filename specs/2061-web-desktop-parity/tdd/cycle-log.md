@@ -174,3 +174,18 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 | r1 F4 | a pull request mark on the project root refused `invalid_input` before any diff read | written with the fix: not seen red | `ws_review` 9 passed |
 | r2 F1 | a refused pull request read does not stop the next one's | with the old `break`: ws_review_pr.rs:220 marks `[{a.rs,30},{b.txt,31}]` without `current` | `ws_review` 10 passed |
 | r2 F3 | `not_changed`, `not_listed`, `pr_too_large` have en and pl text | — | client jest i18n + protocol 250 passed |
+
+### M5e6a
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T129 | `PrHead`, `PrFileDiff` and their answers round-trip; protocol 97 | `cargo test -p micold-core --test main protocol_roundtrip`: `no variant named PrHead/PrFileDiff` (E0599) | 78 passed (`protocol_roundtrip`, `schema_hash`) |
+| T130 | head from the branch's list; `pr_not_found` (no diff read); `not_in_pr`; `pr_too_large`; text and binary diff with the head; `github_disabled` | written with the code; the diff test failed first on its fixture (the fake answers one `diff` per script entry), not seen red on behaviour | `cargo test -p micold-daemon --lib github_reads` 10 passed |
+
+### M5e6a review A fixes
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| r1 F1 | a push between the head and diff reads is refused `pr_moved` | written with the fix: not seen red | `github_reads` 13 passed |
+| r1 F2 | a `large` file is `TooLarge` unless `force_large`; over the wire budget `diff_too_large` | written with the fix: not seen red | same run |
+| r1 F3 | an unknown worktree is `not_found` | written with the fix: not seen red | same run |

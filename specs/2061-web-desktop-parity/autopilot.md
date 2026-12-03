@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-w0ecnw
+- **Worktree branch**: claude/project-thread-ink3vy
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e5 PR in CI; then M5e6 design pass (per-file PR diff with head commit, protocol 97; `add` with a PR anchor; `send_review` with `pr`).
+- **Next step**: M5e6a PR #2124 in CI; then M5e6b (T131–T133): `pr_file_diff` web relay, `add` with a PR anchor, `send_review` with `pr` (via `PrHead`), real/mock API, en+pl for `pr_not_found`, `not_in_pr`, `pr_moved`.
 
 ## Pull requests
 
@@ -43,7 +43,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2112 | M5e2 | merged | 5367216 |
 | #2113 | M5e3 | merged | 071ae0b |
 | #2114 | M5e4 | merged | 5b523f6 |
-| #2118 | M5e5 | open (draft) | — |
+| #2118 | M5e5 | merged | 907086d |
+| #2124 | M5e6a | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -77,8 +78,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
 | M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
-| M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | open (draft) |
-| M5e6-M5g | (own passes) | full | per-file PR diff (daemon read, protocol 97) and its relay, PR anchors (`add` with pr) and PR send; review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
+| M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | open |
+| M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | — | pending |
+| M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -94,6 +97,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
 
 ## Review rounds
+
+- M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B not run: no Agent tool in this unit.
 
 - M5e5 review A (code-review high, forked skill) r1: 3 important (unbounded serial PR reads; stale answer after timeout; cap makes marks stale), 3 nits; all fixed (bounded 10 s, stop on non-refusal failure, `not_listed`/unknown past cap, root refused early, doc comment, `ask` helper reused). r2 on the fix commit: F1 (refusal stopped later reads) fixed with red test; F2 declined (see Declined); F3 i18n en+pl for `not_changed`/`not_listed`/`pr_too_large` fixed. No r3: remaining were fixed with tests. Review B not run: no Agent tool in this unit.
 
@@ -189,6 +194,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e5 merged 907086d. M5e6 split: M5e6a (#2124, daemon `PrHead`/`PrFileDiff`, protocol 97) open; M5e6b next (tasks T131–T133 written).
+- 2026-12-03: M5e5 merged #2118 907086d (PR file list + reviewed marks, no protocol change). Review A r2 clean, B r1 fixed. Next: M5e6 design pass (per-file PR diff with head commit, protocol 97; PR-anchored comments; send).
 - 2026-12-03: M5e4 merged #2114 5b523f6 (protocol 96: daemon PrChanges). Reviews A/B round 1 fixed, round 2 CLEAN. Mutants advisory red. Next: M5e5 design pass.
 - 2026-12-03: M5e3 merged #2113 071ae0b (protocol 95: ChangeIds; web set_reviewed, send_review, marks). Mutants job timed out (advisory). Next: M5e4 design pass.
 - 2026-12-03: M5e3 review A round 1 re-run on 98c5bc5: CHANGES. F1 MAJOR get_review failed whole on an unreadable ChangeIds read, now marks `current` unknown with a warn; F2 set_reviewed path validated before the git read; F3 mock refuses malformed paths `invalid_input`. Round 2 (scoped, fix diff) owed: this unit has no Agent tool.
@@ -207,6 +214,8 @@ None.
 None.
 
 ## Follow-ups not done
+
+- M5e6a review A F5 (pre-existing): `GhCli::diff` decodes `gh` output lossily, so a non-UTF-8 pull request file is a text diff of U+FFFD, not `NotUtf8`.
 
 - M5e5 local checks (cloud, no mise/nextest): scripts/gate.sh fmt + clippy -D warnings clean, stopped at nextest; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path) and `mcp_create_worktree::ten_concurrent_creates_of_one_branch_leave_one_worktree` (failed once under the full run, passes alone); ws_review 10 passed; client lint, typecheck, jest (protocol + i18n) 250; api-types current. scripts/tests left to CI. Review B not run (no Agent tool).
 - M5d local checks (cloud, no mise/nextest): Rust untouched; client lint, typecheck, jest, protocol tests; Playwright (installed Chrome) pseudo + axe pass. Reviews A/B run by the orchestrator.

@@ -142,6 +142,14 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T126 [US4] Red then green: `LinkDirectory::list_pr_changes`, `set_reviewed` with `pr`, `current` on pull request marks (`orchestrator/directory.rs`, `review_relay.rs`, `ws.rs`); `tests/orchestrator/ws_review_pr.rs` with a scripted pull request source: file list, refusals, mark, `not_changed`, a mark goes not current after the pull request changes
 - [x] T127 [US4] Red then green: `OrchestratorApi` `listPrChanges` and `setReviewed` with `pr`, real and mock, tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
 
+- [x] T128 [US4] Design pass for M5e6: plan.md *M5e6 design* (cut M5e6a daemon reads, M5e6b web relay, anchor and send; protocol 97)
+- [x] T129 [P] [US4] Red then green: protocol 96 → 97 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::PrHead`, `ClientMsg::PrFileDiff`, `OperationResult::PrHead {pr}`, `OperationResult::PrFileDiff {diff, pr}`
+- [x] T130 [US4] Red then green: `github_reads::pr_head` and `pr_file_diff` (head from `list_branches` on the worktree's branch, `pr_not_found`, `not_in_pr`, `diff_too_large`, `github_disabled`) and the `server.rs` handlers; daemon lib tests with `FakePullRequestSource`; docs/daemon.md line
+
+- [ ] T131 [P] [US4] Red then green: `client_api::messages` round-trips `pr_file_diff` and its answer, `edit_review` `add` with `pr`, `send_review` with `pr`; `classify` marks `pr_file_diff` Read; schema and TS types regenerated
+- [ ] T132 [US4] Red then green: `LinkDirectory::pr_file_diff`, `add` with a pull request anchor, `send_review` with `pr` (`PrHead` then `ReviewSend`); `tests/orchestrator/ws_review_pr.rs`: diff with head, `pr_not_found`, `not_in_pr`, anchored comment, send
+- [ ] T133 [US4] Red then green: `OrchestratorApi` `prFileDiff`, `editReview` add with `pr`, `sendReview` with `pr`, real and mock; en and pl text for `pr_not_found`, `not_in_pr`, `pr_moved`; `contracts/review-ws.md`
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -482,4 +490,22 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (review, server side)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `scripts/build-lock.sh cargo test -p micold-core --test main client_api`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
 - **Depends on**: M5e4
+- **Tier**: full
+
+### M5e6a: a pull request file's diff and head, daemon read
+
+- **Tasks**: T128–T130
+- **Deliverable**: design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); the daemon answers `PrHead` and `PrFileDiff` with a pull request's head (from the worktree branch's pull requests) and one file's diff (protocol 97); tests only, no web relay yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --test protocol_roundtrip`; `scripts/build-lock.sh cargo test -p micold-core --test schema_hash`; `scripts/build-lock.sh cargo test -p micold-daemon --lib github_reads`
+- **Depends on**: M5e5
+- **Tier**: full
+
+### M5e6b: a pull request file's diff, anchors and send, web relay
+
+- **Tasks**: T131–T133
+- **Deliverable**: over `/api/ws` a client reads one pull request file's diff with its head (`pr_file_diff`), adds a comment anchored to it (`add` with `pr`) and sends a pull request's drafts (`send_review` with `pr`); real and mock `OrchestratorApi`; en and pl refusal text; no UI
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `scripts/build-lock.sh cargo test -p micold-core --lib client_api`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Depends on**: M5e6a
 - **Tier**: full

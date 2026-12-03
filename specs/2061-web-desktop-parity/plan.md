@@ -452,6 +452,40 @@ read at (protocol 97), its web relay, `add` with a pull request anchor and `send
   `current` absent, as the working tree's); a mark is current when it is on the file's id now.
 - **Mock and real `OrchestratorApi`**: `listPrChanges`, `setReviewed(..., pr?)`.
 
+## M5e6 design (T128, 2026-12-03)
+
+M5e6 as planned (a per-file pull request diff with its head commit, its web relay, `add` with a
+pull request anchor, `send_review` with `pr`, client strings) is again more than one PR, so it is
+cut: **M5e6a** the daemon reads (protocol 97, tests only, as M5e and M5e4 were), **M5e6b** the
+web relay, the anchor, the send and the client strings.
+
+- **The head is read from the location's branch.** No source call answers a pull request's head
+  by number, and comments and sends live on a location, so both reads name a worktree: the daemon
+  takes its branch from the catalog and asks `PullRequestSource::list_branches` (the desktop's
+  list, feature 1003) for its pull requests; `number` not among them is refused `pr_not_found`,
+  a worktree without a branch (or unknown) `not_found`.
+- **`ClientMsg::PrHead {req, project, worktree, number}`** answered `OperationResult::PrHead
+  {pr: PrSend}`: number, title, head branch, state and head commit, exactly what `ReviewSend`'s
+  `pr` carries, so M5e6b's `send_review` with `pr` is this read then `ReviewSend`.
+- **`ClientMsg::PrFileDiff {req, project, worktree, number, path, force_large}`** answered
+  `OperationResult::PrFileDiff {diff: ChangeFileDiff, pr: PrSend}`: the head is read first, then
+  `PullRequestSource::diff`, `split_pr_diff`, the file's patch through `parse_unified` and mapped
+  as `ChangeDiff` maps it; `force_large` as `ChangeDiff`'s (a file `PrChanges` flags `large` is
+  answered `TooLarge` without it). The head is read again after the diff, and a push between the
+  two is refused `pr_moved`, so the answer's head is the one its lines came from. A path not in the
+  pull request is refused `not_in_pr`; a diff over the wire budget `diff_too_large`, as
+  `ChangeDiff`. The client anchors an `add` on the `pr` the diff
+  came with (number, head branch, head commit), so a comment always names the commit its lines
+  were read at.
+- **Refusals** are `PrChanges`' (`github_disabled`, `pr_too_large`, the reads' codes) plus the
+  two above. Both are read only.
+- **M5e6b (own tasks below):** `pr_file_diff {daemon, project, location, pr, path}` (read)
+  answered `pr_file_diff {diff, pr: {number, title, head_branch, state, head_commit}}`;
+  `edit_review` `add` gains `pr?: {number, head_branch, head_commit}` (passed to
+  `ReviewEditOp::Add`'s `PrAnchor`, checked by the daemon); `send_review` gains `pr?` (the
+  orchestrator reads `PrHead`, then `ReviewSend {pr}`); real and mock `OrchestratorApi`; en and
+  pl text for `pr_not_found` and `not_in_pr`.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

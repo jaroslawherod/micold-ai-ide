@@ -302,7 +302,9 @@
 /// And 93 → 94 for #2061's review read: `ClientMsg::ReviewRead`, `OperationResult::Review`.
 /// And 94 → 95 for its change ids: `ClientMsg::ChangeIds`, `OperationResult::ChangeIds`.
 /// And 95 → 96 for a pull request's files: `ClientMsg::PrChanges`, `OperationResult::PrChanges`.
-pub const PROTOCOL_VERSION: u32 = 96;
+/// And 96 → 97 for a pull request's head and one file's diff: `ClientMsg::PrHead`,
+/// `ClientMsg::PrFileDiff`, `OperationResult::PrHead`, `OperationResult::PrFileDiff`.
+pub const PROTOCOL_VERSION: u32 = 97;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

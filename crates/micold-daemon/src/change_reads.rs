@@ -228,7 +228,7 @@ pub fn change_ids_at(dir: &Path, root: bool) -> Result<OperationResult, ChangeRe
 
 /// The most a forced diff may weigh on the wire: half a frame ([`MAX_FRAME_LENGTH`]), so the
 /// answer always encodes and a huge file cannot drop the connection (review A M1a F1).
-const DIFF_WIRE_BUDGET: usize = MAX_FRAME_LENGTH / 2;
+pub(crate) const DIFF_WIRE_BUDGET: usize = MAX_FRAME_LENGTH / 2;
 
 /// What a line adds to the wire beyond its text: kind, two line numbers and the length.
 const LINE_WIRE_OVERHEAD: usize = 8;
@@ -281,7 +281,7 @@ fn exceeds_budget(full: &Path) -> bool {
 }
 
 /// The bytes a diff's lines take on the wire, estimated from their text.
-fn wire_weight(diff: &ChangeFileDiff) -> usize {
+pub(crate) fn wire_weight(diff: &ChangeFileDiff) -> usize {
     match diff {
         ChangeFileDiff::Text { hunks } => hunks
             .iter()
@@ -328,7 +328,7 @@ fn map_file(file: changes::ChangedFile) -> ChangedFile {
     }
 }
 
-fn map_diff(diff: FileDiff) -> ChangeFileDiff {
+pub(crate) fn map_diff(diff: FileDiff) -> ChangeFileDiff {
     match diff {
         FileDiff::Text(hunks) => ChangeFileDiff::Text {
             hunks: hunks.into_iter().map(map_hunk).collect(),

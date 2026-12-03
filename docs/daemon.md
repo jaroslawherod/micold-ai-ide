@@ -450,6 +450,11 @@ location, over the same scope as `ChangeList`: what a reviewed mark (`SetReviewe
 `PrChanges { project, number }` (protocol 96) answers a pull request's files as `ChangeList` rows
 with each file's change id, from the diff this machine's own `gh` reads; refused as `ReviewStatus`,
 plus `pr_too_large` and `github_disabled` (pull request status off).
+`PrHead { project, worktree, number }` and `PrFileDiff { project, worktree, number, path, force_large }`
+(protocol 97) answer a pull request of the worktree's branch as a review send names it (title, head
+branch, state, head commit) and one file's diff with that head; refused as `PrChanges`, plus
+`not_found` (no such worktree with a branch), `pr_not_found`, `not_in_pr`, `pr_moved` (pushed to
+between the head and diff reads) and `diff_too_large`.
 
 ## Daemon id, qualified refs and the routed envelope (#1723)
 
