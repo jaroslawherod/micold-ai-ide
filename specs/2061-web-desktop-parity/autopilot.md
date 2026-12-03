@@ -38,7 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2104 | M5c | merged | 5151a11 |
 | #2105 | M5c2 | merged | 40fec77 |
 | #2107 | M5d | merged | e8466aa |
-| (pending) | M5d2 | in review | — |
+| #2108 | M5d2 | in review | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -67,7 +67,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | merged 5151a11 |
 | M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | merged 40fec77 |
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
-| M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 92) | (pending) | in review |
+| M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 92) | #2108 | in review |
 | M5e-M5g | (own passes) | full | review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
