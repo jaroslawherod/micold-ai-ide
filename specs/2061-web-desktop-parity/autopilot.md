@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-9qjwu4
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5c (settings relay over WS, T092–T095) in progress; M5b merged #2101 0dd8962.
+- **Next step**: run reviews A and B on #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
 
 ## Pull requests
 
@@ -35,6 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2092 | M4c3b | merged | 9ed7f82 |
 | #2095 | M5a | merged | 8077b96 |
 | #2101 | M5b | merged | 0dd8962 |
+| #2104 | M5c | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -60,7 +61,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5 | T045 | full | design pass done (plan.md *M5 design*); split M5a-M5g | — | done |
 | M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | merged 8077b96 (review B CLEAN) |
 | M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
-| M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | — | in progress |
+| M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | open |
 | M5c2 | (own pass) | full | Jira token save, label mapping over WS (daemon protocol change) | — | pending |
 | M5d-M5g | (own passes) | full | settings client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
