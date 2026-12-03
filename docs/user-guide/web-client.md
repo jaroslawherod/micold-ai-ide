@@ -282,6 +282,15 @@ file is shown as all added lines. A binary or non-UTF-8 file is marked as such a
 diff over the size limits is not shown until you choose **Show anyway**. The whole view is in English
 and Polish and works with the keyboard alone.
 
+**Refresh**, beside the title, reads the list, the header and the open diff again, for instance after an
+agent has worked. When the selected file no longer has changes, it is deselected and a note says so.
+
+When the location's daemon is offline, the view says so. If a list was already shown, it stays on
+screen marked as the last list read, which may be out of date; the next Refresh after the daemon is
+back replaces it. A read that fails says why in its own words: the location no longer exists, it is
+not a git repository, the worktree's directory was removed, a git command failed, or the daemon took
+too long to answer. Without access to the project, the read is refused as the other project reads are.
+
 ## Going to a session quickly
 
 Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It

@@ -1,0 +1,132 @@
+// #2098 T033 (US3): Refresh re-reads the list, header and open diff; an offline daemon keeps the last
+// list marked stale; each refusal reason has its own message; a refused project read says so as the
+// other project reads do.
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { ApiError, type ChangeList, type FileDiff, type Location, type Project } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { ChangesView } from "../../src/features/changes/ChangesView";
+import { changesErrorKey } from "../../src/features/changes/useChanges";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.setTimeout(20_000);
+
+type Mock = ReturnType<typeof createMockApi>;
+const project = { id: "d1-p1", daemonId: "d1", name: "app" } as unknown as Project;
+const location = { id: "d1-p1-l2", projectId: "d1-p1", name: "feat", branch: "feature", isDefault: false } as unknown as Location;
+const file = (path: string, added = 1) => ({ path, status: "modified", added, removed: 0, untracked: false, binary: false, large: false }) as never;
+const listOf = (files: unknown[], ahead = 0): ChangeList => ({ branch: "feature", base: { kind: "merge_base", branch: "main" }, ahead, behind: 0, files, total: files.length, omitted: 0 }) as unknown as ChangeList;
+const flush = async () => {
+  await act(async () => {});
+  await act(async () => {});
+};
+
+async function open(mock: Mock) {
+  const { view } = renderWithApi(<ChangesView project={project} location={location} onClose={() => {}} />, mock);
+  await view;
+  await flush();
+}
+
+/** A mock whose next list answer is whatever `answers` holds next. */
+function sequence(mock: Mock, answers: (ChangeList | ApiError)[]) {
+  let i = 0;
+  mock.api.orchestrator.listChanges = async () => {
+    const a = answers[Math.min(i++, answers.length - 1)]!;
+    if (a instanceof ApiError) throw a;
+    return a;
+  };
+}
+
+const refresh = async () => {
+  await fireEvent.press(screen.getByTestId("changes-refresh"));
+  await flush();
+};
+
+describe("ChangesView Refresh and failures (#2098 US3)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("re-reads the list, the header and the open diff", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts")], 1), listOf([file("a.ts", 5), file("b.ts")], 3)]);
+    const diffs: string[] = [];
+    mock.api.orchestrator.fileDiff = async (_d, _p, _l, f) => (diffs.push(f.path), { kind: "text", hunks: [] }) as FileDiff;
+    await open(mock);
+    expect(screen.getByTestId("changes-ahead-behind")).toHaveTextContent("1 ahead, 0 behind");
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await refresh();
+    expect(screen.getByTestId("changes-ahead-behind")).toHaveTextContent("3 ahead, 0 behind");
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(2);
+    expect(diffs).toEqual(["a.ts", "a.ts"]);
+  });
+
+  it("deselects a file that no longer changed, with a note", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts"), file("b.ts")]), listOf([file("b.ts")])]);
+    mock.api.orchestrator.fileDiff = async () => ({ kind: "text", hunks: [] }) as FileDiff;
+    await open(mock);
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await refresh();
+    expect(screen.getByTestId("changes-dropped")).toHaveTextContent("a.ts no longer has changes and was deselected.");
+    expect(screen.getByText("Select a file to see its diff.")).toBeTruthy();
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    expect(screen.queryByTestId("changes-dropped")).toBeNull();
+  });
+
+  it("keeps the last list marked stale while the daemon is offline, and clears it when back", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts")]), new ApiError("daemon_unreachable"), listOf([file("a.ts")])]);
+    await open(mock);
+    await refresh();
+    expect(screen.getByTestId("changes-stale")).toHaveTextContent("The daemon is offline. This is the last list read and may be out of date.");
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(1);
+    await refresh();
+    expect(screen.queryByTestId("changes-stale")).toBeNull();
+  });
+
+  it("says the daemon is offline when there is no list yet", async () => {
+    const mock = createMockApi();
+    sequence(mock, [new ApiError("daemon_unreachable")]);
+    await open(mock);
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("The daemon is offline: the changes cannot be read.");
+  });
+
+  it.each([
+    [new ApiError("not_found"), "this location no longer exists."],
+    [new ApiError("refused", "not_a_repository"), "this location is not a git repository."],
+    [new ApiError("refused", "worktree_dir_gone"), "the worktree's directory was removed."],
+    [new ApiError("refused", "git_failed"), "a git command failed on the daemon."],
+    [new ApiError("timeout"), "the daemon took too long to answer."],
+  ])("shows its own message for %s", async (err, text) => {
+    const mock = createMockApi();
+    sequence(mock, [err]);
+    await open(mock);
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent(`Changes could not be read: ${text}`);
+  });
+
+  it("shows the standard refusal to a user without access to the project", async () => {
+    const mock = createMockApi();
+    sequence(mock, [new ApiError("refused", "not_authorized")]);
+    await open(mock);
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: You may not use this daemon.");
+  });
+
+  it("words an invalid path, an offline diff and anything else", () => {
+    expect(changesErrorKey(new ApiError("refused", "invalid_path"))).toBe("changes.reason.invalidPath");
+    expect(changesErrorKey(new ApiError("daemon_unreachable"))).toBe("changes.reason.offline");
+    expect(changesErrorKey(new Error("x"))).toBe("error.unavailable");
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts")]), new ApiError("daemon_unreachable")]);
+    await open(mock);
+    expect(screen.getByTestId("changes-refresh")).toHaveTextContent("Odśwież");
+    await refresh();
+    expect(screen.getByTestId("changes-stale")).toHaveTextContent("Demon jest offline. To ostatnio odczytana lista i może być nieaktualna.");
+  });
+});

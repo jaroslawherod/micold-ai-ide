@@ -4,7 +4,7 @@
 // file, then again in Polish, with the keyboard only, and at a narrow viewport. Chromium, Firefox and
 // WebKit (playwright.stack.config.ts).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -15,7 +15,7 @@ let repo: string;
 let added = false; // the stack is shared by the tests: the project is added once
 
 test.beforeAll(async () => {
-  stack = await startStack();
+  stack = await startStack(undefined, { daemonOptional: true });
   repo = mkdtempSync(join(tmpdir(), "micold-e2e-changes-"));
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd: repo });
   git("init", "-q", "-b", "main");
@@ -111,4 +111,24 @@ test("US1: Polish, the keyboard only, and a narrow viewport", async ({ page }) =
   await expect(page.getByTestId("changes-close")).toHaveText("Zamknij zmiany");
   await page.getByTestId("changes-close").click();
   await expect(page.getByTestId("changes-view")).toHaveCount(0);
+});
+
+// US3 (T036): an edit shows after Refresh; with the daemon stopped, Refresh keeps the last list marked
+// stale. Runs last: it stops the stack's daemon.
+test("US3: Refresh, then the daemon offline and the list stale", async ({ page }) => {
+  await openChanges(page);
+  await expectFiveRows(page);
+  await page.getByTestId("changed-file").filter({ hasText: "src/app.ts" }).click();
+  await expect(page.getByTestId("diff-line-added")).toContainText("run(2);", { timeout: 10_000 });
+  writeFileSync(join(repo, "src/app.ts"), "import { run } from './run';\nrun(3);\nrun(4);\n\n");
+  await page.getByTestId("changes-refresh").click();
+  await expect(page.getByTestId("diff-line-added")).toContainText(["run(3);", "run(4);"], { timeout: 10_000 });
+  await expect(page.getByTestId("changed-file").filter({ hasText: "src/app.ts" })).toContainText("+2 -1");
+
+  process.kill(Number(readFileSync(join(stack.dir, "daemon.pid"), "utf8").trim()), "SIGTERM");
+  await expect(async () => {
+    await page.getByTestId("changes-refresh").click();
+    await expect(page.getByTestId("changes-stale")).toHaveText("The daemon is offline. This is the last list read and may be out of date.", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.getByTestId("changed-file")).toHaveCount(5);
 });

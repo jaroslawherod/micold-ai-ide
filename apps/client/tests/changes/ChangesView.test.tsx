@@ -75,7 +75,7 @@ describe("ChangesView (#2098)", () => {
     await open(mock);
     expect(screen.getByText("Loading changes…")).toBeTruthy();
     await act(async () => reject(new ApiError("daemon_unreachable")));
-    expect(screen.getByText("Changes could not be read: The daemon holding this session cannot be reached.")).toBeTruthy();
+    expect(screen.getByText("The daemon is offline: the changes cannot be read.")).toBeTruthy();
   });
 
   it("selects a file, shows its diff, and drops a late answer for a deselected file", async () => {
@@ -122,7 +122,7 @@ describe("ChangesView (#2098)", () => {
     await open(mock);
     await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
     await act(async () => {});
-    expect(screen.getByText("The diff could not be read: The daemon refused: a git command failed.")).toBeTruthy();
+    expect(screen.getByText("The diff could not be read: a git command failed on the daemon.")).toBeTruthy();
   });
 
   it("closes", async () => {

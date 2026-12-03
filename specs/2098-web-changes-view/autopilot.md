@@ -64,7 +64,7 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 
 ## Handover
 
-M2 merged (#2110, 43e230f). Next: M3 T033–T037 in a fresh thread with `/speckit-autopilot resume`. Cloud: reviews A/B are dispatched by the orchestrator (units lack Agent); changes.spec.ts only runs in CI (`web client e2e on the real stack`), so read its failures via `gh api .../actions/jobs/<id>/logs` (artifacts are blocked). Rows use role option + aria-selected prop; e2e must scope clicks to the added project's `project-section` (demo project is seeded).
+None.
 
 ## Notes
 
@@ -75,6 +75,9 @@ M2 merged (#2110, 43e230f). Next: M3 T033–T037 in a fresh thread with `/specki
 - M1b: the `list_changes` answer is `type:"change_list"`, not `changes` (the feed's unsolicited batch already owns `changes`); `ServerBody::ChangeList`, contract updated. The relay reuses `Self::github` for its 30 s deadline and detail-as-reason mapping; no review round was run in this cloud thread (no orchestrator-dispatched reviewers yet), so Review A/B for M1b are pending.
 
 - M2 review fixes (A1-A6, B1-B3): `changes.spec.ts` was never executed locally; CI `client-e2e-stack` must show it green (it also asserts SC-001/SC-002 as real timings now). Web lint, typecheck, jest and `diff-coverage --lang web` (99%) green. Reviews re-run by the orchestrator.
+
+
+- M3 (T033-T037, base 43e230f): offline keys on `daemon_unreachable`; per-reason messages via `changesErrorKey` (changes.reason.*), unknown reasons fall back to `errorKeyOf` (no-access refusal = standard text). T036 stops the daemon alone: `scripts/local-stack.sh` writes `<dir>/daemon.pid` and, with `MICOLD_LOCAL_DAEMON_OPTIONAL=1`, keeps the stack up when only the daemon exits. changes.spec.ts US3 not run locally (CI only). Jest 582/582 green, lint and typecheck green; cargo untouched. Reviews A/B pending (orchestrator).
 
 
 ## Open escalation
