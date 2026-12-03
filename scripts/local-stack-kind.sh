@@ -15,6 +15,7 @@
 #   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
 #   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
+#   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub on the daemon (tests only, #2115)
 #   MICOLD_LOCAL_EPHEMERAL=1  delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
@@ -209,10 +210,13 @@ for img in micold-orchestrator micold-web micold-daemon; do
 done
 
 # MICOLD_LOCAL_DEMO=1: the chart seeds the demo project (tests only, BUG-2093).
+# MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub for scripts/local-stack-session-probe.sh (tests only, #2115).
+FAKES_VALUES=""
+[ "${MICOLD_LOCAL_FAKES:-}" != 1 ] || FAKES_VALUES="$CHART/ci/local-fakes.yaml"
 DEMO_SET=""
 [ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" --set "hostData.path=$NODE_DATA" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} --set "hostData.path=$NODE_DATA" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true
