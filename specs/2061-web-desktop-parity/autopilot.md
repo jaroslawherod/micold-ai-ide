@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-bhfe5j
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5a PR #2095 open (draft): wait on CI, run review B on it, merge; then M5b (navigation) in a fresh thread with `/speckit-autopilot resume`. M4c3b merged #2092 9ed7f82.
+- **Next step**: dispatch milestone M5b (navigation) in a fresh thread with `/speckit-autopilot resume`. M5a merged #2095 8077b96.
 
 ## Pull requests
 
@@ -33,7 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2085 | M4c2 | merged | e10a0ec |
 | #2087 | M4c3a | merged | 5800c80 |
 | #2092 | M4c3b | merged | 9ed7f82 |
-| #2095 | M5a | open | — |
+| #2095 | M5a | merged | 8077b96 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -57,7 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | merged 5800c80 |
 | M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | merged 9ed7f82 (review CLEAN) |
 | M5 | T045 | full | design pass done (plan.md *M5 design*); split M5a-M5g | — | done |
-| M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | open |
+| M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | merged 8077b96 (review B CLEAN) |
 | M5b-M5g | (own passes) | full | navigation; settings backend/client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -139,6 +139,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5a merged #2095 8077b96 (CI green, review B CLEAN, 3 minors in Follow-ups). Next: M5b in a fresh thread.
 - 2026-12-02: M4c3a merged #2087 5800c80 (Jira reads moved to protocol 90: #2081 took 89). Review A r1 fixed (25 s budget), r2 MINOR-ONLY (test timing margin tight; body-read error not redacted, low risk). Next: M4c3b in a fresh thread, then M5.
 
 None.
@@ -149,7 +150,7 @@ None.
 
 ## Follow-ups not done
 - M5a review B CLEAN (3 minor, not fixed): pseudo e2e Enter assertion weak (overview-pane buttons exist without a session); switcher filter matches " / " separators and daemon name; Ctrl+K opens over other dialogs.
-- M5a: review B not run (no Agent tool in this unit); orchestrator to dispatch it on #2095. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
+- M5a: review B not run (no Agent tool in this unit); orchestrator ran it: CLEAN. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
 - M5a: the M5 follow-ups (daemon label mapping, `pull_requests:false` on a failing issue read, web view report) are not in M5a: they sit in M5c/M5d/M5g.
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
 - M4c3a local checks (cloud, no mise): fmt, clippy -D warnings (core, daemon) clean; ws_jira, jira_reads, client_api, core `main` green except the 2 pre-existing root settings failures; api-types regenerated. Reviews A/B not run: this unit has no Agent tool.
