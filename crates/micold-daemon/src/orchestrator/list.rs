@@ -16,7 +16,7 @@ use micold_core::orchestrator::list_merge::{merge_lists, DaemonAnswer, Merged};
 use micold_core::orchestrator::route::{ClientId, ClientKey};
 use micold_core::orchestrator::Health;
 use micold_core::protocol::messages::{
-    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, ListRows,
+    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows,
 };
 use micold_core::protocol::routing::{
     control_body, control_payload, decode_routed_payload, encode_opaque_payload, ConnectionId,
@@ -190,6 +190,15 @@ impl Conversation {
     /// The catalogue the daemon's `Welcome` carries; the first thing to read after opening.
     pub(crate) async fn welcome(&mut self) -> Result<CatalogSnapshot, MissingReason> {
         self.welcome_keeping(|_| {}).await
+    }
+
+    /// The settings the daemon's `Welcome` carries (#2061 M5c).
+    pub(crate) async fn welcome_settings(&mut self) -> Result<DaemonSettings, MissingReason> {
+        loop {
+            if let DaemonMsg::Welcome { settings, .. } = self.recv().await? {
+                return Ok(settings);
+            }
+        }
     }
 
     /// As [`Self::welcome`], each message before it given to `keep` (the pending prompts the

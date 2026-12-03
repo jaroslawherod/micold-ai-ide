@@ -12,14 +12,14 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChecksState, ContentEntry, Daemon, DaemonStatus, ErrorCode,
     GithubIssue, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus, NewSessionKind,
     Project, PullRequest, PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session,
-    SessionKind, SessionState, Snapshot, TerminalPosition,
+    SessionKind, SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::orchestrator::{DaemonRecord, Health};
 use micold_core::protocol::messages::{
-    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, ErrorKind, ListRows, OperationResult,
-    ProjectSnapshot, PromptId, SessionProcess, SessionSummary, StructuredReadRefusal,
-    TerminalLogCursor, WireLifecycle, WorktreeStatus,
+    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
+    OperationResult, ProjectSnapshot, PromptId, SessionProcess, SessionSummary,
+    StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
@@ -249,6 +249,20 @@ pub trait LinkDirectory: Send + Sync {
         search: Option<&'a str>,
     ) -> BoxFuture<'a, Result<TicketListing, ApiError>> {
         let _ = (daemon, project, search);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s settings, by the web's names (#2061 M5c).
+    fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Change the named settings of `daemon`; its settings after the change (#2061 M5c).
+    fn update_settings<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: &'a SettingsChange,
+    ) -> BoxFuture<'a, Result<Settings, ApiError>> {
+        let _ = (daemon, change);
         async { Err(unsupported()) }.boxed()
     }
     /// The pull request, check and issue status of `project`'s worktrees (#2061 M4c1).
@@ -1035,6 +1049,47 @@ impl InProcess {
         Ok((tickets, total_open, complete))
     }
 
+    /// The settings of online `daemon`, from a `Welcome` of its own.
+    async fn settings(&self, daemon: &str) -> Result<Settings, ApiError> {
+        let id = self.online(daemon)?;
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let settings = within(LIST_DEADLINE, conversation.welcome_settings()).await?;
+        Ok(web_settings(&settings))
+    }
+
+    /// One `SettingsSet` with the named changes, then the settings a fresh `Welcome` carries.
+    async fn update(&self, daemon: &str, change: &SettingsChange) -> Result<Settings, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let set = ClientMsg::SettingsSet {
+            req: REQ,
+            scrollback_lines: None,
+            env_include_enabled: None,
+            env_include_script_path: None,
+            env_include_timeout_secs: None,
+            default_ai_cli: None,
+            default_prompt_template: None,
+            pi_activity_component: None,
+            save_terminal_history: change.save_terminal_history,
+            tool_server_enabled: None,
+            cross_session_access: None,
+            pr_status_enabled: change.pull_requests,
+            worktree_guard_enabled: change.worktree_guard,
+            jira_enabled: change.jira,
+            jira_connection: None,
+            github_issues_enabled: change.github_issues,
+            jira_base_url: None,
+            desktop_notifications: change.notifications,
+            notification_kinds: None,
+            long_task_threshold_secs: None,
+            diff_layout: None,
+            plan_usage_enabled: None,
+            plan_usage_warn_percent: None,
+        };
+        Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+        drop(conversation);
+        self.settings(daemon).await
+    }
+
     async fn reviews(&self, daemon: &str, project: &str) -> Result<ReviewListing, ApiError> {
         use micold_core::protocol::messages as wire;
         let (mut conversation, path) = self.project(daemon, project).await?;
@@ -1372,6 +1427,18 @@ impl LinkDirectory for InProcess {
         self.reviews(daemon, project).boxed()
     }
 
+    fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {
+        self.settings(daemon).boxed()
+    }
+
+    fn update_settings<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: &'a SettingsChange,
+    ) -> BoxFuture<'a, Result<Settings, ApiError>> {
+        self.update(daemon, change).boxed()
+    }
+
     fn list_tickets<'a>(
         &'a self,
         daemon: &'a str,
@@ -1379,6 +1446,19 @@ impl LinkDirectory for InProcess {
         search: Option<&'a str>,
     ) -> BoxFuture<'a, Result<TicketListing, ApiError>> {
         self.tickets(daemon, project, search).boxed()
+    }
+}
+
+/// A daemon's settings by the web's names (contracts/settings-ws.md).
+fn web_settings(settings: &DaemonSettings) -> Settings {
+    Settings {
+        pull_requests: settings.pr_status_enabled,
+        github_issues: settings.github_issues_enabled,
+        jira: settings.jira_enabled,
+        worktree_guard: settings.worktree_guard_enabled,
+        notifications: settings.desktop_notifications,
+        save_terminal_history: settings.save_terminal_history,
+        default_provider: provider_id(settings.default_ai_cli),
     }
 }
 

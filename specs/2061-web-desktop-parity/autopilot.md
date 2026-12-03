@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-y8eytv
+- **Worktree branch**: claude/project-thread-9qjwu4
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: wait on CI and merge the M5b PR (review B not run: no Agent tool in the unit; dispatch it on the PR), then M5c in a fresh thread. M5a merged #2095 8077b96.
+- **Next step**: M5c (settings relay over WS, T092–T095) in progress; M5b merged #2101 0dd8962.
 
 ## Pull requests
 
@@ -34,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2087 | M4c3a | merged | 5800c80 |
 | #2092 | M4c3b | merged | 9ed7f82 |
 | #2095 | M5a | merged | 8077b96 |
-| #2101 | M5b | open | — |
+| #2101 | M5b | merged | 0dd8962 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -59,8 +59,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | merged 9ed7f82 (review CLEAN) |
 | M5 | T045 | full | design pass done (plan.md *M5 design*); split M5a-M5g | — | done |
 | M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | merged 8077b96 (review B CLEAN) |
-| M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | open |
-| M5c-M5g | (own passes) | full | settings backend/client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
+| M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | — | in progress |
+| M5c2 | (own pass) | full | Jira token save, label mapping over WS (daemon protocol change) | — | pending |
+| M5d-M5g | (own passes) | full | settings client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -157,6 +159,9 @@ None.
 None.
 
 ## Follow-ups not done
+- M5c: reviews A and B not run (no Agent tool in this unit); the orchestrator runs them on the PR. Local checks (cloud, no mise/nextest): fmt, clippy -D warnings (core, daemon, all targets) clean; ws_settings 2 passed, orchestrator ws_ 70 passed, core client_api 52 + schema 5 passed; api-types regenerated and --check current; client typecheck clean. Red evidence: contract round-trip failed before the types (T093); ws_settings written before the relay but first run after it.
+- M5c: GitHub API base and container name are daemon.toml keys, not `SettingsSet` settings; M5d decides whether the web shows them read-only.
+- M5b review A round-3 fixes not re-reviewed (round limit).
 - M5b review B F3 (a ?session id missing from the first snapshot should count as gone): reverted to the `listed`-ref behaviour, since the fix raced a just-started session and replaced it back to the Overview; needs a way to tell a new session from a gone one.
 - M5a review B CLEAN (3 minor, not fixed): pseudo e2e Enter assertion weak (overview-pane buttons exist without a session); switcher filter matches " / " separators and daemon name; Ctrl+K opens over other dialogs.
 - M5a: review B not run (no Agent tool in this unit); orchestrator ran it: CLEAN. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
