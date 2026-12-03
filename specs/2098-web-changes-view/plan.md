@@ -11,7 +11,7 @@ the web client: `list_changes` (branch, base, ahead/behind, changed files) and `
 unified hunks). The daemon that owns the checkout answers them from `micold_core::review`
 (`GitCli::review_base`, `change_list`, `file_diff`; no new parsing), the orchestrator relays them,
 and the web client gets a Changes view (header, file list, diff, Refresh) reached from each location
-row. Two milestones: M1 backend (core additions, daemon messages and handler, orchestrator relay,
+row. Milestones (cut in tasks.md: M1a, M1b, M2, M3): M1 backend (core additions, daemon messages and handler, orchestrator relay,
 client API, protocol bump, generated types, `packages/protocol`), M2 web client (view, i18n en+pl,
 docs, jest and stack e2e). Mechanism and rejected alternatives: [research.md](research.md).
 
@@ -115,5 +115,4 @@ is a new feature folder plus two shared components.
 | M1 | Backend: core `ahead_behind` and wire mapping, daemon messages + handler, orchestrator relay, client API kinds, protocol 91, regenerated api-types, `packages/protocol` (types, mock, real) with tests. Independently testable over a socket and with the mock API. | ~800 |
 | M2 | Client: `DiffView`, `ChangedFileList`, `ChangesView`, entry from location rows, Refresh and states, en+pl, jest, stack e2e, user-guide. | ~800 |
 
-If M1 estimates exceed 1000 lines in the tasks unit, split at the daemon/orchestrator boundary
-(M1a core + daemon, M1b relay + protocol package).
+Tasks unit split M1 at the daemon/orchestrator boundary (M1a core + daemon, M1b relay + protocol package) and cut US3 (Refresh, failure states) out of M2 into M3.
