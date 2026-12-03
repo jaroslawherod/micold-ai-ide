@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use micold_core::git::GitCli;
+use micold_core::protocol::envelope::MAX_FRAME_LENGTH;
 use micold_core::protocol::messages::{
     ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
     ChangeStatus, ChangedFile, ErrorKind, OperationResult, CHANGE_LIST_CAP,
@@ -27,7 +28,7 @@ use crate::state::DaemonState;
 pub struct ChangeRefusal {
     /// `NotFound` for a project or worktree the daemon does not know, `Refused` for the rest.
     pub kind: ErrorKind,
-    /// `not_a_repository`, `git_failed`, `invalid_path` or `worktree_dir_gone` (empty for
+    /// `not_a_repository`, `git_failed`, `invalid_path`, `diff_too_large` or `worktree_dir_gone` (empty for
     /// `NotFound`).
     pub code: &'static str,
     /// What happened, for logs.
@@ -192,6 +193,13 @@ pub fn list_changes_at(
     })
 }
 
+/// The most a forced diff may weigh on the wire: half a frame ([`MAX_FRAME_LENGTH`]), so the
+/// answer always encodes and a huge file cannot drop the connection (review A M1a F1).
+const DIFF_WIRE_BUDGET: usize = MAX_FRAME_LENGTH / 2;
+
+/// What a line adds to the wire beyond its text: kind, two line numbers and the length.
+const LINE_WIRE_OVERHEAD: usize = 8;
+
 /// [`file_diff`] on a directory.
 pub fn file_diff_at(
     dir: &Path,
@@ -205,10 +213,13 @@ pub fn file_diff_at(
     let from = from
         .map(|from| RelPath::from_wire(from).ok_or_else(|| invalid("old path")))
         .transpose()?;
+    if force_large && exceeds_budget(&dir.join(path.as_str())) {
+        return Err(too_large());
+    }
     let git = GitCli::new();
     let scope = scope_of(&git, dir, root);
     let loaded = git
-        .file_diff(
+        .diff_only(
             dir,
             &scope,
             Toggles::default(),
@@ -217,9 +228,35 @@ pub fn file_diff_at(
             force_large,
         )
         .map_err(|e| ChangeRefusal::git(&e))?;
-    Ok(OperationResult::ChangeDiff {
-        diff: map_diff(loaded.diff),
+    let diff = map_diff(loaded.diff);
+    if wire_weight(&diff) > DIFF_WIRE_BUDGET {
+        return Err(too_large());
+    }
+    Ok(OperationResult::ChangeDiff { diff })
+}
+
+fn too_large() -> ChangeRefusal {
+    ChangeRefusal::refused("diff_too_large", "the diff is too large to send")
+}
+
+/// Whether the working-tree file at `full` is a regular file over the wire budget, so it is
+/// refused before anything reads it.
+fn exceeds_budget(full: &Path) -> bool {
+    std::fs::symlink_metadata(full).is_ok_and(|m| {
+        m.is_file() && usize::try_from(m.len()).map_or(true, |n| n > DIFF_WIRE_BUDGET)
     })
+}
+
+/// The bytes a diff's lines take on the wire, estimated from their text.
+fn wire_weight(diff: &ChangeFileDiff) -> usize {
+    match diff {
+        ChangeFileDiff::Text { hunks } => hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .map(|l| l.text.len() + LINE_WIRE_OVERHEAD)
+            .sum(),
+        _ => 0,
+    }
 }
 
 /// The rows for the wire: sorted by path, at most [`CHANGE_LIST_CAP`], with the total and the
@@ -795,6 +832,52 @@ mod tests {
     }
 
     #[test]
+    fn a_forced_diff_over_the_frame_budget_is_refused_not_sent() {
+        let f = fixture();
+        write(&f.wt, "huge.txt", "x\n".repeat(DIFF_WIRE_BUDGET / 2 + 1));
+        let refusal = file_diff_at(&f.wt, false, "huge.txt", None, true).unwrap_err();
+        assert_eq!(
+            (refusal.kind, refusal.code),
+            (ErrorKind::Refused, "diff_too_large")
+        );
+        // A tracked file whose diff is too big is refused the same way.
+        write(&f.wt, "b.rs", "y\n".repeat(DIFF_WIRE_BUDGET));
+        let refusal = file_diff_at(&f.wt, false, "b.rs", None, true).unwrap_err();
+        assert_eq!(refusal.code, "diff_too_large");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ignored_fifo_or_large_ignored_file_is_answered_without_reading_it() {
+        let f = fixture();
+        write(&f.wt, ".gitignore", "pipe\nbig.bin\n");
+        commit(&f.wt, "ignore");
+        let made = Command::new("mkfifo").arg(f.wt.join("pipe")).status();
+        assert!(made.unwrap().success());
+        write(&f.wt, "big.bin", vec![b'a'; 3 * 1024 * 1024]);
+        let wt = f.wt.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((
+                file_diff_at(&wt, false, "pipe", None, true),
+                file_diff_at(&wt, false, "big.bin", None, true),
+            ));
+        });
+        let (pipe, big) = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("an ignored FIFO does not block the read");
+        assert_eq!(hunks(unwrap_diff(pipe)), vec![]);
+        assert_eq!(hunks(unwrap_diff(big)), vec![]);
+    }
+
+    fn unwrap_diff(result: Result<OperationResult, ChangeRefusal>) -> ChangeFileDiff {
+        match result.expect("answered") {
+            OperationResult::ChangeDiff { diff } => diff,
+            other => panic!("not a diff: {other:?}"),
+        }
+    }
+
+    #[test]
     fn space_and_non_ascii_paths_diff() {
         let f = fixture();
         let hunks = hunks(diff_of(&f.wt, false, "sp ace/ü ñ.txt", None, false));
@@ -808,17 +891,23 @@ mod tests {
     fn a_symlink_and_a_submodule_diff_without_error() {
         let f = fixture();
         std::os::unix::fs::symlink("a.rs", f.wt.join("link")).unwrap();
-        assert!(file_diff_at(&f.wt, false, "link", None, false).is_ok());
+        let link = hunks(unwrap_diff(file_diff_at(&f.wt, false, "link", None, false)));
+        assert_eq!(lines_of(&link, ChangeLineKind::Added), ["a.rs"]);
         let other = f._tmp.path().join("other");
         std::fs::create_dir(&other).unwrap();
         init(&other);
         write(&other, "x.txt", "x\n");
         commit(&other, "x");
+        let commit_id = git(&other, &["rev-parse", "HEAD"]);
         git(
             &f.wt,
             &["submodule", "add", "-q", other.to_str().unwrap(), "sub"],
         );
-        assert!(file_diff_at(&f.wt, false, "sub", None, false).is_ok());
+        let sub = hunks(unwrap_diff(file_diff_at(&f.wt, false, "sub", None, false)));
+        assert_eq!(
+            lines_of(&sub, ChangeLineKind::Added),
+            [format!("Subproject commit {commit_id}")]
+        );
     }
 
     #[test]

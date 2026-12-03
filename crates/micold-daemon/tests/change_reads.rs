@@ -2,7 +2,6 @@
 //! refusal carries its reason code as the error's `detail`.
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
@@ -19,17 +18,10 @@ use micold_daemon::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
+#[path = "support/mcp.rs"]
+mod mcp;
 use conn::{connect, Client};
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-}
+use mcp::{add_worktree, git, init_repo};
 
 fn state_for(store: &Path, project: &Path, is_git: bool) -> Arc<DaemonState> {
     let projects_path = store.join("projects.json");
@@ -54,25 +46,11 @@ fn state_for(store: &Path, project: &Path, is_git: bool) -> Arc<DaemonState> {
 
 /// A repository with a commit and a worktree `alpha` holding an uncommitted file.
 fn repo_with_worktree(project: &Path) {
-    git(project, &["init", "-q", "-b", "main"]);
-    git(project, &["config", "user.email", "t@t.test"]);
-    git(project, &["config", "user.name", "T"]);
+    init_repo(project);
     std::fs::write(project.join("a.txt"), "a\n").unwrap();
     git(project, &["add", "-A"]);
-    git(project, &["commit", "-q", "-m", "root"]);
-    let target = project.join(".claude/worktrees/alpha");
-    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-    git(
-        project,
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "alpha",
-            target.to_str().unwrap(),
-        ],
-    );
+    git(project, &["commit", "-q", "-m", "second"]);
+    let target = add_worktree(project, "alpha");
     std::fs::write(target.join("new.txt"), "x\ny\n").unwrap();
 }
 

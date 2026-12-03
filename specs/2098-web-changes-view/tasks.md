@@ -29,7 +29,7 @@
 
 - [x] T008 [US2] Test `change_reads::file_diff` in `crates/micold-daemon/src/change_reads.rs` tests: mapping to `text`, `binary`, `not_utf8`, `mode_only`, `too_large{added,removed}`; `force_large` sends a large diff (SC-002: text diff under 2 s); rename diffs against `from`; modified, untracked, no-commit, space/non-ASCII path, symlink and submodule files; a path outside the change set gives `text` with no hunks; absolute and `..` paths refused `invalid_path`; SC-005: hash of the fixture's tree and `.git` equal before and after `list_changes` and `file_diff`
 - [x] T009 [US2] Implement `change_reads::file_diff` over `GitCli::file_diff` in `crates/micold-daemon/src/change_reads.rs` (makes T008 pass)
-- [x] T010 [P] Test: `ClientMsg::ChangeList` and `ChangeDiff` sent to the daemon server answer `OperationResult::ChangeList`/`ChangeDiff` and `Refused` errors carry the reason code as `detail`, in `crates/micold-daemon/src/server.rs` tests (beside the `ReviewStatus` ones)
+- [x] T010 [P] Test: `ClientMsg::ChangeList` and `ChangeDiff` sent to the daemon server answer `OperationResult::ChangeList`/`ChangeDiff` and `Refused` errors carry the reason code as `detail`, in `crates/micold-daemon/tests/change_reads.rs` (socket-level, wired in `crates/micold-daemon/Cargo.toml`; see drift-M1a.md)
 - [x] T011 Dispatch `ClientMsg::ChangeList` and `ClientMsg::ChangeDiff` beside `ReviewStatus` in `crates/micold-daemon/src/server.rs` (makes T010 pass)
 - [x] T012 [P] Document the two requests and the 1000-file cap in `docs/daemon.md`
 
@@ -101,7 +101,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T012
 - **Deliverable**: a daemon answers `ChangeList` and `ChangeDiff` requests (branch, base, ahead/behind, rows, hunks or typed markers) for a worktree or the project root, read-only, over protocol version 91.
 - **Satisfies**: US1 acceptance scenarios 1–4 and US2 acceptance scenarios 1–5 (daemon side); FR-001 to FR-005, FR-004a; SC-001 to SC-003, SC-005
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --all-targets` and `scripts/build-lock.sh cargo test -p micold-daemon --lib change_reads` and `scripts/build-lock.sh cargo test -p micold-daemon --lib server` (quickstart §A steps 1 to 2)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --all-targets` and `scripts/build-lock.sh cargo test -p micold-daemon --lib change_reads` and `scripts/build-lock.sh cargo test -p micold-daemon --lib server` and `scripts/build-lock.sh cargo test -p micold-daemon --test change_reads` (quickstart §A steps 1 to 2)
 - **Depends on**: —
 - **Tier**: full
 

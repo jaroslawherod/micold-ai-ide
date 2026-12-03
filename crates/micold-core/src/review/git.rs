@@ -740,6 +740,35 @@ impl GitCli {
         from: Option<&RelPath>,
         force_large: bool,
     ) -> io::Result<LoadedDiff> {
+        self.load_diff(dir, scope, toggles, path, from, force_large, true)
+    }
+
+    /// [`Self::file_diff`] without the side lines (`old` and `new` stay `None`): for a caller that
+    /// sends only the hunks, so a path git does not list (an ignored file, a FIFO) is never read
+    /// from disk.
+    pub fn diff_only(
+        &self,
+        dir: &Path,
+        scope: &ReviewScope,
+        toggles: Toggles,
+        path: &RelPath,
+        from: Option<&RelPath>,
+        force_large: bool,
+    ) -> io::Result<LoadedDiff> {
+        self.load_diff(dir, scope, toggles, path, from, force_large, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_diff(
+        &self,
+        dir: &Path,
+        scope: &ReviewScope,
+        toggles: Toggles,
+        path: &RelPath,
+        from: Option<&RelPath>,
+        force_large: bool,
+        sides: bool,
+    ) -> io::Result<LoadedDiff> {
         let base = match scope {
             ReviewScope::Worktree {
                 base: Base::MergeBase { commit, .. },
@@ -820,6 +849,14 @@ impl GitCli {
         args.extend(&pathspec);
         let diff = parse_unified(&read_bytes(dir, &args, None)?);
         if !matches!(diff, FileDiff::Text(_)) {
+            return Ok(LoadedDiff {
+                diff,
+                old: None,
+                new: None,
+                spans: Spans::default(),
+            });
+        }
+        if !sides {
             return Ok(LoadedDiff {
                 diff,
                 old: None,
@@ -940,6 +977,12 @@ pub(super) fn worktree_bytes(full: &Path) -> io::Result<Vec<u8>> {
         return Ok(std::fs::read_link(full)?
             .into_os_string()
             .into_encoded_bytes());
+    }
+    if !std::fs::metadata(full)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
     }
     std::fs::read(full)
 }
