@@ -112,6 +112,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
 | M5a A (code-review high, forked) | 1 | origin/main...470e367 | 470e367 | - | CHANGES: 2 important (rows past ~7 unreachable: window of 8 follows the pick + count line; -1 pick after an arrow on an empty list: clamped), 5 nits fixed (arrows preventDefault, shortcut skips a taken key, daemon name with >1 daemon, label without shortcut, ledger). Fixes not re-reviewed |
 | M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
+| M5b A | 1 | origin/main...dc9be2f | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 3437351916ddf2b5733c8dbb31028396505d3a44:dc9be2ffbae84fba3ba58e07696eb18986e4216d | CHANGES |
+| M5b A | 2 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 23af90abeb335058af205a96a29b2f61feb2463e:bd7dd6c07233736e89207de7738fe1698a595de1 | CHANGES |
+| M5b A | 3 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | - | CHANGES |
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
 - M4c2 review B: not run — this unit had no subagent (Agent) tool; the orchestrator should dispatch it on the PR.
 
