@@ -7,7 +7,8 @@
 //! |---|---|---|
 //! | systemd user unit | `JOURNAL_STREAM` names *our own* fd 2 | stderr, undecorated (journald adds its own metadata) |
 //! | Foreground / dev | stderr `is_terminal()` | stderr, pretty + ANSI |
-//! | Auto-spawned (detached) | neither | rotating file under the user data dir |
+//! | Container | `MICOLD_LOG_STDERR` set | stderr, plain (the runtime collects it) |
+//! | Auto-spawned (detached) | none of the above | rotating file under the user data dir |
 //!
 //! **Disk use is hard-capped** (FR-044): [`RotatingFile`] bounds each file *and* the number of files,
 //! so total log size cannot exceed [`MAX_LOG_BYTES`] × ([`LOG_FILES`] + 1). `tracing-appender` was
@@ -43,6 +44,9 @@ pub const MAX_LOG_BYTES: usize = 5 * 1024 * 1024;
 pub const LOG_FILES: usize = 2;
 /// Environment variable controlling verbosity (standard `tracing` directives).
 pub const LOG_ENV: &str = "MICOLD_LOG";
+/// Set (to anything) to log to stderr even when it is not a terminal: containers, where the runtime
+/// collects stderr and `kubectl logs` reads it (#2082).
+pub const LOG_STDERR_ENV: &str = "MICOLD_LOG_STDERR";
 /// How many recent WARN/ERROR entries the diagnostics ring buffer keeps in memory (FR-046, SC-017).
 /// Bounded so a chatty daemon can't grow it without limit; older entries fall off the front.
 pub const RECENT_ERRORS_CAP: usize = 128;
@@ -290,6 +294,8 @@ pub fn init() -> io::Result<Logging> {
     let mut path = None;
     let (sink, ansi, writer) = if journald {
         (LogSink::Journald, false, BoxMakeWriter::new(io::stderr))
+    } else if std::env::var_os(LOG_STDERR_ENV).is_some() {
+        (LogSink::Stderr, false, BoxMakeWriter::new(io::stderr))
     } else if io::stderr().is_terminal() {
         (LogSink::Stderr, true, BoxMakeWriter::new(io::stderr))
     } else if let Some(file) = default_log_path() {
