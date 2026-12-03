@@ -8,6 +8,7 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChangeList,
+  type PrChangeList,
   type ChangedFile,
   type DiffLine,
   type FileDiff,
@@ -351,11 +352,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "change_list") throw new ApiError("internal");
     const list: ChangeList = {
       base: reply.base,
-      files: reply.files.map((f) => {
-        const file: ChangedFile = { path: f.path, status: f.status, untracked: f.untracked, added: f.added, removed: f.removed, binary: f.binary, large: f.large };
-        if (f.from != null) file.from = f.from;
-        return file;
-      }),
+      files: reply.files.map(changedFile),
       total: reply.total,
       omitted: reply.omitted,
     };
@@ -363,6 +360,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.ahead != null) list.ahead = reply.ahead;
     if (reply.behind != null) list.behind = reply.behind;
     return list;
+  }
+
+  async listPrChanges(daemon: DaemonId, project: ProjectId, pr: number): Promise<PrChangeList> {
+    const reply = await this.request({ type: "list_pr_changes", daemon, project, pr }, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "pr_change_list") throw new ApiError("internal");
+    return { files: reply.files.map(changedFile), total: reply.total, omitted: reply.omitted };
   }
 
   async getReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry> {
@@ -373,8 +376,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.review({ type: "edit_review", daemon, project, location, edit });
   }
 
-  async setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean): Promise<ReviewEntry> {
-    return this.review({ type: "set_reviewed", daemon, project, location, path, reviewed });
+  async setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean, pr?: number): Promise<ReviewEntry> {
+    return this.review({ type: "set_reviewed", daemon, project, location, path, reviewed, ...(pr === undefined ? {} : { pr }) });
   }
 
   async sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry> {
@@ -785,4 +788,11 @@ function settingsFromWire(s: Wire.Settings): DaemonSettings {
     saveTerminalHistory: s.save_terminal_history,
     defaultProvider: s.default_provider,
   };
+}
+
+/** The client's row for one of the wire's changed files (#2098, #2061 M5e5). */
+function changedFile(f: { path: string; from?: string | null; status: ChangedFile["status"]; untracked: boolean; added: number; removed: number; binary: boolean; large: boolean }): ChangedFile {
+  const file: ChangedFile = { path: f.path, status: f.status, untracked: f.untracked, added: f.added, removed: f.removed, binary: f.binary, large: f.large };
+  if (f.from != null) file.from = f.from;
+  return file;
 }

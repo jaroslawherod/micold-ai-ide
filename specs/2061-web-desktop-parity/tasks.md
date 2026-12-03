@@ -137,6 +137,11 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T122 [P] [US4] Red then green: protocol 95 → 96 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::PrChanges {number}`, `OperationResult::PrChanges {files, total, omitted, ids}`
 - [x] T123 [US4] Red then green: `github_reads::pr_changes` (diff through `github_source`, `split_pr_diff`, `pr_change_ids`; refusals `github_disabled`, `pr_too_large` and the reads' codes) and the `server.rs` handler; daemon lib tests with `FakePullRequestSource`; docs/daemon.md line
 
+- [x] T124 [US4] Design pass for M5e5: plan.md *M5e5 design* (cut M5e5 pull request files and marks over the web, M5e6 per-file pull request diff, anchors and send; no protocol change)
+- [x] T125 [P] [US4] Red then green: `client_api::messages` round-trips `list_pr_changes {pr}`, its `pr_change_list` answer and `set_reviewed` with `pr`; `classify` marks `list_pr_changes` Read; schema and TS types regenerated
+- [x] T126 [US4] Red then green: `LinkDirectory::list_pr_changes`, `set_reviewed` with `pr`, `current` on pull request marks (`orchestrator/directory.rs`, `review_relay.rs`, `ws.rs`); `tests/orchestrator/ws_review_pr.rs` with a scripted pull request source: file list, refusals, mark, `not_changed`, a mark goes not current after the pull request changes
+- [x] T127 [US4] Red then green: `OrchestratorApi` `listPrChanges` and `setReviewed` with `pr`, real and mock, tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -468,4 +473,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (review, server side)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --lib github_reads`; `scripts/build-lock.sh cargo test -p micold-core --test main protocol_roundtrip schema_hash`
 - **Depends on**: M5e3
+- **Tier**: full
+
+### M5e5: a pull request's files and marks, web relay
+
+- **Tasks**: T124–T127
+- **Deliverable**: design pass (plan.md *M5e5 design*); over `/api/ws` a client lists a pull request's files (`list_pr_changes`) and marks them reviewed (`set_reviewed` with `pr`), with `current` on a pull request's marks in `review`; real and mock `OrchestratorApi`; no UI, no protocol change
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `scripts/build-lock.sh cargo test -p micold-core --test main client_api`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Depends on**: M5e4
 - **Tier**: full

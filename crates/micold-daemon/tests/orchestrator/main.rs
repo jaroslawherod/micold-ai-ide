@@ -49,6 +49,7 @@ mod ws_protocol;
 mod ws_read_session;
 mod ws_resume;
 mod ws_review;
+mod ws_review_pr;
 mod ws_session_control;
 mod ws_settings;
 mod ws_structured;

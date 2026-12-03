@@ -1027,6 +1027,36 @@
           "type": "object"
         },
         {
+          "description": "The changed files of a project's pull request `pr`, read through the daemon's own `gh`;\nanswered `pr_change_list`, or refused with the daemon's reason (#2061 M5e5).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "pr": {
+              "description": "The pull request's number, above 0.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_pr_changes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "pr"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A location's review comments; answered `review` (#2061 M5e2).",
           "properties": {
             "daemon": {
@@ -1092,7 +1122,7 @@
           "type": "object"
         },
         {
-          "description": "Mark a working-tree file of a location reviewed on its change now, or unmark it; answered\n`review`, read after the change (#2061 M5e3).",
+          "description": "Mark a file of a location's working tree, or of pull request `pr`, reviewed on its change\nnow, or unmark it; answered `review`, read after the change (#2061 M5e3, M5e5).",
           "properties": {
             "daemon": {
               "description": "The daemon's id.",
@@ -1105,6 +1135,15 @@
             "path": {
               "description": "The file, relative to the location, `/`-separated.",
               "type": "string"
+            },
+            "pr": {
+              "description": "The pull request whose file it is; absent for the working tree (#2061 M5e5).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "project": {
               "description": "The project's id.",
@@ -4086,6 +4125,41 @@
           "required": [
             "type",
             "base",
+            "files",
+            "total",
+            "omitted"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_pr_changes` (#2061 M5e5): a pull request's files.",
+          "properties": {
+            "files": {
+              "description": "The changed files, sorted by path.",
+              "items": {
+                "$ref": "#/definitions/ChangedFile"
+              },
+              "type": "array"
+            },
+            "omitted": {
+              "description": "`total` minus the rows sent.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "total": {
+              "description": "Every changed file.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "pr_change_list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
             "files",
             "total",
             "omitted"

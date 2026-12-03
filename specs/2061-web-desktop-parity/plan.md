@@ -429,6 +429,29 @@ request's marks), then **M5f** the client.
   on `pr_change_ids`' id, and its `current` compares with it, so M5e5 needs only this one read for
   both.
 
+## M5e5 design (T124, 2026-12-03)
+
+M5e5 as planned (a pull request's file list and per-file diff, its anchors, marks and send) is
+again more than one PR, and its anchors and send need what no daemon read gives the orchestrator
+yet: a pull request's head branch and head commit (`PrAnchor`, `PrSend`). It is cut: **M5e5** the
+pull request's file list and its reviewed marks over `/api/ws` (no protocol change, on
+`PrChanges`), **M5e6** a daemon read of one pull request file's diff with the head commit it was
+read at (protocol 97), its web relay, `add` with a pull request anchor and `send_review` with `pr`.
+
+- **`list_pr_changes {daemon, project, pr}`** (read), answered `pr_change_list {files, total,
+  omitted}`: the daemon's `PrChanges` rows as `change_list` maps them (`ChangedFile`); its
+  refusals (`github_disabled`, `pr_too_large`, `gh_missing`, ...) come back as `refused` with the
+  code, as `list_changes`. A pull request is a project's, not a location's, so no location.
+  `pr` 0 is refused `invalid_input`.
+- **`set_reviewed` gains `pr?`.** With `pr`, the orchestrator reads `PrChanges` and marks
+  `ReviewEdit SetReviewed {scope: Pr(pr), path, change}` on that id, on one conversation with the
+  read back; a file without an id in the pull request is `refused` `not_changed`; unmarking needs
+  no read.
+- **`current` on a pull request's marks.** On a `review` answer the orchestrator reads
+  `PrChanges` once per pull request that has a mark (an unreadable one leaves its marks'
+  `current` absent, as the working tree's); a mark is current when it is on the file's id now.
+- **Mock and real `OrchestratorApi`**: `listPrChanges`, `setReviewed(..., pr?)`.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

@@ -66,6 +66,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // Settings saves (#2061 M5c2, contracts/settings-ws.md).
   invalid_token: "refusal.invalidToken",
   invalid_mapping: "refusal.invalidMapping",
+  // Reviewed marks and pull request files (#2061 M5e3, M5e5, contracts/review-ws.md).
+  not_changed: "refusal.notChanged",
+  not_listed: "refusal.notListed",
+  pr_too_large: "refusal.prTooLarge",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

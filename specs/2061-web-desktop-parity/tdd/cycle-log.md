@@ -157,3 +157,20 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 |---|---|---|---|
 | T122 | `PrChanges` round-trips (protocol 96) | the roundtrip entries and the 96 pins were written first; `protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins` failed (left 96 pin vs 95) until it and `PROTOCOL_VERSION` agreed | `cargo test -p micold-core --test main protocol_roundtrip schema_hash routed_codec` passed |
 | T123 | `pr_changes_from`: files sorted by path with ids, `pr_too_large` on 406, a reading failure's code; `github_disabled` while pull request status is off | the three `pr_changes_from` tests were written before the function: the build failed (no `pr_changes_from`, no `OperationResult::PrChanges`), a compile red, not an assertion red; the `github_disabled` test (review B F4) was added after the code and not seen red: waived | `cargo test -p micold-daemon --lib github_reads` 4 passed |
+
+## M5e5 (a pull request's files and marks, web relay)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T125 | `list_pr_changes`, `pr_change_list`, `set_reviewed` with `pr` round-trip; `list_pr_changes` Read | written with the types: no separate red run recorded; the schema test is stale until `scripts/api-types.sh` | `cargo test -p micold-core --lib client_api` 53 passed |
+| T126 | `ws_review_pr`: file list, `pr_too_large`, `invalid_input` for 0, `not_found`, `github_disabled`; mark current, stale after the pull request changes, unknown when unreadable; `not_changed`; unmark reads no diff | the mark test failed first on the fixture (`the project root has no pull request to mark files of`), fixed by marking on a worktree; the behaviour assertions were written with the relay and not seen red: waived as M5e3's | `cargo test -p micold-daemon --test orchestrator ws_review` 9 passed |
+| T127 | real `listPrChanges` and `setReviewed(pr)`; mock pull request files, marks per pull request, root and 0 refused | mock test failed first (`refused` `not_changed` on the project root's files), then the root refusal was added | protocol jest 161 passed |
+
+### M5e5 review A fixes
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| r1 F3 | a pull request's mark past the daemon's cap is unknown, not stale; marking it is `not_listed` | written with the fix (unit `a_pull_requests_mark_is_unknown_past_the_listed_files`): not seen red | `cargo test -p micold-daemon --lib review_relay` 3 passed |
+| r1 F4 | a pull request mark on the project root refused `invalid_input` before any diff read | written with the fix: not seen red | `ws_review` 9 passed |
+| r2 F1 | a refused pull request read does not stop the next one's | with the old `break`: ws_review_pr.rs:220 marks `[{a.rs,30},{b.txt,31}]` without `current` | `ws_review` 10 passed |
+| r2 F3 | `not_changed`, `not_listed`, `pr_too_large` have en and pl text | — | client jest i18n + protocol 250 passed |

@@ -5,7 +5,7 @@ import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeLis
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
-import { buildFixture, mockChanges, mockDiff, mockContent } from "./fixture";
+import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges } from "./fixture";
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
@@ -92,11 +92,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const reviews = new Map<LocationId, ReviewComment[]>();
   let reviewSeq = 0;
   // Reviewed working-tree files per location (#2061 M5e3): the mock's files never change, so a mark stays current.
+  // A mark's key is its pull request's number and its path, `0` for the working tree.
   const marks = new Map<LocationId, Set<string>>();
   const reviewEntry = (location: LocationId): ReviewEntry => ({
     comments: (reviews.get(location) ?? []).map((c) => ({ ...c, quote: [...c.quote] })),
     sending: false,
-    marks: [...(marks.get(location) ?? [])].sort().map((path): ReviewMark => ({ path, current: true })),
+    marks: [...(marks.get(location) ?? [])].sort().map((key): ReviewMark => {
+      const [pr, path] = [Number(key.slice(0, key.indexOf(" "))), key.slice(key.indexOf(" ") + 1)];
+      return pr ? { path, pr, current: true } : { path, current: true };
+    }),
   });
   const sendDrafts = (location: LocationId) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === undefined ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
@@ -363,16 +367,27 @@ export function createMockApi(): { api: Api; control: MockControl } {
         reviews.set(location, applyReviewEdit(reviews.get(location) ?? [], edit, () => `00000000-0000-4000-8000-${String(++reviewSeq).padStart(12, "0")}`));
         return reviewEntry(location);
       },
-      async setReviewed(_daemon, project, location, path, reviewed) {
+      async listPrChanges(_daemon, project, pr) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("not_found");
+        if (pr < 1) throw new ApiError("refused", "invalid_input");
+        // The second project of each daemon has pull request status off, as in `reviewStatus`.
+        if (project.endsWith("-p2")) throw new ApiError("refused", "github_disabled");
+        return mockPrChanges();
+      },
+      async setReviewed(_daemon, project, location, path, reviewed, pr) {
         const found = snap.locations.find((l) => l.id === location && l.projectId === project);
         if (!found) throw new ApiError("not_found");
         // As the daemon's RelPath::from_wire: no empty, `.` or `..` part, no NUL.
         if (path.includes("\0") || path.split("/").some((p) => p === "" || p === "." || p === "..")) throw new ApiError("refused", "invalid_input");
+        // As the daemon: a pull request's number starts at 1, and the project root has no pull requests to mark.
+        if (pr !== undefined && (pr < 1 || (reviewed && found.isDefault))) throw new ApiError("refused", "invalid_input");
         const set = marks.get(location) ?? new Set<string>();
+        const key = `${pr ?? 0} ${path}`;
         if (reviewed) {
-          if (!mockChanges(found.isDefault).files.some((f) => f.path === path)) throw new ApiError("refused", "not_changed");
-          set.add(path);
-        } else set.delete(path);
+          const files = pr === undefined ? mockChanges(found.isDefault).files : mockPrChanges().files;
+          if (!files.some((f) => f.path === path)) throw new ApiError("refused", "not_changed");
+          set.add(key);
+        } else set.delete(key);
         marks.set(location, set);
         return reviewEntry(location);
       },

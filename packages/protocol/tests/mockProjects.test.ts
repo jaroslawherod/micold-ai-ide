@@ -267,4 +267,26 @@ describe("mock review comments (#2061 M5e2)", () => {
     await api.editReview(...at, add("why"));
     expect((await api.sendReview(...at)).comments[0]!.status).toBe("sent");
   });
+
+  it("lists a pull request's files and marks them on the pull request, refused while status is off (#2061 M5e5)", async () => {
+    const { api: full } = createMockApi();
+    const api = full.orchestrator;
+    const locations = (await api.getSnapshot()).locations;
+    const loc = locations.find((l) => !l.isDefault)!;
+    const root = locations.find((l) => l.isDefault && l.projectId === loc.projectId)!;
+    const at = [d1, loc.projectId, loc.id] as const;
+    const list = await api.listPrChanges(d1, loc.projectId, 101);
+    expect(list.total).toBe(list.files.length);
+    expect(list.files.every((f) => !f.untracked)).toBe(true);
+    const file = list.files[0]!.path;
+    expect((await api.setReviewed(...at, file, true, 101)).marks).toEqual([{ path: file, pr: 101, current: true }]);
+    expect((await api.setReviewed(...at, file, true)).marks).toEqual([{ path: file, current: true }, { path: file, pr: 101, current: true }]);
+    expect((await api.setReviewed(...at, file, false, 101)).marks).toEqual([{ path: file, current: true }]);
+    await expect(api.setReviewed(...at, "not/changed.txt", true, 101)).rejects.toEqual(new ApiError("refused", "not_changed"));
+    await expect(api.listPrChanges(d1, loc.projectId, 0)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await expect(api.setReviewed(d1, root.projectId, root.id, file, true, 101)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await expect(api.setReviewed(...at, file, true, 0)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await expect(api.listPrChanges(d1, projectId("d1-p2"), 101)).rejects.toEqual(new ApiError("refused", "github_disabled"));
+    await expect(api.listPrChanges(d1, projectId("nowhere"), 101)).rejects.toMatchObject({ code: "not_found" });
+  });
 });

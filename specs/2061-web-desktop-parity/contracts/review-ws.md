@@ -8,8 +8,9 @@ owning daemon, applies the edit with `ReviewEdit` (when there is one) and reads 
 |---|---|---|
 | `get_review {daemon, project, location}` | read | `review {comments, sending, marks}` |
 | `edit_review {daemon, project, location, edit}` | write | `review {comments, sending, marks}` |
-| `set_reviewed {daemon, project, location, path, reviewed}` | write | `review {comments, sending, marks}` |
+| `set_reviewed {daemon, project, location, path, reviewed, pr?}` | write | `review {comments, sending, marks}` |
 | `send_review {daemon, project, location}` | write | `review {comments, sending, marks}` |
+| `list_pr_changes {daemon, project, pr}` | read | `pr_change_list {files, total, omitted}` |
 
 `location` is `project#dir` (an empty dir is the project root). A foreign daemon is `not_permitted`
 (as every daemon-scoped request); an unknown project or location is `not_found`.
@@ -51,4 +52,23 @@ no change to mark is `refused` `not_changed`; a path that is not relative is `in
 
 `send_review` types the location's working-tree drafts into its session (`ReviewSend`, no
 outdated list) and answers once typed. The daemon's refusals (no session, nothing to send, a send
-in progress) are `refused` with its reason. A pull request's send comes with M5e4.
+in progress) are `refused` with its reason. A pull request's send comes with M5e6.
+
+## Pull requests (M5e5)
+
+`list_pr_changes` lists a project's pull request's files through the daemon's own `gh`
+(`PrChanges`, protocol 96): rows as `change_list` has them, sorted by path, at most the daemon's
+cap (`total`, `omitted`). `pr` 0 is `invalid_input`; the daemon's refusals come back as `refused`
+with its code: `github_disabled` (pull request status off), `pr_too_large` (GitHub refuses the
+diff), `gh_missing`, `no_github_remote`, `not_signed_in`, `rate_limited`, `github_unavailable`,
+`github_failed`.
+
+`set_reviewed` with `pr` marks the file on the change id `PrChanges` reads now; a file the pull
+request does not change is `not_changed`, one past the daemon's listed files (`omitted` above 0)
+is `not_listed`, and the project root has no pull requests to mark (`invalid_input`, refused
+before any read). In `review`, a pull request's mark is `current` while it is on the file's id
+now; the orchestrator reads `PrChanges` once per pull request with a mark, at most 10 s in all; a refused
+read leaves only that pull request's marks without `current`, and any other failure, or the 10 s
+bound, stops the remaining reads (their marks and a file past the listed ones are also without
+`current`). A pull request's per-file diff, its comment
+anchors and its send come with M5e6.

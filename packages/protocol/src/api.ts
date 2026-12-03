@@ -61,8 +61,10 @@ export interface OrchestratorApi {
   getReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
   /** Applies one change to a location's review comments and resolves with the entry read after it; a refused edit is `refused` with the daemon's reason and changes nothing. */
   editReview(daemon: DaemonId, project: ProjectId, location: LocationId, edit: ReviewEdit): Promise<ReviewEntry>;
-  /** Marks a working-tree file reviewed on its change now (`reviewed: false` unmarks it); a file with no change is `refused` `not_changed` (#2061 M5e3). */
-  setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean): Promise<ReviewEntry>;
+  /** A project's pull request's changed files, read with the daemon's own `gh`; refused `github_disabled` while pull request status is off (#2061 M5e5). */
+  listPrChanges(daemon: DaemonId, project: ProjectId, pr: number): Promise<PrChangeList>;
+  /** Marks a file of the working tree, or of pull request `pr`, reviewed on its change now (`reviewed: false` unmarks it); a file with no change is `refused` `not_changed`, one past a pull request's listed files `not_listed` (#2061 M5e3, M5e5). */
+  setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean, pr?: number): Promise<ReviewEntry>;
   /** Types the location's working-tree drafts into its session as one prompt; resolves once typed with the entry read after it (#2061 M5e3). */
   sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
@@ -235,6 +237,13 @@ export type ReviewEdit =
   | { kind: "clear_sent"; pr?: number }
   | { kind: "discard_pending"; pr?: number }
   | { kind: "mark"; id: string; outcome: "applied" | "answered"; note: string };
+
+/** A pull request's changed files (#2061 M5e5): the rows sent, every file's count, and those left out. */
+export interface PrChangeList {
+  files: ChangedFile[];
+  total: number;
+  omitted: number;
+}
 
 /** A location's changes (#2098): `ahead` and `behind` only with a merge-base; `omitted` files are not in `files`. */
 export interface ChangeList {

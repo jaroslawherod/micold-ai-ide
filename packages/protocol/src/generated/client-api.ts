@@ -313,6 +313,21 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The pull request's number, above 0.
+       */
+      pr: number;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "list_pr_changes";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The location's id (`project#dir`, an empty dir is the project root).
        */
       location: string;
@@ -354,6 +369,10 @@ export type ClientRequest1 =
        * The file, relative to the location, `/`-separated.
        */
       path: string;
+      /**
+       * The pull request whose file it is; absent for the working tree (#2061 M5e5).
+       */
+      pr?: number | null;
       /**
        * The project's id.
        */
@@ -1044,6 +1063,21 @@ export type ServerMessage1 =
        */
       total: number;
       type: "change_list";
+    }
+  | {
+      /**
+       * The changed files, sorted by path.
+       */
+      files: ChangedFile[];
+      /**
+       * `total` minus the rows sent.
+       */
+      omitted: number;
+      /**
+       * Every changed file.
+       */
+      total: number;
+      type: "pr_change_list";
     }
   | {
       /**

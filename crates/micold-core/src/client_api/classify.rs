@@ -40,6 +40,7 @@ pub const KINDS: &[&str] = &[
     "list_issues",
     "review_status",
     "list_changes",
+    "list_pr_changes",
     "file_diff",
     "get_review",
     "edit_review",
@@ -70,6 +71,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListIssues { .. }
         | RequestBody::ReviewStatus { .. }
         | RequestBody::ListChanges { .. }
+        | RequestBody::ListPrChanges { .. }
         | RequestBody::FileDiff { .. }
         | RequestBody::GetReview { .. }
         | RequestBody::ListTickets { .. }
@@ -174,6 +176,7 @@ mod tests {
                 r#","daemon":"d","project":"p","location":"p#","edit":{"kind":"clear_sent"}"#
             }
             "file_diff" => r#","daemon":"d","project":"p","location":"p#","path":"a""#,
+            "list_pr_changes" => r#","daemon":"d","project":"p","pr":1"#,
             "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
             _ => "",
         };
@@ -200,6 +203,7 @@ mod tests {
             "list_issues",
             "review_status",
             "list_changes",
+            "list_pr_changes",
             "file_diff",
             "get_review",
             "list_tickets",

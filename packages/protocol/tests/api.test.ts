@@ -33,6 +33,7 @@ function stubApi(): Api {
     fileDiff: async () => ({ kind: "text", hunks: [] }),
     getReview: async () => ({ comments: [], sending: false, marks: [] }),
     editReview: async () => ({ comments: [], sending: false, marks: [] }),
+    listPrChanges: async () => ({ files: [], total: 0, omitted: 0 }),
     setReviewed: async () => ({ comments: [], sending: false, marks: [] }),
     sendReview: async () => ({ comments: [], sending: false, marks: [] }),
     getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" }),
