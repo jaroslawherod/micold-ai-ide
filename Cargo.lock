@@ -1089,6 +1089,7 @@ dependencies = [
  "micold-daemon",
  "notify",
  "portable-pty",
+ "postcard",
  "serde",
  "serde_json",
  "sha1",

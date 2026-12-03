@@ -129,7 +129,7 @@ async fn each_way_a_read_cannot_be_answered_is_refused_with_its_code_or_reason()
     let dir = tempfile::tempdir().unwrap();
     let (api, daemon) = linked(dir.path()).await;
     let mut ws = api.client().await;
-    let (project, _root) = project_and_root(&mut ws).await;
+    let (project, root) = project_and_root(&mut ws).await;
     let (alpha, alpha_dir) = alpha(&mut ws, &project).await;
 
     let unknown = ask(
@@ -184,10 +184,22 @@ async fn each_way_a_read_cannot_be_answered_is_refused_with_its_code_or_reason()
     .await;
     assert_eq!(gone["reason"], "worktree_dir_gone", "{gone}");
 
+    // The project root stops being a repository: its `.git` is moved away.
+    std::fs::rename(dir.path().join(".git"), dir.path().join("moved.git")).unwrap();
+    let not_repo = ask(
+        &mut ws,
+        7,
+        "list_changes",
+        &project,
+        json!({"location":root}),
+    )
+    .await;
+    assert_eq!(not_repo["reason"], "not_a_repository", "{not_repo}");
+
     // Once the link drops, the registry marks the daemon offline (not at the same instant).
     daemon.drop_link();
     let mut offline = Value::Null;
-    for id in 7..107 {
+    for id in 8..108 {
         offline = ask(
             &mut ws,
             id,

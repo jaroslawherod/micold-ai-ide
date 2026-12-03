@@ -919,6 +919,22 @@ mod tests {
         assert_eq!(refusal.code, "diff_too_large");
     }
 
+    #[test]
+    fn a_forced_diff_is_refused_just_over_the_wire_budget_and_answered_just_under() {
+        let f = fixture();
+        // Each "x\n" line weighs one byte of text plus the overhead on the wire, but only two
+        // bytes on disk, so the file passes the pre-read size guard and the weight decides.
+        let per_line = 1 + LINE_WIRE_OVERHEAD;
+        let over = MAX_FRAME_LENGTH / 2 / per_line + 1;
+        write(&f.wt, "over.txt", "x\n".repeat(over));
+        let refusal = file_diff_at(&f.wt, false, "over.txt", None, true).unwrap_err();
+        assert_eq!(refusal.code, "diff_too_large");
+        write(&f.wt, "under.txt", "x\n".repeat(over - 1));
+        let answer = file_diff_at(&f.wt, false, "under.txt", None, true).unwrap();
+        let encoded = postcard::to_stdvec(&answer).unwrap();
+        assert!(encoded.len() <= MAX_FRAME_LENGTH, "{}", encoded.len());
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_ignored_fifo_or_large_ignored_file_is_answered_without_reading_it() {
