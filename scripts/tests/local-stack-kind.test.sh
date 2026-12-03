@@ -128,7 +128,7 @@ rc=$?
 run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/reuse"
 has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse skips kind create"
-[ "$(grep -c '^docker build' "$l")" = 2 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 2 ] && pass "reuse rebuilds and reloads both images" || fail "reuse build/load: $(cat "$l")"
+[ "$(grep -c '^docker build' "$l")" = 3 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 3 ] && pass "reuse rebuilds and reloads all three images" || fail "reuse build/load: $(cat "$l")"
 has "$l" "helm upgrade --install micold" && pass "reuse upgrades the release" || fail "reuse no helm upgrade"
 has "$l" "kubectl --context kind-micold-local -n micold rollout restart deployment" && pass "reuse restarts the deployments" || fail "reuse no restart"
 has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster" || pass "MICOLD_LOCAL_KEEP is ignored, the cluster is kept"
