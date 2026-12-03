@@ -63,7 +63,7 @@
   "error.malformed": "The request was not understood.",
   "error.unknownType": "The orchestrator does not support this request.",
   "error.terminalNotSupported": "Terminal sessions cannot be shown here.",
-  "error.notFound": "That session no longer exists.",
+  "error.notFound": "That item no longer exists. Refresh the list.",
   "error.daemonUnreachable": "The daemon holding this session cannot be reached.",
   "error.timeout": "The orchestrator took too long to answer.",
   "error.internal": "The orchestrator hit an internal error.",
@@ -289,5 +289,12 @@
   "worktree.new.ticketOption": "{key} {title}",
   "worktree.new.ticketsLoading": "Loading tickets…",
   "worktree.new.noTicket": "No open ticket matches.",
-  "worktree.new.ticketBranchHint": "The branch is named from the ticket; you can change it."
+  "worktree.new.ticketBranchHint": "The branch is named from the ticket; you can change it.",
+  "status.label": "Status",
+  "status.connected": "Connected",
+  "status.disconnected": "Not connected",
+  "status.daemons": "Daemons online: {online} of {total}",
+  "status.sessions": "Sessions: {count}",
+  "status.attention": "Need you: {count}",
+  "session.breadcrumb": "In {path}"
 }

@@ -100,3 +100,12 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | T073 | `IssueList`/`ReviewStatus` and `Issues`/`ReviewStatus` results round-trip; protocol 87 to 88; schema hash | written with the code in f630c4f; no separate red run recorded | `protocol_roundtrip` and `schema_hash` tests passed (f630c4f) |
 | T074 | daemon answers with its own `gh` (injected `GithubSource`); refusals (`github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, ...); PR-off cases | written with the code in f630c4f (`ws_github.rs`); no separate red run recorded. Review A fixes each added a test written with its fix (e9044b3 PR-off refusal and bounded issue reads, c0a28a3 12 s budget and flags, 0665a50 all-failing issue reads); no separate red run recorded | `cargo test -p micold-daemon --test orchestrator ws_github` passed after each of f630c4f, e9044b3, c0a28a3, 0665a50 |
 | T075 | orchestrator relays `list_issues` (optional `search`) and `review_status`; request classification (read access) | written with the code in f630c4f; no separate red run recorded | orchestrator tests passed (f630c4f) |
+
+## M5c (settings relay)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T092 | design pass | n/a (docs) | n/a |
+| T093 | settings contract round-trips; `get_settings` Read, `update_settings` Write | `the_settings_contract_round_trips` failed before the types (unknown variant) | core `client_api` 52 passed |
+| T094 | ws_settings: read, change only named, second client sees it; foreign refused and unchanged; unknown `not_found` | written before the relay but first run after it: no red run recorded; review fixes (unchanged check, `not_found`) added with no separate red run | `ws_settings` passed |
+| T095 | relay in directory.rs / ws.rs / list.rs; empty change sends no `SettingsSet` | covered by T094 | orchestrator `ws_` passed |

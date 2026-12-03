@@ -83,10 +83,26 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T085 [US4] Red then green: `QuickSwitcher` dialog lists every session of the snapshot as "project / worktree / session", filters by every typed word (case-insensitive, matches session, worktree or project name), arrow keys move the pick, Enter opens it; Ctrl+K / Cmd+K and a header button open it; en+pl
 - [x] T086 [US4] Pseudo-locale Playwright check of the switcher; user guide section
 
+### M5b: navigation
+
+- [x] T087 [US4] Red then green: `features/navigation/history.ts`: opening a session (or the Overview) pushes a browser history entry `?session=<id>`; Back/Forward (popstate) reopen the entry's session or the Overview; a page loaded with `?session=` opens it; an id no longer in the snapshot falls back to the Overview
+- [x] T088 [US4] Red then green: a session reached by Back/Forward keeps keyboard focus with the app: `TerminalView` takes `focus` (default true) and is not focused on show when false (jaro's decision)
+- [x] T089 [US4] Red then green: Alt+ArrowDown / Alt+ArrowUp open the next / previous session in sidebar order (`neighbourSession` in `matches.ts`); the sidebar's open session row is marked selected
+- [x] T090 [US4] Red then green: session header breadcrumb "[daemon /] project / worktree" above the title; status bar at the foot of the home screen: connection, daemons online "n of m", sessions, sessions needing attention; en+pl
+- [x] T091 [US4] Playwright: open two sessions, Back returns to the first, Forward to the second, focus not in the terminal; pseudo-locale check of breadcrumb and status bar; user guide section
+
+### M5c: settings relay (tests only)
+
+- [x] T092 [US4] Design pass for M5c: plan.md *M5c design*, contracts/settings-ws.md; split M5c2 (Jira token save, label mapping)
+- [x] T093 [P] [US4] Red then green: `client_api::messages` round-trips every example of contracts/settings-ws.md; `classify` marks `get_settings` Read and `update_settings` Write; schema and TS types regenerated. Files: `crates/micold-core/src/client_api/messages.rs`, `client_api/classify.rs`, `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`, contracts/settings-ws.md
+- [x] T094 [US4] Red: `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: `get_settings` answers the daemon's switches; `update_settings` changes only the named ones, answers the new settings and a second client reads them; a foreign daemon's write is `not_permitted` and d1's settings stay unchanged; an unknown daemon is `not_found`
+- [x] T095 [US4] Green: `LinkDirectory::get_settings`/`update_settings` in `orchestrator/directory.rs` (fresh `Welcome`, `SettingsSet`) and `ws.rs`; `Conversation::welcome_settings` in `orchestrator/list.rs`; test module registered in `tests/orchestrator/main.rs`. The daemon's `io_failed` save refusal is relayed by the shared `operation` path and not tested here (no fault hook on the settings file over WS); deferred to M5d's client error state
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
-- M5c settings backend: daemon, provider and orchestrator settings over WS (label mapping, PR status flag, GitHub API base, container name, Jira token save)
+- M5c settings relay: done above (T092–T095)
+- M5c2 settings backend, protocol part: Jira token save into the daemon's token file, label mapping over WS
 - M5d settings in the web client; shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5e review backend: worktree diff, file tree, PR review comments, replies, reviewed marks
 - M5f review tab and drawer in the web client
@@ -331,4 +347,22 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US4 scenario 2; FR-040 (quick switcher)
 - **Verify**: `npm test -- tests/navigation` in apps/client; Playwright pseudo check
 - **Depends on**: M4c
+- **Tier**: full
+
+### M5b: navigation
+
+- **Tasks**: T087–T091
+- **Deliverable**: Back/Forward move between opened sessions (browser history), Alt+ArrowUp/Down move through the sidebar's sessions, the session header shows its breadcrumb, a status bar shows connection, daemons, sessions and attention
+- **Satisfies**: FR-040 (keyboard, back/forward); SC-006 inventory (breadcrumb, status bar)
+- **Verify**: `npm test -- tests/navigation` in apps/client; Playwright `e2e/navigation.spec.ts` and pseudo check
+- **Depends on**: M5a
+- **Tier**: full
+
+### M5c: settings relay
+
+- **Tasks**: T092–T095
+- **Deliverable**: over `/api/ws` a client reads a daemon's settings and turns its switches (pull request status, GitHub issues, Jira, worktree guard, notifications, terminal history) on or off; tests only
+- **Satisfies**: FR-040 (settings, server side); SC-006 inventory (settings)
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`
+- **Depends on**: M5b
 - **Tier**: full

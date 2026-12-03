@@ -15,6 +15,9 @@ export interface TerminalViewProps {
   /** False while the session's daemon is not online: the stream is closed, and reopened from where it
    * was when the daemon is back (M3e review). */
   online?: boolean;
+  /** False when the session was reached by Back/Forward: keyboard focus stays with the app, not the
+   * terminal (#2061 T088). */
+  focus?: boolean;
 }
 
 // The props are the web view's; the note does not need them.

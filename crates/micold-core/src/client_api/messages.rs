@@ -222,6 +222,20 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
     },
+    /// The daemon's settings, by the web's names; answered `settings` (#2061 M5c).
+    GetSettings {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Change the named settings of a daemon, leaving the absent ones; answered `settings` with
+    /// the daemon's settings after the change (#2061 M5c).
+    UpdateSettings {
+        /// The daemon's id.
+        daemon: String,
+        /// What is changed; absent fields are left as they are.
+        #[serde(flatten)]
+        change: SettingsChange,
+    },
     /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
     CreateWorktree {
         /// The daemon's id.
@@ -332,6 +346,49 @@ pub struct IssueStatus {
     pub open: bool,
 }
 
+/// A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Settings {
+    /// Pull request status is read and shown (`pr_status_enabled`).
+    pub pull_requests: bool,
+    /// The GitHub issues integration is on.
+    pub github_issues: bool,
+    /// The Jira integration is on.
+    pub jira: bool,
+    /// New sessions are guarded to their own worktree.
+    pub worktree_guard: bool,
+    /// A session that needs attention raises a notification (`desktop_notifications`).
+    pub notifications: bool,
+    /// Terminal history is saved to disk.
+    pub save_terminal_history: bool,
+    /// The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
+    /// names it.
+    pub default_provider: String,
+}
+
+/// The settings an `update_settings` changes; `None` leaves one as it is (#2061 M5c).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsChange {
+    /// See [`Settings::pull_requests`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests: Option<bool>,
+    /// See [`Settings::github_issues`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_issues: Option<bool>,
+    /// See [`Settings::jira`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<bool>,
+    /// See [`Settings::worktree_guard`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_guard: Option<bool>,
+    /// See [`Settings::notifications`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications: Option<bool>,
+    /// See [`Settings::save_terminal_history`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_terminal_history: Option<bool>,
+}
+
 /// One open Jira ticket (#2061 M4c3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct JiraTicket {
@@ -399,6 +456,8 @@ impl RequestBody {
             | Self::ListIssues { daemon, .. }
             | Self::ReviewStatus { daemon, .. }
             | Self::ListTickets { daemon, .. }
+            | Self::GetSettings { daemon }
+            | Self::UpdateSettings { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
@@ -671,6 +730,11 @@ pub enum ServerBody {
         pull_requests: bool,
         /// Issue states were read: `false` while GitHub issues are off on the daemon.
         issues: bool,
+    },
+    /// The answer to `get_settings` and `update_settings` (#2061 M5c).
+    Settings {
+        /// The daemon's settings.
+        settings: Settings,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
@@ -1410,6 +1474,28 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #2061 T093: each JSON example of contracts/settings-ws.md parses and serializes exactly.
+    #[test]
+    fn the_settings_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"get_settings","daemon":"d1"}),
+            json!({"id":2,"type":"update_settings","daemon":"d1","pull_requests":true}),
+            json!({"id":3,"type":"update_settings","daemon":"d1","github_issues":false,
+                "jira":true,"worktree_guard":true,"notifications":false,
+                "save_terminal_history":true}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"), "{value}");
+        }
+        round_trips_server(
+            json!({"id":1,"type":"settings","settings":{"pull_requests":false,
+            "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,
+            "save_terminal_history":false,"default_provider":"claude_code"}}),
+        );
     }
 
     #[test]

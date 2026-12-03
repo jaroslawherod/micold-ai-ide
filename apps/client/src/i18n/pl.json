@@ -63,7 +63,7 @@
   "error.malformed": "Nie zrozumiano żądania.",
   "error.unknownType": "Orkiestrator nie obsługuje tego żądania.",
   "error.terminalNotSupported": "Sesji terminalowych nie można tu pokazać.",
-  "error.notFound": "Ta sesja już nie istnieje.",
+  "error.notFound": "Ten element już nie istnieje. Odśwież listę.",
   "error.daemonUnreachable": "Nie można połączyć się z demonem tej sesji.",
   "error.timeout": "Orkiestrator odpowiada zbyt długo.",
   "error.internal": "W orkiestratorze wystąpił błąd wewnętrzny.",
@@ -289,5 +289,12 @@
   "worktree.new.ticketOption": "{key} {title}",
   "worktree.new.ticketsLoading": "Wczytywanie biletów…",
   "worktree.new.noTicket": "Żaden otwarty bilet nie pasuje.",
-  "worktree.new.ticketBranchHint": "Gałąź nazwano od biletu; możesz ją zmienić."
+  "worktree.new.ticketBranchHint": "Gałąź nazwano od biletu; możesz ją zmienić.",
+  "status.label": "Stan",
+  "status.connected": "Połączono",
+  "status.disconnected": "Brak połączenia",
+  "status.daemons": "Demony online: {online} z {total}",
+  "status.sessions": "Sesje: {count}",
+  "status.attention": "Czekają na ciebie: {count}",
+  "session.breadcrumb": "W: {path}"
 }

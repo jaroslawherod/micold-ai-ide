@@ -242,6 +242,23 @@ The quick switcher lists sessions only: a worktree has no screen of its own in t
 typing a worktree's (or project's) name lists that worktree's sessions. Matching is every typed word
 as a case-insensitive substring of "project worktree session"; order is the sidebar's.
 
+## M5c design (T092, 2026-12-03)
+
+The M5c line (label mapping, PR status flag, GitHub API base, container name, Jira token save) is
+split again by what the daemon's protocol already carries. **M5c** relays the settings the daemon
+already sends in `Welcome` (`DaemonSettings`) and already takes in `SettingsSet`, so it needs no
+daemon protocol change: `get_settings {daemon}` (read) and `update_settings {daemon, ...}` (write),
+both answered `settings` with the daemon's settings after the change, read from a fresh `Welcome`.
+The web sees a named subset, not the whole struct: `pull_requests` (`pr_status_enabled`),
+`github_issues`, `jira`, `worktree_guard`, `notifications` (`desktop_notifications`),
+`save_terminal_history`, and the read-only `default_provider`. A daemon refusal to save is
+`refused` with reason `io_failed`. **M5c2** carries what needs a daemon protocol change: saving a
+project's Jira token into the daemon's `<data_dir>/jira/<project id>.token` (a new `ClientMsg`) and
+the label mapping, which lives in the daemon's catalogue, not in `DaemonSettings`. The GitHub API
+base and the container name are daemon configuration-file keys (`daemon.toml`), not settings a
+client sets; the web shows them read-only at most, decided in M5d. Contract:
+contracts/settings-ws.md.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-bhfe5j
+- **Worktree branch**: claude/project-thread-9qjwu4
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5a PR #2095 open (draft): wait on CI, run review B on it, merge; then M5b (navigation) in a fresh thread with `/speckit-autopilot resume`. M4c3b merged #2092 9ed7f82.
+- **Next step**: reviews done (round 2 docs-only fixes applied); wait on CI and merge #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
 
 ## Pull requests
 
@@ -33,7 +33,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2085 | M4c2 | merged | e10a0ec |
 | #2087 | M4c3a | merged | 5800c80 |
 | #2092 | M4c3b | merged | 9ed7f82 |
-| #2095 | M5a | open | — |
+| #2095 | M5a | merged | 8077b96 |
+| #2101 | M5b | merged | 0dd8962 |
+| #2104 | M5c | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -57,8 +59,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c3a | T080–T082 | full | Jira ticket list/search over WS via the daemon's own token file (tests only) | #2087 | merged 5800c80 |
 | M4c3b | T083–T084 | full | client ticket picker; en+pl; stack e2e | #2092 | merged 9ed7f82 (review CLEAN) |
 | M5 | T045 | full | design pass done (plan.md *M5 design*); split M5a-M5g | — | done |
-| M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | open |
-| M5b-M5g | (own passes) | full | navigation; settings backend/client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | merged 8077b96 (review B CLEAN) |
+| M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
+| M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | open |
+| M5c2 | (own pass) | full | Jira token save, label mapping over WS (daemon protocol change) | — | pending |
+| M5d-M5g | (own passes) | full | settings client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -112,11 +117,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4c1 A (code-review medium) | 3 | M4c1 fix diff | c0a28a3 | e9044b3:c0a28a3 | CHANGES: issue reads could pass the 30 s deadline (12 s budget added); all-failing issue reads hidden with PR off (now refused with their reason); off vs none indistinguishable (`pull_requests`/`issues` flags added); nits fixed. All fixed, not re-reviewed: round limit reached |
 | M5a A (code-review high, forked) | 1 | origin/main...470e367 | 470e367 | - | CHANGES: 2 important (rows past ~7 unreachable: window of 8 follows the pick + count line; -1 pick after an arrow on an empty list: clamped), 5 nits fixed (arrows preventDefault, shortcut skips a taken key, daemon name with >1 daemon, label without shortcut, ledger). Fixes not re-reviewed |
 | M4c1 B (conformance, sonnet) | 1 | M4c1 diff | 65a855f | - | CHANGES: F1-F5 docs fixed |
+| M5b A | 1 | origin/main...dc9be2f | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 3437351916ddf2b5733c8dbb31028396505d3a44:dc9be2ffbae84fba3ba58e07696eb18986e4216d | CHANGES |
+| M5b A | 2 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 23af90abeb335058af205a96a29b2f61feb2463e:bd7dd6c07233736e89207de7738fe1698a595de1 | CHANGES |
+| M5b A | 3 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | - | CHANGES |
+| M5c A+B | 2 | 2104 | e9315bdc2eae68ab4c5362f1d8019348a4ba77e2 | fix-diff | MINOR-ONLY docs-only fixes (drift-M5c.md, T094 wording) applied; no round 3 |
+- M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
+- M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
 - M4c2 review B: not run — this unit had no subagent (Agent) tool; the orchestrator should dispatch it on the PR.
+| M5c A | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2, F3 fixed; F1 declined) |
+| M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
 ## Declined review findings
 
+- M5c A F1 / B F1 (read-only token refused `update_settings`): no read-only token exists; D1 `may_drive` is visibility (authz.rs), so a seen daemon may be driven. Covered instead: a foreign write is `not_permitted` and d1's settings stay unchanged.
 - M1a review A nit: `refuse_drive` answers a failed directory list with a typed `internal` error instead of closing the socket; a write keeps the socket open on purpose (declined).
 
 | Milestone | Review | Finding | Why declined |
@@ -139,6 +153,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5b review B findings F1-F2 fixed (terminal focus on stale active, status bar with no snapshot), with tests. F3 reverted: it raced new sessions (opened before the snapshot lists them, broke the real-stack e2e); listed under Follow-ups not done.
+- 2026-12-03: M5a merged #2095 8077b96 (CI green, review B CLEAN, 3 minors in Follow-ups). Next: M5b in a fresh thread.
 - 2026-12-02: M4c3a merged #2087 5800c80 (Jira reads moved to protocol 90: #2081 took 89). Review A r1 fixed (25 s budget), r2 MINOR-ONLY (test timing margin tight; body-read error not redacted, low risk). Next: M4c3b in a fresh thread, then M5.
 
 None.
@@ -148,8 +164,12 @@ None.
 None.
 
 ## Follow-ups not done
+- M5c: reviews A and B not run (no Agent tool in this unit); the orchestrator runs them on the PR. Local checks (cloud, no mise/nextest): fmt, clippy -D warnings (core, daemon, all targets) clean; ws_settings 2 passed, orchestrator ws_ 70 passed, core client_api 52 + schema 5 passed; api-types regenerated and --check current; client typecheck clean. Red evidence: contract round-trip failed before the types (T093); ws_settings written before the relay but first run after it.
+- M5c: GitHub API base and container name are daemon.toml keys, not `SettingsSet` settings; M5d decides whether the web shows them read-only.
+- M5b review A round-3 fixes not re-reviewed (round limit).
+- M5b review B F3 (a ?session id missing from the first snapshot should count as gone): reverted to the `listed`-ref behaviour, since the fix raced a just-started session and replaced it back to the Overview; needs a way to tell a new session from a gone one.
 - M5a review B CLEAN (3 minor, not fixed): pseudo e2e Enter assertion weak (overview-pane buttons exist without a session); switcher filter matches " / " separators and daemon name; Ctrl+K opens over other dialogs.
-- M5a: review B not run (no Agent tool in this unit); orchestrator to dispatch it on #2095. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
+- M5a: review B not run (no Agent tool in this unit); orchestrator ran it: CLEAN. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
 - M5a: the M5 follow-ups (daemon label mapping, `pull_requests:false` on a failing issue read, web view report) are not in M5a: they sit in M5c/M5d/M5g.
 - M4c1 local checks (cloud, no mise/nextest): fmt, clippy -D warnings clean; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path); client typecheck; api-types regenerated. Review B not run (no Agent tool in this unit).
 - M4c3a local checks (cloud, no mise): fmt, clippy -D warnings (core, daemon) clean; ws_jira, jira_reads, client_api, core `main` green except the 2 pre-existing root settings failures; api-types regenerated. Reviews A/B not run: this unit has no Agent tool.

@@ -13,6 +13,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
+import { isSessionStepKey } from "../navigation/keys";
 import { refusalMessage } from "../session/errors";
 import { initialStream, onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
 import type { TerminalViewProps } from "./TerminalView";
@@ -33,7 +34,7 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId, active = true, online = true }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true, online = true, focus = true }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -47,6 +48,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
   const pasteRef = useRef<() => void>(() => undefined);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   // The stream is open only while shown and the daemon is online.
   const streaming = active && online;
   const streamingRef = useRef(streaming);
@@ -140,7 +143,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
         if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
         return;
       }
-      term.focus();
+      if (focusRef.current) term.focus();
       if (state.connection !== "disconnected") return;
       const again = reopen(state);
       state = again.state;
@@ -174,6 +177,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
     };
     pasteRef.current = paste;
     term.attachCustomKeyEventHandler((e) => {
+      // Alt+Up/Down step through the sessions (#2061 T089): xterm leaves them to the page.
+      if (isSessionStepKey(e)) return false;
       if (!isPasteKey(e)) return true;
       // The browser would also paste into xterm's textarea: one paste, not two.
       e.preventDefault();
@@ -191,7 +196,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
     });
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => sendSize()) : null;
     if (observer && container.current) observer.observe(container.current);
-    if (activeRef.current) term.focus();
+    if (activeRef.current && focusRef.current) term.focus();
 
     return () => {
       shown.current = () => undefined;
@@ -206,6 +211,13 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
       term.dispose();
     };
   }, [orchestrator, daemon, sessionId]);
+
+  // Opened again by hand after Back/Forward: the shown terminal takes the keyboard now (T088).
+  const hadFocus = useRef(focus);
+  useEffect(() => {
+    if (focus && !hadFocus.current && active) terminal.current?.focus();
+    hadFocus.current = focus;
+  }, [focus, active]);
 
   useEffect(() => {
     activeRef.current = active;
