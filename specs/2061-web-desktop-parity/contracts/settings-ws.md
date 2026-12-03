@@ -16,7 +16,8 @@ Each example round-trips in `client_api::messages` tests.
   left as it is. It is sent as one `SettingsSet` and answered with the settings read from a fresh
   `Welcome` after the daemon's `OperationOk`, so a second client reads the same. The daemon's
   failure to save is `refused` with reason `io_failed`.
-- Unknown daemon: `daemon_not_found`; offline: `daemon_unreachable`.
+- Unknown daemon: code `not_found`; offline: `daemon_unreachable`. An `update_settings` with no field reads the settings and sends no `SettingsSet`.
+- Authorization is D1's `may_drive`: a daemon the viewer sees may be driven; there is no read-only token, so a write for a daemon not seen is `refused` `not_permitted` and nothing changes.
 
 ## Replies
 

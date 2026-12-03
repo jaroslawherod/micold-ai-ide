@@ -58,8 +58,13 @@ async fn a_foreign_or_unknown_daemon_is_refused() {
         .ask(json!({"id":1,"type":"update_settings","daemon":"d9","jira":true}))
         .await;
     assert_eq!(foreign["reason"], "not_permitted", "{foreign}");
+    let kept = ws
+        .ask(json!({"id":3,"type":"get_settings","daemon":"d1"}))
+        .await;
+    assert_eq!(kept["settings"]["jira"], false, "{kept}");
     let unknown = ws
         .ask(json!({"id":2,"type":"get_settings","daemon":"d9"}))
         .await;
     assert_eq!(unknown["type"], "error", "{unknown}");
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
 }

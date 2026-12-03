@@ -1059,6 +1059,9 @@ impl InProcess {
 
     /// One `SettingsSet` with the named changes, then the settings a fresh `Welcome` carries.
     async fn update(&self, daemon: &str, change: &SettingsChange) -> Result<Settings, ApiError> {
+        if *change == SettingsChange::default() {
+            return self.settings(daemon).await;
+        }
         let (mut conversation, _) = self.welcome(daemon).await?;
         let set = ClientMsg::SettingsSet {
             req: REQ,

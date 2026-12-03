@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-9qjwu4
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: run reviews A and B on #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
+- **Next step**: round-1 fixes pushed; re-review (round 2, sonnet) on #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
 
 ## Pull requests
 
@@ -124,9 +124,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
 - M4c2 review B: not run — this unit had no subagent (Agent) tool; the orchestrator should dispatch it on the PR.
+| M5c A | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2, F3 fixed; F1 declined) |
+| M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
 ## Declined review findings
 
+- M5c A F1 / B F1 (read-only token refused `update_settings`): no read-only token exists; D1 `may_drive` is visibility (authz.rs), so a seen daemon may be driven. Covered instead: a foreign write is `not_permitted` and d1's settings stay unchanged.
 - M1a review A nit: `refuse_drive` answers a failed directory list with a typed `internal` error instead of closing the socket; a write keeps the socket open on purpose (declined).
 
 | Milestone | Review | Finding | Why declined |

@@ -94,9 +94,9 @@ Each pair below is red then green: the test task is committed and run failing be
 ### M5c: settings relay (tests only)
 
 - [x] T092 [US4] Design pass for M5c: plan.md *M5c design*, contracts/settings-ws.md; split M5c2 (Jira token save, label mapping)
-- [x] T093 [P] [US4] Red then green: `client_api::messages` round-trips every example of contracts/settings-ws.md; `classify` marks `get_settings` Read and `update_settings` Write; schema and TS types regenerated (`packages/protocol`)
+- [x] T093 [P] [US4] Red then green: `client_api::messages` round-trips every example of contracts/settings-ws.md; `classify` marks `get_settings` Read and `update_settings` Write; schema and TS types regenerated. Files: `crates/micold-core/src/client_api/messages.rs`, `client_api/classify.rs`, `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`, contracts/settings-ws.md
 - [x] T094 [US4] Red: `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: `get_settings` answers the daemon's switches; `update_settings` changes only the named ones, answers the new settings and a second client reads them; a read-only token is refused `update_settings`; an unknown daemon is `daemon_not_found`
-- [x] T095 [US4] Green: `LinkDirectory::get_settings`/`update_settings` in `orchestrator/directory.rs` (fresh `Welcome`, `SettingsSet`) and `ws.rs`
+- [x] T095 [US4] Green: `LinkDirectory::get_settings`/`update_settings` in `orchestrator/directory.rs` (fresh `Welcome`, `SettingsSet`) and `ws.rs`; `Conversation::welcome_settings` in `orchestrator/list.rs`; test module registered in `tests/orchestrator/main.rs`. The daemon's `io_failed` save refusal is relayed by the shared `operation` path and not tested here (no fault hook on the settings file over WS); deferred to M5d's client error state
 
 ### M5b-M5g (tasks written by each one's own pass)
 
