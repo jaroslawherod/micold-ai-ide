@@ -52,3 +52,11 @@ wrote tests with the code; review-round fixes were test-first with red runs obse
 | Open diff marked stale while offline (review A F4) | fix | failed: no `changes-diff-stale` | passes | real red |
 | Stack writes `daemon.pid`; optional daemon keeps the stack up; default ends it (review B F2) | fix | against the pre-M3 script: `FAIL no daemon.pid` (both cases) | `scripts/tests/local-stack.test.sh` 0 FAIL | real red |
 | Stack e2e US3 | T036 | n/a | CI `client-e2e-stack` only | |
+
+## Close (TDD remediation, 2026-12-03)
+
+| Task | Test | Red (mutant) | Green |
+|---|---|---|---|
+| T039, T040 | `ChangesViewRefresh.test.tsx` "drops a superseded list and diff answer and clears the selection when the location changes" | deleting `useChanges.ts:97` (list token check), `:130` (diff reset) or `:135` (diff token bump): 1 failed. `:134` alone is equivalent (the new load bumps the token); `:129` alone is not observable. | `pnpm exec jest tests/changes` 45/45 |
+| T041 | "forgets Show anyway once another file was selected" | deleting `useChanges.ts:142`: 1 failed | 45/45 |
+| T042 | `change_reads.rs` `a_forced_diff_is_refused_just_over_the_wire_budget_and_answered_just_under` | `DIFF_WIRE_BUDGET = MAX_FRAME_LENGTH`: failed | `cargo test -p micold-daemon --lib change_reads` 28/28 |

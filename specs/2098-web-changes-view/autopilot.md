@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2098
-- **Worktree branch**: claude/project-thread-b6q2cz
+- **Worktree branch**: claude/project-thread-3a09mn
 - **Started**: 2026-12-03
-- **Phase**: review M3 (PR #2116)
-- **Next step**: review A and B round 2 on PR #2116 (fixes in 516d363899e0a66ce7ade8f01200f3321a01a2b3), CI, merge; then close
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2103 | M1a daemon change reads | merged | 99163ec |
 | #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
 | #2110 | M2 web Changes view | merged | 43e230fb5dc0c49767d0be0f72a548816f5118d9 |
-| #2116 | M3 Refresh, stale, failures | open (draft) | - |
+| #2116 | M3 Refresh, stale, failures | merged | 67b759531931a55dff19e0b0e2b0eae3bb4dad45 |
+| CLOSE_PR | close: TDD remediation, spec Closed | open | - |
 
 ## Milestones
 
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | #2110 | merged |
-| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | #2116 | in review |
+| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | #2116 | merged |
 
 Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
 
@@ -88,6 +89,8 @@ None.
 None.
 
 ## Follow-ups not done
+
+- Close unit (TDD verify FAIL, `tdd/verification.md`): T043 (ws_changes refusals and no-access), T044 (tasks naming tests that do not exist), T045 (test-list.md, back-filled reds), T046 (worktree e2e), T047 (rename numstat), T048 (header refusal text), T049 (pre-read guard), T050 (cleanup) not done: this cloud close unit had no subagent tool to hand them to workers. T038 declined (see tasks.md). No fresh-context review of the close diff ran for the same reason.
 
 For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-parity spec.md:265, FR-040, plan) so M5 no longer lists the changed-file list and per-file diff; they ship in #2098. Cloud overrides: no mise (use scripts/gate.sh), gh via `gh api` REST, merge main in never rebase, web diff-coverage 80%, check latest dep versions.
 

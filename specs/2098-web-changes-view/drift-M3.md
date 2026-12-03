@@ -10,3 +10,6 @@ Files changed outside the paths tasks.md names for T033–T037, and why:
 - `apps/client/e2e/stack/stackProcess.ts`: `StackOptions.daemonOptional` passes that variable.
 - `apps/client/src/features/review/useReviewStatus.ts`: an optional `generation` argument so the
   Changes view's Refresh re-reads the PR and CI badge (FR-008, review A F2). Other callers are unchanged.
+- `plan-drift.sh` also lists `ChangesView.tsx`, `useChanges.ts`, `changes.spec.ts` and the two
+  `tests/changes` files as unplanned for M3: plan.md names them (Project Structure), and T033–T037
+  extend the files M2 created. No drift.

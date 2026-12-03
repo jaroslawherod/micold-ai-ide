@@ -170,6 +170,59 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     expect(screen.getByTestId("changes-diff-stale")).toHaveTextContent("This diff was read before the daemon went offline and may be out of date.");
   });
 
+  it("drops a superseded list and diff answer and clears the selection when the location changes (TDD F3)", async () => {
+    const mock = createMockApi();
+    const lists: ((v: ChangeList) => void)[] = [];
+    const diffs: ((v: FileDiff) => void)[] = [];
+    let first = true;
+    mock.api.orchestrator.listChanges = () => {
+      if (first) return (first = false), Promise.resolve(listOf([file("a.ts")]));
+      return new Promise<ChangeList>((resolve) => lists.push(resolve));
+    };
+    mock.api.orchestrator.fileDiff = () => new Promise<FileDiff>((resolve) => diffs.push(resolve));
+    const other = { ...location, id: "d1-p1-l3", name: "other" } as unknown as Location;
+    const { view, rerender } = renderWithApi(<ChangesView project={project} location={location} onClose={() => {}} />, mock);
+    await view;
+    await flush();
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await flush();
+    await rerender(<ChangesView project={project} location={other} onClose={() => {}} />);
+    await flush();
+    diffs[0]!({ kind: "text", hunks: [] } as FileDiff);
+    lists[0]!(listOf([file("stale.ts")]));
+    await flush();
+    expect(screen.queryAllByTestId("changed-file")).toHaveLength(0);
+    lists[1]!(listOf([file("x.ts"), file("y.ts")]));
+    await flush();
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(2);
+    expect(screen.queryByText("stale.ts")).toBeNull();
+    expect(screen.getByText("Select a file to see its diff.")).toBeTruthy();
+    expect(screen.getByTestId("changes-diff").props.accessibilityLabel).toBeUndefined();
+  });
+
+  it("forgets Show anyway once another file was selected (TDD F3, FR-005)", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("big.json"), file("b.ts")])]);
+    const calls: [string, boolean][] = [];
+    mock.api.orchestrator.fileDiff = async (_d, _p, _l, f, options) => {
+      calls.push([f.path, options?.forceLarge === true]);
+      return (options?.forceLarge ? { kind: "text", hunks: [] } : { kind: "too_large", added: 9000, removed: 0 }) as FileDiff;
+    };
+    await open(mock);
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await fireEvent.press(screen.getByTestId("diff-show-anyway"));
+    await flush();
+    await fireEvent.press(screen.getAllByTestId("changed-file")[1]!);
+    await flush();
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await refresh();
+    expect(calls).toEqual([["big.json", false], ["big.json", true], ["b.ts", false], ["big.json", false], ["big.json", false]]);
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const mock = createMockApi();

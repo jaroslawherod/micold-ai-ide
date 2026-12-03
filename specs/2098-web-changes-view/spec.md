@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft
+**Status**: Closed 2026-12-03 — shipped in PRs #2103, #2109, #2110, #2116 and the close PR
 
 **Input**: Issue #2098. "The web client can add a repository by URL (#2081), list branches, create worktrees and show PR/CI/issue badges (#2061 M4), but it cannot show what changed in a repository: no changed-file list, no diff. The desktop Changes view (#482) ran git on the user's machine; `micold-core::review` still holds the git and diff parsing, but no daemon or WS endpoint uses it. Goal: from the web client, check a worktree's (or the project root's) git changes."
 
