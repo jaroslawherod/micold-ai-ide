@@ -1,0 +1,173 @@
+//! The web's review comments and edits (#2061 M5e2) against the daemon's wire types: the web
+//! sends plain strings and numbers, the daemon takes checked ids and scopes.
+
+use micold_core::client_api::messages::{
+    CommentStatus, ReviewComment, ReviewEdit, ReviewOutcome, ReviewSide,
+};
+use micold_core::protocol::messages::ReviewEditOp;
+use micold_core::review::comment::{
+    CommentId, CommentState, Outcome, ReviewComment as WireComment, Scope,
+};
+use micold_core::review::Side;
+
+use super::directory::ApiError;
+
+fn scope(pr: Option<u64>) -> Scope {
+    pr.map_or(Scope::WorkingTree, Scope::PullRequest)
+}
+
+fn comment_id(id: &str) -> Result<CommentId, ApiError> {
+    uuid::Uuid::parse_str(id)
+        .map(CommentId)
+        .map_err(|_| ApiError::refused("invalid_input", format!("{id:?} is not a comment id")))
+}
+
+/// The daemon's edit for the web's `edit`; a working-tree edit only for `add` (a pull request's
+/// anchor needs its diff, M5e3).
+pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
+    Ok(match edit {
+        ReviewEdit::Add {
+            path,
+            side,
+            start,
+            end,
+            quote,
+            text,
+        } => ReviewEditOp::Add {
+            path: path.clone(),
+            side: match side {
+                ReviewSide::New => Side::New,
+                ReviewSide::Old => Side::Old,
+            },
+            start: *start,
+            end: *end,
+            quote: quote.clone(),
+            text: text.clone(),
+            pr: None,
+        },
+        ReviewEdit::SetText { id, text } => ReviewEditOp::SetText {
+            id: comment_id(id)?,
+            text: text.clone(),
+        },
+        ReviewEdit::Delete { id } => ReviewEditOp::Delete {
+            id: comment_id(id)?,
+        },
+        ReviewEdit::ClearSent { pr } => ReviewEditOp::ClearSent { scope: scope(*pr) },
+        ReviewEdit::DiscardPending { pr } => ReviewEditOp::DiscardPending { scope: scope(*pr) },
+        ReviewEdit::Mark { id, outcome, note } => ReviewEditOp::Mark {
+            id: comment_id(id)?,
+            outcome: match outcome {
+                ReviewOutcome::Applied => Outcome::Applied,
+                ReviewOutcome::Answered => Outcome::Answered,
+            },
+            note: note.clone(),
+        },
+    })
+}
+
+/// The web's comment for the daemon's.
+pub(super) fn web_comment(c: &WireComment) -> ReviewComment {
+    let (status, reply) = match &c.state {
+        CommentState::Draft => (CommentStatus::Draft, None),
+        CommentState::Sent { .. } => (CommentStatus::Sent, None),
+        CommentState::Reported { report, .. } => (
+            match report.outcome() {
+                Outcome::Applied => CommentStatus::Applied,
+                Outcome::Answered => CommentStatus::Answered,
+            },
+            Some(report.reply().to_owned()).filter(|r| !r.is_empty()),
+        ),
+    };
+    ReviewComment {
+        id: c.id.0.to_string(),
+        path: c.path.as_str().to_owned(),
+        side: match c.side {
+            Side::New => ReviewSide::New,
+            Side::Old => ReviewSide::Old,
+        },
+        start: c.range.start(),
+        end: c.range.end(),
+        quote: c.quote.clone(),
+        text: c.text.clone(),
+        status,
+        reply,
+        pr: c.pr.as_ref().map(|pr| pr.number),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use micold_core::client_api::messages::ErrorCode;
+    use serde_json::json;
+
+    fn wire(state: serde_json::Value, pr: serde_json::Value) -> WireComment {
+        serde_json::from_value(
+            json!({"id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","path":"a/b.rs",
+            "side":"old","start":3,"end":4,"quote":["x","y"],"text":"why","state":state,
+            "created":5,"pr":pr}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_comment_reads_as_its_status_reply_and_pull_request() {
+        let draft = web_comment(&wire(json!({"draft":null}), json!(null)));
+        assert_eq!(draft.status, CommentStatus::Draft);
+        assert_eq!((draft.reply, draft.pr), (None, None));
+        assert_eq!(
+            (draft.start, draft.end, draft.side),
+            (3, 4, ReviewSide::Old)
+        );
+        assert_eq!(draft.id, "7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b");
+        let sent = web_comment(&wire(json!({"sent":{"at":9}}), json!(null)));
+        assert_eq!(sent.status, CommentStatus::Sent);
+        let pr = json!({"number":12,"head_branch":"b","head_commit":"a".repeat(40)});
+        let answered = web_comment(&wire(
+            json!({"reported":{"sent_at":9,"outcome":"answered","reply":"no","first_at":10,
+                "last_at":10,"by":"user"}}),
+            pr.clone(),
+        ));
+        assert_eq!(answered.status, CommentStatus::Answered);
+        assert_eq!(
+            (answered.reply.as_deref(), answered.pr),
+            (Some("no"), Some(12))
+        );
+        let applied = web_comment(&wire(
+            json!({"reported":{"sent_at":9,"outcome":"applied","reply":"","first_at":10,
+                "last_at":10,"by":"user"}}),
+            json!(null),
+        ));
+        assert_eq!(
+            (applied.status, applied.reply),
+            (CommentStatus::Applied, None)
+        );
+    }
+
+    #[test]
+    fn an_edit_maps_to_the_daemons_with_its_scope_and_a_bad_id_is_refused() {
+        let id = "7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b";
+        assert!(matches!(
+            wire_edit(&ReviewEdit::ClearSent { pr: Some(4) }),
+            Ok(ReviewEditOp::ClearSent {
+                scope: Scope::PullRequest(4)
+            })
+        ));
+        assert!(matches!(
+            wire_edit(&ReviewEdit::DiscardPending { pr: None }),
+            Ok(ReviewEditOp::DiscardPending {
+                scope: Scope::WorkingTree
+            })
+        ));
+        assert!(matches!(
+            wire_edit(&ReviewEdit::Delete { id: id.to_owned() }),
+            Ok(ReviewEditOp::Delete { .. })
+        ));
+        let bad = wire_edit(&ReviewEdit::Delete {
+            id: "nope".to_owned(),
+        })
+        .unwrap_err();
+        assert_eq!(bad.code, ErrorCode::Refused);
+        assert_eq!(bad.reason.as_deref(), Some("invalid_input"));
+    }
+}

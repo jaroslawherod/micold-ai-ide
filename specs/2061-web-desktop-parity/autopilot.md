@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-d8ruok
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e2 (web relay `get_review`/`edit_review`): write tasks T113+ and implement.
+- **Next step**: M5e2 PR open by the orchestrator; review A and B not run in this unit (no Agent tool): dispatch on the PR. Then M5e3 (own design pass: marks, PR diff, send).
 
 ## Pull requests
 
@@ -70,7 +70,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
 | M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
-| M5e2-M5g | (own passes) | full | review web relay, marks/PR diff/send, review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | — | implemented, gate run, PR pending |
+| M5e3-M5g | (own passes) | full | marks/PR diff/send, review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -140,6 +141,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
 - M5e plan review + review B (opus, round 1, #2111): MINOR-ONLY (T112 tests for set text/delete/sending, lib tests for `Reviews::read`, split Verify, M5e2 note on marks) all fixed. Earlier: code-review skill ran (medium) and returned no findings text. Design is small (one read message, no new mechanism).
+- M5e2 reviews A and B: not run, no Agent tool in this unit; the orchestrator should dispatch them on the PR. The Rust tests were written alongside the code (no separate red run); the relay is a thin map over the M5e daemon read.
 
 ## Declined review findings
 

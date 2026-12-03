@@ -11,6 +11,9 @@ import {
   type ChangedFile,
   type DiffLine,
   type FileDiff,
+  type ReviewComment,
+  type ReviewEdit,
+  type ReviewEntry,
   type Clock,
   type ConnectionOptions,
   type DaemonSettings,
@@ -359,6 +362,28 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.ahead != null) list.ahead = reply.ahead;
     if (reply.behind != null) list.behind = reply.behind;
     return list;
+  }
+
+  async getReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry> {
+    return this.review({ type: "get_review", daemon, project, location });
+  }
+
+  async editReview(daemon: DaemonId, project: ProjectId, location: LocationId, edit: ReviewEdit): Promise<ReviewEntry> {
+    return this.review({ type: "edit_review", daemon, project, location, edit });
+  }
+
+  private async review(ask: Record<string, unknown>): Promise<ReviewEntry> {
+    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "review") throw new ApiError("internal");
+    return {
+      comments: reply.comments.map((c) => {
+        const comment: ReviewComment = { id: c.id, path: c.path, side: c.side, start: c.start, end: c.end, quote: c.quote, text: c.text, status: c.status };
+        if (c.reply != null) comment.reply = c.reply;
+        if (c.pr != null) comment.pr = c.pr;
+        return comment;
+      }),
+      sending: reply.sending,
+    };
   }
 
   async fileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, file: { path: string; from?: string }, options?: { forceLarge?: boolean }): Promise<FileDiff> {

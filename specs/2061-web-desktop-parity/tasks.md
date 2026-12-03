@@ -123,6 +123,9 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T110 [P] [US4] Red then green: protocol 93 → 94 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::ReviewRead {req, project, worktree_dir}`, `OperationResult::Review {comments, sending, marks}` round-trip (empty and filled); `version.rs` note
 - [x] T111 [US4] Red then green: `Reviews::read` and `DaemonState::review_read` (W2 `NotFound` for an unlisted project or a worktree the catalog lacks, loads the review file on first use, writes nothing, empty lists for an empty entry) and the `server.rs` handler answering `OperationOk(Review)`; daemon lib tests
 - [x] T112 [US4] Red then green: `crates/micold-daemon/tests/mcp/review_edit.rs` (its `Fixture`) over the daemon connection: `ReviewEdit` add/set text/delete/mark/`SetReviewed`, then `ReviewRead` returns them; a Sent entry reads `sending: false`; unknown project and worktree refused `NotFound`; docs/daemon.md line
+- [x] T113 [P] [US4] Red then green: `client_api::messages` round-trips `get_review`, `edit_review` (each edit kind: `add`, `set_text`, `delete`, `clear_sent`, `discard_pending`, `mark`) and the `review {comments, sending}` answer with the web-shaped `ReviewComment` (id, path, side, start, end, quote, text, status draft/sent/applied/answered, reply, pr number); `classify` marks `get_review` Read and `edit_review` Write; schema and TS types regenerated (`scripts/api-types.sh`)
+- [x] T114 [US4] Red then green: `LinkDirectory::{get_review, edit_review}` (`orchestrator/directory.rs`: location check as `changes_location`, an edit through `ClientMsg::ReviewEdit` then `ClientMsg::ReviewRead` on the same conversation, wire to web comment) and the `ws.rs` arms; `tests/orchestrator/ws_review.rs` over `/api/ws`: edit each kind and read back, a Sent comment's status, a foreign daemon `not_permitted`, an unknown project or location `not_found`, a refused edit (blank text, unknown id) carries the daemon's reason and changes nothing
+- [x] T115 [US4] Red then green: `OrchestratorApi` `getReview`/`editReview` real and mock (`packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, the mock keeps comments per location and applies each edit kind), tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
 
 ### M5b-M5g (tasks written by each one's own pass)
 
@@ -428,4 +431,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (review, server side)
 - **Verify**: `cargo test -p micold-daemon --test mcp m5e`; `cargo test -p micold-daemon --lib review::tests`; `cargo test -p micold-core --test main protocol_roundtrip`; `cargo test -p micold-core --test main schema_hash`
 - **Depends on**: M5d2
+- **Tier**: full
+
+### M5e2: review comments, web relay
+
+- **Tasks**: T113–T115
+- **Deliverable**: over `/api/ws` a client reads a location's review comments (`get_review`) and edits them (`edit_review`: add, set text, delete, clear sent, discard pending, mark), each answered `review {comments, sending}` read after the edit through the daemon's `ReviewRead`; real and mock `OrchestratorApi`; no UI yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_review`; `cargo test -p micold-core --lib client_api`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Depends on**: M5e
 - **Tier**: full

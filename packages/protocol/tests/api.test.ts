@@ -31,6 +31,8 @@ function stubApi(): Api {
     reviewStatus: async () => ({ rows: new Map(), pullRequests: false, issues: false }),
     listChanges: async () => ({ base: { kind: "head" }, files: [], total: 0, omitted: 0 }),
     fileDiff: async () => ({ kind: "text", hunks: [] }),
+    getReview: async () => ({ comments: [], sending: false }),
+    editReview: async () => ({ comments: [], sending: false }),
     getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" }),
     updateSettings: () => Promise.reject(new ApiError("unavailable")),
     getJiraToken: async () => false,
