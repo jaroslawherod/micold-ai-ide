@@ -10,21 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-az58fd
 - **Started**: 2026-12-03
-- **Phase**: implement M1a
-- **Next step**: wait on CI for #2103, merge, then M1b
+- **Phase**: milestones (M1a merged)
+- **Next step**: dispatch M1b (T013–T019) in a fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
-| #2103 | M1a daemon change reads (draft) | open | - |
+| #2103 | M1a daemon change reads | merged | 99163ec53 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | PR open (draft) |
+| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 92) | #2103 | merged 99163ec53 |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | - | pending |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
@@ -57,6 +57,7 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 |---|---|---|---|
 
 ## Handover
+- 2026-12-03: M1a merged #2103 99163ec53 (squash, jaro approved on a card). Before merging, main's #2061 settings writes (#2105) had taken protocol 91, so this feature moved to 91 → 92 (drift-M1a.md). CI first run: unrelated sandbox rustup download failure, green on re-run; mutants job advisory and times out (cancelled). Branch has main merged in; diff vs main is ledger only. Cloud: units have no Agent tool, so the orchestrator dispatches reviews A/B (autopilot-reviewer) and returns findings to the unit; merges via gh api REST PUT pulls/<n>/merge squash with sha; force-push refused. Next: M1b in a fresh thread.
 
 None.
 
