@@ -2377,6 +2377,52 @@ where
                     send_refusable_answer(&state, id, req, answer);
                 });
             }
+            ClientMsg::JiraTokenState { req, project } => {
+                if state.project_repo(&project).is_none() {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let saved = state.jira_token_saved(&project);
+                    let answer = Ok(OperationResult::JiraToken { saved });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::JiraTokenSet {
+                req,
+                project,
+                token,
+            } => {
+                if state.project_repo(&project).is_none() {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .set_jira_token(&project, token.as_ref().map(|t| t.expose()))
+                        .map(|saved| OperationResult::JiraToken { saved });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::LabelMappingGet { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let entries = state.label_mapping();
+                    let answer = Ok(OperationResult::LabelMapping { entries });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::LabelMappingSet { req, entries } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .set_label_mapping(entries)
+                        .map(|entries| OperationResult::LabelMapping { entries });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::ReviewStatus { req, project } => {
                 if !matches!(state.project_repo(&project), Some((_, true))) {
                     reject_non_repo(state, id, req, &project);
@@ -3412,8 +3458,8 @@ fn merged_branch_answer(
 const UNKNOWN_PROJECT: &str =
     "unknown project: this daemon's catalog does not hold it (it was never added here)";
 
-/// Answer a GitHub or Jira read (#2061 M4c1, M4c3): its result, or a refusal `(code, message)`
-/// whose `detail` is the code.
+/// Answer a GitHub or Jira read or a settings write (#2061 M4c1, M4c3, M5c2): its result, or a
+/// refusal `(code, message)` whose `detail` is the code.
 fn send_refusable_answer(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,

@@ -334,6 +334,26 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             project: PathBuf::from("/a"),
             search: Some("ABC-7".into()),
         },
+        // #2061 M5c2: the Jira token and the label mapping.
+        ClientMsg::JiraTokenState {
+            req: 150,
+            project: PathBuf::from("/a"),
+        },
+        ClientMsg::JiraTokenSet {
+            req: 151,
+            project: PathBuf::from("/a"),
+            token: Some(micold_core::protocol::messages::SecretText::new("ATATT3x")),
+        },
+        ClientMsg::JiraTokenSet {
+            req: 152,
+            project: PathBuf::from("/a"),
+            token: None,
+        },
+        ClientMsg::LabelMappingGet { req: 153 },
+        ClientMsg::LabelMappingSet {
+            req: 154,
+            entries: micold_core::issue_types::default_mapping(),
+        },
         // Feature 040 (FR-015): one query per merged branch, and the form with none.
         ClientMsg::MergedBranchCheck {
             req: 46,
@@ -879,6 +899,17 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             req: 9,
             result: OperationResult::RemoteList { remotes: vec![] },
         },
+        // #2061 M5c2: the Jira token's state and the label mapping.
+        DaemonMsg::OperationOk {
+            req: 151,
+            result: OperationResult::JiraToken { saved: true },
+        },
+        DaemonMsg::OperationOk {
+            req: 154,
+            result: OperationResult::LabelMapping {
+                entries: micold_core::issue_types::default_mapping(),
+            },
+        },
         // #2061 M4c3: a ticket list.
         DaemonMsg::OperationOk {
             req: 148,
@@ -1093,7 +1124,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 90);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 91);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -3337,4 +3368,17 @@ fn the_client_routing_messages_round_trip_on_both_wires() {
     }
     json_roundtrip(&DaemonMsg::OutcomeUnknown { req: 9 });
     postcard_roundtrip(&DaemonMsg::OutcomeUnknown { req: 9 });
+}
+
+/// #2061 M5c2: a Jira token on the wire does not print in `Debug`.
+#[test]
+fn a_jira_token_does_not_print() {
+    let msg = ClientMsg::JiraTokenSet {
+        req: 1,
+        project: PathBuf::from("/a"),
+        token: Some(micold_core::protocol::messages::SecretText::new(
+            "ATATT3x-secret",
+        )),
+    };
+    assert!(!format!("{msg:?}").contains("ATATT3x-secret"));
 }

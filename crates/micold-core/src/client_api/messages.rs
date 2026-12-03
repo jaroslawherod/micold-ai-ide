@@ -236,6 +236,37 @@ pub enum RequestBody {
         #[serde(flatten)]
         change: SettingsChange,
     },
+    /// Whether the project's Jira API token is stored on its daemon's machine; answered
+    /// `jira_token` (#2061 M5c2).
+    GetJiraToken {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+    },
+    /// Store the project's Jira API token on its daemon's machine, or remove it for `null`;
+    /// answered `jira_token`. The token is never sent back (#2061 M5c2).
+    SetJiraToken {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The token; `null` removes the stored one.
+        token: Option<crate::protocol::messages::SecretText>,
+    },
+    /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
+    GetLabelMapping {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Replace the daemon's label-to-type mapping; answered `label_mapping` with the mapping
+    /// saved (#2061 M5c2).
+    SetLabelMapping {
+        /// The daemon's id.
+        daemon: String,
+        /// The mapping, in order.
+        entries: Vec<crate::issue_types::LabelTypeEntry>,
+    },
     /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
     CreateWorktree {
         /// The daemon's id.
@@ -458,6 +489,10 @@ impl RequestBody {
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::UpdateSettings { daemon, .. }
+            | Self::GetJiraToken { daemon, .. }
+            | Self::SetJiraToken { daemon, .. }
+            | Self::GetLabelMapping { daemon }
+            | Self::SetLabelMapping { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::Ping
             | Self::ListDaemons
@@ -735,6 +770,16 @@ pub enum ServerBody {
     Settings {
         /// The daemon's settings.
         settings: Settings,
+    },
+    /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
+    JiraToken {
+        /// A token is stored for the project.
+        saved: bool,
+    },
+    /// The answer to `get_label_mapping` and `set_label_mapping` (#2061 M5c2).
+    LabelMapping {
+        /// The mapping, in order.
+        entries: Vec<crate::issue_types::LabelTypeEntry>,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
@@ -1496,6 +1541,30 @@ mod tests {
             "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,
             "save_terminal_history":false,"default_provider":"claude_code"}}),
         );
+    }
+
+    /// #2061 T097: each M5c2 JSON example of contracts/settings-ws.md parses and serializes
+    /// exactly, and a token does not print in `Debug`.
+    #[test]
+    fn the_settings_write_contract_round_trips() {
+        for value in [
+            json!({"id":4,"type":"get_jira_token","daemon":"d1","project":"d1:p1"}),
+            json!({"id":5,"type":"set_jira_token","daemon":"d1","project":"d1:p1",
+                "token":"ATATT3x"}),
+            json!({"id":6,"type":"set_jira_token","daemon":"d1","project":"d1:p1","token":null}),
+            json!({"id":7,"type":"get_label_mapping","daemon":"d1"}),
+            json!({"id":8,"type":"set_label_mapping","daemon":"d1","entries":[
+                {"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"), "{value}");
+            assert!(!format!("{request:?}").contains("ATATT3x"), "{value}");
+        }
+        round_trips_server(json!({"id":5,"type":"jira_token","saved":true}));
+        round_trips_server(json!({"id":8,"type":"label_mapping","entries":[
+            {"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}));
     }
 
     #[test]
