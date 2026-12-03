@@ -8,24 +8,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2098
-- **Worktree branch**: claude/project-thread-asw07u
+- **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
-- **Phase**: implement M1a
-- **Next step**: wait on CI for #2103, merge, then M1b
+- **Phase**: implement M2
+- **Next step**: M2 web Changes view (then M3, close)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
-| #2103 | M1a daemon change reads (draft) | open | - |
+| #2103 | M1a daemon change reads | merged | 99163ec |
+| #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | PR open (draft) |
-| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | pending | in review |
+| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
+| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
 
