@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-uoivpn
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5c2 full gate, PR.
+- **Next step**: wait on CI and merge the M5c2 PR; then M5d (settings in the web client) in a fresh thread.
 
 ## Pull requests
 
