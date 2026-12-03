@@ -101,3 +101,16 @@ test("the pseudo-locale transforms the project and worktree dialogs", async ({ p
     await expect(page.getByTestId(testId)).toHaveCount(0);
   }
 });
+
+// #2061 T086: the quick switcher opens with Ctrl+K, shows no untransformed string, and Enter opens a session.
+test("the pseudo-locale transforms the quick switcher", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByTestId("quick-switcher")).toBeVisible();
+  expect(await plainTextIn(page, "quick-switcher")).toEqual([]);
+  await page.getByTestId("quick-switcher-field").fill("main");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
+  await expect(page.getByTestId("overview-pane").getByRole("button").first()).toBeVisible();
+});

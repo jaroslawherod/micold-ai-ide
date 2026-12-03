@@ -258,6 +258,14 @@ GitHub remote, GitHub issues off) until the project's worktrees change.
 No files on disk are removed: the repository and its worktrees stay where they are, and you can add
 the project again later.
 
+## Going to a session quickly
+
+Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It
+lists every session as *project / worktree / session* (with the daemon's name first when more than
+one daemon is connected). Type part of any of those names (several
+words narrow it further, in any order and case), move with the arrow keys, and press **Enter** to
+open the picked session; **Esc** closes it.
+
 ## The connection
 
 The list follows the orchestrator live: a session created, renamed or ended appears within about two

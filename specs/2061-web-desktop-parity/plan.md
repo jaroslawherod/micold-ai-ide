@@ -228,6 +228,20 @@ the daemon: listing and search only). M4c3 is split: M4c3a backend (tests only) 
 ticket picker after M4c2's issue picker merges, since it lives in the same New worktree dialog.
 Saving a token from the web is M5 (settings).
 
+## M5 design (T045, 2026-12-02)
+
+US4 is too large for one PR (milestones rule 3), so M5 is split by the inventory's M5 line:
+M5a quick switcher (client only, the snapshot already holds every session, worktree and project);
+M5b navigation (back/forward, keyboard, header, breadcrumb, status bar; client only); M5c/M5d
+settings (backend relay of the daemon's settings, then the client: label mapping, PR status flag,
+GitHub API base, container name, Jira token); M5e/M5f review (diff, file tree, PR comments,
+replies, reviewed marks; backend, then client); M5g daemon connections, terminal extras and the
+web view report, closing SC-006. Each later part writes its own tasks before it starts.
+
+The quick switcher lists sessions only: a worktree has no screen of its own in the web client, so
+typing a worktree's (or project's) name lists that worktree's sessions. Matching is every typed word
+as a case-insensitive substring of "project worktree session"; order is the sidebar's.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client
