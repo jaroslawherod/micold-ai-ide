@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
 - **Phase**: implement M2
-- **Next step**: orchestrator dispatches M2 reviews A/B and opens the PR (then M3, close)
+- **Next step**: wait on CI for the M2 PR, merge, then M3
 
 ## Pull requests
 
@@ -51,6 +51,7 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Review B (conformance) | 1 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CHANGES: 3 MAJOR (drift-M1a.md, T010 path and Verify, cycle-log), 2 MINOR; all fixed in dd7425ec12fb2492f38166665456d835755aae28; F5: two root-only settings tests fail on the base too, unrelated |
 | Review A (code) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | MINOR-ONLY: 2 MINOR logged as follow-ups |
 | Review B (conformance) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CLEAN |
+| Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 370bb3c0be5d9de2f52b4decc50f634aa677399f:134fc2bd10fb015285e70fa7965086c419dbe716 | CLEAN |
 
 ## Declined review findings
 
