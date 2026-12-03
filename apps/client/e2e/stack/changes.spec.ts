@@ -47,7 +47,9 @@ async function openChanges(page: Page): Promise<number> {
   if (!added) await addProject(page);
   added = true;
   await expect(page.getByTestId("project-header").filter({ hasText: name })).toBeVisible({ timeout: 70_000 });
-  await page.getByTestId("location-changes").first().click();
+  // The demo project is listed too (MICOLD_LOCAL_DEMO=1): open Changes on the added project's root, not the first row on the page.
+  const section = page.getByTestId("project-section").filter({ has: page.getByTestId("project-header").filter({ hasText: name }) });
+  await section.getByTestId("location-changes").first().click();
   return Date.now();
 }
 
@@ -58,9 +60,21 @@ async function addProject(page: Page): Promise<void> {
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
 }
 
+// Waits for the five rows; when they never come, attaches the Changes view's text (loading, failed or empty) so the run shows why.
+async function expectFiveRows(page: Page): Promise<void> {
+  try {
+    await expect(page.getByTestId("changed-file")).toHaveCount(5, { timeout: 60_000 });
+  } catch (error) {
+    const view = (await page.getByTestId("changes-view").innerText({ timeout: 2_000 }).catch((e: unknown) => `no changes-view: ${String(e)}`));
+    await test.info().attach("changes-view", { body: view, contentType: "text/plain" });
+    console.log(`changes-view text:\n${view}`);
+    throw error;
+  }
+}
+
 test("US1, US2: the project root's changes, header, rows and diffs", async ({ page }) => {
   const started = await openChanges(page);
-  await expect(page.getByTestId("changed-file")).toHaveCount(5, { timeout: 60_000 });
+  await expectFiveRows(page);
   expect(Date.now() - started).toBeLessThanOrEqual(3_000); // SC-001, measured from the click, project ready
   // The root is compared with HEAD: no base branch, no ahead or behind.
   await expect(page.getByTestId("changes-base")).toHaveText("uncommitted changes against HEAD");
@@ -83,7 +97,7 @@ test("US1, US2: the project root's changes, header, rows and diffs", async ({ pa
 test("US1: Polish, the keyboard only, and a narrow viewport", async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 800 });
   await openChanges(page);
-  await expect(page.getByTestId("changed-file")).toHaveCount(5, { timeout: 60_000 });
+  await expectFiveRows(page);
   // The arrow keys move the selection from a focused row; the diff follows.
   await page.getByTestId("changed-file").first().focus();
   await page.keyboard.press("Enter");

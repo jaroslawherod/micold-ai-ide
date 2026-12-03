@@ -89,3 +89,5 @@ For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-pari
 - M1a round 2 MINOR (not changed): an untracked FIFO or device answers `git_failed` "not a regular file" instead of an empty diff.
 
 - M2: Jest tests for useChanges run through `ChangesView.test.tsx` (no separate useChanges.test.ts). The stack e2e `changes.spec.ts` was written but not run here (no stack build in the cloud container); CI's client-e2e-stack runs it. Not run: `cargo nextest`, `mise run gate` (no mise). Web: lint, typecheck, jest all green. Reviews A/B pending.
+
+- M2 red CI (PR #2110, stack e2e): hypothesis, not confirmed by a run: `changes.spec.ts` clicked `getByTestId("location-changes").first()`, which is the seeded demo project's row (MICOLD_LOCAL_DEMO=1), not the added repository's. Fixed by scoping to the added project's `project-section`; the spec now attaches the `changes-view` text on failure.
