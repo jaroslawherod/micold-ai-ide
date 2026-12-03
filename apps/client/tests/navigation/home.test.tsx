@@ -59,13 +59,12 @@ it("shows only the connection while the first snapshot is pending", async () => 
   expect(screen.queryByTestId("status-bar-1")).toBeNull();
 });
 
-// Review B F3: a ?session id the first snapshot does not list is gone: the Overview, entry replaced.
-it("replaces a ?session id missing from the first snapshot", async () => {
+// Review B F3 reverted: a new session may be opened before the snapshot lists it.
+it("does not replace to the Overview for a ?session id not yet in the snapshot", async () => {
   localeStore.getState().setLocale("en");
-  loadPage({ session: "no-such-session" });
+  loadPage({ session: "not-yet-listed" });
   const { view } = renderWithApi(<Index />);
   await view;
   await act(async () => {});
-  expect(screen.getAllByTestId("overview-card").length).toBeGreaterThan(0);
-  expect(routerCalls.replace).toHaveBeenCalledWith({ pathname: "/", params: {} });
+  expect(routerCalls.replace).not.toHaveBeenCalled();
 });

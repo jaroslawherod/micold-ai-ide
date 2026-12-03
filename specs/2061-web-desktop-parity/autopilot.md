@@ -146,7 +146,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
-- 2026-12-03: M5b review B findings F1-F3 fixed (terminal focus on stale active, status bar with no snapshot, ?session missing from first snapshot), with tests.
+- 2026-12-03: M5b review B findings F1-F2 fixed (terminal focus on stale active, status bar with no snapshot), with tests. F3 reverted: it raced new sessions (opened before the snapshot lists them, broke the real-stack e2e); listed under Follow-ups not done.
 - 2026-12-03: M5a merged #2095 8077b96 (CI green, review B CLEAN, 3 minors in Follow-ups). Next: M5b in a fresh thread.
 - 2026-12-02: M4c3a merged #2087 5800c80 (Jira reads moved to protocol 90: #2081 took 89). Review A r1 fixed (25 s budget), r2 MINOR-ONLY (test timing margin tight; body-read error not redacted, low risk). Next: M4c3b in a fresh thread, then M5.
 
@@ -157,6 +157,7 @@ None.
 None.
 
 ## Follow-ups not done
+- M5b review B F3 (a ?session id missing from the first snapshot should count as gone): reverted to the `listed`-ref behaviour, since the fix raced a just-started session and replaced it back to the Overview; needs a way to tell a new session from a gone one.
 - M5a review B CLEAN (3 minor, not fixed): pseudo e2e Enter assertion weak (overview-pane buttons exist without a session); switcher filter matches " / " separators and daemon name; Ctrl+K opens over other dialogs.
 - M5a: review B not run (no Agent tool in this unit); orchestrator ran it: CLEAN. Local checks (cloud, no mise, no cargo-nextest): Rust untouched; scripts/gate.sh fmt+clippy clean, stopped at nextest; client lint, typecheck, jest 467, web diff coverage 100% (45/45); Playwright chromium pseudo+smoke+screenshots passed.
 - M5a: the M5 follow-ups (daemon label mapping, `pull_requests:false` on a failing issue read, web view report) are not in M5a: they sit in M5c/M5d/M5g.
