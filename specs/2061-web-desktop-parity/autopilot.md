@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-w0ecnw
+- **Worktree branch**: claude/project-thread-ink3vy
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M5e5 PR in CI; then M5e6 design pass (per-file PR diff with head commit, protocol 97; `add` with a PR anchor; `send_review` with `pr`).
