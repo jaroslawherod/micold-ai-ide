@@ -868,6 +868,84 @@
           "type": "object"
         },
         {
+          "description": "The daemon's settings, by the web's names; answered `settings` (#2061 M5c).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_settings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change the named settings of a daemon, leaving the absent ones; answered `settings` with\nthe daemon's settings after the change (#2061 M5c).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "github_issues": {
+              "description": "See [`Settings::github_issues`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "jira": {
+              "description": "See [`Settings::jira`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "notifications": {
+              "description": "See [`Settings::notifications`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "pull_requests": {
+              "description": "See [`Settings::pull_requests`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "save_terminal_history": {
+              "description": "See [`Settings::save_terminal_history`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "update_settings",
+              "type": "string"
+            },
+            "worktree_guard": {
+              "description": "See [`Settings::worktree_guard`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).",
           "properties": {
             "branch": {
@@ -2825,6 +2903,28 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_settings` and `update_settings` (#2061 M5c).",
+          "properties": {
+            "settings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Settings"
+                }
+              ],
+              "description": "The daemon's settings."
+            },
+            "type": {
+              "const": "settings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `create_worktree`: the new location's id (#2061 M4a).",
           "properties": {
             "location": {
@@ -3013,6 +3113,49 @@
           "type": "string"
         }
       ]
+    },
+    "Settings": {
+      "description": "A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).",
+      "properties": {
+        "default_provider": {
+          "description": "The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`\nnames it.",
+          "type": "string"
+        },
+        "github_issues": {
+          "description": "The GitHub issues integration is on.",
+          "type": "boolean"
+        },
+        "jira": {
+          "description": "The Jira integration is on.",
+          "type": "boolean"
+        },
+        "notifications": {
+          "description": "A session that needs attention raises a notification (`desktop_notifications`).",
+          "type": "boolean"
+        },
+        "pull_requests": {
+          "description": "Pull request status is read and shown (`pr_status_enabled`).",
+          "type": "boolean"
+        },
+        "save_terminal_history": {
+          "description": "Terminal history is saved to disk.",
+          "type": "boolean"
+        },
+        "worktree_guard": {
+          "description": "New sessions are guarded to their own worktree.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pull_requests",
+        "github_issues",
+        "jira",
+        "worktree_guard",
+        "notifications",
+        "save_terminal_history",
+        "default_provider"
+      ],
+      "type": "object"
     },
     "Snapshot": {
       "description": "Everything the client shows, in the orchestrator's stable order (FR-012).",

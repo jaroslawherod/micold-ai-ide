@@ -309,6 +309,44 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "get_settings";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * See [`Settings::github_issues`].
+       */
+      github_issues?: boolean | null;
+      /**
+       * See [`Settings::jira`].
+       */
+      jira?: boolean | null;
+      /**
+       * See [`Settings::notifications`].
+       */
+      notifications?: boolean | null;
+      /**
+       * See [`Settings::pull_requests`].
+       */
+      pull_requests?: boolean | null;
+      /**
+       * See [`Settings::save_terminal_history`].
+       */
+      save_terminal_history?: boolean | null;
+      type: "update_settings";
+      /**
+       * See [`Settings::worktree_guard`].
+       */
+      worktree_guard?: boolean | null;
+    }
+  | {
+      /**
        * The branch.
        */
       branch: string;
@@ -685,6 +723,13 @@ export type ServerMessage1 =
        */
       rows: LocationReview[];
       type: "review_status";
+    }
+  | {
+      /**
+       * The daemon's settings.
+       */
+      settings: Settings;
+      type: "settings";
     }
   | {
       /**
@@ -1378,4 +1423,38 @@ export interface PullRequest {
    * Its address on GitHub.
    */
   url: string;
+}
+/**
+ * A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).
+ */
+export interface Settings {
+  /**
+   * The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
+   * names it.
+   */
+  default_provider: string;
+  /**
+   * The GitHub issues integration is on.
+   */
+  github_issues: boolean;
+  /**
+   * The Jira integration is on.
+   */
+  jira: boolean;
+  /**
+   * A session that needs attention raises a notification (`desktop_notifications`).
+   */
+  notifications: boolean;
+  /**
+   * Pull request status is read and shown (`pr_status_enabled`).
+   */
+  pull_requests: boolean;
+  /**
+   * Terminal history is saved to disk.
+   */
+  save_terminal_history: boolean;
+  /**
+   * New sessions are guarded to their own worktree.
+   */
+  worktree_guard: boolean;
 }

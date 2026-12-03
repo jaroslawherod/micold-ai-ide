@@ -605,6 +605,20 @@ impl Connection {
                     complete,
                 }
             }
+            RequestBody::GetSettings { daemon } => ServerBody::Settings {
+                settings: self
+                    .directory
+                    .get_settings(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::UpdateSettings { daemon, change } => ServerBody::Settings {
+                settings: self
+                    .directory
+                    .update_settings(&daemon, &change)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
             RequestBody::ListTickets {
                 daemon,
                 project,
