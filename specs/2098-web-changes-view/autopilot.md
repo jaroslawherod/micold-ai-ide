@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2103 | M1a daemon change reads | merged | 99163ec |
 | #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
 | #2110 | M2 web Changes view | merged | 43e230fb5dc0c49767d0be0f72a548816f5118d9 |
+| #2116 | M3 Refresh, stale, failures | open (draft) | - |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | #2110 | merged |
-| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
+| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | #2116 | in review |
 
 Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
 

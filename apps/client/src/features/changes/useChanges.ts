@@ -11,8 +11,9 @@ import { errorKeyOf } from "../session/errors";
 export type ListState =
   | { kind: "loading" }
   | { kind: "failed"; reason: MessageId; offline: boolean }
-  /** `stale`: the last list read, kept while the daemon is offline. */
-  | { kind: "ready"; list: ChangeList; stale: boolean };
+  /** `stale`: the last list read, kept while the daemon is offline. `error`: a Refresh failed for
+   *  another reason (a timeout, say); the last list stays beside its message. */
+  | { kind: "ready"; list: ChangeList; stale: boolean; error?: MessageId };
 export type DiffState = { kind: "idle" } | { kind: "loading" } | { kind: "failed"; reason: MessageId } | { kind: "ready"; diff: FileDiff };
 
 export interface Changes {
@@ -22,6 +23,8 @@ export interface Changes {
   /** Set when a Refresh deselected a file that no longer changed: its path. */
   dropped?: string;
   refreshing: boolean;
+  /** Counts Refreshes: the header's PR and CI badge re-reads when it changes. */
+  generation: number;
   select: (file: ChangedFile) => void;
   /** Asks again for the selected file's diff, over the size limits. */
   showAnyway: () => void;
@@ -60,6 +63,9 @@ export function useChanges(project: Project, location: Location): Changes {
   const [diff, setDiff] = useState<DiffState>({ kind: "idle" });
   const [dropped, setDropped] = useState<string | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  // The open file the user asked to see over the size limits: a Refresh asks for it the same way.
+  const forced = useRef<string | undefined>(undefined);
   const listToken = useRef(0);
   const diffToken = useRef(0);
   const last = useRef<ChangeList | undefined>(undefined);
@@ -96,7 +102,7 @@ export function useChanges(project: Project, location: Location): Changes {
         if (!open) return;
         const still = value.files.find((f) => f.path === open.path);
         if (still) {
-          read(still, false);
+          read(still, forced.current === still.path);
         } else {
           diffToken.current++;
           setSelected(undefined);
@@ -108,8 +114,9 @@ export function useChanges(project: Project, location: Location): Changes {
         if (listToken.current !== mine) return;
         setRefreshing(false);
         const offline = isOffline(err);
-        if (offline && last.current) setList({ kind: "ready", list: last.current, stale: true });
-        else setList({ kind: "failed", reason: changesErrorKey(err), offline });
+        if (!last.current) setList({ kind: "failed", reason: changesErrorKey(err), offline });
+        else if (offline) setList({ kind: "ready", list: last.current, stale: true });
+        else setList({ kind: "ready", list: last.current, stale: false, error: changesErrorKey(err) });
       },
     );
   }, [orchestrator, project.daemonId, project.id, location.id, read]);
@@ -117,6 +124,7 @@ export function useChanges(project: Project, location: Location): Changes {
   useEffect(() => {
     last.current = undefined;
     selectedRef.current = undefined;
+    forced.current = undefined;
     setList({ kind: "loading" });
     setSelected(undefined);
     setDiff({ kind: "idle" });
@@ -131,16 +139,20 @@ export function useChanges(project: Project, location: Location): Changes {
   const select = useCallback(
     (file: ChangedFile) => {
       setDropped(undefined);
+      forced.current = undefined;
       read(file, false);
     },
     [read],
   );
   const showAnyway = useCallback(() => {
-    if (selected) read(selected, true);
+    if (!selected) return;
+    forced.current = selected.path;
+    read(selected, true);
   }, [read, selected]);
   const refresh = useCallback(() => {
     setDropped(undefined);
+    setGeneration((g) => g + 1);
     load();
   }, [load]);
-  return { list, selected, diff, dropped, refreshing, select, showAnyway, refresh };
+  return { list, selected, diff, dropped, refreshing, generation, select, showAnyway, refresh };
 }

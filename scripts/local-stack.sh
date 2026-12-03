@@ -115,6 +115,8 @@ main() {
   # MICOLD_LOCAL_DAEMON_OPTIONAL=1 keeps the stack up when only the daemon exits (#2098 T036).
   while [ "${MICOLD_LOCAL_DAEMON_OPTIONAL:-}" = 1 ] && [ "$gone" = "$(cat "$dir/daemon.pid")" ]; do
     say "the daemon (pid $gone) exited; the orchestrator and web server stay up"
+    # Drop the reaped pid: the cleanup must not signal a pid the system may have reused.
+    for i in "${!pids[@]}"; do [ "${pids[$i]}" = "$gone" ] && unset 'pids[i]' 'names[i]'; done
     gone=""
     wait -n -p gone || true
   done

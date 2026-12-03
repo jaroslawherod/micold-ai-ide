@@ -105,6 +105,27 @@ for cmd in down reset; do
   else fail "$cmd: $(cat "$tmp/$cmd.out" "$tmp/log.kind")"; fi
 done
 
+# #2098 T036: the stack writes the daemon's pid; with MICOLD_LOCAL_DAEMON_OPTIONAL=1 the daemon alone
+# may stop and the orchestrator and web server stay up; without it, a stopped daemon ends the stack.
+for optional in 1 0; do
+  d="$tmp/opt$optional" w="$(port)"
+  MICOLD_LOCAL_DAEMON_OPTIONAL="$optional" MICOLD_LOCAL_DIR="$d" MICOLD_LOCAL_API_PORT="$(port)" MICOLD_LOCAL_WEB_PORT="$w" \
+    setsid scripts/local-stack.sh >"$tmp/opt$optional.out" 2>&1 &
+  s=$!
+  for _ in $(seq 1 100); do curl -fs "http://127.0.0.1:$w/" >/dev/null 2>&1 && break; sleep 0.1; done
+  if [ -s "$d/daemon.pid" ] && kill "$(cat "$d/daemon.pid")" 2>/dev/null; then
+    sleep 1
+    if [ "$optional" = 1 ]; then
+      if kill -0 "$s" 2>/dev/null && curl -fs "http://127.0.0.1:$w/" >/dev/null 2>&1; then pass "MICOLD_LOCAL_DAEMON_OPTIONAL=1 keeps the stack up when the daemon stops"; else fail "optional daemon: $(cat "$tmp/opt1.out")"; fi
+    else
+      for _ in $(seq 1 50); do kill -0 "$s" 2>/dev/null || break; sleep 0.1; done
+      if kill -0 "$s" 2>/dev/null; then fail "a stopped daemon did not end the stack"; else pass "by default a stopped daemon ends the stack"; fi
+    fi
+  else fail "no daemon.pid in $d"; fi
+  kill -INT "-$s" 2>/dev/null || true
+  wait "$s" 2>/dev/null || true
+done
+
 printf '#!/usr/bin/env bash\nexit 3\n' >"$tmp/dies"
 chmod +x "$tmp/dies"
 if MICOLD_LOCAL_DIR="$tmp/third" MICOLD_LOCAL_API_PORT="$(port)" MICOLD_LOCAL_WEB_PORT="$(port)" MICOLD_LOCAL_DAEMON_BIN="$tmp/dies" \

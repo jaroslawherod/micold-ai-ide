@@ -120,6 +120,56 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     expect(changesErrorKey(new Error("x"))).toBe("error.unavailable");
   });
 
+  it("keeps Show anyway for the open file across a Refresh (review A F1)", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("big.json")]), listOf([file("big.json", 9)])]);
+    const calls: unknown[] = [];
+    mock.api.orchestrator.fileDiff = async (_d, _p, _l, f, options) => {
+      calls.push(options?.forceLarge === true);
+      return (options?.forceLarge ? { kind: "text", hunks: [] } : { kind: "too_large", added: 9000, removed: 0 }) as FileDiff;
+    };
+    await open(mock);
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await fireEvent.press(screen.getByTestId("diff-show-anyway"));
+    await flush();
+    await refresh();
+    expect(calls).toEqual([false, true, true]);
+    expect(screen.queryByTestId("diff-show-anyway")).toBeNull();
+  });
+
+  it("re-reads the PR and CI badge on Refresh (review A F2)", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts")])]);
+    let reads = 0;
+    mock.api.orchestrator.reviewStatus = async () => (reads++, { pullRequests: false, issues: false, rows: new Map() });
+    await open(mock);
+    const before = reads;
+    await refresh();
+    expect(reads).toBe(before + 1);
+  });
+
+  it("keeps the last list beside the reason when a Refresh times out (review A F3)", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts")]), new ApiError("timeout")]);
+    await open(mock);
+    await refresh();
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(1);
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: the daemon took too long to answer.");
+    expect(screen.queryByTestId("changes-stale")).toBeNull();
+  });
+
+  it("marks the open diff stale too while the daemon is offline (review A F4)", async () => {
+    const mock = createMockApi();
+    sequence(mock, [listOf([file("a.ts")]), new ApiError("daemon_unreachable")]);
+    mock.api.orchestrator.fileDiff = async () => ({ kind: "text", hunks: [] }) as FileDiff;
+    await open(mock);
+    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
+    await flush();
+    await refresh();
+    expect(screen.getByTestId("changes-diff-stale")).toHaveTextContent("This diff was read before the daemon went offline and may be out of date.");
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const mock = createMockApi();

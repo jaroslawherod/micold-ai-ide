@@ -386,6 +386,7 @@
   "changes.reason.invalidPath": "the file path is not inside this location.",
   "changes.reason.timeout": "the daemon took too long to answer.",
   "changes.reason.offline": "the daemon is offline.",
+  "changes.diff.stale": "This diff was read before the daemon went offline and may be out of date.",
   "settings.githubTokens.title": "GitHub token",
   "settings.githubTokens.hint": "A fine-grained token with access to the repositories this daemon works on lets its git and gh clone private repositories and push, where it has no gh login of its own. It is stored on the daemon's machine and never shown again; anyone who can read that machine's files can read it.",
   "settings.githubTokens.use": "Use the stored GitHub token for git and gh",

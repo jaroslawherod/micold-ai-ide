@@ -386,6 +386,7 @@
   "changes.reason.invalidPath": "ścieżka pliku nie leży w tej lokalizacji.",
   "changes.reason.timeout": "demon odpowiada zbyt długo.",
   "changes.reason.offline": "demon jest offline.",
+  "changes.diff.stale": "Ten diff odczytano, zanim demon przeszedł w tryb offline, i może być nieaktualny.",
   "settings.githubTokens.title": "Token GitHub",
   "settings.githubTokens.hint": "Szczegółowy token z dostępem do repozytoriów, na których pracuje ten demon, pozwala jego git i gh klonować prywatne repozytoria i wysyłać zmiany, gdy nie ma własnego logowania gh. Jest zapisany na maszynie demona i nigdy nie jest ponownie pokazywany; każdy, kto może czytać pliki tej maszyny, może go odczytać.",
   "settings.githubTokens.use": "Używaj zapisanego tokenu GitHub w git i gh",
