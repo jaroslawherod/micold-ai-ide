@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
 | #2103 | M1a daemon change reads | merged | 99163ec |
 | #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
+| #2110 | M2 web Changes view | open (draft) | - |
 
 ## Milestones
 
@@ -52,6 +53,9 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Review A (code) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | MINOR-ONLY: 2 MINOR logged as follow-ups |
 | Review B (conformance) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CLEAN |
 | Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 370bb3c0be5d9de2f52b4decc50f634aa677399f:134fc2bd10fb015285e70fa7965086c419dbe716 | CLEAN |
+| Review A (code) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (e2e ArrowDown, listbox focus, changesOf not cleared, e2e duplicate project) + 2 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
+| Review B (conformance) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (drift-M2, task names, SC timings, cycle-log) + 1 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
+| Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 8fee1453c47b88b4db3574dca258878caa435529:0898d428930d9ccaf93d4e027b09d8f05f7ffc2c | CLEAN |
 
 ## Declined review findings
 
