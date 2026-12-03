@@ -37,6 +37,10 @@ function Home() {
   const setOpen = history.go;
   // The location whose Changes view fills the content pane (#2098); opening a session replaces it.
   const [changesOf, setChangesOf] = useState<{ project: Project; location: Location } | undefined>(undefined);
+  // Any way of opening or leaving a session (sidebar, switcher, shortcut, history, URL) replaces the Changes view.
+  useEffect(() => {
+    setChangesOf(undefined);
+  }, [history.open]);
   const openChanges = useCallback((row: LocationRowModel) => setChangesOf({ project: row.project, location: row.location }), []);
   const snapshot = useSnapshot((s) => s.snapshot);
   // A session named by the URL or history that is gone (or never was) shows the Overview (T087).

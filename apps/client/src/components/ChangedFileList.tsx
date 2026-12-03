@@ -1,7 +1,7 @@
 // A location's changed files (#2098, FR-007): status, added and removed counts, an untracked mark,
 // a rename's old and new path, and a note for a binary or large file. The arrow keys move the
 // selection, Enter picks the focused row; the full text of a row is in its accessible label.
-import React from "react";
+import React, { useRef } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { ChangedFile } from "@micold/protocol";
@@ -21,7 +21,11 @@ export interface ChangedFileListProps {
 
 const STATUS = { added: "changes.status.added", modified: "changes.status.modified", deleted: "changes.status.deleted", renamed: "changes.status.renamed", mode_only: "changes.status.modeOnly" } as const satisfies Record<ChangedFile["status"], MessageId>;
 
-function FileRow({ file, selected, onSelect }: { file: ChangedFile; selected: boolean; onSelect: (file: ChangedFile) => void }) {
+// react-native's Role type lacks "listbox"; react-native-web passes it through to the DOM.
+const LISTBOX = { role: "listbox" } as object;
+type Focusable = { focus?: () => void };
+
+function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedFile; selected: boolean; tabStop: boolean; onSelect: (file: ChangedFile) => void; rowRef: (el: Focusable | null) => void }) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -31,7 +35,9 @@ function FileRow({ file, selected, onSelect }: { file: ChangedFile; selected: bo
   return (
     <Pressable
       testID="changed-file"
-      accessibilityRole="button"
+      ref={rowRef as React.Ref<never>}
+      role="option"
+      tabIndex={tabStop ? 0 : -1}
       accessibilityLabel={`${t("changes.fileRow", { path: name, status, added: file.added, removed: file.removed })}${marks.length ? `, ${marks.join(", ")}` : ""}`}
       accessibilityState={{ selected }}
       focusable
@@ -68,11 +74,25 @@ export function ChangedFileList({ files, selected, onSelect, omitted = 0 }: Chan
     const at = files.findIndex((f) => f.path === selected);
     const next = files[Math.min(files.length - 1, Math.max(0, at < 0 ? (by === 1 ? 0 : files.length - 1) : at + by))]!;
     if (next.path !== selected) onSelect(next);
+    rows.current.get(next.path)?.focus?.();
   };
+  const rows = useRef(new Map<string, Focusable>());
+  // Roving tabindex: the selected row (else the first) is the one tab stop.
+  const stop = files.some((f) => f.path === selected) ? selected : files[0]?.path;
   return (
-    <View testID="changed-file-list" accessibilityLabel={t("changes.listLabel")} role="list" onKeyDown={onKeyDown} style={{ gap: spacing.xs }}>
+    <View testID="changed-file-list" accessibilityLabel={t("changes.listLabel")} {...LISTBOX} onKeyDown={onKeyDown} style={{ gap: spacing.xs }}>
       {files.map((f) => (
-        <FileRow key={f.path} file={f} selected={f.path === selected} onSelect={onSelect} />
+        <FileRow
+          key={f.path}
+          file={f}
+          selected={f.path === selected}
+          tabStop={f.path === stop}
+          onSelect={onSelect}
+          rowRef={(el) => {
+            if (el) rows.current.set(f.path, el);
+            else rows.current.delete(f.path);
+          }}
+        />
       ))}
       {omitted > 0 ? (
         <Text testID="changed-file-omitted" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, paddingHorizontal: spacing.sm }}>

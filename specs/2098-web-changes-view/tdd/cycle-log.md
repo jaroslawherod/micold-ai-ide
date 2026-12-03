@@ -17,3 +17,21 @@ red runs were observed.
 | A forced diff over the frame budget is refused `diff_too_large`, not sent (review A F1) | round 1 | `a_forced_diff_over_the_frame_budget_is_refused_not_sent` failed with the budget stubbed to 0 and no check in `file_diff_at` (the oversized diff was answered) | passes with the cap | real red |
 | An ignored FIFO and a large ignored file are answered without being read (review A F2) | round 1 | `an_ignored_fifo_or_large_ignored_file_is_answered_without_reading_it` failed: `an ignored FIFO does not block the read: Timeout` | passes with `GitCli::diff_only` and the regular-file guard in `worktree_bytes` | real red |
 | Symlink diff is the link target as an added line; submodule diff is its commit line (review A F4) | round 1 | n/a: stronger assertions on existing behaviour, passed at once | green | |
+
+## M2 (web Changes view)
+
+Cloud session, no mise. Tests run with `npm test` in `apps/client`. M2's tests and code went in one
+commit (bdfdbd44b): no failing run was captured per behaviour, recorded as such below. Review fixes
+were test-first where noted.
+
+| Behaviour | Tasks | Red | Green | Notes |
+|---|---|---|---|---|
+| File rows: status, counts, marks, rename, omitted footer, keyboard | T020, T023 | not recorded: written with the code | `tests/changes/ChangedFileList.test.tsx` green | |
+| List state machine, header, PR badges | T021, T024 | not recorded | `tests/changes/ChangesView.test.tsx` green | |
+| Entry action on rows | T025, T026 | not recorded | `ChangesView.test.tsx` green | |
+| Diff rendering, too-large hold-back | T027, T029 | not recorded | `tests/changes/DiffView.test.tsx` green | |
+| Select loads diff, late answer dropped, show anyway, failure | T028, T030 | not recorded | `ChangesView.test.tsx` green | |
+| en+pl keys, plural `changes.omitted` | T022 | not recorded | catalog parity test green | review A6 |
+| Stack e2e | T031 | n/a | never run locally; CI `client-e2e-stack` | |
+| Switcher (any route to a session) closes the Changes view (review A3) | fix | `closes the Changes view when the switcher opens a session` failed with the clearing effect removed (1 failed, 4 passed in `tests/navigation/home.test.tsx`) | passes with the effect | real red |
+| Listbox/option roles and one roving tab stop (review A2) | fix | not recorded: test added with the change | `has one tab stop and is a listbox of options` green | |

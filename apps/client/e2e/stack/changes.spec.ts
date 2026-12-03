@@ -12,6 +12,7 @@ import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
 let repo: string;
+let added = false; // the stack is shared by the tests: the project is added once
 
 test.beforeAll(async () => {
   stack = await startStack();
@@ -37,24 +38,30 @@ test.afterAll(async () => {
   if (repo) rmSync(repo, { recursive: true, force: true });
 });
 
-async function openChanges(page: Page): Promise<void> {
+// Adds the repository once (the first test); the later ones find the project already listed.
+async function openChanges(page: Page): Promise<number> {
   const name = basename(repo);
   await page.goto(`http://127.0.0.1:${STACK_WEB_PORT}/`);
   await page.getByRole("button", { name: /Local orchestrator/ }).click();
   await expect(page.getByTestId("sidebar")).toBeVisible();
+  if (!added) await addProject(page);
+  added = true;
+  await expect(page.getByTestId("project-header").filter({ hasText: name })).toBeVisible({ timeout: 70_000 });
+  await page.getByTestId("location-changes").first().click();
+  return Date.now();
+}
+
+async function addProject(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Add project" }).click();
   await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
   await page.getByTestId("add-project-path").fill(repo);
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
-  await expect(page.getByTestId("project-header").filter({ hasText: name })).toBeVisible({ timeout: 70_000 });
-  await page.getByTestId("location-changes").first().click();
 }
 
 test("US1, US2: the project root's changes, header, rows and diffs", async ({ page }) => {
-  await openChanges(page);
-  const started = Date.now();
-  await expect(page.getByTestId("changed-file")).toHaveCount(5, { timeout: 3_000 + 60_000 });
-  expect(Date.now() - started).toBeLessThan(63_000);
+  const started = await openChanges(page);
+  await expect(page.getByTestId("changed-file")).toHaveCount(5, { timeout: 60_000 });
+  expect(Date.now() - started).toBeLessThanOrEqual(3_000); // SC-001, measured from the click, project ready
   // The root is compared with HEAD: no base branch, no ahead or behind.
   await expect(page.getByTestId("changes-base")).toHaveText("uncommitted changes against HEAD");
   await expect(page.getByTestId("changes-ahead-behind")).toHaveCount(0);
@@ -62,8 +69,10 @@ test("US1, US2: the project root's changes, header, rows and diffs", async ({ pa
   await expect(page.getByTestId("changed-file").filter({ hasText: "src/old.ts → src/renamed.ts" })).toBeVisible();
   await expect(page.getByTestId("changed-file").filter({ hasText: "logo.bin" })).toContainText("binary");
 
+  const picked = Date.now();
   await page.getByTestId("changed-file").filter({ hasText: "src/app.ts" }).click();
-  await expect(page.getByTestId("diff-line-removed")).toContainText("run(1);", { timeout: 2_000 + 10_000 });
+  await expect(page.getByTestId("diff-line-removed")).toContainText("run(1);", { timeout: 10_000 });
+  expect(Date.now() - picked).toBeLessThanOrEqual(2_000); // SC-002
   await expect(page.getByTestId("diff-line-added")).toContainText("run(2);");
   await page.getByTestId("changed-file").filter({ hasText: "notes.txt" }).click();
   await expect(page.getByTestId("diff-line-added")).toHaveCount(3);
@@ -77,8 +86,11 @@ test("US1: Polish, the keyboard only, and a narrow viewport", async ({ page }) =
   await expect(page.getByTestId("changed-file")).toHaveCount(5, { timeout: 60_000 });
   // The arrow keys move the selection from a focused row; the diff follows.
   await page.getByTestId("changed-file").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("changed-file").first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("changed-file").nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("changed-file").nth(1)).toBeFocused();
   await expect(page.getByTestId("changes-diff")).not.toContainText("Select a file");
   await page.getByTestId("locale-pl").click();
   await expect(page.getByTestId("changes-base")).toHaveText("niezatwierdzone zmiany względem HEAD");

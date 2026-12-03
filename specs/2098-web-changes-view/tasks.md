@@ -50,11 +50,11 @@
 ## Phase 5: User Story 1 UI - header and file list (P1, M2)
 
 - [x] T020 [P] [US1] Test: `ChangedFileList` renders status, +/- counts, untracked mark, renamed old and new path, binary/large mark; keyboard selection (arrow keys, Enter); selected row; omitted-count footer; in `apps/client/tests/changes/ChangedFileList.test.tsx`
-- [x] T021 [P] [US1] Test: `useChanges` list state machine (loading, ready, empty, generic failure), header for worktree, root (no base, no ahead/behind), unknown base and no commits; PR/CI badge via `useReviewStatus` incl. "PR status off" and refusal state; in `apps/client/tests/changes/useChanges.test.ts` and `ChangesView.test.tsx`
+- [x] T021 [P] [US1] Test: `useChanges` list state machine (loading, ready, empty, generic failure), header for worktree, root (no base, no ahead/behind), unknown base and no commits; PR/CI badge via `useReviewStatus` incl. "PR status off" and refusal state; in `apps/client/tests/changes/ChangesView.test.tsx`
 - [x] T022 [P] [US1] Add the list and diff `changes.*` keys (title, header labels, statuses, empty, loading, generic error, omitted note, diff notes) to `apps/client/src/i18n/en.json` and `pl.json` (the catalog key-parity test covers SC-004)
 - [x] T023 [US1] Implement `apps/client/src/components/ChangedFileList.tsx` (typed props, themed) (makes T020 pass)
 - [x] T024 [US1] Implement `apps/client/src/features/changes/useChanges.ts` (list state machine, request token) and the header and list parts of `apps/client/src/features/changes/ChangesView.tsx`, reusing `ReviewBadges` and `useReviewStatus` (makes T021 pass)
-- [x] T025 [US1] Test: a "Changes" action on worktree rows and the root row opens the view in the right pane, in `apps/client/tests/changes/entry.test.tsx`
+- [x] T025 [US1] Test: a "Changes" action on worktree rows and the root row opens the view in the right pane, in `apps/client/tests/changes/ChangesView.test.tsx`
 - [x] T026 [US1] Add the action to `apps/client/src/components/LocationRow.tsx` and switch the pane in `apps/client/app/(app)/index.tsx` (makes T025 pass)
 
 ---
@@ -62,7 +62,7 @@
 ## Phase 6: User Story 2 UI - the diff (P1, M2)
 
 - [x] T027 [P] [US2] Test: `DiffView` renders hunk headers, context/added/removed lines with old and new numbers, no-newline markers, binary and non-UTF-8 notes, too-large with a "show anyway" action, long-line wrap; in `apps/client/tests/changes/DiffView.test.tsx`
-- [x] T028 [P] [US2] Test: selecting a file loads its diff, a late answer for a deselected file is dropped, "show anyway" re-requests with `force_large`, a diff failure shows a message; in `apps/client/tests/changes/ChangesViewDiff.test.tsx`
+- [x] T028 [P] [US2] Test: selecting a file loads its diff, a late answer for a deselected file is dropped, "show anyway" re-requests with `force_large`, a diff failure shows a message; in `apps/client/tests/changes/ChangesView.test.tsx`
 - [x] T029 [US2] Implement `apps/client/src/components/DiffView.tsx` (typed props, themed) (makes T027 pass)
 - [x] T030 [US2] Add selection and diff state to `apps/client/src/features/changes/useChanges.ts` and the diff pane to `ChangesView.tsx` (makes T028 pass)
 - [x] T031 [P] [US1] Stack e2e `apps/client/e2e/stack/changes.spec.ts`: fixture worktree with committed, uncommitted, untracked, renamed, deleted and binary files; open Changes from the row; header, rows and the diff of a text, binary and untracked file; locale pl; keyboard only; narrow viewport; list within 3 s and diff within 2 s; Chromium, Firefox, WebKit

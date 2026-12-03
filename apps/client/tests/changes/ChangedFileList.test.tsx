@@ -67,6 +67,14 @@ describe("ChangedFileList (#2098)", () => {
     expect(onSelect).toHaveBeenLastCalledWith(FILES[0]);
   });
 
+  it("has one tab stop and is a listbox of options", async () => {
+    await list(jest.fn(), "b.md");
+    expect(screen.getByTestId("changed-file-list").props.role).toBe("listbox");
+    const rows = screen.getAllByTestId("changed-file");
+    expect(rows.map((r) => r.props.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
+    expect(rows[0]!.props.role).toBe("option");
+  });
+
   it("notes the files that are not listed", async () => {
     await list(jest.fn(), undefined, 7);
     expect(screen.getByTestId("changed-file-omitted")).toHaveTextContent("7 more changed files are not listed.");

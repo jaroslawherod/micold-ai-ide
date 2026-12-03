@@ -69,6 +69,9 @@ None.
 
 - M1b: the `list_changes` answer is `type:"change_list"`, not `changes` (the feed's unsolicited batch already owns `changes`); `ServerBody::ChangeList`, contract updated. The relay reuses `Self::github` for its 30 s deadline and detail-as-reason mapping; no review round was run in this cloud thread (no orchestrator-dispatched reviewers yet), so Review A/B for M1b are pending.
 
+- M2 review fixes (A1-A6, B1-B3): `changes.spec.ts` was never executed locally; CI `client-e2e-stack` must show it green (it also asserts SC-001/SC-002 as real timings now). Web lint, typecheck, jest and `diff-coverage --lang web` (99%) green. Reviews re-run by the orchestrator.
+
+
 ## Open escalation
 
 None.
