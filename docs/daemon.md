@@ -447,6 +447,9 @@ an entry with nothing answers empty lists, an unknown project or worktree `NotFo
 pushes nothing; edits stay `ReviewEdit`.
 `ChangeIds { project, worktree }` (protocol 95) answers the change id of every changed file of a
 location, over the same scope as `ChangeList`: what a reviewed mark (`SetReviewed`) is made on.
+`PrChanges { project, number }` (protocol 96) answers a pull request's files as `ChangeList` rows
+with each file's change id, from the diff this machine's own `gh` reads; refused as `ReviewStatus`,
+plus `pr_too_large` and `github_disabled` (pull request status off).
 
 ## Daemon id, qualified refs and the routed envelope (#1723)
 

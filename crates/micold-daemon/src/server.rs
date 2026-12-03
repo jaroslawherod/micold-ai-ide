@@ -2477,6 +2477,21 @@ where
                     send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
                 });
             }
+            ClientMsg::PrChanges {
+                req,
+                project,
+                number,
+            } => {
+                if !matches!(state.project_repo(&project), Some((_, true))) {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::github_reads::pr_changes(&state, project, number).await;
+                    send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
+                });
+            }
             ClientMsg::ChangeList {
                 req,
                 project,

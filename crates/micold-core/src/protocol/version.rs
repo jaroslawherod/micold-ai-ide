@@ -301,7 +301,8 @@
 /// GithubTokenSet}` and `OperationResult::GithubTokens`.
 /// And 93 → 94 for #2061's review read: `ClientMsg::ReviewRead`, `OperationResult::Review`.
 /// And 94 → 95 for its change ids: `ClientMsg::ChangeIds`, `OperationResult::ChangeIds`.
-pub const PROTOCOL_VERSION: u32 = 95;
+/// And 95 → 96 for a pull request's files: `ClientMsg::PrChanges`, `OperationResult::PrChanges`.
+pub const PROTOCOL_VERSION: u32 = 96;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

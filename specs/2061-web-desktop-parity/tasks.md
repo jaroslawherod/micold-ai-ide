@@ -133,6 +133,10 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T119 [US4] Red then green: `LinkDirectory::{set_reviewed, send_review}` and marks in `get_review`/`edit_review` (`orchestrator/directory.rs`, `review_relay.rs`, `ws.rs`); `tests/orchestrator/ws_review.rs`: mark, unmark, `not_changed`, a mark goes not current after the file changes, send with no session refused
 - [x] T120 [US4] Red then green: `OrchestratorApi` `setReviewed`/`sendReview` real and mock, tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
 
+- [x] T121 [US4] Design pass for M5e4: plan.md *M5e4 design* (cut M5e4 daemon pull request read, M5e5 web relay scoped to a pull request; protocol 96)
+- [x] T122 [P] [US4] Red then green: protocol 95 → 96 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::PrChanges {number}`, `OperationResult::PrChanges {files, total, omitted, ids}`
+- [x] T123 [US4] Red then green: `github_reads::pr_changes` (diff through `github_source`, `split_pr_diff`, `pr_change_ids`; refusals `github_disabled`, `pr_too_large` and the reads' codes) and the `server.rs` handler; daemon lib tests with `FakePullRequestSource`; docs/daemon.md line
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
