@@ -21,13 +21,16 @@ use micold_core::protocol::grid::{
     CellExtras, GridFrame, LineId, StyleRun, WireColor, WireCursor, WireCursorShape, WireLine,
     WireStyle,
 };
-use micold_core::protocol::messages::PrSend;
 use micold_core::protocol::messages::SessionDefinition;
 use micold_core::protocol::messages::{
     ActivitySignal, BranchContainment, CatalogSnapshot, ClientIdentity, ClientInstance, ClientMsg,
     ConfirmOperation, DaemonMsg, DaemonSettings, ErrorKind, ExitStatus, LogEntry, LogSink,
     MergedBranchQuery, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess,
     SessionSummary, ShellOpenFailure, TerminalRef, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+};
+use micold_core::protocol::messages::{
+    ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
+    ChangeStatus, ChangedFile, PrSend,
 };
 use micold_core::protocol::messages::{
     PermissionRequest, PromptChoice, PromptId, QuestionAnswer, Resolution, WithdrawReason,
@@ -322,6 +325,33 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::ReviewStatus {
             req: 147,
             project: PathBuf::from("/a"),
+        },
+        // #2098: the changes reads, for a worktree and for the project root, with a rename.
+        ClientMsg::ChangeList {
+            req: 150,
+            project: PathBuf::from("/a"),
+            worktree: Some("fix-12-login".into()),
+        },
+        ClientMsg::ChangeList {
+            req: 151,
+            project: PathBuf::from("/a"),
+            worktree: None,
+        },
+        ClientMsg::ChangeDiff {
+            req: 152,
+            project: PathBuf::from("/a"),
+            worktree: Some("fix-12-login".into()),
+            path: "src/new name.rs".into(),
+            from: Some("src/old.rs".into()),
+            force_large: true,
+        },
+        ClientMsg::ChangeDiff {
+            req: 153,
+            project: PathBuf::from("/a"),
+            worktree: None,
+            path: "a.rs".into(),
+            from: None,
+            force_large: false,
         },
         // #2061 M4c3: the Jira reads, listed and searched.
         ClientMsg::TicketList {
@@ -651,6 +681,47 @@ pub(crate) fn sample_grid_frame() -> GridFrame {
     }
 }
 
+fn change_line(kind: ChangeLineKind, old: Option<u32>, new: Option<u32>, text: &str) -> ChangeLine {
+    ChangeLine {
+        kind,
+        old,
+        new,
+        text: text.into(),
+    }
+}
+
+/// #2098: a change list with one row of each status.
+fn change_list_result(base: ChangeBase, counts: Option<(u32, u32)>) -> OperationResult {
+    let file = |path: &str, status, untracked, binary| ChangedFile {
+        path: path.into(),
+        from: None,
+        status,
+        untracked,
+        added: 4,
+        removed: 1,
+        binary,
+        large: false,
+    };
+    let mut renamed = file("b.rs", ChangeStatus::Renamed, false, false);
+    renamed.from = Some("a b.rs".into());
+    OperationResult::ChangeList {
+        branch: Some("fix/12-login".into()),
+        base,
+        ahead: counts.map(|(ahead, _)| ahead),
+        behind: counts.map(|(_, behind)| behind),
+        files: vec![
+            file("a.rs", ChangeStatus::Added, false, false),
+            renamed,
+            file("c.rs", ChangeStatus::Modified, false, false),
+            file("d.rs", ChangeStatus::Deleted, false, true),
+            file("e.rs", ChangeStatus::ModeOnly, false, false),
+            file("f.rs", ChangeStatus::Added, true, false),
+        ],
+        total: 1200,
+        omitted: 1194,
+    }
+}
+
 fn sample_daemon_msgs() -> Vec<DaemonMsg> {
     vec![
         DaemonMsg::Welcome {
@@ -912,6 +983,85 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             },
         },
         DaemonMsg::OperationOk {
+            req: 150,
+            result: change_list_result(
+                ChangeBase::MergeBase {
+                    branch: "origin/main".into(),
+                },
+                Some((3, 1)),
+            ),
+        },
+        DaemonMsg::OperationOk {
+            req: 151,
+            result: change_list_result(ChangeBase::Head, None),
+        },
+        DaemonMsg::OperationOk {
+            req: 154,
+            result: change_list_result(
+                ChangeBase::Unknown {
+                    reason: ChangeBaseUnknown::NoDefaultBranch,
+                },
+                None,
+            ),
+        },
+        DaemonMsg::OperationOk {
+            req: 155,
+            result: change_list_result(
+                ChangeBase::Unknown {
+                    reason: ChangeBaseUnknown::NoCommonHistory,
+                },
+                None,
+            ),
+        },
+        DaemonMsg::OperationOk {
+            req: 152,
+            result: OperationResult::ChangeDiff {
+                diff: ChangeFileDiff::Text {
+                    hunks: vec![ChangeHunk {
+                        old_start: 1,
+                        old_len: 2,
+                        new_start: 1,
+                        new_len: 2,
+                        section: "fn a()".into(),
+                        lines: vec![
+                            change_line(ChangeLineKind::Context, Some(1), Some(1), "x"),
+                            change_line(ChangeLineKind::Removed, Some(2), None, "old"),
+                            change_line(ChangeLineKind::Added, None, Some(2), "new"),
+                        ],
+                        old_no_newline: false,
+                        new_no_newline: true,
+                    }],
+                },
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 156,
+            result: OperationResult::ChangeDiff {
+                diff: ChangeFileDiff::Binary,
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 157,
+            result: OperationResult::ChangeDiff {
+                diff: ChangeFileDiff::NotUtf8,
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 158,
+            result: OperationResult::ChangeDiff {
+                diff: ChangeFileDiff::ModeOnly,
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 159,
+            result: OperationResult::ChangeDiff {
+                diff: ChangeFileDiff::TooLarge {
+                    added: 9000,
+                    removed: 12,
+                },
+            },
+        },
+        DaemonMsg::OperationOk {
             req: 147,
             result: OperationResult::ReviewStatus {
                 rows: vec![
@@ -1093,7 +1243,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 90);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 91);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

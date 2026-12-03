@@ -4251,6 +4251,27 @@ impl DaemonState {
         }
     }
 
+    /// Where `project`'s worktree `dir_name` is and its branch, as the last refresh found them
+    /// (#2098); the project root's repository path with no branch for `None`. `None` for a
+    /// project or worktree this daemon does not know.
+    pub(crate) fn change_location(
+        &self,
+        project: &Path,
+        dir_name: Option<&str>,
+    ) -> Option<(PathBuf, Option<String>)> {
+        let inner = self.lock();
+        let (repo, _) = inner.catalog.project_repo(project)?;
+        let Some(dir) = dir_name else {
+            return Some((repo, None));
+        };
+        inner
+            .worktrees
+            .get(project)?
+            .iter()
+            .find(|w| w.dir_name == dir)
+            .map(|w| (w.path.clone(), w.branch.clone()))
+    }
+
     /// The environment a session spawned in `cwd` gets, and its `PATH`, for a setup run there
     /// (FR-011). May run the environment-include script: never call it under the state lock.
     pub(crate) fn setup_env_for(&self, cwd: &Path) -> (Vec<(String, String)>, std::ffi::OsString) {

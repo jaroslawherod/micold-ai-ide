@@ -10,20 +10,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-az58fd
 - **Started**: 2026-12-03
-- **Phase**: design-pr
-- **Next step**: design PR open; wait for CI and merge, then M1a
+- **Phase**: implement M1a
+- **Next step**: M1a implemented and pushed; review A due (no Agent tool in this unit), then gate and PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2099 | design (draft) | open | - |
+| #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | - | pending |
+| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | - | implemented, review A due |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | - | pending |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
@@ -44,7 +44,7 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Plan | 2 | plan (scoped 43fd4ad0c..e7c1c17c2, sonnet) | e7c1c17c2903711f1609c4fdfddd0e11b67eec50 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (R2b file_diff/classify_all unborn HEAD; plan Testing and Principle I name the no-commit and mapping tests) |
 | Spec A | 2 | spec (scoped f5d369d86..9568122366, sonnet) | 9568122366 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (FR-004a counts, FR-007 badge state) |
 | Tasks | 1 | design | 37d07ec16855e94fe89d0f0d787878438891ade1 | - | CHANGES: 5 MAJOR (dispatch order, [P] clash, M1 too big, US3 bundled, Verify) + 3 MINOR; all fixed (M1a/M1b/M2/M3, T001-T037 renumbered) |
-| Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical |
+| Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical. Merged without a round 3 (jaro approved the merge) |
 
 ## Declined review findings
 
@@ -54,6 +54,10 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 ## Handover
 
 None.
+
+## Notes
+
+- M1a: T010's test lives in `crates/micold-daemon/tests/change_reads.rs` (socket-level, wired in Cargo.toml), not in server.rs tests. Added `RelPath::from_wire`, `GitCli::has_head`. `branch-start.sh` could not read #2099's state (gh porcelain refused); the merge SHA is an ancestor of HEAD.
 
 ## Open escalation
 

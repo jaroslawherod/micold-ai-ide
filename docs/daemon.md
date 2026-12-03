@@ -419,6 +419,28 @@ A couple of current limitations worth knowing:
   is always recoverable.
 - The scrollback limit in Settings is applied by the daemon; other Settings are still saved locally.
 
+## Reading a location's git changes (#2098)
+
+Two read-only requests serve the web client's Changes view. Neither writes to the repository: the
+daemon runs only read-side git commands, never refreshes the index, and answers from the checkout it
+owns.
+
+- `ChangeList { project, worktree }` answers the checked-out branch, what the files are compared
+  with (the merge-base with the default branch, `unknown` with the reason when there is none, or
+  `HEAD` for the project root and for a repository with no commit), how many commits the branch is
+  ahead of and behind that base, and the changed files: path, old path of a rename, status, whether
+  untracked, added and removed lines, binary and large. `worktree` is the worktree's directory name;
+  `None` is the project root. The answer carries at most **1000 files**, sorted by path, plus `total`
+  and `omitted` counts.
+- `ChangeDiff { project, worktree, path, from, force_large }` answers one file's unified hunks, or
+  `binary`, `not_utf8`, `mode_only`, or `too_large` with its line counts. A diff over the size limits
+  is sent only when `force_large` is set. A path the request names must be relative: an absolute path
+  or one with a `..` part is refused.
+
+A refusal is an `OperationError` of kind `Refused` whose `detail` is `not_a_repository`,
+`git_failed`, `invalid_path` or `worktree_dir_gone` (the catalog lists the worktree but its directory
+is gone). An unknown project or worktree is `NotFound`. These need protocol version 91.
+
 ## Daemon id, qualified refs and the routed envelope (#1723)
 
 A later orchestrator (#1722) talks to several daemons at once, so every object a daemon reports says

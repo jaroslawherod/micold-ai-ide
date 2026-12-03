@@ -559,12 +559,33 @@ impl GitCli {
         else {
             return Base::Unavailable(BaseUnavailable::NoDefaultBranch);
         };
-        match run_git(dir, &["merge-base", "HEAD", &branch]) {
+        match read(dir, &["merge-base", "HEAD", &branch], None) {
             Ok(commit) if !commit.trim().is_empty() => Base::MergeBase {
                 branch,
                 commit: commit.trim().to_owned(),
             },
             _ => Base::Unavailable(BaseUnavailable::NoCommonHistory),
+        }
+    }
+
+    /// Whether `HEAD` names a commit in `dir` (feature 2098): `false` for a repository with no
+    /// commit yet, which has no base to compare with.
+    pub fn has_head(&self, dir: &Path) -> bool {
+        has_head(dir)
+    }
+
+    /// How many commits `HEAD` is ahead of and behind `default_branch` (feature 2098, FR-002):
+    /// `(ahead, behind)` from one `git rev-list --left-right --count <default>...HEAD`.
+    pub fn ahead_behind(&self, dir: &Path, default_branch: &str) -> io::Result<(u32, u32)> {
+        let range = format!("{default_branch}...HEAD");
+        let out = read(dir, &["rev-list", "--left-right", "--count", &range], None)?;
+        let mut counts = out.split_whitespace().map(str::parse::<u32>);
+        match (counts.next(), counts.next()) {
+            (Some(Ok(behind)), Some(Ok(ahead))) => Ok((ahead, behind)),
+            _ => Err(io::Error::other(format!(
+                "unexpected rev-list output: {}",
+                out.trim()
+            ))),
         }
     }
 
@@ -610,6 +631,8 @@ impl GitCli {
             } => Some(commit.clone()),
             _ => None,
         };
+        let head = head_rev(dir);
+        let head = head.as_str();
         let files = match (DiffRange::for_view(&scope, toggles), base.as_deref()) {
             (None, _) => Vec::new(),
             (Some(DiffRange::BaseToHead), Some(base)) => {
@@ -635,7 +658,7 @@ impl GitCli {
                 files
             }
             _ => {
-                let (names, stats) = range_rows(dir, &limited(&["HEAD"], paths))?;
+                let (names, stats) = range_rows(dir, &limited(&[head], paths))?;
                 let mut files = assemble(
                     names,
                     stats,
@@ -643,7 +666,7 @@ impl GitCli {
                     &BTreeSet::new(),
                     Origin::Uncommitted,
                 );
-                classify_all(dir, &mut files, "HEAD", None);
+                classify_all(dir, &mut files, head, None);
                 let mut files = merge_untracked(files, untracked(dir, paths)?);
                 identify(dir, &mut files);
                 files
@@ -723,6 +746,7 @@ impl GitCli {
             } => Some(commit.as_str()),
             _ => None,
         };
+        let head = head_rev(dir);
         // (old revision, new revision — `None` for the working tree)
         let (old_rev, new_rev) = match (DiffRange::for_view(scope, toggles), base) {
             (None, _) => {
@@ -735,7 +759,7 @@ impl GitCli {
             }
             (Some(DiffRange::BaseToHead), Some(base)) => (base, Some("HEAD")),
             (Some(DiffRange::BaseToWorktree), Some(base)) => (base, None),
-            _ => ("HEAD", None),
+            _ => (head.as_str(), None),
         };
         if new_rev.is_none() && is_untracked(dir, path)? {
             return untracked_diff(dir, path, force_large);
@@ -815,6 +839,28 @@ impl GitCli {
             spans: Spans::default(),
         })
     }
+}
+
+/// The id of the empty tree, the old side of a repository with no commit.
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Whether `HEAD` names a commit in `dir`: `false` for a repository with no commit yet.
+fn has_head(dir: &Path) -> bool {
+    read(dir, &["rev-parse", "--verify", "--quiet", "HEAD"], None).is_ok()
+}
+
+/// The revision uncommitted changes are read against: `HEAD`, or the empty tree while `HEAD` is
+/// unborn (a repository with no commit), so staged files still list and diff as added (feature
+/// 2098, R2b). The empty tree's id is asked of git, as a SHA-256 repository has another.
+fn head_rev(dir: &Path) -> String {
+    if has_head(dir) {
+        return "HEAD".to_owned();
+    }
+    read(dir, &["hash-object", "-t", "tree", "--stdin"], Some(""))
+        .ok()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| EMPTY_TREE.to_owned())
 }
 
 /// Whether `path` is untracked and not ignored in `dir` (FR-005).
@@ -924,6 +970,7 @@ fn count_lines(full: &Path) -> io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review::diff::LineKind;
     use std::time::Instant;
 
     /// #771: a git that never answers is killed at the deadline and the read fails with a timeout,
@@ -956,5 +1003,141 @@ mod tests {
         let ran = run_read(&dir, &[], &["--version"], None, READ_TIMEOUT).expect("git runs");
         assert!(ran.success());
         assert!(String::from_utf8_lossy(&ran.stdout).starts_with("git version"));
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?} failed: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn init(dir: &Path) {
+        git(dir, &["init", "-q", "-b", "main"]);
+        for (key, value) in [
+            ("user.email", "t@t.test"),
+            ("user.name", "t"),
+            ("commit.gpgsign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
+            git(dir, &["config", key, value]);
+        }
+    }
+
+    fn commit(dir: &Path, file: &str, text: &str) {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-q", "-m", file]);
+    }
+
+    /// A repository on `main` whose `topic` branch left it after one commit.
+    fn forked() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        init(dir.path());
+        commit(dir.path(), "base.txt", "base\n");
+        git(dir.path(), &["checkout", "-q", "-b", "topic"]);
+        dir
+    }
+
+    fn counts(dir: &Path) -> io::Result<(u32, u32)> {
+        GitCli::new().ahead_behind(dir, "main")
+    }
+
+    #[test]
+    fn ahead_behind_counts_commits_on_each_side_of_the_default_branch() {
+        let dir = forked();
+        let path = dir.path();
+        assert_eq!(counts(path).unwrap(), (0, 0), "equal");
+        commit(path, "a.txt", "a\n");
+        commit(path, "b.txt", "b\n");
+        assert_eq!(counts(path).unwrap(), (2, 0), "ahead only");
+        git(path, &["checkout", "-q", "main"]);
+        commit(path, "m.txt", "m\n");
+        git(path, &["checkout", "-q", "topic"]);
+        assert_eq!(counts(path).unwrap(), (2, 1), "both");
+        git(path, &["reset", "-q", "--hard", "main~1"]);
+        assert_eq!(counts(path).unwrap(), (0, 1), "behind only");
+    }
+
+    #[test]
+    fn ahead_behind_fails_for_an_unknown_branch() {
+        let dir = forked();
+        assert!(GitCli::new().ahead_behind(dir.path(), "nope").is_err());
+    }
+
+    fn unborn() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        init(dir.path());
+        std::fs::write(dir.path().join("staged.txt"), "one\ntwo\n").unwrap();
+        git(dir.path(), &["add", "staged.txt"]);
+        std::fs::write(dir.path().join("loose.txt"), "loose\n").unwrap();
+        dir
+    }
+
+    fn rel(path: &str) -> RelPath {
+        RelPath::from_native(path).unwrap()
+    }
+
+    #[test]
+    fn a_repository_with_no_commit_lists_staged_and_untracked_files_against_the_empty_tree() {
+        let dir = unborn();
+        let list = GitCli::new()
+            .change_list(dir.path(), ReviewScope::RootUncommitted, Toggles::default())
+            .unwrap();
+        let rows: Vec<_> = list
+            .files
+            .iter()
+            .map(|file| {
+                (
+                    file.path.as_str(),
+                    file.kind.clone(),
+                    file.added,
+                    file.large,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("loose.txt", ChangeKind::Untracked, 1, false),
+                ("staged.txt", ChangeKind::Added, 2, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_staged_and_an_untracked_file_diff_against_the_empty_tree_with_no_commit() {
+        let dir = unborn();
+        let cli = GitCli::new();
+        for (path, added) in [("staged.txt", 2), ("loose.txt", 1)] {
+            let loaded = cli
+                .file_diff(
+                    dir.path(),
+                    &ReviewScope::RootUncommitted,
+                    Toggles::default(),
+                    &rel(path),
+                    None,
+                    false,
+                )
+                .unwrap();
+            let FileDiff::Text(hunks) = loaded.diff else {
+                panic!("{path}: not a text diff");
+            };
+            let lines: usize = hunks
+                .iter()
+                .map(|hunk| {
+                    hunk.lines
+                        .iter()
+                        .filter(|line| line.kind == LineKind::Added)
+                        .count()
+                })
+                .sum();
+            assert_eq!(lines, added, "{path}");
+            assert!(loaded.old.is_none(), "{path}: no old side");
+        }
     }
 }
