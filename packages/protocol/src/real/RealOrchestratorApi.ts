@@ -14,6 +14,7 @@ import {
   type ReviewComment,
   type ReviewEdit,
   type ReviewEntry,
+  type ReviewMark,
   type Clock,
   type ConnectionOptions,
   type DaemonSettings,
@@ -372,9 +373,17 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.review({ type: "edit_review", daemon, project, location, edit });
   }
 
+  async setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean): Promise<ReviewEntry> {
+    return this.review({ type: "set_reviewed", daemon, project, location, path, reviewed });
+  }
+
+  async sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry> {
+    return this.review({ type: "send_review", daemon, project, location });
+  }
+
   private async review(ask: Record<string, unknown>): Promise<ReviewEntry> {
-    // An edit opens a conversation, stores, then reads back: the daemon may spend as long as `add_project`.
-    const reply = await this.request(ask, ask.type === "edit_review" ? ADD_PROJECT_TIMEOUT_MS : GITHUB_READ_TIMEOUT_MS);
+    // A change opens a conversation, stores, then reads back: the daemon may spend as long as `add_project`.
+    const reply = await this.request(ask, ask.type === "get_review" ? GITHUB_READ_TIMEOUT_MS : ADD_PROJECT_TIMEOUT_MS);
     if (reply.type !== "review") throw new ApiError("internal");
     return {
       comments: reply.comments.map((c) => {
@@ -384,6 +393,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
         return comment;
       }),
       sending: reply.sending,
+      marks: reply.marks.map((m) => {
+        const mark: ReviewMark = { path: m.path };
+        if (m.pr != null) mark.pr = m.pr;
+        if (m.current != null) mark.current = m.current;
+        return mark;
+      }),
     };
   }
 

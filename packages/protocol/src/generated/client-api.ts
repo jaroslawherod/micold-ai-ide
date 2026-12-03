@@ -347,6 +347,44 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The file, relative to the location, `/`-separated.
+       */
+      path: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      /**
+       * Mark (`true`) or unmark (`false`).
+       */
+      reviewed: boolean;
+      type: "set_reviewed";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "send_review";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * Send a diff over the size limits too.
        */
       force_large?: boolean;
@@ -1019,6 +1057,10 @@ export type ServerMessage1 =
        * Every comment, pending and sent, in the order the daemon keeps them.
        */
       comments: ReviewComment[];
+      /**
+       * Every reviewed mark (#2061 M5e3).
+       */
+      marks: ReviewMark[];
       /**
        * A send of the pending comments to the location's session is in progress.
        */
@@ -1965,6 +2007,24 @@ export interface ReviewComment {
    * What the user wrote.
    */
   text: string;
+}
+/**
+ * One file marked reviewed (#2061 M5e3).
+ */
+export interface ReviewMark {
+  /**
+   * The mark is on the file's change now (`false`: changed since, or no longer changed);
+   * absent when not known (a pull request's mark, until its diff is read).
+   */
+  current?: boolean | null;
+  /**
+   * The file, relative to the location, `/`-separated.
+   */
+  path: string;
+  /**
+   * The pull request the mark is on; absent for the working tree.
+   */
+  pr?: number | null;
 }
 /**
  * A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).

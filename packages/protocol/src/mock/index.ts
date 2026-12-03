@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type GithubTokensState, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -24,7 +24,7 @@ export interface MockControl {
   finishClone(project: ProjectId, reason?: CloneReason): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
-  /** Marks every draft comment of `location` sent, as a send to the session would (a stand-in until M5e3). */
+  /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
 }
 
@@ -91,7 +91,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // Review comments per location, and the count that names the next comment's id.
   const reviews = new Map<LocationId, ReviewComment[]>();
   let reviewSeq = 0;
-  const reviewEntry = (location: LocationId): ReviewEntry => ({ comments: (reviews.get(location) ?? []).map((c) => ({ ...c, quote: [...c.quote] })), sending: false });
+  // Reviewed working-tree files per location (#2061 M5e3): the mock's files never change, so a mark stays current.
+  const marks = new Map<LocationId, Set<string>>();
+  const reviewEntry = (location: LocationId): ReviewEntry => ({
+    comments: (reviews.get(location) ?? []).map((c) => ({ ...c, quote: [...c.quote] })),
+    sending: false,
+    marks: [...(marks.get(location) ?? [])].sort().map((path): ReviewMark => ({ path, current: true })),
+  });
+  const sendDrafts = (location: LocationId) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === undefined ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
@@ -356,6 +363,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
         reviews.set(location, applyReviewEdit(reviews.get(location) ?? [], edit, () => `00000000-0000-4000-8000-${String(++reviewSeq).padStart(12, "0")}`));
         return reviewEntry(location);
       },
+      async setReviewed(_daemon, project, location, path, reviewed) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        // As the daemon's RelPath::from_wire: no empty, `.` or `..` part, no NUL.
+        if (path.includes("\0") || path.split("/").some((p) => p === "" || p === "." || p === "..")) throw new ApiError("refused", "invalid_input");
+        const set = marks.get(location) ?? new Set<string>();
+        if (reviewed) {
+          if (!mockChanges(found.isDefault).files.some((f) => f.path === path)) throw new ApiError("refused", "not_changed");
+          set.add(path);
+        } else set.delete(path);
+        marks.set(location, set);
+        return reviewEntry(location);
+      },
+      async sendReview(_daemon, project, location) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        if (!(reviews.get(location) ?? []).some((c) => c.status === "draft" && c.pr === undefined)) throw new ApiError("refused", "invalid_input");
+        sendDrafts(location);
+        return reviewEntry(location);
+      },
       async getSettings(daemon) {
         return { ...settingsOf(daemon) };
       },
@@ -445,7 +472,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
-    markReviewSent: (location) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" ? { ...c, status: "sent" } : c))),
+    markReviewSent: (location) => sendDrafts(location),
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },

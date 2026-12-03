@@ -1092,6 +1092,72 @@
           "type": "object"
         },
         {
+          "description": "Mark a working-tree file of a location reviewed on its change now, or unmark it; answered\n`review`, read after the change (#2061 M5e3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file, relative to the location, `/`-separated.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "reviewed": {
+              "description": "Mark (`true`) or unmark (`false`).",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "set_reviewed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location",
+            "path",
+            "reviewed"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Type a location's working-tree drafts into its session as one prompt; answered `review`\nonce typed (#2061 M5e3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
           "description": "One changed file's diff in a location; answered `file_diff` (#2098).",
           "properties": {
             "daemon": {
@@ -3182,6 +3248,35 @@
         }
       ]
     },
+    "ReviewMark": {
+      "description": "One file marked reviewed (#2061 M5e3).",
+      "properties": {
+        "current": {
+          "description": "The mark is on the file's change now (`false`: changed since, or no longer changed);\nabsent when not known (a pull request's mark, until its diff is read).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The file, relative to the location, `/`-separated.",
+          "type": "string"
+        },
+        "pr": {
+          "description": "The pull request the mark is on; absent for the working tree.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
     "ReviewOutcome": {
       "description": "How a sent comment was handled, when a client marks it by hand (#2061 M5e2).",
       "oneOf": [
@@ -4020,12 +4115,19 @@
           "type": "object"
         },
         {
-          "description": "The answer to `get_review` and `edit_review` (#2061 M5e2): the location's comments after\nthe change, and whether a send is in progress.",
+          "description": "The answer to `get_review`, `edit_review`, `set_reviewed` and `send_review` (#2061 M5e2): the location's comments after\nthe change, and whether a send is in progress.",
           "properties": {
             "comments": {
               "description": "Every comment, pending and sent, in the order the daemon keeps them.",
               "items": {
                 "$ref": "#/definitions/ReviewComment"
+              },
+              "type": "array"
+            },
+            "marks": {
+              "description": "Every reviewed mark (#2061 M5e3).",
+              "items": {
+                "$ref": "#/definitions/ReviewMark"
               },
               "type": "array"
             },
@@ -4041,7 +4143,8 @@
           "required": [
             "type",
             "comments",
-            "sending"
+            "sending",
+            "marks"
           ],
           "type": "object"
         },

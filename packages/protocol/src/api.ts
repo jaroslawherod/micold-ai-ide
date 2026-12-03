@@ -61,6 +61,10 @@ export interface OrchestratorApi {
   getReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
   /** Applies one change to a location's review comments and resolves with the entry read after it; a refused edit is `refused` with the daemon's reason and changes nothing. */
   editReview(daemon: DaemonId, project: ProjectId, location: LocationId, edit: ReviewEdit): Promise<ReviewEntry>;
+  /** Marks a working-tree file reviewed on its change now (`reviewed: false` unmarks it); a file with no change is `refused` `not_changed` (#2061 M5e3). */
+  setReviewed(daemon: DaemonId, project: ProjectId, location: LocationId, path: string, reviewed: boolean): Promise<ReviewEntry>;
+  /** Types the location's working-tree drafts into its session as one prompt; resolves once typed with the entry read after it (#2061 M5e3). */
+  sendReview(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
@@ -210,10 +214,17 @@ export interface ReviewComment {
   pr?: number;
 }
 
-/** A location's review comments and whether a send of the drafts to its session is in progress. */
+/** One file marked reviewed: `current` is false once the file changed since the mark; absent when not known (a pull request's mark) (#2061 M5e3). */
+export interface ReviewMark {
+  path: string;
+  pr?: number;
+  current?: boolean;
+}
+
 export interface ReviewEntry {
   comments: ReviewComment[];
   sending: boolean;
+  marks: ReviewMark[];
 }
 
 /** One change to a location's review comments; `pr` picks a pull request's comments, absent is the working tree. */

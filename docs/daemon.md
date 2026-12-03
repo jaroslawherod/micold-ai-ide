@@ -445,6 +445,8 @@ is gone). An unknown project or worktree is `NotFound`. These need protocol vers
 send is open and its reviewed marks, as `OperationResult::Review`, without the client attaching;
 an entry with nothing answers empty lists, an unknown project or worktree `NotFound`. It writes and
 pushes nothing; edits stay `ReviewEdit`.
+`ChangeIds { project, worktree }` (protocol 95) answers the change id of every changed file of a
+location, over the same scope as `ChangeList`: what a reviewed mark (`SetReviewed`) is made on.
 
 ## Daemon id, qualified refs and the routed envelope (#1723)
 

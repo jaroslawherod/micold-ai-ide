@@ -1,14 +1,17 @@
 //! The web's review comments and edits (#2061 M5e2) against the daemon's wire types: the web
 //! sends plain strings and numbers, the daemon takes checked ids and scopes.
 
+use std::collections::BTreeMap;
+
 use micold_core::client_api::messages::{
-    CommentStatus, ReviewComment, ReviewEdit, ReviewOutcome, ReviewSide,
+    CommentStatus, ReviewComment, ReviewEdit, ReviewMark, ReviewOutcome, ReviewSide,
 };
 use micold_core::protocol::messages::ReviewEditOp;
 use micold_core::review::comment::{
     CommentId, CommentState, Outcome, ReviewComment as WireComment, Scope,
 };
-use micold_core::review::Side;
+use micold_core::review::marks::{ChangeId, ReviewMark as WireMark};
+use micold_core::review::{RelPath, Side};
 
 use super::directory::ApiError;
 
@@ -68,6 +71,35 @@ pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
             note: note.clone(),
         },
     })
+}
+
+/// A location's change ids by path, from the daemon's `ChangeIds` (#2061 M5e3).
+pub(super) type ChangeIds = BTreeMap<String, ChangeId>;
+
+/// The daemon's edit marking working-tree `path` reviewed on `change`, or unmarking it (`None`).
+pub(super) fn set_reviewed(path: &str, change: Option<ChangeId>) -> Result<ReviewEditOp, ApiError> {
+    if RelPath::from_wire(path).is_none() {
+        return Err(ApiError::refused(
+            "invalid_input",
+            format!("{path:?} is not a file path"),
+        ));
+    }
+    Ok(ReviewEditOp::SetReviewed {
+        scope: Scope::WorkingTree,
+        path: path.to_owned(),
+        change,
+    })
+}
+
+/// The web's mark for the daemon's: a working-tree mark is current when it is on the file's
+/// change id in `ids`; a pull request's mark is not known until its diff is read (M5e4).
+pub(super) fn web_mark(mark: &WireMark, ids: Option<&ChangeIds>) -> ReviewMark {
+    let path = mark.path.as_str().to_owned();
+    let (pr, current) = match mark.scope {
+        Scope::WorkingTree => (None, ids.map(|ids| ids.get(&path) == Some(&mark.change))),
+        Scope::PullRequest(n) => (Some(n), None),
+    };
+    ReviewMark { path, pr, current }
 }
 
 /// The web's comment for the daemon's.

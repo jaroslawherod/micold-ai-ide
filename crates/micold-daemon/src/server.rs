@@ -2488,6 +2488,17 @@ where
                     send_change_answer(&state, id, req, answer);
                 });
             }
+            ClientMsg::ChangeIds {
+                req,
+                project,
+                worktree,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::change_reads::change_ids(&state, project, worktree).await;
+                    send_change_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::ChangeDiff {
                 req,
                 project,

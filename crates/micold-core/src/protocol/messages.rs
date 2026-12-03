@@ -1301,6 +1301,17 @@ pub enum ClientMsg {
         /// Send a diff over the size limits too.
         force_large: bool,
     },
+    /// The change id of every changed file of one location (#2061 M5e3): what a reviewed mark is
+    /// made on, over the same scope as [`ClientMsg::ChangeList`]. Read-only. Answered
+    /// [`OperationResult::ChangeIds`], refused as `ChangeList`.
+    ChangeIds {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The worktree's directory name; `None` for the project root.
+        worktree: Option<String>,
+    },
     /// An entry's review comments and reviewed marks, read without attaching (#2061 M5e).
     /// Answered [`OperationResult::Review`], the entry exactly as [`DaemonMsg::ReviewChanged`]
     /// carries it; an unlisted project or worktree is refused `NotFound` (W2).
@@ -2913,6 +2924,12 @@ pub enum OperationResult {
         /// The file's diff.
         diff: ChangeFileDiff,
     },
+    /// The answer to [`ClientMsg::ChangeIds`] (#2061 M5e3): sorted by path; a file whose id
+    /// could not be read is left out.
+    ChangeIds {
+        /// The changed files' ids.
+        ids: Vec<FileChangeId>,
+    },
     /// The answer to [`ClientMsg::ReviewRead`] (#2061 M5e): the lists of a
     /// [`DaemonMsg::ReviewChanged`], empty for an entry with nothing.
     Review {
@@ -2923,6 +2940,15 @@ pub enum OperationResult {
         /// Every reviewed mark of the entry.
         marks: Vec<ReviewMark>,
     },
+}
+
+/// One changed file's change id (#2061 M5e3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChangeId {
+    /// The file, relative to the location, `/`-separated.
+    pub path: String,
+    /// Its change id now.
+    pub change: ChangeId,
 }
 
 /// The most files a [`OperationResult::ChangeList`] carries (#2098 FR-004a).

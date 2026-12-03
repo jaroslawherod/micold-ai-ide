@@ -202,7 +202,7 @@ describe("mock review comments (#2061 M5e2)", () => {
 
   it("adds, edits, deletes and discards drafts, each answer the entry read after the edit", async () => {
     const { api, daemon, project, location } = await where();
-    expect(await api.getReview(daemon, project, location)).toEqual({ comments: [], sending: false });
+    expect(await api.getReview(daemon, project, location)).toEqual({ comments: [], sending: false, marks: [] });
     const added = await api.editReview(daemon, project, location, add("  why? "));
     expect(added.comments).toHaveLength(1);
     expect(added.comments[0]).toMatchObject({ path: "a.txt", side: "new", start: 1, end: 2, text: "why?", status: "draft" });
@@ -247,5 +247,24 @@ describe("mock review comments (#2061 M5e2)", () => {
     expect(answered.comments[0]).toMatchObject({ status: "answered", reply: "no" });
     await refused({ kind: "mark", id, outcome: "applied", note: "" }, "refused");
     expect((await api.editReview(...at, { kind: "clear_sent" })).comments).toEqual([]);
+  });
+
+  it("marks a changed file reviewed and unmarks it, refuses an unchanged one, and sends the drafts (#2061 M5e3)", async () => {
+    const { api: full } = createMockApi();
+    const api = full.orchestrator;
+    const loc = (await api.getSnapshot()).locations[0]!;
+    const at = [d1, loc.projectId, loc.id] as const;
+    const changed = (await api.listChanges(...at)).files[0]!.path;
+    expect((await api.setReviewed(...at, changed, true)).marks).toEqual([{ path: changed, current: true }]);
+    expect((await api.getReview(...at)).marks).toEqual([{ path: changed, current: true }]);
+    expect((await api.setReviewed(...at, changed, false)).marks).toEqual([]);
+    await expect(api.setReviewed(...at, "not/changed.txt", true)).rejects.toEqual(new ApiError("refused", "not_changed"));
+    for (const bad of ["../x", "/abs", "", "a//b"]) {
+      await expect(api.setReviewed(...at, bad, false)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+      await expect(api.setReviewed(...at, bad, true)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    }
+    await expect(api.sendReview(...at)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    await api.editReview(...at, add("why"));
+    expect((await api.sendReview(...at)).comments[0]!.status).toBe("sent");
   });
 });

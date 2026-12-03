@@ -751,12 +751,16 @@ impl Connection {
                 project,
                 location,
             } => {
-                let (comments, sending) = self
+                let (comments, sending, marks) = self
                     .directory
                     .get_review(&daemon, &project, &location)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Review { comments, sending }
+                ServerBody::Review {
+                    comments,
+                    sending,
+                    marks,
+                }
             }
             RequestBody::EditReview {
                 daemon,
@@ -764,12 +768,50 @@ impl Connection {
                 location,
                 edit,
             } => {
-                let (comments, sending) = self
+                let (comments, sending, marks) = self
                     .directory
                     .edit_review(&daemon, &project, &location, &edit)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Review { comments, sending }
+                ServerBody::Review {
+                    comments,
+                    sending,
+                    marks,
+                }
+            }
+            RequestBody::SetReviewed {
+                daemon,
+                project,
+                location,
+                path,
+                reviewed,
+            } => {
+                let (comments, sending, marks) = self
+                    .directory
+                    .set_reviewed(&daemon, &project, &location, &path, reviewed)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Review {
+                    comments,
+                    sending,
+                    marks,
+                }
+            }
+            RequestBody::SendReview {
+                daemon,
+                project,
+                location,
+            } => {
+                let (comments, sending, marks) = self
+                    .directory
+                    .send_review(&daemon, &project, &location)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Review {
+                    comments,
+                    sending,
+                    marks,
+                }
             }
             RequestBody::CreateWorktree {
                 daemon,
