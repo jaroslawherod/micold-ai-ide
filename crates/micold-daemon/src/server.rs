@@ -2434,6 +2434,39 @@ where
                     send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
                 });
             }
+            ClientMsg::ChangeList {
+                req,
+                project,
+                worktree,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::change_reads::list_changes(&state, project, worktree).await;
+                    send_change_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::ChangeDiff {
+                req,
+                project,
+                worktree,
+                path,
+                from,
+                force_large,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer = crate::change_reads::file_diff(
+                        &state,
+                        project,
+                        worktree,
+                        path,
+                        from,
+                        force_large,
+                    )
+                    .await;
+                    send_change_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::BranchList { req, project } => {
                 let Some((repo, true)) = state.project_repo(&project) else {
                     reject_non_repo(state, id, req, &project);
@@ -3473,6 +3506,25 @@ fn send_refusable_answer(
             kind: ErrorKind::Refused,
             message,
             detail: Some(code.to_owned()),
+        },
+    };
+    state.send(id, msg);
+}
+
+/// Answer a changes read (#2098): its result, or its refusal with the reason code as `detail`.
+fn send_change_answer(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    answer: Result<OperationResult, crate::change_reads::ChangeRefusal>,
+) {
+    let msg = match answer {
+        Ok(result) => DaemonMsg::OperationOk { req, result },
+        Err(refusal) => DaemonMsg::OperationError {
+            req,
+            kind: refusal.kind,
+            message: refusal.message,
+            detail: (!refusal.code.is_empty()).then(|| refusal.code.to_owned()),
         },
     };
     state.send(id, msg);

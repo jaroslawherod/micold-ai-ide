@@ -7,8 +7,15 @@ import {
   ApiError,
   type ApiErrorCode,
   type BranchRow,
+  type ChangeList,
+  type ChangedFile,
+  type DiffLine,
+  type FileDiff,
   type Clock,
   type ConnectionOptions,
+  type DaemonSettings,
+  type LabelType,
+  type SettingsChange,
   type Handle,
   type IssueListing,
   type LocationRef,
@@ -334,6 +341,97 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return { rows, pullRequests: reply.pull_requests, issues: reply.issues };
   }
 
+  async listChanges(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ChangeList> {
+    const reply = await this.request({ type: "list_changes", daemon, project, location }, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "change_list") throw new ApiError("internal");
+    const list: ChangeList = {
+      base: reply.base,
+      files: reply.files.map((f) => {
+        const file: ChangedFile = { path: f.path, status: f.status, untracked: f.untracked, added: f.added, removed: f.removed, binary: f.binary, large: f.large };
+        if (f.from != null) file.from = f.from;
+        return file;
+      }),
+      total: reply.total,
+      omitted: reply.omitted,
+    };
+    if (reply.branch != null) list.branch = reply.branch;
+    if (reply.ahead != null) list.ahead = reply.ahead;
+    if (reply.behind != null) list.behind = reply.behind;
+    return list;
+  }
+
+  async fileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, file: { path: string; from?: string }, options?: { forceLarge?: boolean }): Promise<FileDiff> {
+    const ask: Record<string, unknown> = { type: "file_diff", daemon, project, location, path: file.path };
+    if (file.from !== undefined) ask.from = file.from;
+    if (options?.forceLarge) ask.force_large = true;
+    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "file_diff") throw new ApiError("internal");
+    const diff = reply.diff;
+    if (diff.kind !== "text") return diff;
+    return {
+      kind: "text",
+      hunks: diff.hunks.map((h) => ({
+        oldStart: h.old_start,
+        oldLen: h.old_len,
+        newStart: h.new_start,
+        newLen: h.new_len,
+        section: h.section,
+        lines: h.lines.map((l) => {
+          const line: DiffLine = { kind: l.kind, text: l.text };
+          if (l.old != null) line.old = l.old;
+          if (l.new != null) line.new = l.new;
+          return line;
+        }),
+        oldNoNewline: h.old_no_newline,
+        newNoNewline: h.new_no_newline,
+      })),
+    };
+  }
+
+  async getSettings(daemon: DaemonId): Promise<DaemonSettings> {
+    const reply = await this.request({ type: "get_settings", daemon });
+    if (reply.type !== "settings") throw new ApiError("internal");
+    return settingsFromWire(reply.settings);
+  }
+
+  async updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings> {
+    const ask: Record<string, unknown> = { type: "update_settings", daemon };
+    if (change.pullRequests !== undefined) ask.pull_requests = change.pullRequests;
+    if (change.githubIssues !== undefined) ask.github_issues = change.githubIssues;
+    if (change.jira !== undefined) ask.jira = change.jira;
+    if (change.worktreeGuard !== undefined) ask.worktree_guard = change.worktreeGuard;
+    if (change.notifications !== undefined) ask.notifications = change.notifications;
+    if (change.saveTerminalHistory !== undefined) ask.save_terminal_history = change.saveTerminalHistory;
+    const reply = await this.request(ask);
+    if (reply.type !== "settings") throw new ApiError("internal");
+    return settingsFromWire(reply.settings);
+  }
+
+  async getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean> {
+    const reply = await this.request({ type: "get_jira_token", daemon, project });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async setJiraToken(daemon: DaemonId, project: ProjectId, token: string | null): Promise<boolean> {
+    const reply = await this.request({ type: "set_jira_token", daemon, project, token });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async getLabelMapping(daemon: DaemonId): Promise<LabelType[]> {
+    const reply = await this.request({ type: "get_label_mapping", daemon });
+    if (reply.type !== "label_mapping") throw new ApiError("internal");
+    return reply.entries.map((e) => ({ label: e.label, type: e.type }));
+  }
+
+  async setLabelMapping(daemon: DaemonId, entries: LabelType[]): Promise<LabelType[]> {
+    // The wire types the commit type; the daemon refuses one it does not know (`invalid_mapping`).
+    const reply = await this.request({ type: "set_label_mapping", daemon, entries: entries as Wire.LabelTypeEntry[] });
+    if (reply.type !== "label_mapping") throw new ApiError("internal");
+    return reply.entries.map((e) => ({ label: e.label, type: e.type }));
+  }
+
   /** The user's retry from `offline`. */
   retry(): void {
     if (!this.started || this.state.kind !== "offline") return;
@@ -615,4 +713,16 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
 function emitTo<E>(listeners: Set<(e: E) => void>, event: E): void {
   for (const cb of [...listeners]) cb(event);
+}
+
+function settingsFromWire(s: Wire.Settings): DaemonSettings {
+  return {
+    pullRequests: s.pull_requests,
+    githubIssues: s.github_issues,
+    jira: s.jira,
+    worktreeGuard: s.worktree_guard,
+    notifications: s.notifications,
+    saveTerminalHistory: s.save_terminal_history,
+    defaultProvider: s.default_provider,
+  };
 }

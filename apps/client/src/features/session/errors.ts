@@ -63,6 +63,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   timed_out: "refusal.timedOut",
   github_unavailable: "refusal.githubUnavailable",
   github_failed: "refusal.githubFailed",
+  // Settings saves (#2061 M5c2, contracts/settings-ws.md).
+  invalid_token: "refusal.invalidToken",
+  invalid_mapping: "refusal.invalidMapping",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

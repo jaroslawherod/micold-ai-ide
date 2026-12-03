@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The local stack in a kind cluster (#1732 M5, FR-019..FR-023): `mise run local-stack` runs this
 # (scripts/local-stack.sh, MICOLD_LOCAL_MODE=kind, the default). Creates or reuses the kind cluster
-# micold-local (deploy/kind/local.yaml), builds micold-orchestrator:local (Dockerfile.orchestrator)
-# and micold-web:local (Dockerfile.web, for the forwarded API address), `kind load`s both, installs
+# micold-local (deploy/kind/local.yaml), builds micold-orchestrator:local and micold-daemon:local (Dockerfile.orchestrator, the latter with
+# git for cloning) and micold-web:local (Dockerfile.web, for the forwarded API address), `kind load`s them, installs
 # the chart with ci/local.yaml (Postgres state, a daemon sidecar, the web client), and
 # port-forwards the API and the web client to loopback. All state (Postgres, the orchestrator, each
 # daemon) lives in a host data directory mounted into the node at /var/micold-local (#2071), and
@@ -192,13 +192,15 @@ else
 fi
 
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
+"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
 kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
 kind_load_image "$CLUSTER" micold-web:local 9>&-
+kind_load_image "$CLUSTER" micold-daemon:local 9>&-
 # pullPolicy: Never runs only what the node's containerd holds under the chart's exact name:
 # check it now, rather than leaving a pod in ErrImageNeverPull.
 node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
-for img in micold-orchestrator micold-web; do
+for img in micold-orchestrator micold-web micold-daemon; do
   if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
     say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
     printf '%s\n' "$node_images" | grep -i micold >&2 || say "  (no micold images)" >&2

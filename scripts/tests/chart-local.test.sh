@@ -49,6 +49,36 @@ grep -q "seed-catalog.sh" "$tmp/seed" && pass "the seed script ships in a Config
 doc "$tmp/local.yaml" Deployment micold-web >"$tmp/web"
 grep -q 'image: micold-web:local' "$tmp/web" && grep -q "containerPort: 8731" "$tmp/web" && pass "web image micold-web:local on 8731" || fail "web: $(cat "$tmp/web")"
 
+# The daemon sidecar runs daemons.image (an image with git: repo_clone.rs shells out to it), not the
+# distroless orchestrator image, and ci/local.yaml names the locally built one.
+python3 - "$tmp/local.yaml" <<'PY5' && pass "the daemon sidecar runs the daemon image from ci/local.yaml" || fail "daemon image: $(doc "$tmp/local.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+c = {c["name"]: c for c in d["spec"]["template"]["spec"]["containers"]}
+assert c["daemon-0"]["image"] == "micold-daemon:local", c["daemon-0"]["image"]
+assert c["orchestrator"]["image"] == "micold-orchestrator:local"
+PY5
+# Without hostData.path the daemon's catalog and clones live on the persistent claim, not an emptyDir
+# that a pod restart wipes: seed and sidecar share a directory on it.
+render -f "$CHART/ci/local.yaml" --set hostData.path= >"$tmp/pvc-local"
+python3 - "$tmp/pvc-local" <<'PY6' && pass "persistent: daemon-0 state is on the data PVC, seed and sidecar agree on the directory" || fail "daemon PVC: $(doc "$tmp/pvc-local" Deployment micold-orchestrator)"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+spec = d["spec"]["template"]["spec"]
+v = {v["name"]: v for v in spec["volumes"]}
+assert "daemon-0" not in v or "emptyDir" not in v["daemon-0"], v.get("daemon-0")
+side = next(c for c in spec["containers"] if c["name"] == "daemon-0")
+seed = next(c for c in spec["initContainers"] if c["name"] == "seed-0")
+cfg = side["command"][-1]
+assert cfg.endswith("/daemon.toml") and cfg.startswith("/var/lib/micold-daemons/daemon-0/"), cfg
+assert seed["command"][-1] == cfg.rsplit("/", 1)[0], seed["command"]
+for c in (side, seed):
+    m = next(m for m in c["volumeMounts"] if cfg.startswith(m["mountPath"] + "/") or m["mountPath"] == cfg.rsplit("/", 1)[0])
+    assert v[m["name"]].get("persistentVolumeClaim"), (c["name"], v[m["name"]])
+PY6
+
 # Defaults render no Postgres, no daemon, no api args.
 render >"$tmp/default.yaml"
 grep -q "micold-postgres\|daemon-0\|--api-addr" "$tmp/default.yaml" && fail "defaults render kind-mode pieces" || pass "defaults render none of it"
@@ -83,7 +113,7 @@ PY2
 # its PVC (an emptyDir with no-persistence.yaml), daemon-0 is an emptyDir, and nothing is a hostPath.
 render -f "$CHART/ci/local.yaml" --set hostData.path= >"$tmp/n-local"
 render -f "$CHART/ci/local.yaml" -f "$CHART/ci/no-persistence.yaml" --set hostData.path= >"$tmp/n-noper"
-python3 - "$tmp/n-local" "$tmp/n-noper" <<'PY3' && pass "hostData.path empty: Postgres volumeClaimTemplates, orchestrator PVC (emptyDir without persistence), daemon-0 emptyDir, no hostPath" || fail "hostData.path empty render: $(doc "$tmp/n-local" StatefulSet micold-postgres)"
+python3 - "$tmp/n-local" "$tmp/n-noper" <<'PY3' && pass "hostData.path empty: Postgres volumeClaimTemplates, orchestrator PVC (emptyDir without persistence), daemon-0 on the PVC (emptyDir without persistence), no hostPath" || fail "hostData.path empty render: $(doc "$tmp/n-local" StatefulSet micold-postgres)"
 import sys, yaml
 for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
     text = open(f).read()
@@ -100,7 +130,11 @@ for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
         assert [d for d in docs if d["kind"] == "PersistentVolumeClaim"], "no orchestrator PVC"
     else:
         assert v["data"] == {"name": "data", "emptyDir": {}}, v["data"]
-    assert v["daemon-0"] == {"name": "daemon-0", "emptyDir": {}}, v["daemon-0"]
+    # daemon-0: on the data PVC (no volume of its own, see PY6) when persistent, else an emptyDir.
+    if orch == "pvc":
+        assert "daemon-0" not in v, v["daemon-0"]
+    else:
+        assert v["daemon-0"] == {"name": "daemon-0", "emptyDir": {}}, v["daemon-0"]
 PY3
 # Plain defaults (no values file): the orchestrator's data volume is its PVC, and nothing is a hostPath.
 python3 - "$tmp/default.yaml" <<'PY4' && pass "defaults: orchestrator data on its PVC, no hostPath" || fail "defaults render: $(doc "$tmp/default.yaml" Deployment micold-orchestrator)"

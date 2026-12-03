@@ -8,23 +8,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2098
-- **Worktree branch**: claude/project-thread-az58fd
+- **Worktree branch**: claude/project-thread-asw07u
 - **Started**: 2026-12-03
-- **Phase**: design-pr
-- **Next step**: design PR open; wait for CI and merge, then M1a
+- **Phase**: implement M1a
+- **Next step**: wait on CI for #2103, merge, then M1b
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2099 | design (draft) | open | - |
+| #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
+| #2103 | M1a daemon change reads (draft) | open | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | - | pending |
-| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | - | pending |
+| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | PR open (draft) |
+| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | pending | in review |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
 
@@ -44,7 +45,11 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Plan | 2 | plan (scoped 43fd4ad0c..e7c1c17c2, sonnet) | e7c1c17c2903711f1609c4fdfddd0e11b67eec50 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (R2b file_diff/classify_all unborn HEAD; plan Testing and Principle I name the no-commit and mapping tests) |
 | Spec A | 2 | spec (scoped f5d369d86..9568122366, sonnet) | 9568122366 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (FR-004a counts, FR-007 badge state) |
 | Tasks | 1 | design | 37d07ec16855e94fe89d0f0d787878438891ade1 | - | CHANGES: 5 MAJOR (dispatch order, [P] clash, M1 too big, US3 bundled, Verify) + 3 MINOR; all fixed (M1a/M1b/M2/M3, T001-T037 renumbered) |
-| Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical |
+| Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical. Merged without a round 3 (jaro approved the merge) |
+| Review A (code) | 1 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CHANGES: 2 MAJOR (forced diff over frame cap, ignored FIFO/large file read), 2 MINOR; all fixed in dd7425ec12fb2492f38166665456d835755aae28 |
+| Review B (conformance) | 1 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CHANGES: 3 MAJOR (drift-M1a.md, T010 path and Verify, cycle-log), 2 MINOR; all fixed in dd7425ec12fb2492f38166665456d835755aae28; F5: two root-only settings tests fail on the base too, unrelated |
+| Review A (code) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | MINOR-ONLY: 2 MINOR logged as follow-ups |
+| Review B (conformance) | 2 | M1a | dd7425ec12fb2492f38166665456d835755aae28 | - | CLEAN |
 
 ## Declined review findings
 
@@ -55,6 +60,14 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 
 None.
 
+## Notes
+
+- M1a: T010's test lives in `crates/micold-daemon/tests/change_reads.rs` (socket-level, wired in Cargo.toml), not in server.rs tests. Added `RelPath::from_wire`, `GitCli::has_head`. `branch-start.sh` could not read #2099's state (gh porcelain refused); the merge SHA is an ancestor of HEAD.
+
+- M1a round 1: `micold-core --test main` `settings_refuses_save_over_failed_read` and `settings_write_is_logged` (unreadable-file cases) fail in the root sandbox, unrelated to the diff (no settings code touched); also fail with the round-1 changes stashed.
+
+- M1b: the `list_changes` answer is `type:"change_list"`, not `changes` (the feed's unsolicited batch already owns `changes`); `ServerBody::ChangeList`, contract updated. The relay reuses `Self::github` for its 30 s deadline and detail-as-reason mapping; no review round was run in this cloud thread (no orchestrator-dispatched reviewers yet), so Review A/B for M1b are pending.
+
 ## Open escalation
 
 None.
@@ -62,3 +75,6 @@ None.
 ## Follow-ups not done
 
 For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-parity spec.md:265, FR-040, plan) so M5 no longer lists the changed-file list and per-file diff; they ship in #2098. Cloud overrides: no mise (use scripts/gate.sh), gh via `gh api` REST, merge main in never rebase, web diff-coverage 80%, check latest dep versions.
+
+- M1a round 2 MINOR (not changed): a forced diff of a deleted file or a huge historic blob is read into memory by `git diff` before `wire_weight` refuses it (memory only, nothing is sent).
+- M1a round 2 MINOR (not changed): an untracked FIFO or device answers `git_failed` "not a regular file" instead of an empty diff.

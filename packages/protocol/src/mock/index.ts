@@ -1,11 +1,11 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
-import type { AuthProvider, Change, CloneReason, ConnectionState, ProjectClone, ProjectId, Snapshot } from "../types";
+import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
-import { buildFixture, mockContent } from "./fixture";
+import { buildFixture, mockChanges, mockDiff, mockContent } from "./fixture";
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
@@ -22,6 +22,8 @@ export interface MockControl {
   restoreConnection(): void;
   /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
   finishClone(project: ProjectId, reason?: CloneReason): void;
+  /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
+  failSettingsSave(fail: boolean): void;
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -31,6 +33,19 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 ];
 
 let tokenCounter = 0;
+
+/** A daemon's defaults: the project switches on but Jira and terminal history. */
+const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" };
+
+/** The conventional-commit types a label mapping may name (`ConventionalType`). */
+const COMMIT_TYPES: readonly string[] = ["feat", "fix", "chore", "docs", "refactor", "test", "build", "ci", "perf", "style"];
+
+/** The daemon's default label mapping (`issue_types::default_mapping`). */
+const DEFAULT_LABEL_MAPPING: LabelType[] = [
+  { label: "bug", type: "fix" },
+  { label: "enhancement", type: "feat" },
+  { label: "documentation", type: "docs" },
+];
 
 const MOCK_ISSUES: IssueRow[] = [
   { number: 42, title: "Login crashes on an empty password", labels: ["bug"], author: "ana", updatedAt: "2026-11-30T10:00:00Z" },
@@ -65,6 +80,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let session: AuthSession | null = null;
   let created = 0;
   let added = 0;
+  // Daemon settings, Jira tokens and label mappings (#2061 M5d); a daemon not changed has the defaults.
+  const settings = new Map<DaemonId, DaemonSettings>();
+  const settingsOf = (daemon: DaemonId) => settings.get(daemon) ?? { ...DEFAULT_SETTINGS };
+  const jiraTokens = new Set<ProjectId>();
+  const labelMappings = new Map<DaemonId, LabelType[]>();
+  let settingsFailure = false;
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
@@ -306,6 +327,54 @@ export function createMockApi(): { api: Api; control: MockControl } {
           });
         return { rows, pullRequests: on, issues: true };
       },
+      async listChanges(_daemon, project, location) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        return mockChanges(found.isDefault);
+      },
+      async fileDiff(_daemon, project, location, file, options) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
+        return mockDiff(file.path, options?.forceLarge === true);
+      },
+      async getSettings(daemon) {
+        return { ...settingsOf(daemon) };
+      },
+      async updateSettings(daemon, change) {
+        // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        const next = { ...settingsOf(daemon), ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) };
+        settings.set(daemon, next);
+        return { ...next };
+      },
+      async getJiraToken(_daemon, project) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        return jiraTokens.has(project);
+      },
+      async setJiraToken(_daemon, project, token) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        if (token !== null && token.trim() === "") throw new ApiError("refused", "invalid_token");
+        if (token === null) jiraTokens.delete(project);
+        else jiraTokens.add(project);
+        return jiraTokens.has(project);
+      },
+      async getLabelMapping(daemon) {
+        return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));
+      },
+      async setLabelMapping(daemon, entries) {
+        const seen = new Set<string>();
+        for (const e of entries) {
+          const key = e.label.trim().toLowerCase();
+          if (key === "" || seen.has(key)) throw new ApiError("refused", "invalid_mapping");
+          seen.add(key);
+          if (!COMMIT_TYPES.includes(e.type.trim())) throw new ApiError("refused", "invalid_mapping");
+        }
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        const saved = entries.map((e) => ({ label: e.label.trim(), type: e.type.trim() }) as LabelType);
+        labelMappings.set(daemon, saved);
+        return saved.map((e) => ({ ...e }));
+      },
       connection: { get: () => connection, subscribe: (cb) => listen(connListeners, cb) },
     },
     auth: {
@@ -342,6 +411,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
+    failSettingsSave: (fail) => {
+      settingsFailure = fail;
+    },
     finishClone: (project, reason) => {
       const p = snap.projects.find((x) => x.id === project);
       if (!p?.clone) return;

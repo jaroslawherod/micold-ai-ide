@@ -54,6 +54,10 @@ daemons:
   count: 0
   # true seeds a demo project with a worktree and two sessions (tests only, BUG-2093); false: an empty catalog.
   demo: false
+  # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
+  # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
+  # no git, so such clones fail.
+  image: ""
   # sh and git for files/seed-catalog.sh.
   seedImage: docker.io/alpine/git:v2.54.1@sha256:f662909590ca05cad0928f1ff3957043b3cfd9e880af05a6318206e5a0a00f14
 

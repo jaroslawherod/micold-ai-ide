@@ -29,6 +29,14 @@ function stubApi(): Api {
     listIssues: async () => ({ issues: [], totalOpen: 0, complete: true }),
     listTickets: async () => ({ tickets: [], totalOpen: 0, complete: true }),
     reviewStatus: async () => ({ rows: new Map(), pullRequests: false, issues: false }),
+    listChanges: async () => ({ base: { kind: "head" }, files: [], total: 0, omitted: 0 }),
+    fileDiff: async () => ({ kind: "text", hunks: [] }),
+    getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" }),
+    updateSettings: () => Promise.reject(new ApiError("unavailable")),
+    getJiraToken: async () => false,
+    setJiraToken: async () => false,
+    getLabelMapping: async () => [],
+    setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },
   };
   const auth: AuthService = {

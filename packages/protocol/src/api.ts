@@ -53,6 +53,43 @@ export interface OrchestratorApi {
   listTickets(daemon: DaemonId, project: ProjectId, search?: string): Promise<TicketListing>;
   /** Each worktree's pull request, checks and issue state (#2061 M4c2). */
   reviewStatus(daemon: DaemonId, project: ProjectId): Promise<ReviewReading>;
+  /** A location's changed files against its base, with the header, from one daemon read (#2098). */
+  listChanges(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ChangeList>;
+  /** One changed file's diff; a diff over the size limits is `too_large` until `forceLarge` (#2098). */
+  fileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, file: { path: string; from?: string }, options?: { forceLarge?: boolean }): Promise<FileDiff>;
+  /** The daemon's settings as it holds them now (#2061 M5d). */
+  getSettings(daemon: DaemonId): Promise<DaemonSettings>;
+  /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
+  updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
+  /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
+  getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
+  /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
+  setJiraToken(daemon: DaemonId, project: ProjectId, token: string | null): Promise<boolean>;
+  /** The daemon's issue label to commit type mapping, in order. */
+  getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
+  /** Replaces the mapping; resolves with the mapping read back from the daemon. */
+  setLabelMapping(daemon: DaemonId, entries: LabelType[]): Promise<LabelType[]>;
+}
+
+/** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */
+export interface DaemonSettings {
+  pullRequests: boolean;
+  githubIssues: boolean;
+  jira: boolean;
+  worktreeGuard: boolean;
+  notifications: boolean;
+  saveTerminalHistory: boolean;
+  /** Read only here. */
+  defaultProvider: string;
+}
+
+/** The switches `updateSettings` changes; an absent one is left as it is. */
+export type SettingsChange = Partial<Omit<DaemonSettings, "defaultProvider">>;
+
+/** One label of the daemon's mapping and the commit type it selects (`feat`, `fix`, ...). */
+export interface LabelType {
+  label: string;
+  type: string;
 }
 
 /** One open GitHub issue (#2061 M4c2). */
@@ -121,6 +158,56 @@ export interface ReviewReading {
   pullRequests: boolean;
   issues: boolean;
 }
+
+/** What a change list is compared with (#2098): the default branch's merge-base, `HEAD`, or nothing known. */
+export type ChangeBase = { kind: "merge_base"; branch: string } | { kind: "unknown"; reason: "no_default_branch" | "no_common_history" } | { kind: "head" };
+
+/** One changed file (#2098); `from` is the old path of a rename. */
+export interface ChangedFile {
+  path: string;
+  from?: string;
+  status: "added" | "modified" | "deleted" | "renamed" | "mode_only";
+  untracked: boolean;
+  added: number;
+  removed: number;
+  binary: boolean;
+  /** Over the size limits: its diff needs `forceLarge`. */
+  large: boolean;
+}
+
+/** A location's changes (#2098): `ahead` and `behind` only with a merge-base; `omitted` files are not in `files`. */
+export interface ChangeList {
+  branch?: string;
+  base: ChangeBase;
+  ahead?: number;
+  behind?: number;
+  files: ChangedFile[];
+  total: number;
+  omitted: number;
+}
+
+/** One line of a hunk (#2098), without its line ending; `old` is absent for an added line, `new` for a removed one. */
+export interface DiffLine {
+  kind: "context" | "added" | "removed";
+  old?: number;
+  new?: number;
+  text: string;
+}
+
+/** One hunk of a unified diff (#2098). */
+export interface Hunk {
+  oldStart: number;
+  oldLen: number;
+  newStart: number;
+  newLen: number;
+  section: string;
+  lines: DiffLine[];
+  oldNoNewline: boolean;
+  newNoNewline: boolean;
+}
+
+/** One file's diff (#2098). A text diff with no hunks is a file that is unchanged. */
+export type FileDiff = { kind: "text"; hunks: Hunk[] } | { kind: "binary" } | { kind: "not_utf8" } | { kind: "mode_only" } | { kind: "too_large"; added: number; removed: number };
 
 /** One branch of a project (#2061 M4b): `remote` absent for a local one; `blocked` when checked out somewhere. */
 export interface BranchRow {

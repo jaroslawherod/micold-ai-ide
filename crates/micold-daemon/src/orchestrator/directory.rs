@@ -9,10 +9,12 @@ use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
-    AgentRow, Branch, BranchSource, ChecksState, ContentEntry, Daemon, DaemonStatus, ErrorCode,
-    GithubIssue, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus, NewSessionKind,
-    Project, PullRequest, PullRequestState, ReviewDecision, ServerBody, ServerMessage, Session,
-    SessionKind, SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
+    AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
+    ChecksState, ContentEntry, Daemon, DaemonStatus, DiffLine, DiffLineKind, ErrorCode, FileDiff,
+    GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus,
+    NewSessionKind, Project, PullRequest, PullRequestState, ReviewDecision, ServerBody,
+    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
+    TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -295,6 +297,27 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project);
         async { Err(unsupported()) }.boxed()
     }
+    /// The changed files of `location` against its base (#2098).
+    fn list_changes<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ChangeListing, ApiError>> {
+        let _ = (daemon, project, location);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// One file's diff in `location` (#2098).
+    fn file_diff<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        file: &'a FileDiffRequest,
+    ) -> BoxFuture<'a, Result<FileDiff, ApiError>> {
+        let _ = (daemon, project, location, file);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
     fn create_worktree<'a>(
         &'a self,
@@ -316,6 +339,36 @@ pub type TicketListing = (Vec<JiraTicket>, u64, bool);
 
 /// The answer to `review_status`: the rows, and whether pull requests and issues were read.
 pub type ReviewListing = (Vec<LocationReview>, bool, bool);
+
+/// The answer to `list_changes`: the header and the rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeListing {
+    /// The checked-out branch; `None` when detached.
+    pub branch: Option<String>,
+    /// What the files are compared with.
+    pub base: ChangeBase,
+    /// Commits ahead of the base's branch.
+    pub ahead: Option<u32>,
+    /// Commits behind the base's branch.
+    pub behind: Option<u32>,
+    /// The changed files.
+    pub files: Vec<ChangedFile>,
+    /// Every changed file.
+    pub total: u32,
+    /// `total` minus the rows sent.
+    pub omitted: u32,
+}
+
+/// What `file_diff` asks about one file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDiffRequest {
+    /// The file's path, relative to the location.
+    pub path: String,
+    /// The old path of a rename.
+    pub from: Option<String>,
+    /// Send a diff over the size limits too.
+    pub force_large: bool,
+}
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -1211,6 +1264,155 @@ impl InProcess {
         Ok((rows, pull_requests, issues))
     }
 
+    /// The conversation and the worktree directory of `location` (`project#dir`, empty = root),
+    /// refused `not_found` for a location the daemon's catalog does not list (#2098).
+    async fn changes_location(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+    ) -> Result<(Conversation, std::path::PathBuf, Option<String>), ApiError> {
+        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
+        let (conversation, catalog) = self.welcome(daemon).await?;
+        let found = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        let dir = location
+            .strip_prefix(&format!("{project}#"))
+            .filter(|d| d.is_empty() || found.worktrees.iter().any(|w| w.dir_name == *d))
+            .ok_or_else(not_found)?;
+        let worktree = (!dir.is_empty()).then(|| dir.to_owned());
+        Ok((conversation, found.path.clone(), worktree))
+    }
+
+    async fn changes(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+    ) -> Result<ChangeListing, ApiError> {
+        use micold_core::protocol::messages as wire;
+        let (mut conversation, path, worktree) =
+            self.changes_location(daemon, project, location).await?;
+        let ask = ClientMsg::ChangeList {
+            req: REQ,
+            project: path,
+            worktree,
+        };
+        let OperationResult::ChangeList {
+            branch,
+            base,
+            ahead,
+            behind,
+            files,
+            total,
+            omitted,
+        } = Self::github(&mut conversation, &ask).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no change list"));
+        };
+        let base = match base {
+            wire::ChangeBase::MergeBase { branch } => ChangeBase::MergeBase { branch },
+            wire::ChangeBase::Unknown { reason } => ChangeBase::Unknown {
+                reason: match reason {
+                    wire::ChangeBaseUnknown::NoDefaultBranch => ChangeBaseUnknown::NoDefaultBranch,
+                    wire::ChangeBaseUnknown::NoCommonHistory => ChangeBaseUnknown::NoCommonHistory,
+                },
+            },
+            wire::ChangeBase::Head => ChangeBase::Head,
+        };
+        let files = files
+            .into_iter()
+            .map(|f| ChangedFile {
+                path: f.path,
+                from: f.from,
+                status: match f.status {
+                    wire::ChangeStatus::Added => ChangedFileStatus::Added,
+                    wire::ChangeStatus::Modified => ChangedFileStatus::Modified,
+                    wire::ChangeStatus::Deleted => ChangedFileStatus::Deleted,
+                    wire::ChangeStatus::Renamed => ChangedFileStatus::Renamed,
+                    wire::ChangeStatus::ModeOnly => ChangedFileStatus::ModeOnly,
+                },
+                untracked: f.untracked,
+                added: f.added,
+                removed: f.removed,
+                binary: f.binary,
+                large: f.large,
+            })
+            .collect();
+        Ok(ChangeListing {
+            branch,
+            base,
+            ahead,
+            behind,
+            files,
+            total,
+            omitted,
+        })
+    }
+
+    async fn diff(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        file: &FileDiffRequest,
+    ) -> Result<FileDiff, ApiError> {
+        use micold_core::protocol::messages as wire;
+        let (mut conversation, path, worktree) =
+            self.changes_location(daemon, project, location).await?;
+        let ask = ClientMsg::ChangeDiff {
+            req: REQ,
+            project: path,
+            worktree,
+            path: file.path.clone(),
+            from: file.from.clone(),
+            force_large: file.force_large,
+        };
+        let OperationResult::ChangeDiff { diff } = Self::github(&mut conversation, &ask).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no file diff"));
+        };
+        Ok(match diff {
+            wire::ChangeFileDiff::Text { hunks } => FileDiff::Text {
+                hunks: hunks
+                    .into_iter()
+                    .map(|h| Hunk {
+                        old_start: h.old_start,
+                        old_len: h.old_len,
+                        new_start: h.new_start,
+                        new_len: h.new_len,
+                        section: h.section,
+                        lines: h
+                            .lines
+                            .into_iter()
+                            .map(|l| DiffLine {
+                                kind: match l.kind {
+                                    wire::ChangeLineKind::Context => DiffLineKind::Context,
+                                    wire::ChangeLineKind::Added => DiffLineKind::Added,
+                                    wire::ChangeLineKind::Removed => DiffLineKind::Removed,
+                                },
+                                old: l.old,
+                                new: l.new,
+                                text: l.text,
+                            })
+                            .collect(),
+                        old_no_newline: h.old_no_newline,
+                        new_no_newline: h.new_no_newline,
+                    })
+                    .collect(),
+            },
+            wire::ChangeFileDiff::Binary => FileDiff::Binary,
+            wire::ChangeFileDiff::NotUtf8 => FileDiff::NotUtf8,
+            wire::ChangeFileDiff::ModeOnly => FileDiff::ModeOnly,
+            wire::ChangeFileDiff::TooLarge { added, removed } => {
+                FileDiff::TooLarge { added, removed }
+            }
+        })
+    }
+
     /// The directory is named from the branch (`naming::dir_name_from_branch`), as the desktop
     /// named it, so the new location's id is known before the feed shows it.
     async fn worktree(
@@ -1492,6 +1694,25 @@ impl LinkDirectory for InProcess {
         project: &'a str,
     ) -> BoxFuture<'a, Result<ReviewListing, ApiError>> {
         self.reviews(daemon, project).boxed()
+    }
+
+    fn list_changes<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<ChangeListing, ApiError>> {
+        self.changes(daemon, project, location).boxed()
+    }
+
+    fn file_diff<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        file: &'a FileDiffRequest,
+    ) -> BoxFuture<'a, Result<FileDiff, ApiError>> {
+        self.diff(daemon, project, location, file).boxed()
     }
 
     fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {

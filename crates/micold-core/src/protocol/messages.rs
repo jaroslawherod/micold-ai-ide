@@ -1246,6 +1246,36 @@ pub enum ClientMsg {
         /// The session.
         session: SessionId,
     },
+    /// The changed files of one location of `project` against its base (#2098 FR-001): a
+    /// worktree (`worktree` is its directory name) or the project root (`None`). Read-only.
+    /// Answered [`OperationResult::ChangeList`], or an `OperationError` of kind `Refused` whose
+    /// `detail` is the reason code (`not_a_repository`, `git_failed`, `worktree_dir_gone`).
+    ChangeList {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The worktree's directory name; `None` for the project root.
+        worktree: Option<String>,
+    },
+    /// One file's unified diff in a location (#2098 FR-004). Answered
+    /// [`OperationResult::ChangeDiff`], or `Refused` with `detail` `not_a_repository`,
+    /// `git_failed`, `invalid_path` or `worktree_dir_gone`. A diff over the size limits is
+    /// answered as [`ChangeFileDiff::TooLarge`] unless `force_large` (FR-005).
+    ChangeDiff {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The worktree's directory name; `None` for the project root.
+        worktree: Option<String>,
+        /// The file's path, relative to the location, `/`-separated.
+        path: String,
+        /// The old path of a renamed file.
+        from: Option<String>,
+        /// Send a diff over the size limits too.
+        force_large: bool,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2817,6 +2847,161 @@ pub enum OperationResult {
         /// Its pictures, in order.
         images: Vec<ImageAttachment>,
     },
+    /// The answer to [`ClientMsg::ChangeList`] (#2098): the header and the rows from one read.
+    ChangeList {
+        /// The checked-out branch; `None` when detached.
+        branch: Option<String>,
+        /// What the files are compared with.
+        base: ChangeBase,
+        /// Commits ahead of the base's branch; only with [`ChangeBase::MergeBase`].
+        ahead: Option<u32>,
+        /// Commits behind the base's branch; only with [`ChangeBase::MergeBase`].
+        behind: Option<u32>,
+        /// The changed files, sorted by path, at most [`CHANGE_LIST_CAP`].
+        files: Vec<ChangedFile>,
+        /// Every changed file.
+        total: u32,
+        /// `total` minus `files.len()`.
+        omitted: u32,
+    },
+    /// The answer to [`ClientMsg::ChangeDiff`] (#2098).
+    ChangeDiff {
+        /// The file's diff.
+        diff: ChangeFileDiff,
+    },
+}
+
+/// The most files a [`OperationResult::ChangeList`] carries (#2098 FR-004a).
+pub const CHANGE_LIST_CAP: usize = 1000;
+
+/// What a change list is compared with (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeBase {
+    /// The merge-base of `HEAD` and the default branch `branch`.
+    MergeBase {
+        /// The default branch as git names it.
+        branch: String,
+    },
+    /// No base: the list is against `HEAD` as far as it can be.
+    Unknown {
+        /// Why.
+        reason: ChangeBaseUnknown,
+    },
+    /// `HEAD`: the project root, or a repository with no commit.
+    Head,
+}
+
+/// Why a worktree has no base (#2098).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeBaseUnknown {
+    /// No `origin/HEAD`, `main` or `master`.
+    NoDefaultBranch,
+    /// `HEAD` and the default branch share no commit.
+    NoCommonHistory,
+}
+
+/// How a file changed (#2098).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeStatus {
+    /// New (an untracked file too, with `untracked` set).
+    Added,
+    /// Content changed.
+    Modified,
+    /// Gone.
+    Deleted,
+    /// Moved from [`ChangedFile::from`].
+    Renamed,
+    /// Only the file mode changed.
+    ModeOnly,
+}
+
+/// One changed file of a [`OperationResult::ChangeList`] (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedFile {
+    /// The path now, relative and `/`-separated.
+    pub path: String,
+    /// The old path of a rename.
+    pub from: Option<String>,
+    /// How it changed.
+    pub status: ChangeStatus,
+    /// Not tracked by git.
+    pub untracked: bool,
+    /// Lines added; 0 for a binary file.
+    pub added: u32,
+    /// Lines removed; 0 for a binary file.
+    pub removed: u32,
+    /// Binary or not UTF-8.
+    pub binary: bool,
+    /// Over the size limits: its diff needs `force_large`.
+    pub large: bool,
+}
+
+/// One file's diff (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeFileDiff {
+    /// A text diff; no hunks when the file is unchanged.
+    Text {
+        /// The unified hunks.
+        hunks: Vec<ChangeHunk>,
+    },
+    /// A binary file.
+    Binary,
+    /// A file that is not UTF-8.
+    NotUtf8,
+    /// Only the mode changed.
+    ModeOnly,
+    /// Over the size limits and not asked for.
+    TooLarge {
+        /// Lines added.
+        added: u32,
+        /// Lines removed.
+        removed: u32,
+    },
+}
+
+/// One hunk of a unified diff (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeHunk {
+    /// The first old line (0 when the old side is empty).
+    pub old_start: u32,
+    /// Old lines covered.
+    pub old_len: u32,
+    /// The first new line (0 when the new side is empty).
+    pub new_start: u32,
+    /// New lines covered.
+    pub new_len: u32,
+    /// The text after the second `@@`.
+    pub section: String,
+    /// The lines, in order.
+    pub lines: Vec<ChangeLine>,
+    /// The old side's last line has no newline.
+    pub old_no_newline: bool,
+    /// The new side's last line has no newline.
+    pub new_no_newline: bool,
+}
+
+/// One line of a hunk (#2098), without its line ending.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeLine {
+    /// Context, added or removed.
+    pub kind: ChangeLineKind,
+    /// The old line number; `None` for an added line.
+    pub old: Option<u32>,
+    /// The new line number; `None` for a removed line.
+    pub new: Option<u32>,
+    /// The text.
+    pub text: String,
+}
+
+/// Which side a [`ChangeLine`] belongs to (#2098).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeLineKind {
+    /// In both versions.
+    Context,
+    /// Only in the new version.
+    Added,
+    /// Only in the old version.
+    Removed,
 }
 
 /// One open GitHub issue (#2061 M4c1).
