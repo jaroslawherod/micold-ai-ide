@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e3 PR open (draft until reviewed); after merge, M5e4 design pass (pull request diff via the daemon's `gh`, its anchors, marks and send).
+- **Next step**: #2113 (M5e3, draft): run review A and B, then mark ready and merge; after merge, M5e4 design pass (pull request diff via the daemon's `gh`, its anchors, marks and send).
 
 ## Pull requests
 
@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2108 | M5d2 | merged | 27d022b |
 | #2111 | M5e | merged | a087637 |
 | #2112 | M5e2 | merged | 5367216 |
+| #2113 | M5e3 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
