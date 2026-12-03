@@ -1,6 +1,5 @@
 // Home (US2, US3): the sidebar beside the Overview from 600 px, stacked above it below.
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionId } from "@micold/protocol";
+import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import { LocalePicker } from "../../src/components/LocalePicker";
@@ -35,10 +34,8 @@ function Home() {
   const snapshot = useSnapshot((s) => s.snapshot);
   // A session named by the URL or history that is gone (or never was) shows the Overview (T087).
   const open = history.open && (!snapshot || snapshot.sessions.some((s) => s.id === history.open)) ? history.open : undefined;
-  // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
-  const listed = useRef(new Set<SessionId>());
-  for (const s of snapshot?.sessions ?? []) listed.current.add(s.id);
-  const gone = history.open !== undefined && open === undefined && listed.current.has(history.open);
+  // Once the snapshot has arrived, a session it does not list is gone.
+  const gone = history.open !== undefined && open === undefined;
   // Its entry is replaced, so Back skips a session that has ended.
   useEffect(() => {
     if (gone) history.replace(undefined);

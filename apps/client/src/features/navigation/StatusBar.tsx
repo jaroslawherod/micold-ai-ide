@@ -14,15 +14,17 @@ export function StatusBar() {
   const snapshot = useSnapshot((s) => s.snapshot);
   const daemons = snapshot?.daemons ?? [];
   const sessions = snapshot?.sessions ?? [];
-  // Not connected, the counts would be the last snapshot's: say only that (FR-013 marks it stale).
-  const parts = connected
-    ? [
+  // Connected but no snapshot yet, there is nothing to count. Not connected, the counts would be the last snapshot's: say only that (FR-013 marks it stale).
+  const parts = !connected
+    ? [t("status.disconnected")]
+    : !snapshot
+    ? [t("status.connected")]
+    : [
         t("status.connected"),
         t("status.daemons", { online: daemons.filter((d) => d.status === "online").length, total: daemons.length }),
         t("status.sessions", { count: sessions.length }),
         t("status.attention", { count: sessions.filter((s) => s.attention).length }),
-      ]
-    : [t("status.disconnected")];
+      ];
   return (
     <View
       testID="status-bar"

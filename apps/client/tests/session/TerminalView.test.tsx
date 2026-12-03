@@ -80,6 +80,29 @@ describe("TerminalView (web)", () => {
     expect(mockTerm.focus).not.toHaveBeenCalled();
   });
 
+  // Review B F1: focus regained while the shown terminal changes at once: only the new one takes it.
+  it("gives regained focus to the terminal shown now, not the one that was", async () => {
+    const { Terminal } = jest.requireMock("@xterm/xterm") as { Terminal: jest.Mock };
+    const focusA = jest.fn();
+    const focusB = jest.fn();
+    Terminal.mockImplementationOnce(() => Object.assign(Object.create(mockTerm), { focus: focusA }));
+    Terminal.mockImplementationOnce(() => Object.assign(Object.create(mockTerm), { focus: focusB }));
+    const pair = (activeA: boolean, focus: boolean) => (
+      <>
+        <TerminalView daemon={daemonId("d1")} sessionId={"a" as never} active={activeA} focus={focus} />
+        <TerminalView daemon={daemonId("d1")} sessionId={"b" as never} active={!activeA} focus={focus} />
+      </>
+    );
+    const { view, rerender } = renderWithApi(pair(false, false));
+    await view;
+    await act(async () => {});
+    focusA.mockClear();
+    focusB.mockClear();
+    await act(async () => rerender(pair(true, true)));
+    expect(focusA).toHaveBeenCalled();
+    expect(focusB).not.toHaveBeenCalled();
+  });
+
   it("writes output in order, with 10 000 lines of scrollback", async () => {
     const { send } = await mount();
     const { Terminal } = jest.requireMock("@xterm/xterm") as { Terminal: jest.Mock };

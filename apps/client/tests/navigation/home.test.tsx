@@ -4,7 +4,8 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
-import { loadPage } from "../support/mockRouter";
+import { createMockApi } from "@micold/protocol/mock";
+import { loadPage, routerCalls } from "../support/mockRouter";
 import { renderWithApi } from "../support/renderWithApi";
 
 jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
@@ -44,4 +45,27 @@ it("shows the breadcrumb, marks the open row and counts in the status bar", asyn
   await act(async () => localeStore.getState().setLocale("pl"));
   expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sesje: ${snap.sessions.length}`);
   expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
+});
+
+// Review B F2: connected but no snapshot yet, only the connection is shown, not zero counts.
+it("shows only the connection while the first snapshot is pending", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  mock.api.orchestrator.getSnapshot = () => new Promise(() => undefined);
+  const { view } = renderWithApi(<Index />, mock);
+  await view;
+  await act(async () => {});
+  expect(screen.getByTestId("status-bar-0")).toHaveTextContent("Connected");
+  expect(screen.queryByTestId("status-bar-1")).toBeNull();
+});
+
+// Review B F3: a ?session id the first snapshot does not list is gone: the Overview, entry replaced.
+it("replaces a ?session id missing from the first snapshot", async () => {
+  localeStore.getState().setLocale("en");
+  loadPage({ session: "no-such-session" });
+  const { view } = renderWithApi(<Index />);
+  await view;
+  await act(async () => {});
+  expect(screen.getAllByTestId("overview-card").length).toBeGreaterThan(0);
+  expect(routerCalls.replace).toHaveBeenCalledWith({ pathname: "/", params: {} });
 });
