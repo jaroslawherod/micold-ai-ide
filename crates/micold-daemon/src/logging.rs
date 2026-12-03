@@ -278,6 +278,12 @@ fn base_filter() -> EnvFilter {
         .unwrap_or_else(|| EnvFilter::new("info"))
 }
 
+/// Log to stderr? `Some(ansi)` when it is a terminal (pretty) or [`LOG_STDERR_ENV`] forces it
+/// (plain: a container runtime collects it), else `None`.
+fn stderr_sink(terminal: bool, forced: bool) -> Option<bool> {
+    (terminal || forced).then_some(terminal)
+}
+
 /// Initialise tracing for this process. Idempotent per process (a second call is an error from
 /// `tracing`, which is returned rather than panicking).
 pub fn init() -> io::Result<Logging> {
@@ -294,10 +300,11 @@ pub fn init() -> io::Result<Logging> {
     let mut path = None;
     let (sink, ansi, writer) = if journald {
         (LogSink::Journald, false, BoxMakeWriter::new(io::stderr))
-    } else if std::env::var_os(LOG_STDERR_ENV).is_some() {
-        (LogSink::Stderr, false, BoxMakeWriter::new(io::stderr))
-    } else if io::stderr().is_terminal() {
-        (LogSink::Stderr, true, BoxMakeWriter::new(io::stderr))
+    } else if let Some(ansi) = stderr_sink(
+        io::stderr().is_terminal(),
+        std::env::var_os(LOG_STDERR_ENV).is_some(),
+    ) {
+        (LogSink::Stderr, ansi, BoxMakeWriter::new(io::stderr))
     } else if let Some(file) = default_log_path() {
         // Detached (the auto-spawn case): nobody is reading stderr, so log to a size-capped file.
         if let Some(parent) = file.parent() {
@@ -617,5 +624,13 @@ mod tests {
         );
         // Asking for more than exist returns all of them.
         assert_eq!(ring.snapshot(100).len(), 5);
+    }
+
+    #[test]
+    fn stderr_sink_is_forced_plain_in_a_container_and_pretty_on_a_terminal() {
+        assert_eq!(stderr_sink(false, true), Some(false));
+        assert_eq!(stderr_sink(true, false), Some(true));
+        assert_eq!(stderr_sink(true, true), Some(true));
+        assert_eq!(stderr_sink(false, false), None);
     }
 }
