@@ -10,28 +10,28 @@
 
 ## Phase 1: Core git reads and daemon wire types (M1a)
 
-- [ ] T001 [P] Test: `GitCli::ahead_behind` on fixture repos (ahead only, behind only, both, equal) in `crates/micold-core/src/review/git.rs` tests
-- [ ] T002 Test: no-commit fixture repo, `change_list` returns untracked plus staged files against the empty tree with base `head`, `file_diff` of a staged and of an untracked file uses the empty tree as old side, and the size lookup (`classify_all`) does not fail (R2b), in `crates/micold-core/src/review/git.rs` tests (after T001, same file)
-- [ ] T003 Add `GitCli::ahead_behind` (`git rev-list --left-right --count <default>...HEAD` via `run_read`), move `review_base` merge-base onto `run_read`, and handle an unborn HEAD (`rev-parse --verify HEAD`; empty-tree old side in `change_list`, `file_diff`, `classify_all`) in `crates/micold-core/src/review/git.rs` (makes T001, T002 pass)
-- [ ] T004 [P] Test: postcard round trip of `ClientMsg::{ChangeList, ChangeDiff}` and `OperationResult::{ChangeList, ChangeDiff}` with every `Base` and `FileDiff` kind, new variants appended last, protocol version 91, in `crates/micold-core/tests/protocol_roundtrip.rs`
-- [ ] T005 Add the wire types (ChangeList, ChangedFile, Base, FileDiff, Hunk, Line; data-model.md) and the four variants to `crates/micold-core/src/protocol/messages.rs`; bump `crates/micold-core/src/protocol/version.rs` 90 to 91 (makes T004 pass)
+- [x] T001 [P] Test: `GitCli::ahead_behind` on fixture repos (ahead only, behind only, both, equal) in `crates/micold-core/src/review/git.rs` tests
+- [x] T002 Test: no-commit fixture repo, `change_list` returns untracked plus staged files against the empty tree with base `head`, `file_diff` of a staged and of an untracked file uses the empty tree as old side, and the size lookup (`classify_all`) does not fail (R2b), in `crates/micold-core/src/review/git.rs` tests (after T001, same file)
+- [x] T003 Add `GitCli::ahead_behind` (`git rev-list --left-right --count <default>...HEAD` via `run_read`), move `review_base` merge-base onto `run_read`, and handle an unborn HEAD (`rev-parse --verify HEAD`; empty-tree old side in `change_list`, `file_diff`, `classify_all`) in `crates/micold-core/src/review/git.rs` (makes T001, T002 pass)
+- [x] T004 [P] Test: postcard round trip of `ClientMsg::{ChangeList, ChangeDiff}` and `OperationResult::{ChangeList, ChangeDiff}` with every `Base` and `FileDiff` kind, new variants appended last, protocol version 91, in `crates/micold-core/tests/protocol_roundtrip.rs`
+- [x] T005 Add the wire types (ChangeList, ChangedFile, Base, FileDiff, Hunk, Line; data-model.md) and the four variants to `crates/micold-core/src/protocol/messages.rs`; bump `crates/micold-core/src/protocol/version.rs` 90 to 91 (makes T004 pass)
 
 ---
 
 ## Phase 2: User Story 1 - the change list, daemon side (P1, M1a)
 
-- [ ] T006 [US1] Test `change_reads::list_changes` on fixture repos in `crates/micold-daemon/src/change_reads.rs` tests: pure mapping (Added, Modified, Deleted, Renamed one to one, `ModeOnly` to `mode_only`, `Untracked` to `added`+`untracked:true`, sort by path, cap 1000 with `total`/`omitted`, base kinds); fixture with committed edit, uncommitted edit, untracked, renamed, deleted, binary equals `git status --porcelain=v1` and `git diff --numstat <base>` (SC-003); project root; no commits; unknown base; paths with spaces and non-ASCII, a symlink and a submodule; a 500-changed-file fixture answered within 3 s (SC-001); refusals `not_a_repository`, `worktree_dir_gone`
-- [ ] T007 [US1] Implement `change_reads::list_changes` (worktree resolved from the daemon catalog by dir name, root when `None`; branch from catalog or `symbolic-ref`; both toggles on; one call for header and list; refusals `not_a_repository`, `git_failed`, `worktree_dir_gone`; `spawn_blocking`) in `crates/micold-daemon/src/change_reads.rs`; register the module in the daemon crate root (makes T006 pass)
+- [x] T006 [US1] Test `change_reads::list_changes` on fixture repos in `crates/micold-daemon/src/change_reads.rs` tests: pure mapping (Added, Modified, Deleted, Renamed one to one, `ModeOnly` to `mode_only`, `Untracked` to `added`+`untracked:true`, sort by path, cap 1000 with `total`/`omitted`, base kinds); fixture with committed edit, uncommitted edit, untracked, renamed, deleted, binary equals `git status --porcelain=v1` and `git diff --numstat <base>` (SC-003); project root; no commits; unknown base; paths with spaces and non-ASCII, a symlink and a submodule; a 500-changed-file fixture answered within 3 s (SC-001); refusals `not_a_repository`, `worktree_dir_gone`
+- [x] T007 [US1] Implement `change_reads::list_changes` (worktree resolved from the daemon catalog by dir name, root when `None`; branch from catalog or `symbolic-ref`; both toggles on; one call for header and list; refusals `not_a_repository`, `git_failed`, `worktree_dir_gone`; `spawn_blocking`) in `crates/micold-daemon/src/change_reads.rs`; register the module in the daemon crate root (makes T006 pass)
 
 ---
 
 ## Phase 3: User Story 2 - one file's diff, daemon side (P1, M1a)
 
-- [ ] T008 [US2] Test `change_reads::file_diff` in `crates/micold-daemon/src/change_reads.rs` tests: mapping to `text`, `binary`, `not_utf8`, `mode_only`, `too_large{added,removed}`; `force_large` sends a large diff (SC-002: text diff under 2 s); rename diffs against `from`; modified, untracked, no-commit, space/non-ASCII path, symlink and submodule files; a path outside the change set gives `text` with no hunks; absolute and `..` paths refused `invalid_path`; SC-005: hash of the fixture's tree and `.git` equal before and after `list_changes` and `file_diff`
-- [ ] T009 [US2] Implement `change_reads::file_diff` over `GitCli::file_diff` in `crates/micold-daemon/src/change_reads.rs` (makes T008 pass)
-- [ ] T010 [P] Test: `ClientMsg::ChangeList` and `ChangeDiff` sent to the daemon server answer `OperationResult::ChangeList`/`ChangeDiff` and `Refused` errors carry the reason code as `detail`, in `crates/micold-daemon/src/server.rs` tests (beside the `ReviewStatus` ones)
-- [ ] T011 Dispatch `ClientMsg::ChangeList` and `ClientMsg::ChangeDiff` beside `ReviewStatus` in `crates/micold-daemon/src/server.rs` (makes T010 pass)
-- [ ] T012 [P] Document the two requests and the 1000-file cap in `docs/daemon.md`
+- [x] T008 [US2] Test `change_reads::file_diff` in `crates/micold-daemon/src/change_reads.rs` tests: mapping to `text`, `binary`, `not_utf8`, `mode_only`, `too_large{added,removed}`; `force_large` sends a large diff (SC-002: text diff under 2 s); rename diffs against `from`; modified, untracked, no-commit, space/non-ASCII path, symlink and submodule files; a path outside the change set gives `text` with no hunks; absolute and `..` paths refused `invalid_path`; SC-005: hash of the fixture's tree and `.git` equal before and after `list_changes` and `file_diff`
+- [x] T009 [US2] Implement `change_reads::file_diff` over `GitCli::file_diff` in `crates/micold-daemon/src/change_reads.rs` (makes T008 pass)
+- [x] T010 [P] Test: `ClientMsg::ChangeList` and `ChangeDiff` sent to the daemon server answer `OperationResult::ChangeList`/`ChangeDiff` and `Refused` errors carry the reason code as `detail`, in `crates/micold-daemon/tests/change_reads.rs` (socket-level, wired in `crates/micold-daemon/Cargo.toml`; see drift-M1a.md)
+- [x] T011 Dispatch `ClientMsg::ChangeList` and `ClientMsg::ChangeDiff` beside `ReviewStatus` in `crates/micold-daemon/src/server.rs` (makes T010 pass)
+- [x] T012 [P] Document the two requests and the 1000-file cap in `docs/daemon.md`
 
 ---
 
@@ -101,7 +101,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T012
 - **Deliverable**: a daemon answers `ChangeList` and `ChangeDiff` requests (branch, base, ahead/behind, rows, hunks or typed markers) for a worktree or the project root, read-only, over protocol version 91.
 - **Satisfies**: US1 acceptance scenarios 1–4 and US2 acceptance scenarios 1–5 (daemon side); FR-001 to FR-005, FR-004a; SC-001 to SC-003, SC-005
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --all-targets` and `scripts/build-lock.sh cargo test -p micold-daemon --lib change_reads` and `scripts/build-lock.sh cargo test -p micold-daemon --lib server` (quickstart §A steps 1 to 2)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-core --all-targets` and `scripts/build-lock.sh cargo test -p micold-daemon --lib change_reads` and `scripts/build-lock.sh cargo test -p micold-daemon --lib server` and `scripts/build-lock.sh cargo test -p micold-daemon --test change_reads` (quickstart §A steps 1 to 2)
 - **Depends on**: —
 - **Tier**: full
 

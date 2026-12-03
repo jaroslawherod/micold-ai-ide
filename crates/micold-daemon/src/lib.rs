@@ -11,6 +11,7 @@ pub mod activity;
 pub mod ai_key;
 pub mod attention;
 pub mod catalog;
+pub mod change_reads;
 pub mod config_check;
 pub mod config_load;
 pub mod config_watch;

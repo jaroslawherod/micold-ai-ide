@@ -53,6 +53,16 @@ impl RelPath {
         Some(Self(path.replace('\\', "/")))
     }
 
+    /// A path a client sent (feature 2098): relative, `/`-separated, with no `.` or `..` part and
+    /// no NUL. A `\` stays part of the name, as on a Linux daemon. `None` for anything else.
+    pub fn from_wire(path: &str) -> Option<Self> {
+        let bad = |part: &str| part.is_empty() || part == "." || part == "..";
+        if path.contains('\0') || path.split('/').any(bad) {
+            return None;
+        }
+        Some(Self(path.to_owned()))
+    }
+
     /// A path exactly as git printed it (`-z` output, `core.quotepath=false`): already
     /// `/`-separated; a `\` in it is part of a file name, not a separator.
     pub(crate) fn from_git(path: &str) -> Self {
@@ -178,6 +188,25 @@ mod tests {
             !path.as_str().contains('\\'),
             "a RelPath never holds `\\` as a separator"
         );
+    }
+
+    #[test]
+    fn a_wire_path_is_relative_and_keeps_a_backslash_in_its_name() {
+        for good in ["a.rs", "src/a b/ü.rs", "a\\b.rs", ".hidden/x"] {
+            assert_eq!(RelPath::from_wire(good).unwrap().as_str(), good);
+        }
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../b",
+            "a/./b",
+            "a//b",
+            "a/",
+            "a\0b",
+        ] {
+            assert_eq!(RelPath::from_wire(bad), None, "`{bad}`");
+        }
     }
 
     #[test]

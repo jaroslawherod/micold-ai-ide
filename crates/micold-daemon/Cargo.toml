@@ -141,6 +141,10 @@ name = "attach_apply"
 path = "tests/attach_apply.rs"
 
 [[test]]
+name = "change_reads"
+path = "tests/change_reads.rs"
+
+[[test]]
 name = "attach_mcp"
 path = "tests/attach_mcp.rs"
 
