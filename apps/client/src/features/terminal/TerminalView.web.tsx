@@ -213,9 +213,11 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   }, [orchestrator, daemon, sessionId]);
 
   // Opened again by hand after Back/Forward: the shown terminal takes the keyboard now (T088).
+  const hadFocus = useRef(focus);
   useEffect(() => {
-    if (focus && active) terminal.current?.focus();
-  }, [focus, active]);
+    if (focus && !hadFocus.current && activeRef.current) terminal.current?.focus();
+    hadFocus.current = focus;
+  }, [focus]);
 
   useEffect(() => {
     activeRef.current = active;

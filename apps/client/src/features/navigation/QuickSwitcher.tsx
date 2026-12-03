@@ -130,7 +130,7 @@ export function useSwitcherShortcut(onOpen: () => void) {
 
 /** Whether the key goes to a text field (not the terminal's own) or an open dialog, which keep it. */
 function keptByTarget(e: KeyboardEvent): boolean {
-  if (document.querySelector('[aria-modal="true"], [role="dialog"]')) return true;
+  if (document.querySelector('[aria-modal="true"]')) return true;
   const el = e.target instanceof Element ? e.target : null;
   if (!el || el.closest(".xterm")) return false;
   return el.matches("input, textarea, select, [contenteditable='true'], [contenteditable='']");

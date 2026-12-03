@@ -36,13 +36,20 @@ export function loadPage(params: Params = {}) {
   emit();
 }
 
+const popstate = () => {
+  if (typeof window !== "undefined" && typeof PopStateEvent === "function") window.dispatchEvent(new PopStateEvent("popstate"));
+};
+
+/** The browser's Back: `popstate`, then the router's params change. */
 export function back() {
   at = Math.max(0, at - 1);
+  popstate();
   emit();
 }
 
 export function forward() {
   at = Math.min(entries.length - 1, at + 1);
+  popstate();
   emit();
 }
 
