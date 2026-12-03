@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-uoivpn
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5c2 review A and review B, gate, PR.
+- **Next step**: M5c2 full gate, PR.
 
 ## Pull requests
 
@@ -80,6 +80,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
+- M5c2 review A (code-review high, snapshot 35e44758:54869ed9): 1 important (concurrent token writes), 6 nits; fixed F1-F5, F7 (lock, read-back under lock, no-dir remove, contract codes, reuse `read_token`, trimmed labels); F6 declined. Review B: not run, this unit has no Agent tool.
+
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | M1b code (A, opus high) | 1 | M1b diff | 3ee44ac | 52349da:3ee44ac | CLEAN; minors F1-F3 logged as M2 follow-ups |
@@ -129,6 +131,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
 ## Declined review findings
+
+- M5c2 review A F6 (MINOR, `SecretText` repeats the redacting wrapper): declined; a wire type is declared in protocol/messages.rs for the schema hash (as `PresentedToken` notes), and a shared generic would change `PresentedToken`.
 
 - M5c A F1 / B F1 (read-only token refused `update_settings`): no read-only token exists; D1 `may_drive` is visibility (authz.rs), so a seen daemon may be driven. Covered instead: a foreign write is `not_permitted` and d1's settings stay unchanged.
 - M1a review A nit: `refuse_drive` answers a failed directory list with a typed `internal` error instead of closing the socket; a write keeps the socket open on purpose (declined).
