@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-d8ruok
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e2 PR #2112 round 2 CLEAN; merge on green CI, then M5e3 design pass (marks, PR diff, send).
+- **Next step**: M5e3 design pass (reviewed marks, PR diff, send_review); fresh thread with `/speckit-autopilot resume`.
 
 ## Pull requests
 
@@ -40,6 +40,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2107 | M5d | merged | e8466aa |
 | #2108 | M5d2 | merged | 27d022b |
 | #2111 | M5e | merged | a087637 |
+| #2112 | M5e2 | merged | 5367216 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -173,6 +174,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e2 merged #2112 5367216 (web review relay). Next: M5e3 design pass.
 - 2026-12-03: M5e merged #2111 a087637 (protocol 94). Next: M5e2.
 - 2026-12-03: M5d2 merged #2108 27d022b (protocol 93; #2098 took 92). Next: M5e design pass.
 - 2026-12-03: M5b review B findings F1-F2 fixed (terminal focus on stale active, status bar with no snapshot), with tests. F3 reverted: it raced new sessions (opened before the snapshot lists them, broke the real-stack e2e); listed under Follow-ups not done.
