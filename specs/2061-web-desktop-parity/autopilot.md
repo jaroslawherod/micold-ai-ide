@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2095 | M5a | merged | 8077b96 |
 | #2101 | M5b | merged | 0dd8962 |
 | #2104 | M5c | merged | 5151a11 |
+| #2105 | M5c2 | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -62,7 +63,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5a | T085–T086 | full | quick switcher (Ctrl+K / Cmd+K), en+pl, pseudo e2e | #2095 | merged 8077b96 (review B CLEAN) |
 | M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
 | M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | merged 5151a11 |
-| M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | — | implemented |
+| M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | open |
 | M5d-M5g | (own passes) | full | settings client; review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
