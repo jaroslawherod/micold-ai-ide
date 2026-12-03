@@ -30,7 +30,7 @@ schema, `scripts/api-types.sh`), tokio, `micold_core::review` (`changes.rs`, `di
 `review` tests build them); `cargo test -p micold-daemon` (`tests/orchestrator/ws_changes.rs` over a
 real socket on a fixture repository, as `ws_github.rs` does); `packages/protocol` jest (mock + real
 API); `apps/client` jest + Testing Library; Playwright `e2e/stack/changes.spec.ts` in Chromium,
-Firefox, WebKit; `scripts/gate.sh` before every push.
+Firefox, WebKit; `mise run gate` before every push (cloud fallback `scripts/gate.sh`).
 
 **Target Platform**: Linux daemons and orchestrator; web client in current Chromium, Firefox, Safari.
 
@@ -39,8 +39,8 @@ Firefox, WebKit; `scripts/gate.sh` before every push.
 **Performance Goals**: list within 3 s for up to 500 changed files (SC-001), diff within 2 s (SC-002):
 one `git` read set per request, run on `spawn_blocking`, under the existing 20 s `READ_TIMEOUT`.
 
-**Constraints**: a read never writes (no index refresh: git runs with `GIT_OPTIONAL_LOCKS=0`, see
-R4); list capped at 1000 files (FR-004a); too-large diff only on `force_large`; every view string in
+**Constraints**: a read never writes (read-only git through `run_read`, R4; proved by the SC-005
+hash test); list capped at 1000 files (FR-004a); too-large diff only on `force_large`; every view string in
 the en and pl catalogs, one key per refusal reason (FR-009, SC-004).
 
 **Scale/Scope**: 2 client-API request kinds, 2 daemon messages and results, 1 daemon module, 1

@@ -7,7 +7,7 @@
    tree and `.git` hashes are equal before and after both reads (SC-005).
 3. Refusals: stopped daemon, bad location, non-repo directory, absolute/`..` path each give their
    reason ([contracts/changes-ws.md](contracts/changes-ws.md)).
-4. `scripts/api-types.sh --check` is clean; `scripts/gate.sh` passes.
+4. `mise run api-types` regenerates and `scripts/api-types.sh --check` is clean; `mise run gate` passes (cloud: `scripts/gate.sh`).
 
 ## B. Visual pass (M2)
 1. Start the stack as `e2e/stack` does; sign in; open a worktree's Changes from its row.
