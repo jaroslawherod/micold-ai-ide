@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-mfv03p
+- **Worktree branch**: claude/project-thread-d8ruok
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e PR (daemon review read, protocol 94) awaiting CI, review B and merge; then M5e2 (web relay of review comments, tasks to write).
+- **Next step**: M5e2 (web relay `get_review`/`edit_review`): write tasks T113+ and implement.
 
 ## Pull requests
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2105 | M5c2 | merged | 40fec77 |
 | #2107 | M5d | merged | e8466aa |
 | #2108 | M5d2 | merged | 27d022b |
-| #2111 | M5e | open (draft) | - |
+| #2111 | M5e | merged | a087637 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -69,7 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | merged 40fec77 |
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
-| M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | in review |
+| M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
 | M5e2-M5g | (own passes) | full | review web relay, marks/PR diff/send, review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -168,6 +168,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e merged #2111 a087637 (protocol 94). Next: M5e2.
 - 2026-12-03: M5d2 merged #2108 27d022b (protocol 93; #2098 took 92). Next: M5e design pass.
 - 2026-12-03: M5b review B findings F1-F2 fixed (terminal focus on stale active, status bar with no snapshot), with tests. F3 reverted: it raced new sessions (opened before the snapshot lists them, broke the real-stack e2e); listed under Follow-ups not done.
 - 2026-12-03: M5a merged #2095 8077b96 (CI green, review B CLEAN, 3 minors in Follow-ups). Next: M5b in a fresh thread.
