@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e3 design pass (reviewed marks, PR diff, send_review); fresh thread with `/speckit-autopilot resume`.
+- **Next step**: M5e3 PR open (draft until reviewed); after merge, M5e4 design pass (pull request diff via the daemon's `gh`, its anchors, marks and send).
 
 ## Pull requests
 
@@ -71,8 +71,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
 | M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
-| M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | — | round-1 fixes pushed on #2112 (draft) |
-| M5e3-M5g | (own passes) | full | marks/PR diff/send, review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
+| M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | — | in progress |
+| M5e4-M5g | (own passes) | full | PR diff and PR-scoped anchors/marks/send; review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -174,6 +175,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e3 cut by its design pass: this PR does working-tree marks and send; M5e4 (own pass) does the pull request diff and everything scoped to a pull request.
 - 2026-12-03: M5e2 merged #2112 5367216 (web review relay). Next: M5e3 design pass.
 - 2026-12-03: M5e merged #2111 a087637 (protocol 94). Next: M5e2.
 - 2026-12-03: M5d2 merged #2108 27d022b (protocol 93; #2098 took 92). Next: M5e design pass.

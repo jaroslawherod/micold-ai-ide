@@ -43,6 +43,8 @@ pub const KINDS: &[&str] = &[
     "file_diff",
     "get_review",
     "edit_review",
+    "set_reviewed",
+    "send_review",
     "list_tickets",
     "get_settings",
     "update_settings",
@@ -92,6 +94,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
         | RequestBody::EditReview { .. }
+        | RequestBody::SetReviewed { .. }
+        | RequestBody::SendReview { .. }
         | RequestBody::UpdateSettings { .. }
         | RequestBody::SetJiraToken { .. }
         | RequestBody::SetGithubTokens { .. }
@@ -160,7 +164,12 @@ mod tests {
             "add_project" => r#","daemon":"d","path":"/r""#,
             "forget_project" | "list_branches" | "list_issues" | "review_status"
             | "list_tickets" => r#","daemon":"d","project":"p""#,
-            "list_changes" | "get_review" => r#","daemon":"d","project":"p","location":"p#""#,
+            "list_changes" | "get_review" | "send_review" => {
+                r#","daemon":"d","project":"p","location":"p#""#
+            }
+            "set_reviewed" => {
+                r#","daemon":"d","project":"p","location":"p#","path":"a","reviewed":true"#
+            }
             "edit_review" => {
                 r#","daemon":"d","project":"p","location":"p#","edit":{"kind":"clear_sent"}"#
             }

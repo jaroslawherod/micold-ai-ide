@@ -130,3 +130,13 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | T114 (review fix) | a Sent comment reads `sent`; mark `applied` and `answered` (with note) read back with status and reply; a reported comment is refused a second mark; `pr: 0` refused `invalid_input` | not possible for the Sent/mark reads: the arms existed, so the new `ws_review` test passes against the code it covers (coverage added, not behaviour); `pr: 0` and read-after-edit failure fixes written with the fix, no separate red run | `cargo test -p micold-daemon --test orchestrator ws_review` 4 passed; `--lib review_relay` 2 passed |
 | T115 | real `getReview`/`editReview` map wire to `ReviewEntry`; `edit_review` waits the 70 s `ADD_PROJECT_TIMEOUT_MS` (it opens a conversation, stores, reads back) | mapping written with the code: no separate red run recorded; the timeout change has no test (a fake-timer test would restate the constant) | protocol jest passed |
 | T115 (review fix) | mock follows the daemon: set_text/delete on a non-draft and mark on anything but Sent are `refused`; add needs `quote.length == end-start+1`; `pr: 0` is `invalid_input`; `control.markReviewSent` stands in for a send | ran `mockProjects.test.ts` against the old mock arm plus the control: 2 failed (the refusal reasons, the Sent flow) | with the fix: protocol jest 157 passed |
+
+## M5e3 (reviewed marks and send, web relay)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T117 | `ChangeIds` round-trips (protocol 95); `change_ids_at` covers every changed file sorted, an id moves when its file changes, the root lists its uncommitted files | written with the code: no separate red run recorded; the version pin test failed at 94 before its bump | `cargo test -p micold-daemon --lib change_reads` 27 passed; core `protocol_roundtrip`, `schema_hash` passed |
+| T118 | `set_reviewed`, `send_review`, `review.marks` round-trip; both Write | written with the types: no separate red run recorded; the schema test failed stale until `scripts/api-types.sh` | core `client_api` tests passed |
+| T119 | `ws_review`: mark current, stale after the file changes, unmark; unchanged file `not_changed`; bad path `invalid_input`; send without a session refused and drafts kept | written with the relay: no separate red run recorded | `cargo test -p micold-daemon --test orchestrator ws_review` 6 passed |
+| T120 | real `setReviewed`/`sendReview` and marks decoding; mock marks and send | written with the code: typecheck failed on the api stub until marks were added | protocol jest 24 passed (review, mockProjects) |
+

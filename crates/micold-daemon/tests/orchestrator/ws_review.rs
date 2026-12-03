@@ -289,3 +289,121 @@ async fn a_sent_comment_reads_as_sent_and_is_marked_applied_or_answered_with_its
     .await;
     assert_eq!(cleared["comments"], json!([]), "{cleared}");
 }
+
+async fn ask(
+    ws: &mut Ws,
+    id: u64,
+    kind: &str,
+    project: &str,
+    location: &str,
+    extra: Value,
+) -> Value {
+    let mut request = json!({"id":id,"type":kind,"daemon":"d1","project":project,
+        "location":location});
+    for (k, v) in extra.as_object().unwrap() {
+        request[k] = v.clone();
+    }
+    ws.ask(request).await
+}
+
+/// #2061 M5e3: a mark is made on the file's change id the daemon reads; it goes not current once
+/// the file changes again, and unmarking removes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_file_is_marked_on_its_change_and_goes_stale_when_it_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked(dir.path()).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    std::fs::write(dir.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
+
+    let marked = ask(
+        &mut ws,
+        1,
+        "set_reviewed",
+        &project,
+        &root,
+        json!({"path":"a.txt","reviewed":true}),
+    )
+    .await;
+    assert_eq!(marked["type"], "review", "{marked}");
+    assert_eq!(
+        marked["marks"],
+        json!([{"path":"a.txt","current":true}]),
+        "{marked}"
+    );
+    let read = review(&mut ws, 2, &project, &root, None).await;
+    assert_eq!(read["marks"], marked["marks"], "{read}");
+
+    std::fs::write(dir.path().join("a.txt"), "one\nchanged\n").unwrap();
+    let stale = review(&mut ws, 3, &project, &root, None).await;
+    assert_eq!(
+        stale["marks"],
+        json!([{"path":"a.txt","current":false}]),
+        "{stale}"
+    );
+
+    let unmarked = ask(
+        &mut ws,
+        4,
+        "set_reviewed",
+        &project,
+        &root,
+        json!({"path":"a.txt","reviewed":false}),
+    )
+    .await;
+    assert_eq!(unmarked["marks"], json!([]), "{unmarked}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unchanged_file_cannot_be_marked_and_a_send_without_a_session_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked(dir.path()).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    let unchanged = ask(
+        &mut ws,
+        1,
+        "set_reviewed",
+        &project,
+        &root,
+        json!({"path":"a.txt","reviewed":true}),
+    )
+    .await;
+    assert_eq!(unchanged["type"], "error", "{unchanged}");
+    assert_eq!(unchanged["code"], "refused", "{unchanged}");
+    assert_eq!(unchanged["reason"], "not_changed", "{unchanged}");
+    let bad = ask(
+        &mut ws,
+        2,
+        "set_reviewed",
+        &project,
+        &root,
+        json!({"path":"../x","reviewed":false}),
+    )
+    .await;
+    assert_eq!(bad["reason"], "invalid_input", "{bad}");
+
+    let added = review(&mut ws, 3, &project, &root, Some(add("why?"))).await;
+    let sent = ask(&mut ws, 4, "send_review", &project, &root, json!({})).await;
+    assert_eq!(sent["type"], "error", "{sent}");
+    assert_eq!(sent["code"], "refused", "{sent}");
+    assert!(sent["reason"].is_string(), "{sent}");
+    let kept = review(&mut ws, 5, &project, &root, None).await;
+    assert_eq!(
+        kept["comments"], added["comments"],
+        "a refused send leaves the drafts: {kept}"
+    );
+    assert_eq!(kept["sending"], false, "{kept}");
+
+    let foreign = ask(
+        &mut ws,
+        6,
+        "send_review",
+        &project,
+        &root,
+        json!({"daemon":"d9"}),
+    )
+    .await;
+    assert_eq!(foreign["type"], "error", "{foreign}");
+}

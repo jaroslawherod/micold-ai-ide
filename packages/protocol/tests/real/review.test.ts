@@ -26,9 +26,10 @@ describe("RealOrchestratorApi review (#2061 M5e2)", () => {
     const { api, transport, lastId } = await connected();
     const read = api.getReview(d1, p1, loc);
     expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "get_review", daemon: "d1", project: "d1:p1", location: "d1:p1#fix" });
-    transport.deliver({ id: lastId(), type: "review", sending: true, comments: [wire, { ...wire, id: "2", status: "draft", reply: undefined, pr: undefined }] });
+    transport.deliver({ id: lastId(), type: "review", sending: true, comments: [wire, { ...wire, id: "2", status: "draft", reply: undefined, pr: undefined }], marks: [{ path: "b.rs", current: false }, { path: "c.rs", pr: 12 }] });
     expect(await read).toEqual({
       sending: true,
+      marks: [{ path: "b.rs", current: false }, { path: "c.rs", pr: 12 }],
       comments: [wire, { id: "2", path: "b.rs", side: "old", start: 3, end: 4, quote: ["a", "b"], text: "why?", status: "draft" }],
     });
   });
@@ -46,9 +47,21 @@ describe("RealOrchestratorApi review (#2061 M5e2)", () => {
     for (const edit of edits) {
       const done = api.editReview(d1, p1, loc, edit);
       expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "edit_review", daemon: "d1", project: "d1:p1", location: "d1:p1#fix", edit });
-      transport.deliver({ id: lastId(), type: "review", sending: false, comments: [] });
-      expect(await done).toEqual({ comments: [], sending: false });
+      transport.deliver({ id: lastId(), type: "review", sending: false, comments: [], marks: [] });
+      expect(await done).toEqual({ comments: [], sending: false, marks: [] });
     }
+  });
+
+  it("marks a file reviewed and sends the drafts, each answered with the entry (#2061 M5e3)", async () => {
+    const { api, transport, lastId } = await connected();
+    const marked = api.setReviewed(d1, p1, loc, "b.rs", true);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "set_reviewed", daemon: "d1", project: "d1:p1", location: "d1:p1#fix", path: "b.rs", reviewed: true });
+    transport.deliver({ id: lastId(), type: "review", sending: false, comments: [], marks: [{ path: "b.rs", current: true }] });
+    expect((await marked).marks).toEqual([{ path: "b.rs", current: true }]);
+    const sent = api.sendReview(d1, p1, loc);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "send_review", daemon: "d1", project: "d1:p1", location: "d1:p1#fix" });
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_changed", message: "x" });
+    await expect(sent).rejects.toEqual(new ApiError("refused", "not_changed"));
   });
 
   it("rejects a refused edit with the daemon's reason", async () => {

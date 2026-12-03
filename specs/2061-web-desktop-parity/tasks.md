@@ -127,6 +127,12 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T114 [US4] Red then green: `LinkDirectory::{get_review, edit_review}` (`orchestrator/directory.rs`: location check as `changes_location`, an edit through `ClientMsg::ReviewEdit` then `ClientMsg::ReviewRead` on the same conversation, wire to web comment) and the `ws.rs` arms; `tests/orchestrator/ws_review.rs` over `/api/ws`: edit each kind and read back, a Sent comment's status, a foreign daemon `not_permitted`, an unknown project or location `not_found`, a refused edit (blank text, unknown id) carries the daemon's reason and changes nothing
 - [x] T115 [US4] Red then green: `OrchestratorApi` `getReview`/`editReview` real and mock (`packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, the mock keeps comments per location and applies each edit kind), tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
 
+- [x] T116 [US4] Design pass for M5e3: plan.md *M5e3 design* (cut M5e3 working-tree marks and send, M5e4 pull request diff; protocol 95)
+- [x] T117 [P] [US4] Red then green: protocol 94 → 95 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::ChangeIds`, `OperationResult::ChangeIds {ids}`; `change_reads::change_ids` (scope as `list_changes`, unreadable ids left out) and the `server.rs` handler; daemon lib tests
+- [x] T118 [P] [US4] Red then green: `client_api::messages` round-trips `set_reviewed`, `send_review` and `review {comments, sending, marks}` (`ReviewMark {path, pr?, current?}`); `classify` marks both Write; schema and TS types regenerated
+- [x] T119 [US4] Red then green: `LinkDirectory::{set_reviewed, send_review}` and marks in `get_review`/`edit_review` (`orchestrator/directory.rs`, `review_relay.rs`, `ws.rs`); `tests/orchestrator/ws_review.rs`: mark, unmark, `not_changed`, a mark goes not current after the file changes, send with no session refused
+- [x] T120 [US4] Red then green: `OrchestratorApi` `setReviewed`/`sendReview` real and mock, tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -134,7 +140,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5c2 Jira token save and label mapping: tasks below (T096–T099)
 - M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
-- M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 reviewed marks, PR diff, send; M5f review client (tasks by each pass)
+- M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review tab and drawer in the web client
 - M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
 
@@ -440,4 +446,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (review, server side)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `mise run test-core`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
 - **Depends on**: M5e
+- **Tier**: full
+
+### M5e3: reviewed marks and send, web relay
+
+- **Tasks**: T116–T120
+- **Deliverable**: over `/api/ws` a client marks a working-tree file reviewed (`set_reviewed`, the daemon's change id via `ChangeIds`, protocol 95), reads marks with `current` in `review`, and sends the drafts to the entry's session (`send_review`); real and mock `OrchestratorApi`; no UI yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `cargo test -p micold-daemon --lib change_reads`; `cargo test -p micold-core --test main protocol_roundtrip`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
+- **Depends on**: M5e2
 - **Tier**: full

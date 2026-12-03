@@ -242,6 +242,30 @@ pub enum RequestBody {
         /// What to change.
         edit: ReviewEdit,
     },
+    /// Mark a working-tree file of a location reviewed on its change now, or unmark it; answered
+    /// `review`, read after the change (#2061 M5e3).
+    SetReviewed {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+        /// The file, relative to the location, `/`-separated.
+        path: String,
+        /// Mark (`true`) or unmark (`false`).
+        reviewed: bool,
+    },
+    /// Type a location's working-tree drafts into its session as one prompt; answered `review`
+    /// once typed (#2061 M5e3).
+    SendReview {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
     /// One changed file's diff in a location; answered `file_diff` (#2098).
     FileDiff {
         /// The daemon's id.
@@ -636,6 +660,20 @@ pub struct ReviewComment {
     pub pr: Option<u64>,
 }
 
+/// One file marked reviewed (#2061 M5e3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewMark {
+    /// The file, relative to the location, `/`-separated.
+    pub path: String,
+    /// The pull request the mark is on; absent for the working tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<u64>,
+    /// The mark is on the file's change now (`false`: changed since, or no longer changed);
+    /// absent when not known (a pull request's mark, until its diff is read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<bool>,
+}
+
 /// One change to a location's review comments (#2061 M5e2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -812,6 +850,8 @@ impl RequestBody {
             | Self::FileDiff { daemon, .. }
             | Self::GetReview { daemon, .. }
             | Self::EditReview { daemon, .. }
+            | Self::SetReviewed { daemon, .. }
+            | Self::SendReview { daemon, .. }
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::UpdateSettings { daemon, .. }
@@ -1121,13 +1161,15 @@ pub enum ServerBody {
         /// The file's diff.
         diff: FileDiff,
     },
-    /// The answer to `get_review` and `edit_review` (#2061 M5e2): the location's comments after
+    /// The answer to `get_review`, `edit_review`, `set_reviewed` and `send_review` (#2061 M5e2): the location's comments after
     /// the change, and whether a send is in progress.
     Review {
         /// Every comment, pending and sent, in the order the daemon keeps them.
         comments: Vec<ReviewComment>,
         /// A send of the pending comments to the location's session is in progress.
         sending: bool,
+        /// Every reviewed mark (#2061 M5e3).
+        marks: Vec<ReviewMark>,
     },
     /// The answer to `get_settings` and `update_settings` (#2061 M5c).
     Settings {
@@ -1876,6 +1918,10 @@ mod tests {
                 "location":"d1:p1#","edit":{"kind":"mark",
                 "id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","outcome":"answered",
                 "note":"not needed"}}),
+            json!({"id":22,"type":"set_reviewed","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","path":"b.rs","reviewed":true}),
+            json!({"id":23,"type":"send_review","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#"}),
             json!({"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}),
         ] {
             let request: ClientRequest =
@@ -1998,13 +2044,17 @@ mod tests {
             assert!(!format!("{request:?}").contains("github_pat_x1"), "{value}");
         }
         round_trips_server(json!({"id":11,"type":"github_tokens","enabled":true,"saved":false}));
-        round_trips_server(json!({"id":15,"type":"review","sending":false,"comments":[]}));
+        round_trips_server(
+            json!({"id":15,"type":"review","sending":false,"comments":[],"marks":[]}),
+        );
         round_trips_server(json!({"id":16,"type":"review","sending":true,"comments":[
             {"id":"7f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","path":"b.rs","side":"old","start":3,
              "end":4,"quote":["a","b"],"text":"why?","status":"answered","reply":"not needed",
              "pr":12},
             {"id":"8f1c1c0e-5a0b-4d8e-9a55-0c1d2e3f4a5b","path":"c.rs","side":"new","start":1,
-             "end":1,"quote":["x"],"text":"fix","status":"draft"}]}));
+             "end":1,"quote":["x"],"text":"fix","status":"draft"}],"marks":[
+            {"path":"b.rs","current":true},{"path":"c.rs","current":false},
+            {"path":"d.rs","pr":12}]}));
         round_trips_server(json!({"id":8,"type":"label_mapping","entries":[
             {"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}));
     }
