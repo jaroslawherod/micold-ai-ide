@@ -148,7 +148,7 @@ Each pair below is red then green: the test task is committed and run failing be
 
 - [ ] T131 [P] [US4] Red then green: `client_api::messages` round-trips `pr_file_diff` and its answer, `edit_review` `add` with `pr`, `send_review` with `pr`; `classify` marks `pr_file_diff` Read; schema and TS types regenerated
 - [ ] T132 [US4] Red then green: `LinkDirectory::pr_file_diff`, `add` with a pull request anchor, `send_review` with `pr` (`PrHead` then `ReviewSend`); `tests/orchestrator/ws_review_pr.rs`: diff with head, `pr_not_found`, `not_in_pr`, anchored comment, send
-- [ ] T133 [US4] Red then green: `OrchestratorApi` `prFileDiff`, `editReview` add with `pr`, `sendReview` with `pr`, real and mock; en and pl text for `pr_not_found`, `not_in_pr`; `contracts/review-ws.md`
+- [ ] T133 [US4] Red then green: `OrchestratorApi` `prFileDiff`, `editReview` add with `pr`, `sendReview` with `pr`, real and mock; en and pl text for `pr_not_found`, `not_in_pr`, `pr_moved`; `contracts/review-ws.md`
 
 ### M5b-M5g (tasks written by each one's own pass)
 
