@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
 - **Phase**: implement M2
-- **Next step**: M2 web Changes view (then M3, close)
+- **Next step**: orchestrator dispatches M2 reviews A/B and opens the PR (then M3, close)
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
-| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
+| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | implemented, awaiting reviews A/B and PR |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
 
 Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
@@ -79,3 +79,5 @@ For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-pari
 
 - M1a round 2 MINOR (not changed): a forced diff of a deleted file or a huge historic blob is read into memory by `git diff` before `wire_weight` refuses it (memory only, nothing is sent).
 - M1a round 2 MINOR (not changed): an untracked FIFO or device answers `git_failed` "not a regular file" instead of an empty diff.
+
+- M2: Jest tests for useChanges run through `ChangesView.test.tsx` (no separate useChanges.test.ts). The stack e2e `changes.spec.ts` was written but not run here (no stack build in the cloud container); CI's client-e2e-stack runs it. Not run: `cargo nextest`, `mise run gate` (no mise). Web: lint, typecheck, jest all green. Reviews A/B pending.

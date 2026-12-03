@@ -1,0 +1,97 @@
+// One file's unified diff (#2098, FR-007): hunks with old and new line numbers, added and removed
+// lines marked by a sign as well as a tint, a note for what has no text to show, and a "show anyway"
+// action for a diff over the size limits. Long lines wrap.
+import React from "react";
+import { View } from "react-native";
+import { Button, Text, useTheme } from "react-native-paper";
+import type { FileDiff, Hunk } from "@micold/protocol";
+import { assertNever } from "@micold/protocol";
+import type { MessageId } from "../i18n/catalog";
+import { useT } from "../i18n/IntlProvider";
+import { spacing } from "../theme/tokens.generated";
+
+const SIGN = { context: " ", added: "+", removed: "-" } as const;
+
+function HunkView({ hunk }: { hunk: Hunk }) {
+  const t = useT();
+  const theme = useTheme();
+  const tint = { context: undefined, added: theme.colors.tertiaryContainer, removed: theme.colors.errorContainer } as const;
+  const header = `@@ -${hunk.oldStart},${hunk.oldLen} +${hunk.newStart},${hunk.newLen} @@${hunk.section ? ` ${hunk.section}` : ""}`;
+  const last = hunk.lines.length - 1;
+  return (
+    <View testID="diff-hunk" accessibilityLabel={t("changes.diff.hunk", { header })} style={{ gap: 0 }}>
+      <Text testID="diff-hunk-header" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, paddingVertical: spacing.xs }}>
+        {header}
+      </Text>
+      {hunk.lines.map((line, i) => {
+        const noNewline = i === last && (line.kind === "removed" ? hunk.oldNoNewline : line.kind === "added" ? hunk.newNoNewline : hunk.oldNoNewline || hunk.newNoNewline);
+        return (
+          <View key={i}>
+            <View testID={`diff-line-${line.kind}`} style={{ flexDirection: "row", gap: spacing.sm, backgroundColor: tint[line.kind] }}>
+              <Text testID="diff-old" variant="labelSmall" style={{ width: 48, textAlign: "end", color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
+                {line.old ?? ""}
+              </Text>
+              <Text testID="diff-new" variant="labelSmall" style={{ width: 48, textAlign: "end", color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
+                {line.new ?? ""}
+              </Text>
+              <Text
+                variant="bodySmall"
+                accessibilityLabel={line.kind === "context" ? undefined : `${t(`changes.diff.${line.kind}`)}: ${line.text}`}
+                style={{ flex: 1, minWidth: 0, fontFamily: "monospace", flexWrap: "wrap" }}
+              >
+                {`${SIGN[line.kind]} ${line.text}`}
+              </Text>
+            </View>
+            {noNewline ? (
+              <Text testID="diff-no-newline" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, paddingStart: 48 * 2 + spacing.sm * 2 }}>
+                {t("changes.diff.noNewline")}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export interface DiffViewProps {
+  diff: FileDiff;
+  /** Asks for a `too_large` diff anyway. */
+  onShowAnyway?: () => void;
+}
+
+function Note({ id, values }: { id: MessageId; values?: Record<string, number> }) {
+  const t = useT();
+  return (
+    <Text testID="diff-note" variant="bodyMedium">
+      {t(id, values)}
+    </Text>
+  );
+}
+
+export function DiffView({ diff, onShowAnyway }: DiffViewProps) {
+  const t = useT();
+  switch (diff.kind) {
+    case "text":
+      return diff.hunks.length === 0 ? <Note id="changes.diff.unchanged" /> : <View style={{ gap: spacing.sm }}>{diff.hunks.map((h, i) => <HunkView key={i} hunk={h} />)}</View>;
+    case "binary":
+      return <Note id="changes.diff.binary" />;
+    case "not_utf8":
+      return <Note id="changes.diff.notText" />;
+    case "mode_only":
+      return <Note id="changes.diff.modeOnly" />;
+    case "too_large":
+      return (
+        <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
+          <Note id="changes.diff.tooLarge" values={{ added: diff.added, removed: diff.removed }} />
+          {onShowAnyway ? (
+            <Button mode="outlined" compact testID="diff-show-anyway" onPress={onShowAnyway} accessibilityLabel={t("changes.diff.showAnyway")}>
+              {t("changes.diff.showAnyway")}
+            </Button>
+          ) : null}
+        </View>
+      );
+    default:
+      return assertNever(diff);
+  }
+}
