@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-az58fd
 - **Started**: 2026-12-03
-- **Phase**: tasks
-- **Next step**: fresh-context tasks review (rubrics/tasks.md; this unit had no Agent tool), apply findings, scoped gate, open design PR
+- **Phase**: design-pr
+- **Next step**: design PR open; wait for CI and merge, then M1a
 
 ## Pull requests
 
@@ -43,6 +43,7 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Plan | 2 | plan (scoped 43fd4ad0c..e7c1c17c2, sonnet) | e7c1c17c2903711f1609c4fdfddd0e11b67eec50 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (R2b file_diff/classify_all unborn HEAD; plan Testing and Principle I name the no-commit and mapping tests) |
 | Spec A | 2 | spec (scoped f5d369d86..9568122366, sonnet) | 9568122366 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (FR-004a counts, FR-007 badge state) |
 | Tasks | 1 | design | 37d07ec16855e94fe89d0f0d787878438891ade1 | - | CHANGES: 5 MAJOR (dispatch order, [P] clash, M1 too big, US3 bundled, Verify) + 3 MINOR; all fixed (M1a/M1b/M2/M3, T001-T037 renumbered) |
+| Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical |
 
 ## Declined review findings
 
