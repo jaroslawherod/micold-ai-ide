@@ -64,6 +64,25 @@ describe("RealOrchestratorApi review (#2061 M5e2)", () => {
     await expect(sent).rejects.toEqual(new ApiError("refused", "not_changed"));
   });
 
+  it("lists a pull request's files and marks one reviewed on the pull request (#2061 M5e5)", async () => {
+    const { api, transport, lastId } = await connected();
+    const listed = api.listPrChanges(d1, p1, 30);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "list_pr_changes", daemon: "d1", project: "d1:p1", pr: 30 });
+    const row = { path: "b.rs", status: "renamed", untracked: false, added: 1, removed: 0, binary: false, large: false };
+    transport.deliver({ id: lastId(), type: "pr_change_list", files: [{ ...row, from: "a.rs" }, { ...row, path: "c.rs", status: "added" }], total: 3, omitted: 1 });
+    expect(await listed).toEqual({ files: [{ ...row, from: "a.rs" }, { ...row, path: "c.rs", status: "added" }], total: 3, omitted: 1 });
+    const marked = api.setReviewed(d1, p1, loc, "b.rs", true, 30);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "set_reviewed", daemon: "d1", project: "d1:p1", location: "d1:p1#fix", path: "b.rs", reviewed: true, pr: 30 });
+    transport.deliver({ id: lastId(), type: "review", sending: false, comments: [], marks: [{ path: "b.rs", pr: 30, current: true }] });
+    expect((await marked).marks).toEqual([{ path: "b.rs", pr: 30, current: true }]);
+    const off = api.listPrChanges(d1, p1, 30);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "github_disabled", message: "x" });
+    await expect(off).rejects.toEqual(new ApiError("refused", "github_disabled"));
+    const wrong = api.listPrChanges(d1, p1, 30);
+    transport.deliver({ id: lastId(), type: "review", sending: false, comments: [], marks: [] });
+    await expect(wrong).rejects.toEqual(new ApiError("internal"));
+  });
+
   it("rejects a refused edit with the daemon's reason", async () => {
     const { api, transport, lastId } = await connected();
     const done = api.editReview(d1, p1, loc, { kind: "delete", id: "x" });

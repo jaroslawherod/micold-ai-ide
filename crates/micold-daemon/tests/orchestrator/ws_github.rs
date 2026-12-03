@@ -30,9 +30,9 @@ use crate::ws_session_control::project_and_root;
 use crate::ws_support::{Api, Ws};
 
 /// A scripted `gh`: issues from one fake, pull requests from the other.
-struct Scripted {
-    issues: FakeIssueSource,
-    prs: FakePullRequestSource,
+pub(crate) struct Scripted {
+    pub(crate) issues: FakeIssueSource,
+    pub(crate) prs: FakePullRequestSource,
 }
 
 impl IssueDetailsSource for Scripted {
@@ -141,7 +141,7 @@ async fn linked(
 }
 
 /// [`linked`], with pull request status `prs_on`.
-async fn linked_with(
+pub(crate) async fn linked_with(
     dir: &std::path::Path,
     source: Option<Scripted>,
     prs_on: bool,

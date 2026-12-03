@@ -221,6 +221,16 @@ pub enum RequestBody {
         /// The location's id (`project#dir`, an empty dir is the project root).
         location: String,
     },
+    /// The changed files of a project's pull request `pr`, read through the daemon's own `gh`;
+    /// answered `pr_change_list`, or refused with the daemon's reason (#2061 M5e5).
+    ListPrChanges {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The pull request's number, above 0.
+        pr: u64,
+    },
     /// A location's review comments; answered `review` (#2061 M5e2).
     GetReview {
         /// The daemon's id.
@@ -242,8 +252,8 @@ pub enum RequestBody {
         /// What to change.
         edit: ReviewEdit,
     },
-    /// Mark a working-tree file of a location reviewed on its change now, or unmark it; answered
-    /// `review`, read after the change (#2061 M5e3).
+    /// Mark a file of a location's working tree, or of pull request `pr`, reviewed on its change
+    /// now, or unmark it; answered `review`, read after the change (#2061 M5e3, M5e5).
     SetReviewed {
         /// The daemon's id.
         daemon: String,
@@ -255,6 +265,9 @@ pub enum RequestBody {
         path: String,
         /// Mark (`true`) or unmark (`false`).
         reviewed: bool,
+        /// The pull request whose file it is; absent for the working tree (#2061 M5e5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
     },
     /// Type a location's working-tree drafts into its session as one prompt; answered `review`
     /// once typed (#2061 M5e3).
@@ -847,6 +860,7 @@ impl RequestBody {
             | Self::ListIssues { daemon, .. }
             | Self::ReviewStatus { daemon, .. }
             | Self::ListChanges { daemon, .. }
+            | Self::ListPrChanges { daemon, .. }
             | Self::FileDiff { daemon, .. }
             | Self::GetReview { daemon, .. }
             | Self::EditReview { daemon, .. }
@@ -1149,6 +1163,16 @@ pub enum ServerBody {
         /// Commits behind the base's branch; only with a merge-base.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         behind: Option<u32>,
+        /// The changed files, sorted by path.
+        files: Vec<ChangedFile>,
+        /// Every changed file.
+        total: u32,
+        /// `total` minus the rows sent.
+        omitted: u32,
+    },
+    /// The answer to `list_pr_changes` (#2061 M5e5): a pull request's files.
+    #[serde(rename = "pr_change_list")]
+    PrChangeList {
         /// The changed files, sorted by path.
         files: Vec<ChangedFile>,
         /// Every changed file.
@@ -1920,6 +1944,9 @@ mod tests {
                 "note":"not needed"}}),
             json!({"id":22,"type":"set_reviewed","daemon":"d1","project":"d1:p1",
                 "location":"d1:p1#fix","path":"b.rs","reviewed":true}),
+            json!({"id":24,"type":"set_reviewed","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","path":"b.rs","reviewed":false,"pr":30}),
+            json!({"id":25,"type":"list_pr_changes","daemon":"d1","project":"d1:p1","pr":30}),
             json!({"id":23,"type":"send_review","daemon":"d1","project":"d1:p1",
                 "location":"d1:p1#"}),
             json!({"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}),
@@ -1945,6 +1972,9 @@ mod tests {
             json!({"id":12,"type":"change_list","base":{"kind":"unknown",
             "reason":"no_default_branch"},"files":[],"total":0,"omitted":0}),
         );
+        round_trips_server(json!({"id":25,"type":"pr_change_list","files":[
+            {"path":"b.rs","status":"added","untracked":false,"added":3,"removed":0,
+             "binary":false,"large":false}],"total":2,"omitted":1}));
         round_trips_server(json!({"id":12,"type":"change_list","base":{"kind":"head"},
             "files":[],"total":0,"omitted":0}));
         round_trips_server(

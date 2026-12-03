@@ -3,6 +3,7 @@
 //! this orchestrator's own links: the list is `list::gather`, a session's content a one-shot
 //! `ReadStructuredEvents` conversation on the owning daemon's link.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -349,6 +350,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, location, file);
         async { Err(unsupported()) }.boxed()
     }
+    /// The changed files of `project`'s pull request `pr` (#2061 M5e5).
+    fn list_pr_changes<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        pr: u64,
+    ) -> BoxFuture<'a, Result<PrChangeListing, ApiError>> {
+        let _ = (daemon, project, pr);
+        async { Err(unsupported()) }.boxed()
+    }
     /// The review comments of `location` and whether a send is in progress (#2061 M5e2).
     fn get_review<'a>(
         &'a self,
@@ -370,17 +381,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, location, edit);
         async { Err(unsupported()) }.boxed()
     }
-    /// Mark `path` of `location`'s working tree reviewed on its change now, or unmark it; the
-    /// entry read after it (#2061 M5e3).
+    /// Mark `path` of `location`'s working tree, or of pull request `pr`, reviewed on its change
+    /// now, or unmark it; the entry read after it (#2061 M5e3, M5e5).
     fn set_reviewed<'a>(
         &'a self,
         daemon: &'a str,
         project: &'a str,
         location: &'a str,
-        path: &'a str,
-        reviewed: bool,
+        file: ReviewedFile<'a>,
     ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        let _ = (daemon, project, location, path, reviewed);
+        let _ = (daemon, project, location, file);
         async { Err(unsupported()) }.boxed()
     }
     /// Type `location`'s working-tree drafts into its session; the entry read after (#2061 M5e3).
@@ -415,6 +425,20 @@ pub type TicketListing = (Vec<JiraTicket>, u64, bool);
 /// The answer to the review requests: the comments, whether a send is in progress, the marks.
 pub type ReviewEntry = (Vec<ReviewComment>, bool, Vec<ReviewMark>);
 
+/// The answer to `list_pr_changes`: the files, every file's count, and those left out (#2061 M5e5).
+pub type PrChangeListing = (Vec<ChangedFile>, u32, u32);
+
+/// The file a `set_reviewed` marks or unmarks (#2061 M5e3, M5e5).
+#[derive(Debug, Clone, Copy)]
+pub struct ReviewedFile<'a> {
+    /// The file, relative to the location.
+    pub path: &'a str,
+    /// Mark (`true`) or unmark.
+    pub reviewed: bool,
+    /// The pull request whose file it is; `None` for the working tree.
+    pub pr: Option<u64>,
+}
+
 /// What a review request changes before the entry is read back (#2061 M5e2, M5e3).
 #[derive(Clone, Copy)]
 enum ReviewAction<'a> {
@@ -422,8 +446,8 @@ enum ReviewAction<'a> {
     Read,
     /// One edit of the comments.
     Edit(&'a ReviewEdit),
-    /// Mark or unmark a working-tree file on its change now.
-    SetReviewed { path: &'a str, reviewed: bool },
+    /// Mark or unmark a file of the working tree or a pull request on its change now.
+    SetReviewed(ReviewedFile<'a>),
     /// Type the working tree's drafts into the session.
     Send,
 }
@@ -1439,25 +1463,7 @@ impl InProcess {
             },
             wire::ChangeBase::Head => ChangeBase::Head,
         };
-        let files = files
-            .into_iter()
-            .map(|f| ChangedFile {
-                path: f.path,
-                from: f.from,
-                status: match f.status {
-                    wire::ChangeStatus::Added => ChangedFileStatus::Added,
-                    wire::ChangeStatus::Modified => ChangedFileStatus::Modified,
-                    wire::ChangeStatus::Deleted => ChangedFileStatus::Deleted,
-                    wire::ChangeStatus::Renamed => ChangedFileStatus::Renamed,
-                    wire::ChangeStatus::ModeOnly => ChangedFileStatus::ModeOnly,
-                },
-                untracked: f.untracked,
-                added: f.added,
-                removed: f.removed,
-                binary: f.binary,
-                large: f.large,
-            })
-            .collect();
+        let files = files.into_iter().map(web_file).collect();
         Ok(ChangeListing {
             branch,
             base,
@@ -1467,6 +1473,53 @@ impl InProcess {
             total,
             omitted,
         })
+    }
+
+    /// The files of `project`'s pull request `pr`, from the daemon's `PrChanges` (#2061 M5e5).
+    async fn pr_changes(
+        &self,
+        daemon: &str,
+        project: &str,
+        pr: u64,
+    ) -> Result<PrChangeListing, ApiError> {
+        if pr == 0 {
+            return Err(ApiError::refused("invalid_input", "pull request 0"));
+        }
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let (files, total, omitted, _) = Self::pr_read(&mut conversation, &path, pr).await?;
+        Ok((files.into_iter().map(web_file).collect(), total, omitted))
+    }
+
+    /// The daemon's `PrChanges` answer for pull request `pr`: files, total, omitted, ids.
+    async fn pr_read(
+        conversation: &mut Conversation,
+        project: &std::path::Path,
+        pr: u64,
+    ) -> Result<
+        (
+            Vec<micold_core::protocol::messages::ChangedFile>,
+            u32,
+            u32,
+            review_relay::ChangeIds,
+        ),
+        ApiError,
+    > {
+        let ask = ClientMsg::PrChanges {
+            req: REQ,
+            project: project.to_path_buf(),
+            number: pr,
+        };
+        let OperationResult::PrChanges {
+            files,
+            total,
+            omitted,
+            ids,
+        } = Self::github(conversation, &ask).await?
+        else {
+            return Err(ApiError::new(ErrorCode::Internal, "no pull request files"));
+        };
+        let ids = ids.into_iter().map(|f| (f.path, f.change)).collect();
+        Ok((files, total, omitted, ids))
     }
 
     /// A location's review entry, after `action` (#2061 M5e2, M5e3). The action and the read
@@ -1488,27 +1541,36 @@ impl InProcess {
             edit,
         };
         let mut ids = None;
+        let mut pr_ids = BTreeMap::new();
         let ask = match action {
             ReviewAction::Read => None,
             ReviewAction::Edit(e) => Some(edit(review_relay::wire_edit(e)?)),
-            ReviewAction::SetReviewed {
-                path: file,
-                reviewed,
-            } => {
-                // A malformed path is refused before any git read.
-                let unmark = review_relay::set_reviewed(file, None)?;
-                let change = if reviewed {
-                    let read = Self::change_ids(&mut conversation, &path, &worktree).await?;
-                    let change = read.get(file).cloned().ok_or_else(|| {
-                        ApiError::refused("not_changed", format!("{file} has no change to mark"))
+            ReviewAction::SetReviewed(file) => {
+                // A malformed path or pull request is refused before any read.
+                let unmark = review_relay::set_reviewed(file.path, file.pr, None)?;
+                let change = if file.reviewed {
+                    let read = match file.pr {
+                        None => Self::change_ids(&mut conversation, &path, &worktree).await?,
+                        Some(pr) => Self::pr_read(&mut conversation, &path, pr).await?.3,
+                    };
+                    let change = read.get(file.path).cloned().ok_or_else(|| {
+                        ApiError::refused(
+                            "not_changed",
+                            format!("{} has no change to mark", file.path),
+                        )
                     })?;
-                    ids = Some(read);
+                    match file.pr {
+                        None => ids = Some(read),
+                        Some(pr) => {
+                            pr_ids.insert(pr, read);
+                        }
+                    }
                     Some(change)
                 } else {
                     None
                 };
                 Some(edit(match change {
-                    Some(change) => review_relay::set_reviewed(file, Some(change))?,
+                    Some(change) => review_relay::set_reviewed(file.path, file.pr, Some(change))?,
                     None => unmark,
                 }))
             }
@@ -1566,12 +1628,32 @@ impl InProcess {
             }
             ids => ids,
         };
+        // One `PrChanges` read per pull request with a mark; an unreadable one (GitHub refuses,
+        // status turned off) leaves its marks' currency unknown (#2061 M5e5).
+        let prs: BTreeSet<u64> = marks
+            .iter()
+            .filter_map(|m| match m.scope {
+                micold_core::review::comment::Scope::PullRequest(n) => Some(n),
+                micold_core::review::comment::Scope::WorkingTree => None,
+            })
+            .collect();
+        for pr in prs {
+            if pr_ids.contains_key(&pr) {
+                continue;
+            }
+            match Self::pr_read(&mut conversation, &path, pr).await {
+                Ok((_, _, _, read)) => {
+                    pr_ids.insert(pr, read);
+                }
+                Err(e) => tracing::warn!(?e, pr, "review marks: pull request ids unreadable"),
+            }
+        }
         Ok((
             comments.iter().map(review_relay::web_comment).collect(),
             sending,
             marks
                 .iter()
-                .map(|m| review_relay::web_mark(m, ids.as_ref()))
+                .map(|m| review_relay::web_mark(m, ids.as_ref(), &pr_ids))
                 .collect(),
         ))
     }
@@ -1973,16 +2055,19 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         project: &'a str,
         location: &'a str,
-        path: &'a str,
-        reviewed: bool,
+        file: ReviewedFile<'a>,
     ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        self.review(
-            daemon,
-            project,
-            location,
-            ReviewAction::SetReviewed { path, reviewed },
-        )
-        .boxed()
+        self.review(daemon, project, location, ReviewAction::SetReviewed(file))
+            .boxed()
+    }
+
+    fn list_pr_changes<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        pr: u64,
+    ) -> BoxFuture<'a, Result<PrChangeListing, ApiError>> {
+        self.pr_changes(daemon, project, pr).boxed()
     }
 
     fn send_review<'a>(
@@ -2346,5 +2431,26 @@ mod tests {
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,
         );
+    }
+}
+
+/// The web's row for one of the daemon's changed files (#2098, #2061 M5e5).
+fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
+    use micold_core::protocol::messages::ChangeStatus;
+    ChangedFile {
+        path: f.path,
+        from: f.from,
+        status: match f.status {
+            ChangeStatus::Added => ChangedFileStatus::Added,
+            ChangeStatus::Modified => ChangedFileStatus::Modified,
+            ChangeStatus::Deleted => ChangedFileStatus::Deleted,
+            ChangeStatus::Renamed => ChangedFileStatus::Renamed,
+            ChangeStatus::ModeOnly => ChangedFileStatus::ModeOnly,
+        },
+        untracked: f.untracked,
+        added: f.added,
+        removed: f.removed,
+        binary: f.binary,
+        large: f.large,
     }
 }

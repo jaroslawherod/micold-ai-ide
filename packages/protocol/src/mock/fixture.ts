@@ -1,5 +1,5 @@
 // The mock's fixture (SC-001 data): 2 daemons, 6 projects, 30 worktrees, 60 sessions.
-import type { ChangeList, ChangedFile, DiffLine, FileDiff } from "../api";
+import type { ChangeList, ChangedFile, DiffLine, FileDiff, PrChangeList } from "../api";
 import type { ContentEntry } from "../generated/client-api";
 import { daemonId, locationId, projectId, sessionId, type Snapshot, type SessionState } from "../types";
 
@@ -57,6 +57,12 @@ export function mockChanges(isRoot: boolean): ChangeList {
     { path: "data/big.json", status: "modified", untracked: false, added: 90000, removed: 10, binary: false, large: true },
   ];
   return { branch: "feature", base: { kind: "merge_base", branch: "main" }, ahead: 2, behind: 1, files, total: files.length, omitted: 0 };
+}
+
+/** The mock's pull request files (#2061 M5e5): the branch's committed changes, none untracked. */
+export function mockPrChanges(): PrChangeList {
+  const files = mockChanges(false).files.filter((f) => !f.untracked);
+  return { files, total: files.length, omitted: 0 };
 }
 
 /** The mock's diff of one path (#2098): binary and over-size files answer as the daemon does, an unlisted path is unchanged. */

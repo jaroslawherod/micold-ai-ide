@@ -31,7 +31,7 @@ fn comment_id(id: &str) -> Result<CommentId, ApiError> {
 }
 
 /// The daemon's edit for the web's `edit`; a working-tree edit only for `add` (a pull request's
-/// anchor needs its diff, M5e3).
+/// anchor needs its head commit, M5e6).
 pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
     Ok(match edit {
         ReviewEdit::Add {
@@ -76,8 +76,14 @@ pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
 /// A location's change ids by path, from the daemon's `ChangeIds` (#2061 M5e3).
 pub(super) type ChangeIds = BTreeMap<String, ChangeId>;
 
-/// The daemon's edit marking working-tree `path` reviewed on `change`, or unmarking it (`None`).
-pub(super) fn set_reviewed(path: &str, change: Option<ChangeId>) -> Result<ReviewEditOp, ApiError> {
+/// The daemon's edit marking `path` of the working tree, or of pull request `pr`, reviewed on
+/// `change`, or unmarking it (`None`).
+pub(super) fn set_reviewed(
+    path: &str,
+    pr: Option<u64>,
+    change: Option<ChangeId>,
+) -> Result<ReviewEditOp, ApiError> {
+    let scope = scope(pr)?;
     if RelPath::from_wire(path).is_none() {
         return Err(ApiError::refused(
             "invalid_input",
@@ -85,20 +91,25 @@ pub(super) fn set_reviewed(path: &str, change: Option<ChangeId>) -> Result<Revie
         ));
     }
     Ok(ReviewEditOp::SetReviewed {
-        scope: Scope::WorkingTree,
+        scope,
         path: path.to_owned(),
         change,
     })
 }
 
-/// The web's mark for the daemon's: a working-tree mark is current when it is on the file's
-/// change id in `ids`; a pull request's mark is not known until its diff is read (M5e4).
-pub(super) fn web_mark(mark: &WireMark, ids: Option<&ChangeIds>) -> ReviewMark {
+/// The web's mark for the daemon's: a mark is current when it is on the file's change id in
+/// `ids` (the working tree's) or `pr_ids` (its pull request's); unknown when those were not read.
+pub(super) fn web_mark(
+    mark: &WireMark,
+    ids: Option<&ChangeIds>,
+    pr_ids: &BTreeMap<u64, ChangeIds>,
+) -> ReviewMark {
     let path = mark.path.as_str().to_owned();
-    let (pr, current) = match mark.scope {
-        Scope::WorkingTree => (None, ids.map(|ids| ids.get(&path) == Some(&mark.change))),
-        Scope::PullRequest(n) => (Some(n), None),
+    let (pr, ids) = match mark.scope {
+        Scope::WorkingTree => (None, ids),
+        Scope::PullRequest(n) => (Some(n), pr_ids.get(&n)),
     };
+    let current = ids.map(|ids| ids.get(&path) == Some(&mark.change));
     ReviewMark { path, pr, current }
 }
 
