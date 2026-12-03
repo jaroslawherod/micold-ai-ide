@@ -32,10 +32,11 @@ spec:
       {{- end }}
       {{- range $i, $_ := until (int .Values.daemons.count) }}
         # FR-021: seed daemon-{{ $i }}'s catalog (files/seed-catalog.sh needs sh and git).
+        {{- $ddir := include "micold.daemonDir" (list $ $i) }}
         - name: seed-{{ $i }}
           image: {{ $.Values.daemons.seedImage | quote }}
           imagePullPolicy: IfNotPresent
-          command: ["sh", "/seed/seed-catalog.sh", "/var/lib/micold-daemon"]
+          command: ["sh", "/seed/seed-catalog.sh", {{ $ddir | quote }}]
           env:
             - name: HOME
               value: /tmp
@@ -54,8 +55,7 @@ spec:
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
           volumeMounts:
-            - name: daemon-{{ $i }}
-              mountPath: /var/lib/micold-daemon
+            {{- include "micold.daemonMount" (list $ $i) | nindent 12 }}
             - name: seed
               mountPath: /seed
             - name: tmp
@@ -160,14 +160,13 @@ spec:
         # FR-021 (#1732 M5): a seeded daemon dialling the orchestrator's socket on the shared
         # /run/micold (the link is a local socket, so the daemons live in the orchestrator's pod).
         - name: daemon-{{ $i }}
-          image: {{ include "micold.image" (list $ $.Values.image) | quote }}
+          image: {{ default (include "micold.image" (list $ $.Values.image)) $.Values.daemons.image | quote }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
-          command: ["/micold-daemon", "--config", "/var/lib/micold-daemon/daemon.toml"]
+          command: ["/micold-daemon", "--config", {{ printf "%s/daemon.toml" (include "micold.daemonDir" (list $ $i)) | quote }}]
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
           volumeMounts:
-            - name: daemon-{{ $i }}
-              mountPath: /var/lib/micold-daemon
+            {{- include "micold.daemonMount" (list $ $i) | nindent 12 }}
             - name: run
               mountPath: /run/micold
             - name: tmp
@@ -215,12 +214,15 @@ spec:
                 path: url
         {{- end }}
         {{- range $i, $_ := until (int .Values.daemons.count) }}
+        {{- /* On the persistent claim the daemon's directory is a subdirectory of the data volume. */}}
+        {{- if not (include "micold.persistent" $) }}
         - name: daemon-{{ $i }}
           {{- if $.Values.hostData.path }}
           {{- include "micold.hostData" (list $ (printf "daemon-%d" $i)) | nindent 10 }}
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- end }}
         {{- end }}
         {{- if gt (int .Values.daemons.count) 0 }}
         - name: seed

@@ -22,6 +22,8 @@ orchestrator:
     - http://localhost:8081
 daemons:
   count: 1
+  # Built from Dockerfile.orchestrator --target daemon: the daemon clones with git.
+  image: micold-daemon:local
 web:
   enabled: true
   image:
