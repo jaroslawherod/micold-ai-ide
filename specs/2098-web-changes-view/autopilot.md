@@ -1,0 +1,64 @@
+# Autopilot ledger — #2098 web-changes-view
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Issue #2098 "Web client: check a repository's git changes" (M1 backend: two read requests on daemon and orchestrator WS API reusing micold-core::review; M2 web client Changes view, en+pl, jest and e2e). labels: enhancement, flow:feature, in-progress
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2098
+- **Worktree branch**: claude/project-thread-az58fd
+- **Started**: 2026-12-03
+- **Phase**: design-pr
+- **Next step**: design PR open; wait for CI and merge, then M1a
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2099 | design (draft) | open | - |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | - | pending |
+| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | - | pending |
+| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
+| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
+
+Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec A | 1 | spec | f5d369d8603c89ebc21ac52f80a0b5b1ea3f48e8 | 021ebb5670f2be1f1bfff2cad641c67ccfa866f4:f5d369d8603c89ebc21ac52f80a0b5b1ea3f48e8 | CHANGES: 3 MAJOR (M5 overlap, file cap, PR badge state) + 3 MINOR; all fixed |
+| Plan | 1 | plan | 6b33344ddca672d18713223775b33d4788ddde55 | 0247df5001c0b21fc77b16ea5e18f941cba753ed:6b33344ddca672d18713223775b33d4788ddde55 | CHANGES: 3 MAJOR + 3 MINOR; all fixed |
+| Plan | 2 | plan (scoped 43fd4ad0c..e7c1c17c2, sonnet) | e7c1c17c2903711f1609c4fdfddd0e11b67eec50 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (R2b file_diff/classify_all unborn HEAD; plan Testing and Principle I name the no-commit and mapping tests) |
+| Spec A | 2 | spec (scoped f5d369d86..9568122366, sonnet) | 9568122366 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (FR-004a counts, FR-007 badge state) |
+| Tasks | 1 | design | 37d07ec16855e94fe89d0f0d787878438891ade1 | - | CHANGES: 5 MAJOR (dispatch order, [P] clash, M1 too big, US3 bundled, Verify) + 3 MINOR; all fixed (M1a/M1b/M2/M3, T001-T037 renumbered) |
+| Tasks | 2 | design (scoped abbbdac25..0c67da37a, sonnet) | cf519fd5726c4225737092b17aba00f4ebef58dd | - | CHANGES: 1 MAJOR (pnpm filter name) + 1 MINOR (M1b Satisfies); both fixed, mechanical |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-parity spec.md:265, FR-040, plan) so M5 no longer lists the changed-file list and per-file diff; they ship in #2098. Cloud overrides: no mise (use scripts/gate.sh), gh via `gh api` REST, merge main in never rebase, web diff-coverage 80%, check latest dep versions.
