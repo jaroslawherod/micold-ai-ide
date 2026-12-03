@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-az58fd
 - **Started**: 2026-12-03
-- **Phase**: clarify
-- **Next step**: plan unit
+- **Phase**: plan
+- **Next step**: plan review (fresh-context, rubrics/plan.md), then tasks unit
 
 ## Pull requests
 
@@ -29,6 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Review rounds
+
+plan round 1 snapshot (not yet reviewed; no Agent tool in plan unit): 0247df5001c0b21fc77b16ea5e18f941cba753ed:6b33344ddca672d18713223775b33d4788ddde55
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
