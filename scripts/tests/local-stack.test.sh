@@ -32,7 +32,7 @@ web="$(port)"
 export MICOLD_LOCAL_MODE=process STUB_LOG="$tmp/log" MICOLD_LOCAL_API_PORT="$api" MICOLD_LOCAL_WEB_PORT="$web" \
   MICOLD_LOCAL_DAEMON_BIN="$tmp/daemon" MICOLD_LOCAL_WEB_DIR="$tmp/web" MICOLD_LOCAL_DIR="$tmp/data"
 
-setsid scripts/local-stack.sh >"$tmp/out" 2>&1 &
+MICOLD_LOCAL_DEMO=1 setsid scripts/local-stack.sh >"$tmp/out" 2>&1 &
 stack=$!
 for _ in $(seq 1 100); do
   curl -fs "http://127.0.0.1:$web/" >/dev/null 2>&1 && break
@@ -56,14 +56,28 @@ then pass "the seed has a project, a worktree and two sessions"; else fail "seed
 
 # The seed keeps an existing projects.json (#2071) and writes a missing one; daemon.toml follows each run.
 seed="$tmp/seed-rerun"
-SEED_NAME=one sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
+SEED_DEMO=1 SEED_NAME=one sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
 echo '{"schema_version":1,"projects":[]}' >"$seed/daemon/projects.json"
-SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
+SEED_DEMO=1 SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
 grep -qx '{"schema_version":1,"projects":\[\]}' "$seed/daemon/projects.json" && pass "the seed leaves an existing projects.json unchanged" || fail "seed overwrote projects.json: $(cat "$seed/daemon/projects.json")"
 grep -q 'name = "two"' "$seed/daemon.toml" && pass "the seed regenerates daemon.toml each run" || fail "daemon.toml not regenerated"
 rm "$seed/daemon/projects.json"
-SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
+SEED_DEMO=1 SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
 grep -q '"display_name":"demo"' "$seed/daemon/projects.json" && pass "the seed writes a missing projects.json" || fail "seed did not write projects.json"
+
+# BUG-2093: without SEED_DEMO the catalog starts empty: no repo, no projects.json, no [[projects]].
+empty="$tmp/seed-empty"
+SEED_NAME=none sh deploy/helm/micold/files/seed-catalog.sh "$empty" >/dev/null 2>&1
+if [ ! -e "$empty/seed" ] && [ ! -e "$empty/daemon/projects.json" ] && ! grep -q 'projects' "$empty/daemon.toml" && grep -q 'name = "none"' "$empty/daemon.toml"; then
+  pass "the default seed writes a daemon.toml and no demo project"
+else fail "default seed: $(ls -R "$empty"; cat "$empty/daemon.toml")"; fi
+# An earlier run's catalog (any content, even the legacy seed) is never touched or deleted.
+legacy='{"schema_version":1,"projects":[{"path":"/x/seed/demo","display_name":"demo","is_git_repo":true,"sessions":[]}]}'
+printf '%s\n' "$legacy" >"$empty/daemon/projects.json"
+SEED_NAME=none sh deploy/helm/micold/files/seed-catalog.sh "$empty" >/dev/null 2>&1
+[ "$(cat "$empty/daemon/projects.json")" = "$legacy" ] && pass "the default seed leaves an existing projects.json alone" || fail "default seed touched projects.json"
+SEED_DEMO=1 SEED_NAME=none sh deploy/helm/micold/files/seed-catalog.sh "$tmp/seed-demo" >/dev/null 2>&1
+grep -q '^\[\[projects\]\]' "$tmp/seed-demo/daemon.toml" && [ -d "$tmp/seed-demo/seed/demo/.claude/worktrees/feature" ] && pass "SEED_DEMO=1 seeds the demo project and lists it" || fail "SEED_DEMO=1 output"
 
 if MICOLD_LOCAL_DIR="$tmp/second" scripts/local-stack.sh >"$tmp/second.out" 2>&1; then
   fail "a second copy started"

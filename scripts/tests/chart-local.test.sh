@@ -40,6 +40,10 @@ doc "$tmp/local.yaml" Deployment micold-orchestrator >"$tmp/orch"
 grep -q -- "- --config=/etc/micold/daemon.toml" "$tmp/orch" && grep -q "secretName: micold-postgres" "$tmp/orch" && pass "orchestrator runs with the database config and Secret" || fail "orchestrator db wiring"
 grep -q -- "- --api-addr=127.0.0.1:8730" "$tmp/orch" && grep -q -- "- --allow-origin=http://127.0.0.1:8731" "$tmp/orch" && grep -q -- "- --allow-origin=http://localhost:8731" "$tmp/orch" && pass "API on pod loopback, both origins allowed" || fail "api/origin args: $(grep -- '--' "$tmp/orch")"
 grep -q "name: daemon-0" "$tmp/orch" && grep -q "name: seed-0" "$tmp/orch" && pass "a seeded daemon sidecar dials the orchestrator socket" || fail "daemon sidecar missing"
+# BUG-2093: the demo seed is opt-in.
+grep -q "SEED_DEMO" "$tmp/orch" && fail "default values render SEED_DEMO" || pass "no SEED_DEMO by default"
+render -f "$CHART/ci/local.yaml" --set daemons.demo=true >"$tmp/demo.yaml"
+doc "$tmp/demo.yaml" Deployment micold-orchestrator | grep -q "SEED_DEMO" && pass "daemons.demo=true renders SEED_DEMO" || fail "daemons.demo=true renders no SEED_DEMO"
 doc "$tmp/local.yaml" ConfigMap micold-seed >"$tmp/seed"
 grep -q "seed-catalog.sh" "$tmp/seed" && pass "the seed script ships in a ConfigMap" || fail "seed configmap"
 doc "$tmp/local.yaml" Deployment micold-web >"$tmp/web"
@@ -77,9 +81,8 @@ PY2
 # hostData.path empty (FR-011, #2071 F1/F3a): checked on the render itself, so it means the same on a
 # pull request and on main. Postgres keeps its volumeClaimTemplate, the orchestrator's data volume is
 # its PVC (an emptyDir with no-persistence.yaml), daemon-0 is an emptyDir, and nothing is a hostPath.
-grep -v "hostData" "$CHART/ci/local.yaml" | grep -v "path: /var/micold-local" >"$tmp/local-nohost.yaml"
-render -f "$tmp/local-nohost.yaml" >"$tmp/n-local"
-render -f "$tmp/local-nohost.yaml" -f "$CHART/ci/no-persistence.yaml" >"$tmp/n-noper"
+render -f "$CHART/ci/local.yaml" --set hostData.path= >"$tmp/n-local"
+render -f "$CHART/ci/local.yaml" -f "$CHART/ci/no-persistence.yaml" --set hostData.path= >"$tmp/n-noper"
 python3 - "$tmp/n-local" "$tmp/n-noper" <<'PY3' && pass "hostData.path empty: Postgres volumeClaimTemplates, orchestrator PVC (emptyDir without persistence), daemon-0 emptyDir, no hostPath" || fail "hostData.path empty render: $(doc "$tmp/n-local" StatefulSet micold-postgres)"
 import sys, yaml
 for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
@@ -99,6 +102,17 @@ for f, orch in ((sys.argv[1], "pvc"), (sys.argv[2], "emptyDir")):
         assert v["data"] == {"name": "data", "emptyDir": {}}, v["data"]
     assert v["daemon-0"] == {"name": "daemon-0", "emptyDir": {}}, v["daemon-0"]
 PY3
+# Plain defaults (no values file): the orchestrator's data volume is its PVC, and nothing is a hostPath.
+python3 - "$tmp/default.yaml" <<'PY4' && pass "defaults: orchestrator data on its PVC, no hostPath" || fail "defaults render: $(doc "$tmp/default.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+text = open(sys.argv[1]).read()
+assert "hostPath" not in text, "a hostPath rendered"
+docs = [d for d in yaml.safe_load_all(text) if d]
+d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+v = {v["name"]: v for v in d["spec"]["template"]["spec"]["volumes"]}
+assert v["data"] == {"name": "data", "persistentVolumeClaim": {"claimName": "micold-data"}}, v["data"]
+assert [d for d in docs if d["kind"] == "PersistentVolumeClaim" and d["metadata"]["name"] == "micold-data"], "no orchestrator PVC"
+PY4
 
 # postgres.password (#2071 F8): a set value is the Secret's password; unset, a random 32 characters.
 render -f "$CHART/ci/local.yaml" --set postgres.password=abc >"$tmp/pw-set"

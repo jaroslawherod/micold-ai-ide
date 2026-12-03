@@ -5,12 +5,13 @@
 # `down` and `reset` (#2071) go to scripts/local-stack-kind.sh in any mode.
 #
 # Process mode (research R11/R12): the orchestrator with its
-# client API, one daemon that dials it and serves a seeded project (a worktree and two sessions), and
+# client API, one daemon that dials it (with MICOLD_LOCAL_DEMO=1 on a demo project: a worktree and two sessions), and
 # the web client's export served against it, allowing that client's origin. Ctrl+C stops all three.
 #
 #   MICOLD_LOCAL_API_PORT   the orchestrator's /api/ws port (8730)
 #   MICOLD_LOCAL_WEB_PORT   the web client's port (8731)
 #   MICOLD_LOCAL_DEV_PORT   the Expo dev server's origin (`mise run web`, 8081), also allowed
+#   MICOLD_LOCAL_DEMO       1 seeds a demo project with two sessions (tests only; default: none)
 #   MICOLD_LOCAL_DIR        the private data directory (a fresh one under /tmp, removed at exit)
 # For tests and for a prebuilt tree:
 #   MICOLD_LOCAL_DAEMON_BIN the micold-daemon binary (built with cargo when unset)
@@ -44,7 +45,7 @@ check_ports() {
 }
 
 # seed <dir>: the seeded catalog, shared with the chart's seed init container (kind mode).
-seed() { sh "$ROOT/deploy/helm/micold/files/seed-catalog.sh" "$1"; }
+seed() { SEED_DEMO="${MICOLD_LOCAL_DEMO:-}" sh "$ROOT/deploy/helm/micold/files/seed-catalog.sh" "$1"; }
 
 # Globals, not locals: the EXIT trap runs `stop` after `main` has returned.
 dir="${MICOLD_LOCAL_DIR:-}"

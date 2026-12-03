@@ -39,6 +39,10 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            {{- if $.Values.daemons.demo }}
+            - name: SEED_DEMO
+              value: "1"
+            {{- end }}
             - name: SEED_NAME
               value: {{ printf "local-%d" $i | quote }}
             - name: SEED_KIND

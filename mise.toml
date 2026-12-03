@@ -84,7 +84,7 @@ pnpm --filter @micold/client start:mock
 """
 
 [tasks.local-stack]
-description = "Run the orchestrator (Postgres state), one seeded daemon and the web client in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same sessions; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
+description = "Run the orchestrator (Postgres state), one daemon and the web client in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same projects; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
 dir = "{{config_root}}"
 run = "scripts/local-stack.sh"
 # kind mode's tools, task-scoped so `mise run local-stack` on a fresh checkout fetches them and no
@@ -116,7 +116,7 @@ pnpm --filter @micold/client e2e
 """
 
 [tasks.client-e2e-stack]
-description = "Web client: Playwright in Chromium, Firefox and WebKit against the real stack (scripts/local-stack.sh, process mode: orchestrator, seeded daemon, web export) on 127.0.0.1:8730/8731 (#1732, T039)"
+description = "Web client: Playwright in Chromium, Firefox and WebKit against the real stack (scripts/local-stack.sh, process mode: orchestrator, daemon with the demo seed, web export) on 127.0.0.1:8730/8731 (#1732, T039)"
 dir = "{{config_root}}"
 run = """
 set -euo pipefail

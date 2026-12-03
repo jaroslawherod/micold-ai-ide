@@ -52,7 +52,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
 | `orchestrator.api.enabled` / `port` | `false` / `8730` | the client API on the pod's loopback, reached with `kubectl port-forward` |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
-| `daemons.count` / `seedImage` | `0` / pinned `alpine/git` | seeded daemons as sidecars of the orchestrator pod (`ci/local.yaml`, `mise run local-stack`) |
+| `daemons.count` / `demo` / `seedImage` | `0` / `false` / pinned `alpine/git` | daemons as sidecars of the orchestrator pod (`ci/local.yaml`, `mise run local-stack`); `demo=true` seeds a demo project with two sessions, for tests only |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |

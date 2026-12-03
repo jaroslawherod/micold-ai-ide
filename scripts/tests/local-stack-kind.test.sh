@@ -151,7 +151,7 @@ all "a node that never gets Ready exits 1 naming local-stack-down, data kept" '[
   '! grep -q "kind delete" "$tmp/notready"' '[ "$(cat "$data/postgres/marker")" = keep ]'
 # helm fails (#2071 F5): exit 1 with the pods' diagnostics, the cluster and the data kept.
 : >"$tmp/helmfail"
-env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/helmfail" STUB_HELM_FAIL=1 timeout 60 timeout 60 "$SCRIPT" >"$tmp/helmfail.out" 2>&1
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/helmfail" STUB_HELM_FAIL=1 timeout 60 "$SCRIPT" >"$tmp/helmfail.out" 2>&1
 rc=$?
 all "a failed helm install exits 1 with the pod diagnostics, cluster and data kept" '[ "$rc" = 1 ]' \
   'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold get pods -o wide"' \
@@ -159,9 +159,9 @@ all "a failed helm install exits 1 with the pod diagnostics, cluster and data ke
   '! has "$tmp/helmfail" "kind delete"' '[ "$(cat "$data/postgres/marker")" = keep ]' '! has "$tmp/helmfail" "port-forward"'
 # A port-forward exits: the stack stops by itself, the cluster kept.
 : >"$tmp/fwdexit"
-env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/fwdexit" STUB_FWD_EXIT=1 timeout 60 timeout 60 "$SCRIPT" >"$tmp/fwdexit.out" 2>&1
+env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/fwdexit" STUB_FWD_EXIT=1 timeout 60 "$SCRIPT" >"$tmp/fwdexit.out" 2>&1
 rc=$?
-all "an exited port-forward stops the stack, the cluster kept" '[ "$rc" != 124 ]' \
+all "an exited port-forward stops the stack, the cluster kept" '[ "$rc" = 0 ]' \
   'grep -qF "a port-forward exited; stopping" "$tmp/fwdexit.out"' '! has "$tmp/fwdexit" "kind delete"' '[ "$(cat "$data/postgres/marker")" = keep ]'
 # The cluster is gone but the data directory is not: created with the same mount, data untouched (FR-008).
 echo keep >"$data/orchestrator/marker"

@@ -76,7 +76,21 @@ Each pair below is red then green: the test task is committed and run failing be
 
 - [x] T043 [US2] Spec and plan pass for US2 (projects and worktrees, FR-020, FR-021); tasks below (plan.md *M4 plan*, contracts/projects-ws.md)
 - [x] T044 [US3] Spec and plan pass for US3 (structured sessions, FR-030); tasks below (plan.md *M3 plan*, contracts/structured-ws.md)
-- [ ] T045 [US4] Spec and plan pass for US4 (review, navigation, settings, FR-040; SC-006 sign-offs); append its tasks here
+- [x] T045 [US4] Spec and plan pass for US4 (review, navigation, settings, FR-040; SC-006 sign-offs); append its tasks here (plan.md *M5 design*; split M5a-M5g)
+
+### M5a: quick switcher
+
+- [x] T085 [US4] Red then green: `QuickSwitcher` dialog lists every session of the snapshot as "project / worktree / session", filters by every typed word (case-insensitive, matches session, worktree or project name), arrow keys move the pick, Enter opens it; Ctrl+K / Cmd+K and a header button open it; en+pl
+- [x] T086 [US4] Pseudo-locale Playwright check of the switcher; user guide section
+
+### M5b-M5g (tasks written by each one's own pass)
+
+- M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
+- M5c settings backend: daemon, provider and orchestrator settings over WS (label mapping, PR status flag, GitHub API base, container name, Jira token save)
+- M5d settings in the web client; shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
+- M5e review backend: worktree diff, file tree, PR review comments, replies, reviewed marks
+- M5f review tab and drawer in the web client
+- M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 
@@ -303,9 +317,18 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 ### M5: review, navigation, settings (provisional)
 
-- **Tasks**: T045 (expanded by its plan pass)
+- **Tasks**: T045 (design pass, done); split into M5a-M5g below (plan.md *M5 design*)
 - **Deliverable**: per US4 after its spec pass; SC-006 inventory closed.
 - **Satisfies**: US4; FR-040; SC-006
-- **Verify**: set by its plan pass
+- **Verify**: set by each part
+- **Depends on**: M4c
+- **Tier**: full
+
+### M5a: quick switcher
+
+- **Tasks**: T085–T086
+- **Deliverable**: Ctrl+K / Cmd+K (or the header button) opens a quick switcher; typing part of a session, worktree or project name lists the matching sessions; Enter opens the picked one
+- **Satisfies**: US4 scenario 2; FR-040 (quick switcher)
+- **Verify**: `npm test -- tests/navigation` in apps/client; Playwright pseudo check
 - **Depends on**: M4c
 - **Tier**: full
