@@ -6,6 +6,7 @@ import { Button, Text, useTheme } from "react-native-paper";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { TerminalView } from "../terminal/TerminalView";
 import { TranscriptView } from "../transcript/TranscriptView";
@@ -58,7 +59,7 @@ export function RenameAction({ daemon, sessionId, current }: { daemon?: DaemonId
   );
 }
 
-export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; onEnded?: () => void }) {
+export function SessionContent({ sessionId, onEnded, focus = true }: { sessionId: SessionId; onEnded?: () => void; focus?: boolean }) {
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -83,10 +84,16 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
     setVisited((v) => showTerminal(v, sessionId, daemon, (id) => live.has(id)));
     // Pruned when another session is shown; until then a gone one is only left out at render.
   }, [terminal, daemon, sessionId]);
+  const place = snapshot && session ? breadcrumb(snapshot, sessionId) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
 
   return (
     <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
+      {place ? (
+        <Text testID="session-breadcrumb" variant="labelMedium" numberOfLines={1} accessibilityLabel={t("session.breadcrumb", { path: place })} style={{ color: theme.colors.onSurfaceVariant }}>
+          {place}
+        </Text>
+      ) : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
           {session ? sessionLabel(session, t) : ""}
@@ -105,6 +112,7 @@ export function SessionContent({ sessionId, onEnded }: { sessionId: SessionId; o
           daemon={v.daemon}
           sessionId={v.id}
           active={terminal && v.id === sessionId}
+          focus={focus}
           online={snapshot?.daemons.find((d) => d.id === v.daemon)?.status === "online"}
         />
       ))}

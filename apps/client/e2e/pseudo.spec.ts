@@ -114,3 +114,13 @@ test("the pseudo-locale transforms the quick switcher", async ({ page }) => {
   await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
   await expect(page.getByTestId("overview-pane").getByRole("button").first()).toBeVisible();
 });
+
+// #2061 T091: the status bar and the session breadcrumb show no untransformed string.
+test("the pseudo-locale transforms the status bar and the session header", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  expect(await plainTextIn(page, "status-bar")).toEqual([]);
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("session-breadcrumb")).toBeVisible();
+  expect(await plainTextIn(page, "session-content")).toEqual([]);
+});

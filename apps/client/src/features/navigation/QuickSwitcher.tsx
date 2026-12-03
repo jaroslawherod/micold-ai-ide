@@ -116,3 +116,18 @@ export function useSwitcherShortcut(onOpen: () => void) {
     return () => document.removeEventListener("keydown", listener);
   }, [onOpen]);
 }
+
+/** Alt+ArrowDown / Alt+ArrowUp: the next / previous session in sidebar order (#2061 T089). */
+export function useSessionStepShortcut(onStep: (step: 1 | -1) => void) {
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const listener = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      onStep(e.key === "ArrowDown" ? 1 : -1);
+    };
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [onStep]);
+}

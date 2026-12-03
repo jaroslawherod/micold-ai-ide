@@ -33,7 +33,7 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId, active = true, online = true }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true, online = true, focus = true }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -47,6 +47,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
   const pasteRef = useRef<() => void>(() => undefined);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   // The stream is open only while shown and the daemon is online.
   const streaming = active && online;
   const streamingRef = useRef(streaming);
@@ -140,7 +142,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
         if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
         return;
       }
-      term.focus();
+      if (focusRef.current) term.focus();
       if (state.connection !== "disconnected") return;
       const again = reopen(state);
       state = again.state;
@@ -191,7 +193,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true }
     });
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => sendSize()) : null;
     if (observer && container.current) observer.observe(container.current);
-    if (activeRef.current) term.focus();
+    if (activeRef.current && focusRef.current) term.focus();
 
     return () => {
       shown.current = () => undefined;

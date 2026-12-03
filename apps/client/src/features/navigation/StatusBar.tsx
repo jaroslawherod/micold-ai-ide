@@ -1,0 +1,37 @@
+// The status bar at the foot of the home screen (#2061 T090): the orchestrator connection, the
+// daemons online, the sessions, and how many need the user.
+import React from "react";
+import { View } from "react-native";
+import { Text, useTheme } from "react-native-paper";
+import { useT } from "../../i18n/IntlProvider";
+import { spacing } from "../../theme/tokens.generated";
+import { useSnapshot } from "../sidebar/SnapshotProvider";
+
+export function StatusBar() {
+  const t = useT();
+  const theme = useTheme();
+  const connected = useSnapshot((s) => s.connection.kind === "connected");
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const daemons = snapshot?.daemons ?? [];
+  const sessions = snapshot?.sessions ?? [];
+  const parts = [
+    t(connected ? "status.connected" : "status.disconnected"),
+    t("status.daemons", { online: daemons.filter((d) => d.status === "online").length, total: daemons.length }),
+    t("status.sessions", { count: sessions.length }),
+    t("status.attention", { count: sessions.filter((s) => s.attention).length }),
+  ];
+  return (
+    <View
+      testID="status-bar"
+      role="contentinfo"
+      accessibilityLabel={t("status.label")}
+      style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, backgroundColor: theme.colors.surfaceVariant }}
+    >
+      {parts.map((p, i) => (
+        <Text key={i} testID={`status-bar-${i}`} variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          {p}
+        </Text>
+      ))}
+    </View>
+  );
+}

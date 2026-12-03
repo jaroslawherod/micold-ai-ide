@@ -110,6 +110,7 @@ function ProjectSection({
   onSelect,
   onOpenSession,
   onDialog,
+  open,
 }: {
   project: ProjectGroup;
   online: boolean;
@@ -118,6 +119,7 @@ function ProjectSection({
   onSelect: (k: RowKey) => void;
   onOpenSession?: (id: SessionId) => void;
   onDialog?: (dialog: OpenDialog) => void;
+  open?: SessionId;
 }) {
   const t = useT();
   const theme = useTheme();
@@ -154,7 +156,7 @@ function ProjectSection({
         </Text>
       ) : null}
       {project.locations.map((row) => (
-        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} review={reading?.rows.get(row.location.id)} />
+        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} openSession={open} review={reading?.rows.get(row.location.id)} />
       ))}
     </View>
   );
@@ -166,12 +168,14 @@ function DaemonSection({
   onSelect,
   onOpenSession,
   onDialog,
+  open,
 }: {
   group: DaemonGroup;
   selected?: RowKey;
   onSelect: (k: RowKey) => void;
   onOpenSession?: (id: SessionId) => void;
   onDialog?: (dialog: OpenDialog) => void;
+  open?: SessionId;
 }) {
   const { t, formatSince } = useTranslator();
   const theme = useTheme();
@@ -205,6 +209,7 @@ function DaemonSection({
           onSelect={onSelect}
           onOpenSession={onOpenSession}
           onDialog={onDialog}
+          open={open}
         />
       ))}
     </View>
@@ -232,7 +237,7 @@ export function Sidebar({ onOpenSession, open }: { onOpenSession?: (id: SessionI
   else if (snapshot.daemons.length === 0) body = <Notice id="sidebar.empty" />;
   else
     body = sidebarTree(snapshot).map((group) => (
-      <DaemonSection key={group.key} group={group} selected={selected} onSelect={setSelected} onOpenSession={onOpenSession} onDialog={setDialog} />
+      <DaemonSection key={group.key} group={group} selected={selected} onSelect={setSelected} onOpenSession={onOpenSession} onDialog={setDialog} open={open} />
     ));
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>

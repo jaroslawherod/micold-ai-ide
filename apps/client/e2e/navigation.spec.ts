@@ -1,0 +1,40 @@
+// Navigation (#2061 T091, FR-040): the browser's Back and Forward move between opened sessions and
+// the Overview, a session reached that way leaves keyboard focus with the app (not the terminal), and
+// Alt+ArrowDown moves to the next session in sidebar order.
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+const title = (page: Page) => page.getByTestId("session-title");
+const focusInTerminal = (page: Page) => page.evaluate(() => !!document.activeElement?.closest(".xterm"));
+
+test("Back and Forward reopen the sessions opened before, without focusing the terminal", async ({ page }) => {
+  await signIn(page);
+  const rows = page.getByTestId("session-row");
+  await rows.nth(0).click();
+  const first = (await title(page).textContent()) ?? "";
+  await rows.nth(1).click();
+  const second = (await title(page).textContent()) ?? "";
+  expect(second).not.toBe(first);
+  await expect(page).toHaveURL(/\?session=/);
+
+  await page.goBack();
+  await expect(title(page)).toHaveText(first);
+  expect(await focusInTerminal(page)).toBe(false);
+  await page.goForward();
+  await expect(title(page)).toHaveText(second);
+  expect(await focusInTerminal(page)).toBe(false);
+  await page.goBack();
+  await page.goBack();
+  await expect(page.getByTestId("overview-card").first()).toBeVisible();
+});
+
+test("Alt+ArrowDown opens the next session; the header shows its place and the status bar counts", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").nth(0).click();
+  const first = (await title(page).textContent()) ?? "";
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(title(page)).not.toHaveText(first);
+  await expect(page.getByTestId("session-breadcrumb")).toHaveText(/project-\d+ \/ main$/);
+  await expect(page.getByTestId("status-bar")).toContainText(/Sessions: \d+/);
+});

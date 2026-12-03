@@ -30,3 +30,20 @@ export function filterEntries(entries: SwitcherEntry[], query: string): Switcher
     return words.every((w) => label.includes(w));
   });
 }
+
+/**
+ * The session after (`step` 1) or before (`step` -1) `open` in sidebar order (#2061 T089); from the
+ * Overview, the first or the last. None past either end.
+ */
+export function neighbourSession(snapshot: Snapshot, open: Session["id"] | undefined, step: 1 | -1): Session["id"] | undefined {
+  const ids = switcherEntries(snapshot, (s) => s.name).map((e) => e.session.id);
+  const at = open === undefined ? -1 : ids.indexOf(open);
+  if (at < 0) return step === 1 ? ids[0] : ids[ids.length - 1];
+  return ids[at + step];
+}
+
+/** The open session's place: "[daemon / ]project / worktree" (#2061 T090). */
+export function breadcrumb(snapshot: Snapshot, open: Session["id"]): string | undefined {
+  const entry = switcherEntries(snapshot, () => "").find((e) => e.session.id === open);
+  return entry?.label.replace(/ \/ $/, "");
+}
