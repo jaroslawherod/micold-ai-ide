@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: merge #2113 on green CI, then M5e4 design pass (PR diff via daemon gh, PR anchors, marks, send); fresh thread with `/speckit-autopilot resume`.
+- **Next step**: M5e4 PR open (daemon `PrChanges`, protocol 96); after merge, M5e5 design and web relay scoped to a pull request.
 
 ## Pull requests
 
@@ -41,7 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2108 | M5d2 | merged | 27d022b |
 | #2111 | M5e | merged | a087637 |
 | #2112 | M5e2 | merged | 5367216 |
-| #2113 | M5e3 | open (draft) | — |
+| #2113 | M5e3 | merged | 071ae0b |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -73,8 +73,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
 | M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
 | M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
-| M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | — | in progress |
-| M5e4-M5g | (own passes) | full | PR diff and PR-scoped anchors/marks/send; review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
+| M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | open (draft); review round 1 fixed |
+| M5e5-M5g | (own passes) | full | web relay of PR files/diff and PR-scoped anchors/marks/send; review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
@@ -152,6 +153,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5e plan review + review B (opus, round 1, #2111): MINOR-ONLY (T112 tests for set text/delete/sending, lib tests for `Reviews::read`, split Verify, M5e2 note on marks) all fixed. Earlier: code-review skill ran (medium) and returned no findings text. Design is small (one read message, no new mechanism).
 - M5e2 round 1 (A code-review high at ea0a90b8:01d01d0f, B conformance): A F1-F3 MAJOR fixed (edit_review 70 s timeout, a read failure after a stored edit is `internal`, not a refused edit; mock refusals and Sent-only mark and quote length as the daemon), F4 (Sent/mark ws test), F5 (pr 0 refused), F6 (Verify via build-lock/mise) fixed. B F1 cycle-log rows added (red not possible for the Sent/mark reads, stated), F2 ws test added, F3 drift-M5e2.md, F4 this note. Round 2 pending.
 - M5e3 round 1 (snapshot 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7): A code-review high CLEAN; B conformance CHANGES: F1 drift-M5e3.md added; F2 cycle-log red-run waiver with reason (prose/evidence only, no code change).
+- M5e4 round 1 (#2114, A code-review + B conformance): A CLEAN, F1 MINOR fixed (`ids` capped with `files`). B CHANGES: F1 cycle-log M5e4 rows (compile red; `github_disabled` red waived), F2 `### M5e4` milestone block and drift-M5e4.md, F3 `map_files` visibility named in drift, F4 `github_disabled` lib test added.
 
 ## Declined review findings
 
@@ -180,6 +182,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e3 merged #2113 071ae0b (protocol 95: ChangeIds; web set_reviewed, send_review, marks). Mutants job timed out (advisory). Next: M5e4 design pass.
 - 2026-12-03: M5e3 review A round 1 re-run on 98c5bc5: CHANGES. F1 MAJOR get_review failed whole on an unreadable ChangeIds read, now marks `current` unknown with a warn; F2 set_reviewed path validated before the git read; F3 mock refuses malformed paths `invalid_input`. Round 2 (scoped, fix diff) owed: this unit has no Agent tool.
 - 2026-12-03: M5e3 cut by its design pass: this PR does working-tree marks and send; M5e4 (own pass) does the pull request diff and everything scoped to a pull request.
 - 2026-12-03: M5e2 merged #2112 5367216 (web review relay). Next: M5e3 design pass.

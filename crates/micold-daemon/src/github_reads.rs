@@ -17,7 +17,8 @@ use micold_core::protocol::messages::{
     ReviewDecision, WorktreeReview,
 };
 use micold_core::pull_request::{
-    CheckStatus, PrState, PullRequestSource, PullRequestStatus, ReadingFailure, ReviewState,
+    CheckStatus, DiffReadFailure, PrState, PullRequestSource, PullRequestStatus, ReadingFailure,
+    ReviewState,
 };
 
 use crate::state::DaemonState;
@@ -31,7 +32,8 @@ impl<T: IssueSource + PullRequestSource + Send + Sync> GithubSource for T {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubRefusal {
     /// `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
-    /// `offline`, `rate_limited`, `timed_out`, `github_unavailable` or `github_failed`.
+    /// `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `pr_too_large` or
+    /// `github_failed`.
     pub code: &'static str,
     /// What happened, for logs.
     pub message: String,
@@ -317,4 +319,146 @@ pub async fn review_status(
         })
     })
     .await
+}
+
+/// The answer to `PrChanges` (#2061 M5e4): pull request `number`'s files and their change ids,
+/// read with this machine's own `gh`. Refused `github_disabled` while pull request status is off.
+pub async fn pr_changes(
+    state: &Arc<DaemonState>,
+    project: PathBuf,
+    number: u64,
+) -> Result<OperationResult, GithubRefusal> {
+    if !state.pr_status_enabled() {
+        return Err(GithubRefusal::new(
+            "github_disabled",
+            "pull request status is turned off in Settings",
+        ));
+    }
+    let state = Arc::clone(state);
+    blocking(move || {
+        let (repo, source) = connect(&state, &project)?;
+        pr_changes_from(source.as_ref(), &repo, number)
+    })
+    .await
+}
+
+/// [`pr_changes`] once connected: the diff split per file, rows as `ChangeList` answers them.
+fn pr_changes_from(
+    source: &(impl PullRequestSource + ?Sized),
+    repo: &GithubRepo,
+    number: u64,
+) -> Result<OperationResult, GithubRefusal> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let raw = source
+        .diff(repo, number, now)
+        .map_err(|failure| match failure {
+            DiffReadFailure::TooLarge => GithubRefusal::new(
+                "pr_too_large",
+                format!("GitHub refuses to diff pull request {number}: too large"),
+            ),
+            DiffReadFailure::Failed(reading) => reading_refusal(reading),
+        })?;
+    let diff = micold_core::review::pr_diff::split_pr_diff(&raw);
+    let mut files = Vec::with_capacity(diff.files.len());
+    let mut patches = std::collections::BTreeMap::new();
+    for pr_file in diff.files {
+        patches.insert(pr_file.file.path.clone(), pr_file.patch);
+        files.push(pr_file.file);
+    }
+    let all_ids = micold_core::review::pr_diff::pr_change_ids(&files, &patches);
+    let (files, total, omitted) = crate::change_reads::map_files(files);
+    // Only the listed files' ids: `ids` is capped with `files` (review A M5e4 F1).
+    let shown: std::collections::BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let ids = all_ids
+        .into_iter()
+        .filter(|(path, _)| shown.contains(path.as_str()))
+        .map(
+            |(path, change)| micold_core::protocol::messages::FileChangeId {
+                path: path.as_str().to_owned(),
+                change,
+            },
+        )
+        .collect();
+    Ok(OperationResult::PrChanges {
+        files,
+        total,
+        omitted,
+        ids,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use micold_core::pull_request::{DiffReadFailure, FakePullRequestSource};
+
+    const TWO_FILES: &str = "diff --git a/src/z.rs b/src/z.rs\n\
+index 1111111..2222222 100644\n\
+--- a/src/z.rs\n\
++++ b/src/z.rs\n\
+@@ -1 +1,2 @@\n\
+-old\n\
++new\n\
++more\n\
+diff --git a/img.png b/img.png\n\
+new file mode 100644\n\
+index 0000000..3333333\n\
+Binary files /dev/null and b/img.png differ\n";
+
+    fn repo() -> GithubRepo {
+        GithubRepo::from_remote_url("https://github.com/octo/repo").unwrap()
+    }
+
+    #[test]
+    fn a_pull_requests_files_are_sorted_by_path_with_their_change_ids() {
+        let source = FakePullRequestSource::new().with_diff_answer(TWO_FILES.into());
+        let OperationResult::PrChanges {
+            files,
+            total,
+            omitted,
+            ids,
+        } = pr_changes_from(&source, &repo(), 7).unwrap()
+        else {
+            panic!("not PrChanges");
+        };
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["img.png", "src/z.rs"]);
+        assert!(files[0].binary);
+        assert_eq!((files[1].added, files[1].removed), (2, 1));
+        assert_eq!((total, omitted), (2, 0));
+        let id_paths: Vec<&str> = ids.iter().map(|i| i.path.as_str()).collect();
+        assert_eq!(id_paths, ["img.png", "src/z.rs"]);
+        assert_ne!(ids[0].change, ids[1].change);
+        assert_eq!(source.diff_calls(), vec![("octo/repo".to_owned(), 7)]);
+    }
+
+    #[test]
+    fn a_too_large_pull_request_is_refused_pr_too_large() {
+        let source = FakePullRequestSource::new().with_diff_failure(DiffReadFailure::TooLarge);
+        assert_eq!(
+            pr_changes_from(&source, &repo(), 7).unwrap_err().code,
+            "pr_too_large"
+        );
+    }
+
+    #[test]
+    fn a_failed_diff_read_carries_the_readings_code() {
+        let source = FakePullRequestSource::new()
+            .with_diff_failure(DiffReadFailure::Failed(ReadingFailure::Unavailable));
+        assert_eq!(
+            pr_changes_from(&source, &repo(), 7).unwrap_err().code,
+            "github_unavailable"
+        );
+    }
+
+    #[tokio::test]
+    async fn pull_request_status_off_refuses_github_disabled_without_asking_github() {
+        let state = Arc::new(DaemonState::new(crate::catalog::Catalog::ephemeral()));
+        let refusal = pr_changes(&state, PathBuf::from("/nowhere"), 7)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.code, "github_disabled");
+    }
 }

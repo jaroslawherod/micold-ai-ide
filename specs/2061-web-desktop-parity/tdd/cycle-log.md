@@ -150,3 +150,10 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 | F1 | `.git` removed after a mark: `get_review` still returns the comments, the mark without `current` | old code: `a_failed_change_read_leaves_the_review_readable_with_marks_unknown` failed at ws_review.rs:452, `{"code":"refused","id":3,"message":"not a git repository"}` left "error" right "review" | `cargo test -p micold-daemon --test orchestrator ws_review` 7 passed |
 | F2 | `set_reviewed` `../x` with `reviewed: true` refused `invalid_input` before the git read | old code: ws_review.rs:395 left "not_changed" right "invalid_input" (`../x has no change to mark`) | same run, 7 passed |
 | F3 | mock `setReviewed` refuses `../x`, `/abs`, `""`, `a//b` as `invalid_input` for both values | old mock: mockProjects.test.ts "Received promise resolved instead of rejected", 1 failed 158 passed | protocol jest 159 passed |
+
+## M5e4 (a pull request's files, daemon read)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T122 | `PrChanges` round-trips (protocol 96) | the roundtrip entries and the 96 pins were written first; `protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins` failed (left 96 pin vs 95) until it and `PROTOCOL_VERSION` agreed | `cargo test -p micold-core --test main protocol_roundtrip schema_hash routed_codec` passed |
+| T123 | `pr_changes_from`: files sorted by path with ids, `pr_too_large` on 406, a reading failure's code; `github_disabled` while pull request status is off | the three `pr_changes_from` tests were written before the function: the build failed (no `pr_changes_from`, no `OperationResult::PrChanges`), a compile red, not an assertion red; the `github_disabled` test (review B F4) was added after the code and not seen red: waived | `cargo test -p micold-daemon --lib github_reads` 4 passed |

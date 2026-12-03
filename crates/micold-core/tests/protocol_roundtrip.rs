@@ -364,6 +364,12 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             project: PathBuf::from("/a"),
             worktree: None,
         },
+        // #2061 M5e4: a pull request's files.
+        ClientMsg::PrChanges {
+            req: 174,
+            project: PathBuf::from("/a"),
+            number: 2061,
+        },
         // #2061 M5e: an entry's review comments and marks, read without attaching.
         ClientMsg::ReviewRead {
             req: 170,
@@ -1022,6 +1028,28 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 }],
             },
         },
+        // #2061 M5e4: a pull request's files and their ids.
+        DaemonMsg::OperationOk {
+            req: 174,
+            result: OperationResult::PrChanges {
+                files: vec![micold_core::protocol::messages::ChangedFile {
+                    path: "src/a.rs".into(),
+                    from: None,
+                    status: micold_core::protocol::messages::ChangeStatus::Modified,
+                    untracked: false,
+                    added: 2,
+                    removed: 1,
+                    binary: false,
+                    large: false,
+                }],
+                total: 1,
+                omitted: 0,
+                ids: vec![micold_core::protocol::messages::FileChangeId {
+                    path: "src/a.rs".into(),
+                    change: micold_core::review::marks::ChangeId::parse(&"cd".repeat(20)).unwrap(),
+                }],
+            },
+        },
         // #2061 M5e: an entry's review, empty and with a comment and a mark.
         DaemonMsg::OperationOk {
             req: 170,
@@ -1368,7 +1396,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 95);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 96);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

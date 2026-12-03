@@ -294,7 +294,7 @@ fn wire_weight(diff: &ChangeFileDiff) -> usize {
 
 /// The rows for the wire: sorted by path, at most [`CHANGE_LIST_CAP`], with the total and the
 /// number left out.
-fn map_files(mut files: Vec<changes::ChangedFile>) -> (Vec<ChangedFile>, u32, u32) {
+pub(crate) fn map_files(mut files: Vec<changes::ChangedFile>) -> (Vec<ChangedFile>, u32, u32) {
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let total = files.len();
     files.truncate(CHANGE_LIST_CAP);

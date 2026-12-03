@@ -1312,6 +1312,18 @@ pub enum ClientMsg {
         /// The worktree's directory name; `None` for the project root.
         worktree: Option<String>,
     },
+    /// The files of pull request `number` of the project's GitHub repository and their change
+    /// ids (#2061 M5e4), read with this machine's own `gh` as the desktop read them. Read-only.
+    /// Answered [`OperationResult::PrChanges`], or refused as [`ClientMsg::ReviewStatus`] is, plus
+    /// `pr_too_large` (GitHub refuses the diff) and `github_disabled` (pull request status off).
+    PrChanges {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The pull request's number.
+        number: u64,
+    },
     /// An entry's review comments and reviewed marks, read without attaching (#2061 M5e).
     /// Answered [`OperationResult::Review`], the entry exactly as [`DaemonMsg::ReviewChanged`]
     /// carries it; an unlisted project or worktree is refused `NotFound` (W2).
@@ -2928,6 +2940,18 @@ pub enum OperationResult {
     /// could not be read is left out.
     ChangeIds {
         /// The changed files' ids.
+        ids: Vec<FileChangeId>,
+    },
+    /// The answer to [`ClientMsg::PrChanges`] (#2061 M5e4).
+    PrChanges {
+        /// The pull request's files, sorted by path, at most [`CHANGE_LIST_CAP`].
+        files: Vec<ChangedFile>,
+        /// Every file of the pull request.
+        total: u32,
+        /// `total` minus `files.len()`.
+        omitted: u32,
+        /// The change id of every file with a patch, sorted by path: what a pull request's
+        /// reviewed mark is made on.
         ids: Vec<FileChangeId>,
     },
     /// The answer to [`ClientMsg::ReviewRead`] (#2061 M5e): the lists of a

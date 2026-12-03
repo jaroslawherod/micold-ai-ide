@@ -133,6 +133,10 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T119 [US4] Red then green: `LinkDirectory::{set_reviewed, send_review}` and marks in `get_review`/`edit_review` (`orchestrator/directory.rs`, `review_relay.rs`, `ws.rs`); `tests/orchestrator/ws_review.rs`: mark, unmark, `not_changed`, a mark goes not current after the file changes, send with no session refused
 - [x] T120 [US4] Red then green: `OrchestratorApi` `setReviewed`/`sendReview` real and mock, tests in `packages/protocol/tests/real/review.test.ts` and `mockProjects.test.ts`; `contracts/review-ws.md`
 
+- [x] T121 [US4] Design pass for M5e4: plan.md *M5e4 design* (cut M5e4 daemon pull request read, M5e5 web relay scoped to a pull request; protocol 96)
+- [x] T122 [P] [US4] Red then green: protocol 95 → 96 (`schema_hash.rs`, `protocol_roundtrip.rs`): `ClientMsg::PrChanges {number}`, `OperationResult::PrChanges {files, total, omitted, ids}`
+- [x] T123 [US4] Red then green: `github_reads::pr_changes` (diff through `github_source`, `split_pr_diff`, `pr_change_ids`; refusals `github_disabled`, `pr_too_large` and the reads' codes) and the `server.rs` handler; daemon lib tests with `FakePullRequestSource`; docs/daemon.md line
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -455,4 +459,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (review, server side)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `cargo test -p micold-daemon --lib change_reads`; `cargo test -p micold-core --test main protocol_roundtrip`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
 - **Depends on**: M5e2
+- **Tier**: full
+
+### M5e4: a pull request's files, daemon read
+
+- **Tasks**: T121–T123
+- **Deliverable**: design pass (plan.md *M5e4 design*: cut M5e4 daemon read, M5e5 web relay scoped to a pull request); the daemon answers `PrChanges {number}` with a pull request's files and change ids from its own `gh` (protocol 96); tests only, no web relay yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --lib github_reads`; `scripts/build-lock.sh cargo test -p micold-core --test main protocol_roundtrip schema_hash`
+- **Depends on**: M5e3
 - **Tier**: full

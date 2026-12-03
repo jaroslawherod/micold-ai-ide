@@ -404,6 +404,31 @@ to a pull request (its comments' anchors, its marks, its send).
   `split_pr_diff`), answers it per file with change ids; `add` with a pull request anchor; marks
   and send scoped to a pull request.
 
+## M5e4 design (T121, 2026-12-03)
+
+M5e4 as planned (a pull request's diff, its anchors, marks and send) is again more than one PR, so
+it is cut: **M5e4** the daemon's read of a pull request's files (tests only, as M5e was),
+**M5e5** the web relay scoped to a pull request (its file list and per-file diff over `/api/ws`,
+`add` with a pull request anchor, `set_reviewed` and `send_review` with `pr`, `current` on a pull
+request's marks), then **M5f** the client.
+
+- **The read is the daemon's, with its own `gh`.** Protocol 95 to 96 adds
+  `ClientMsg::PrChanges {req, project, number}` answered `OperationResult::PrChanges {files,
+  total, omitted, ids}`: the daemon runs `PullRequestSource::diff` (the `gh api` call the desktop
+  used, `diff_args`, through `DaemonState::github_source`, so a test injects a fake), splits it
+  with `split_pr_diff`, and answers the rows as `ChangeList` does (`ChangedFile`, sorted by path,
+  at most `CHANGE_LIST_CAP`, `total` and `omitted`) with each file's change id from
+  `pr_change_ids` (`ids`, sorted by path; a file without a patch is left out). The patch text
+  stays on the daemon: M5e5 adds the per-file diff read. Read only.
+- **Refusals** are `github_reads`' codes (`gh_missing`, `no_github_remote`, `not_signed_in`,
+  `rate_limited`, `github_unavailable`, `github_failed`), plus `pr_too_large` for GitHub's HTTP
+  406 (`DiffReadFailure::TooLarge`) and `github_disabled` while pull request status is off in
+  Settings (the same switch that hides pull requests, feature 040 FR-030). A project that is not a
+  repository is refused as `ReviewStatus` is.
+- **Why the ids here:** a pull request's mark (`ReviewEditOp::SetReviewed {scope: Pr(n)}`) is made
+  on `pr_change_ids`' id, and its `current` compares with it, so M5e5 needs only this one read for
+  both.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client
