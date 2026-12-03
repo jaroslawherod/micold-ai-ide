@@ -367,8 +367,13 @@ fn pr_changes_from(
         patches.insert(pr_file.file.path.clone(), pr_file.patch);
         files.push(pr_file.file);
     }
-    let ids = micold_core::review::pr_diff::pr_change_ids(&files, &patches)
+    let all_ids = micold_core::review::pr_diff::pr_change_ids(&files, &patches);
+    let (files, total, omitted) = crate::change_reads::map_files(files);
+    // Only the listed files' ids: `ids` is capped with `files` (review A M5e4 F1).
+    let shown: std::collections::BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let ids = all_ids
         .into_iter()
+        .filter(|(path, _)| shown.contains(path.as_str()))
         .map(
             |(path, change)| micold_core::protocol::messages::FileChangeId {
                 path: path.as_str().to_owned(),
@@ -376,7 +381,6 @@ fn pr_changes_from(
             },
         )
         .collect();
-    let (files, total, omitted) = crate::change_reads::map_files(files);
     Ok(OperationResult::PrChanges {
         files,
         total,
@@ -447,5 +451,14 @@ Binary files /dev/null and b/img.png differ\n";
             pr_changes_from(&source, &repo(), 7).unwrap_err().code,
             "github_unavailable"
         );
+    }
+
+    #[tokio::test]
+    async fn pull_request_status_off_refuses_github_disabled_without_asking_github() {
+        let state = Arc::new(DaemonState::new(crate::catalog::Catalog::ephemeral()));
+        let refusal = pr_changes(&state, PathBuf::from("/nowhere"), 7)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.code, "github_disabled");
     }
 }

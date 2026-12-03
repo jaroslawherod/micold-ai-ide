@@ -460,3 +460,12 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `cargo test -p micold-daemon --lib change_reads`; `cargo test -p micold-core --test main protocol_roundtrip`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
 - **Depends on**: M5e2
 - **Tier**: full
+
+### M5e4: a pull request's files, daemon read
+
+- **Tasks**: T121–T123
+- **Deliverable**: design pass (plan.md *M5e4 design*: cut M5e4 daemon read, M5e5 web relay scoped to a pull request); the daemon answers `PrChanges {number}` with a pull request's files and change ids from its own `gh` (protocol 96); tests only, no web relay yet
+- **Satisfies**: FR-040 (review, server side)
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --lib github_reads`; `scripts/build-lock.sh cargo test -p micold-core --test main protocol_roundtrip schema_hash`
+- **Depends on**: M5e3
+- **Tier**: full
