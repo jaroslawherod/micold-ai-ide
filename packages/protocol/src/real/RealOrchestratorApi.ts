@@ -7,6 +7,10 @@ import {
   ApiError,
   type ApiErrorCode,
   type BranchRow,
+  type ChangeList,
+  type ChangedFile,
+  type DiffLine,
+  type FileDiff,
   type Clock,
   type ConnectionOptions,
   type DaemonSettings,
@@ -335,6 +339,53 @@ export class RealOrchestratorApi implements OrchestratorApi {
       rows.set(locationId(r.location), row);
     }
     return { rows, pullRequests: reply.pull_requests, issues: reply.issues };
+  }
+
+  async listChanges(daemon: DaemonId, project: ProjectId, location: LocationId): Promise<ChangeList> {
+    const reply = await this.request({ type: "list_changes", daemon, project, location }, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "change_list") throw new ApiError("internal");
+    const list: ChangeList = {
+      base: reply.base,
+      files: reply.files.map((f) => {
+        const file: ChangedFile = { path: f.path, status: f.status, untracked: f.untracked, added: f.added, removed: f.removed, binary: f.binary, large: f.large };
+        if (f.from != null) file.from = f.from;
+        return file;
+      }),
+      total: reply.total,
+      omitted: reply.omitted,
+    };
+    if (reply.branch != null) list.branch = reply.branch;
+    if (reply.ahead != null) list.ahead = reply.ahead;
+    if (reply.behind != null) list.behind = reply.behind;
+    return list;
+  }
+
+  async fileDiff(daemon: DaemonId, project: ProjectId, location: LocationId, file: { path: string; from?: string }, options?: { forceLarge?: boolean }): Promise<FileDiff> {
+    const ask: Record<string, unknown> = { type: "file_diff", daemon, project, location, path: file.path };
+    if (file.from !== undefined) ask.from = file.from;
+    if (options?.forceLarge) ask.force_large = true;
+    const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
+    if (reply.type !== "file_diff") throw new ApiError("internal");
+    const diff = reply.diff;
+    if (diff.kind !== "text") return diff;
+    return {
+      kind: "text",
+      hunks: diff.hunks.map((h) => ({
+        oldStart: h.old_start,
+        oldLen: h.old_len,
+        newStart: h.new_start,
+        newLen: h.new_len,
+        section: h.section,
+        lines: h.lines.map((l) => {
+          const line: DiffLine = { kind: l.kind, text: l.text };
+          if (l.old != null) line.old = l.old;
+          if (l.new != null) line.new = l.new;
+          return line;
+        }),
+        oldNoNewline: h.old_no_newline,
+        newNoNewline: h.new_no_newline,
+      })),
+    };
   }
 
   async getSettings(daemon: DaemonId): Promise<DaemonSettings> {

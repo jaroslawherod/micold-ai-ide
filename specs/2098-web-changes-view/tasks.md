@@ -37,13 +37,13 @@
 
 ## Phase 4: Client API, relay and protocol package (M1b)
 
-- [ ] T013 [P] [US1] Test: client-API request/answer JSON for `list_changes` and `file_diff`, both classified Read, in `crates/micold-core/src/client_api/classify.rs` and `messages.rs` tests
-- [ ] T014 [US1] Add `RequestBody::{ListChanges, FileDiff}`, `ServerBody::{Changes, FileDiff}` to `crates/micold-core/src/client_api/messages.rs` and the `KINDS`/`READ` entries to `crates/micold-core/src/client_api/classify.rs` (makes T013 pass)
-- [ ] T015 [US1] Test over a real socket in `crates/micold-daemon/tests/orchestrator/ws_changes.rs` (new; register in `crates/micold-daemon/tests/orchestrator/main.rs`): `list_changes` and `file_diff` through the orchestrator on a fixture repo return the rows, header and hunks; location id split (`project#dir`, empty = root); refusals offline daemon (`daemon_unreachable`), unknown location (`not_found`), non-repo, removed worktree dir, `invalid_path`; a project the user cannot read is refused like other reads
-- [ ] T016 [US1] Relay `list_changes` and `file_diff` in `crates/micold-daemon/src/orchestrator/directory.rs` and `ws.rs`, mirroring `review_status`: split the location id, check it against the catalog, map offline/unknown/timeout to `daemon_unreachable`/`not_found`/`timeout` (makes T015 pass)
-- [ ] T017 Regenerate the client-API schema and types with `scripts/api-types.sh` into `packages/protocol/src/generated/client-api.ts`; `scripts/api-types.sh --check` clean
-- [ ] T018 [P] [US1] Test: `listChanges` and `fileDiff` on the mock API (fixture rows, root, text, binary, too_large then forced, refusals) and on `RealOrchestratorApi` (request shape, answer decoding, typed refusals) in `packages/protocol/tests/mock.test.ts` and `packages/protocol/tests/real/`
-- [ ] T019 [US1] Add `listChanges`, `fileDiff` and the `ChangeList`, `ChangedFile`, `ChangeBase`, `FileDiff`, `Hunk`, `DiffLine` types to `packages/protocol/src/api.ts`, `types.ts`, `mock/index.ts`, `mock/fixture.ts`, `real/RealOrchestratorApi.ts` (makes T018 pass)
+- [x] T013 [P] [US1] Test: client-API request/answer JSON for `list_changes` and `file_diff`, both classified Read, in `crates/micold-core/src/client_api/classify.rs` and `messages.rs` tests
+- [x] T014 [US1] Add `RequestBody::{ListChanges, FileDiff}`, `ServerBody::{Changes, FileDiff}` to `crates/micold-core/src/client_api/messages.rs` and the `KINDS`/`READ` entries to `crates/micold-core/src/client_api/classify.rs` (makes T013 pass)
+- [x] T015 [US1] Test over a real socket in `crates/micold-daemon/tests/orchestrator/ws_changes.rs` (new; register in `crates/micold-daemon/tests/orchestrator/main.rs`): `list_changes` and `file_diff` through the orchestrator on a fixture repo return the rows, header and hunks; location id split (`project#dir`, empty = root); refusals offline daemon (`daemon_unreachable`), unknown location (`not_found`), non-repo, removed worktree dir, `invalid_path`; a project the user cannot read is refused like other reads
+- [x] T016 [US1] Relay `list_changes` and `file_diff` in `crates/micold-daemon/src/orchestrator/directory.rs` and `ws.rs`, mirroring `review_status`: split the location id, check it against the catalog, map offline/unknown/timeout to `daemon_unreachable`/`not_found`/`timeout` (makes T015 pass)
+- [x] T017 Regenerate the client-API schema and types with `scripts/api-types.sh` into `packages/protocol/src/generated/client-api.ts`; `scripts/api-types.sh --check` clean
+- [x] T018 [P] [US1] Test: `listChanges` and `fileDiff` on the mock API (fixture rows, root, text, binary, too_large then forced, refusals) and on `RealOrchestratorApi` (request shape, answer decoding, typed refusals) in `packages/protocol/tests/mock.test.ts` and `packages/protocol/tests/real/`
+- [x] T019 [US1] Add `listChanges`, `fileDiff` and the `ChangeList`, `ChangedFile`, `ChangeBase`, `FileDiff`, `Hunk`, `DiffLine` types to `packages/protocol/src/api.ts`, `types.ts`, `mock/index.ts`, `mock/fixture.ts`, `real/RealOrchestratorApi.ts` (makes T018 pass)
 
 ---
 

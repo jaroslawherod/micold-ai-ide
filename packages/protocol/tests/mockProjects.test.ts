@@ -1,7 +1,7 @@
 // #2061 T068: the mock's projects and worktrees behave as the contract says (contracts/projects-ws.md).
 import { ApiError } from "../src/api";
 import { createMockApi } from "../src/mock";
-import { daemonId, projectId } from "../src/types";
+import { daemonId, locationId, projectId } from "../src/types";
 
 const d1 = daemonId("d1");
 
@@ -134,5 +134,46 @@ describe("mock settings (#2061 M5d)", () => {
     await expect(api.orchestrator.setLabelMapping(d1, [{ label: "a", type: "fix" }, { label: "A", type: "feat" }])).rejects.toEqual(new ApiError("refused", "invalid_mapping"));
     await expect(api.orchestrator.setLabelMapping(d1, [{ label: "a", type: "nope" as never }])).rejects.toEqual(new ApiError("refused", "invalid_mapping"));
     expect(await api.orchestrator.setLabelMapping(d1, [{ label: "a", type: " fix " as never }])).toEqual([{ label: "a", type: "fix" }]);
+  });
+});
+
+describe("mock changes (#2098)", () => {
+  const worktree = async (api: ReturnType<typeof createMockApi>["api"]) => {
+    const snap = await api.orchestrator.getSnapshot();
+    const mine = snap.locations.filter((l) => l.projectId === projectId("d1-p1"));
+    return { root: mine.find((l) => l.isDefault)!, tree: mine.find((l) => !l.isDefault)! };
+  };
+
+  it("lists the root against HEAD and a worktree against main", async () => {
+    const { api } = createMockApi();
+    const { root, tree } = await worktree(api);
+    const rootList = await api.orchestrator.listChanges(d1, projectId("d1-p1"), root.id);
+    expect(rootList.base).toEqual({ kind: "head" });
+    expect(rootList).not.toHaveProperty("ahead");
+    const list = await api.orchestrator.listChanges(d1, projectId("d1-p1"), tree.id);
+    expect(list).toMatchObject({ base: { kind: "merge_base", branch: "main" }, ahead: 2, behind: 1, omitted: 0 });
+    expect(list.total).toBe(list.files.length);
+    expect(list.files.find((f) => f.status === "renamed")).toMatchObject({ from: "lib/old.ts" });
+  });
+
+  it("answers text, binary and too_large diffs, and a forced large one", async () => {
+    const { api } = createMockApi();
+    const { tree } = await worktree(api);
+    const p = projectId("d1-p1");
+    const text = await api.orchestrator.fileDiff(d1, p, tree.id, { path: "src/app.ts" });
+    expect(text).toMatchObject({ kind: "text", hunks: [{ oldStart: 1 }] });
+    await expect(api.orchestrator.fileDiff(d1, p, tree.id, { path: "assets/logo.png" })).resolves.toEqual({ kind: "binary" });
+    await expect(api.orchestrator.fileDiff(d1, p, tree.id, { path: "data/big.json" })).resolves.toEqual({ kind: "too_large", added: 90000, removed: 10 });
+    await expect(api.orchestrator.fileDiff(d1, p, tree.id, { path: "data/big.json" }, { forceLarge: true })).resolves.toMatchObject({ kind: "text" });
+    await expect(api.orchestrator.fileDiff(d1, p, tree.id, { path: "elsewhere.txt" })).resolves.toEqual({ kind: "text", hunks: [] });
+  });
+
+  it("refuses an unknown location and a path outside it", async () => {
+    const { api } = createMockApi();
+    const { tree } = await worktree(api);
+    const p = projectId("d1-p1");
+    await expect(api.orchestrator.listChanges(d1, p, locationId("d1-p1#nowhere"))).rejects.toMatchObject({ code: "not_found" });
+    await expect(api.orchestrator.fileDiff(d1, p, locationId("d1-p1#nowhere"), { path: "a" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(api.orchestrator.fileDiff(d1, p, tree.id, { path: "../x" })).rejects.toEqual(new ApiError("refused", "invalid_path"));
   });
 });

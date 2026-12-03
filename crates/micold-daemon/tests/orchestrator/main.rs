@@ -37,6 +37,7 @@ mod store_sql_errors;
 mod store_suite;
 mod version_mismatch;
 mod ws_admission;
+mod ws_changes;
 mod ws_drive;
 mod ws_github;
 mod ws_jira;

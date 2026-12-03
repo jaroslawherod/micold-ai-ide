@@ -211,6 +211,33 @@ pub enum RequestBody {
         /// The project's id.
         project: String,
     },
+    /// The changed files of one location against its base; answered `change_list`, or refused with
+    /// the daemon's reason (#2098).
+    ListChanges {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id (`project#dir`, an empty dir is the project root).
+        location: String,
+    },
+    /// One changed file's diff in a location; answered `file_diff` (#2098).
+    FileDiff {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+        /// The file's path, relative to the location and `/`-separated.
+        path: String,
+        /// The old path of a renamed file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        /// Send a diff over the size limits too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force_large: bool,
+    },
     /// The project's open Jira tickets, or Jira's hits for `search`, read with the daemon's own
     /// stored token; answered `tickets`, or refused with a Jira reason (#2061 M4c3).
     ListTickets {
@@ -440,6 +467,144 @@ pub struct JiraTicket {
     pub type_name: Option<String>,
 }
 
+/// What a change list is compared with (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ChangeBase {
+    /// The merge-base of `HEAD` and the default branch.
+    MergeBase {
+        /// The default branch as git names it.
+        branch: String,
+    },
+    /// No base: the list is against `HEAD` as far as it can be.
+    Unknown {
+        /// Why.
+        reason: ChangeBaseUnknown,
+    },
+    /// `HEAD`: the project root, or a repository with no commit.
+    Head,
+}
+
+/// Why a worktree has no base (#2098).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeBaseUnknown {
+    /// No `origin/HEAD`, `main` or `master`.
+    NoDefaultBranch,
+    /// `HEAD` and the default branch share no commit.
+    NoCommonHistory,
+}
+
+/// How a file changed (#2098).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangedFileStatus {
+    /// New (an untracked file too, with `untracked` set).
+    Added,
+    /// Content changed.
+    Modified,
+    /// Gone.
+    Deleted,
+    /// Moved from `from`.
+    Renamed,
+    /// Only the file mode changed.
+    ModeOnly,
+}
+
+/// One changed file of `change_list` (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChangedFile {
+    /// The path now.
+    pub path: String,
+    /// The old path of a rename.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// How it changed.
+    pub status: ChangedFileStatus,
+    /// Not tracked by git.
+    pub untracked: bool,
+    /// Lines added; 0 for a binary file.
+    pub added: u32,
+    /// Lines removed; 0 for a binary file.
+    pub removed: u32,
+    /// Binary or not UTF-8.
+    pub binary: bool,
+    /// Over the size limits: its diff needs `force_large`.
+    pub large: bool,
+}
+
+/// One file's diff (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileDiff {
+    /// A text diff; no hunks when the file is unchanged.
+    Text {
+        /// The unified hunks.
+        hunks: Vec<Hunk>,
+    },
+    /// A binary file.
+    Binary,
+    /// A file that is not UTF-8.
+    NotUtf8,
+    /// Only the mode changed.
+    ModeOnly,
+    /// Over the size limits and not asked for.
+    TooLarge {
+        /// Lines added.
+        added: u32,
+        /// Lines removed.
+        removed: u32,
+    },
+}
+
+/// One hunk of a unified diff (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Hunk {
+    /// The first old line (0 when the old side is empty).
+    pub old_start: u32,
+    /// Old lines covered.
+    pub old_len: u32,
+    /// The first new line (0 when the new side is empty).
+    pub new_start: u32,
+    /// New lines covered.
+    pub new_len: u32,
+    /// The text after the second `@@`.
+    pub section: String,
+    /// The lines, in order.
+    pub lines: Vec<DiffLine>,
+    /// The old side's last line has no newline.
+    pub old_no_newline: bool,
+    /// The new side's last line has no newline.
+    pub new_no_newline: bool,
+}
+
+/// One line of a hunk, without its line ending (#2098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DiffLine {
+    /// Context, added or removed.
+    pub kind: DiffLineKind,
+    /// The old line number; absent for an added line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old: Option<u32>,
+    /// The new line number; absent for a removed line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<u32>,
+    /// The text.
+    pub text: String,
+}
+
+/// Which side a [`DiffLine`] belongs to (#2098).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffLineKind {
+    /// In both versions.
+    Context,
+    /// Only in the new version.
+    Added,
+    /// Only in the old version.
+    Removed,
+}
+
 /// One worktree's review status (#2061 M4c1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LocationReview {
@@ -486,6 +651,8 @@ impl RequestBody {
             | Self::ListBranches { daemon, .. }
             | Self::ListIssues { daemon, .. }
             | Self::ReviewStatus { daemon, .. }
+            | Self::ListChanges { daemon, .. }
+            | Self::FileDiff { daemon, .. }
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::UpdateSettings { daemon, .. }
@@ -765,6 +932,32 @@ pub enum ServerBody {
         pull_requests: bool,
         /// Issue states were read: `false` while GitHub issues are off on the daemon.
         issues: bool,
+    },
+    /// The answer to `list_changes` (#2098): the header and the rows from one read.
+    #[serde(rename = "change_list")]
+    ChangeList {
+        /// The checked-out branch; absent when detached.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        /// What the files are compared with.
+        base: ChangeBase,
+        /// Commits ahead of the base's branch; only with a merge-base.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ahead: Option<u32>,
+        /// Commits behind the base's branch; only with a merge-base.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        behind: Option<u32>,
+        /// The changed files, sorted by path.
+        files: Vec<ChangedFile>,
+        /// Every changed file.
+        total: u32,
+        /// `total` minus the rows sent.
+        omitted: u32,
+    },
+    /// The answer to `file_diff` (#2098).
+    FileDiff {
+        /// The file's diff.
+        diff: FileDiff,
     },
     /// The answer to `get_settings` and `update_settings` (#2061 M5c).
     Settings {
@@ -1480,6 +1673,12 @@ mod tests {
             json!({"id":8,"type":"list_issues","daemon":"d1","project":"d1:p1","search":"login"}),
             json!({"id":9,"type":"review_status","daemon":"d1","project":"d1:p1"}),
             json!({"id":10,"type":"list_tickets","daemon":"d1","project":"d1:p1"}),
+            json!({"id":12,"type":"list_changes","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix"}),
+            json!({"id":13,"type":"file_diff","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#","path":"b.rs"}),
+            json!({"id":14,"type":"file_diff","daemon":"d1","project":"d1:p1",
+                "location":"d1:p1#fix","path":"b.rs","from":"a.rs","force_large":true}),
             json!({"id":11,"type":"list_tickets","daemon":"d1","project":"d1:p1","search":"ABC-7"}),
         ] {
             let request: ClientRequest =
@@ -1495,6 +1694,32 @@ mod tests {
         round_trips_server(json!({"id":7,"type":"issues","issues":[{"number":12,
             "title":"Login fails","labels":["bug"],"updated_at":"2026-12-01T10:00:00Z",
             "author":"octo"}],"total_open":40,"complete":false}));
+        round_trips_server(json!({"id":12,"type":"change_list","branch":"fix","base":
+            {"kind":"merge_base","branch":"main"},"ahead":2,"behind":0,"files":[
+            {"path":"b.rs","from":"a.rs","status":"renamed","untracked":false,"added":1,
+             "removed":1,"binary":false,"large":false}],"total":1,"omitted":0}));
+        round_trips_server(
+            json!({"id":12,"type":"change_list","base":{"kind":"unknown",
+            "reason":"no_default_branch"},"files":[],"total":0,"omitted":0}),
+        );
+        round_trips_server(json!({"id":12,"type":"change_list","base":{"kind":"head"},
+            "files":[],"total":0,"omitted":0}));
+        round_trips_server(
+            json!({"id":13,"type":"file_diff","diff":{"kind":"text","hunks":[
+            {"old_start":1,"old_len":1,"new_start":1,"new_len":2,"section":"fn a()","lines":[
+            {"kind":"context","old":1,"new":1,"text":"x"},
+            {"kind":"added","new":2,"text":"y"},
+            {"kind":"removed","old":3,"text":"z"}],
+            "old_no_newline":false,"new_no_newline":true}]}}),
+        );
+        for diff in [
+            json!({"kind":"binary"}),
+            json!({"kind":"not_utf8"}),
+            json!({"kind":"mode_only"}),
+            json!({"kind":"too_large","added":9,"removed":4}),
+        ] {
+            round_trips_server(json!({"id":13,"type":"file_diff","diff":diff}));
+        }
         round_trips_server(json!({"id":10,"type":"tickets","tickets":[{"key":"ABC-7",
             "number":7,"title":"Login fails","labels":["bug"],
             "updated_at":"2026-12-01T10:00:00.000+0000","author":"Ada","type_name":"Bug"},

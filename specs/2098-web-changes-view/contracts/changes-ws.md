@@ -7,10 +7,12 @@ Same envelope as [2061 projects-ws](../../2061-web-desktop-parity/contracts/proj
 
 ## `list_changes`
 Request: `{"type":"list_changes","daemon","project","location"}`.
-Answer: `{"type":"changes","branch"?,"base":{...},"ahead"?,"behind"?,"files":[...],"total","omitted"}`
+Answer: `{"type":"change_list","branch"?,"base":{...},"ahead"?,"behind"?,"files":[...],"total","omitted"}`
 (shape: [data-model.md](../data-model.md) ChangeList). Header fields and file rows come from one
 daemon call. Root location: `base:{"kind":"head"}`, no ahead/behind. No commits: `base head`, files
 untracked/added. Base not found: `base unknown`, list against `HEAD`.
+
+The answer is `change_list`, not `changes`: `changes` is the feed's unsolicited batch.
 
 ## `file_diff`
 Request: `{"type":"file_diff","daemon","project","location","path","from"?,"force_large"?}`.
