@@ -44,6 +44,12 @@ function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedF
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
       onPress={() => onSelect(file)}
+      onKeyDown={(e: { nativeEvent: { key: string }; preventDefault?: () => void }) => {
+        if (e.nativeEvent.key === "Enter" || e.nativeEvent.key === " ") {
+          e.preventDefault?.();
+          onSelect(file);
+        }
+      }}
       style={[{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: 8 }, selected ? { backgroundColor: theme.colors.secondaryContainer } : null, ring.style]}
     >
       <Text variant="bodySmall" numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, minWidth: 0 }}>

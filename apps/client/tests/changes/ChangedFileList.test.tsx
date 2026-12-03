@@ -48,6 +48,14 @@ describe("ChangedFileList (#2098)", () => {
     expect(onSelect).toHaveBeenCalledWith(FILES[3]);
   });
 
+  it("picks the focused row with Enter or Space", async () => {
+    const onSelect = await list();
+    await fireEvent(screen.getAllByTestId("changed-file")[2]!, "keyDown", { nativeEvent: { key: "Enter" }, preventDefault: jest.fn() });
+    await fireEvent(screen.getAllByTestId("changed-file")[1]!, "keyDown", { nativeEvent: { key: " " }, preventDefault: jest.fn() });
+    expect(onSelect).toHaveBeenNthCalledWith(1, FILES[2]);
+    expect(onSelect).toHaveBeenNthCalledWith(2, FILES[1]);
+  });
+
   it("moves the selection with the arrow keys, within the list", async () => {
     const onSelect = await list(jest.fn(), "a.ts");
     const key = (k: string) => fireEvent(screen.getByTestId("changed-file-list"), "keyDown", { nativeEvent: { key: k }, preventDefault: jest.fn() });
