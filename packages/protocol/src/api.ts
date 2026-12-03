@@ -53,6 +53,39 @@ export interface OrchestratorApi {
   listTickets(daemon: DaemonId, project: ProjectId, search?: string): Promise<TicketListing>;
   /** Each worktree's pull request, checks and issue state (#2061 M4c2). */
   reviewStatus(daemon: DaemonId, project: ProjectId): Promise<ReviewReading>;
+  /** The daemon's settings as it holds them now (#2061 M5d). */
+  getSettings(daemon: DaemonId): Promise<DaemonSettings>;
+  /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
+  updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
+  /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
+  getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
+  /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
+  setJiraToken(daemon: DaemonId, project: ProjectId, token: string | null): Promise<boolean>;
+  /** The daemon's issue label to commit type mapping, in order. */
+  getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
+  /** Replaces the mapping; resolves with the mapping read back from the daemon. */
+  setLabelMapping(daemon: DaemonId, entries: LabelType[]): Promise<LabelType[]>;
+}
+
+/** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */
+export interface DaemonSettings {
+  pullRequests: boolean;
+  githubIssues: boolean;
+  jira: boolean;
+  worktreeGuard: boolean;
+  notifications: boolean;
+  saveTerminalHistory: boolean;
+  /** Read only here. */
+  defaultProvider: string;
+}
+
+/** The switches `updateSettings` changes; an absent one is left as it is. */
+export type SettingsChange = Partial<Omit<DaemonSettings, "defaultProvider">>;
+
+/** One label of the daemon's mapping and the commit type it selects (`feat`, `fix`, ...). */
+export interface LabelType {
+  label: string;
+  type: string;
 }
 
 /** One open GitHub issue (#2061 M4c2). */

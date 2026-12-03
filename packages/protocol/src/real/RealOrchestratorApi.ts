@@ -9,6 +9,9 @@ import {
   type BranchRow,
   type Clock,
   type ConnectionOptions,
+  type DaemonSettings,
+  type LabelType,
+  type SettingsChange,
   type Handle,
   type IssueListing,
   type LocationRef,
@@ -334,6 +337,50 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return { rows, pullRequests: reply.pull_requests, issues: reply.issues };
   }
 
+  async getSettings(daemon: DaemonId): Promise<DaemonSettings> {
+    const reply = await this.request({ type: "get_settings", daemon });
+    if (reply.type !== "settings") throw new ApiError("internal");
+    return settingsFromWire(reply.settings);
+  }
+
+  async updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings> {
+    const ask: Record<string, unknown> = { type: "update_settings", daemon };
+    if (change.pullRequests !== undefined) ask.pull_requests = change.pullRequests;
+    if (change.githubIssues !== undefined) ask.github_issues = change.githubIssues;
+    if (change.jira !== undefined) ask.jira = change.jira;
+    if (change.worktreeGuard !== undefined) ask.worktree_guard = change.worktreeGuard;
+    if (change.notifications !== undefined) ask.notifications = change.notifications;
+    if (change.saveTerminalHistory !== undefined) ask.save_terminal_history = change.saveTerminalHistory;
+    const reply = await this.request(ask);
+    if (reply.type !== "settings") throw new ApiError("internal");
+    return settingsFromWire(reply.settings);
+  }
+
+  async getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean> {
+    const reply = await this.request({ type: "get_jira_token", daemon, project });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async setJiraToken(daemon: DaemonId, project: ProjectId, token: string | null): Promise<boolean> {
+    const reply = await this.request({ type: "set_jira_token", daemon, project, token });
+    if (reply.type !== "jira_token") throw new ApiError("internal");
+    return reply.saved;
+  }
+
+  async getLabelMapping(daemon: DaemonId): Promise<LabelType[]> {
+    const reply = await this.request({ type: "get_label_mapping", daemon });
+    if (reply.type !== "label_mapping") throw new ApiError("internal");
+    return reply.entries.map((e) => ({ label: e.label, type: e.type }));
+  }
+
+  async setLabelMapping(daemon: DaemonId, entries: LabelType[]): Promise<LabelType[]> {
+    // The wire types the commit type; the daemon refuses one it does not know (`invalid_mapping`).
+    const reply = await this.request({ type: "set_label_mapping", daemon, entries: entries as Wire.LabelTypeEntry[] });
+    if (reply.type !== "label_mapping") throw new ApiError("internal");
+    return reply.entries.map((e) => ({ label: e.label, type: e.type }));
+  }
+
   /** The user's retry from `offline`. */
   retry(): void {
     if (!this.started || this.state.kind !== "offline") return;
@@ -615,4 +662,16 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
 function emitTo<E>(listeners: Set<(e: E) => void>, event: E): void {
   for (const cb of [...listeners]) cb(event);
+}
+
+function settingsFromWire(s: Wire.Settings): DaemonSettings {
+  return {
+    pullRequests: s.pull_requests,
+    githubIssues: s.github_issues,
+    jira: s.jira,
+    worktreeGuard: s.worktree_guard,
+    notifications: s.notifications,
+    saveTerminalHistory: s.save_terminal_history,
+    defaultProvider: s.default_provider,
+  };
 }

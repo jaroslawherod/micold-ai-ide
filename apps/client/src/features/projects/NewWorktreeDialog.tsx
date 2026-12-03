@@ -1,17 +1,17 @@
 // Creating a worktree (#2061 US2 scenario 2): on a new branch, on an existing one found by
 // typeahead over the project's branches (a branch checked out elsewhere is listed but cannot be
 // picked), or on a new branch named from a GitHub issue (M4c2) or a Jira ticket (M4c3b). Creating can take minutes (setup scripts), so the dialog says so while it waits.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
-import type { BranchRow, LocationId, Project, WorktreeSource } from "@micold/protocol";
+import type { BranchRow, IssueRow, LabelType, TicketRow, LocationId, Project, WorktreeSource } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
-import { issueBranch, ticketBranch } from "./issueBranch";
+import { DEFAULT_LABEL_TYPES, issueBranch, ticketBranch } from "./issueBranch";
 import { issueSource } from "./IssuePicker";
 import { ListingPicker } from "./ListingPicker";
 import { ticketSource } from "./TicketPicker";
@@ -42,6 +42,30 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   const [listFailure, setListFailure] = useState<MessageId | null>(null);
   const [picked, setPicked] = useState<BranchRow | undefined>(undefined);
   const { busy, failure, run } = useRequest();
+  // The daemon's own label mapping names an issue's branch type; its default stands until it is read.
+  const [mapping, setMapping] = useState<readonly LabelType[]>(DEFAULT_LABEL_TYPES);
+  // The picked row and the branch name derived from it: when the mapping arrives after the pick, the
+  // name is derived again, unless the user has edited it meanwhile.
+  const pickedRow = useRef<{ kind: "issue"; row: IssueRow } | { kind: "ticket"; row: TicketRow } | undefined>(undefined);
+  const autoName = useRef("");
+  const derive = (m: readonly LabelType[]) => (pickedRow.current?.kind === "issue" ? issueBranch(pickedRow.current.row, m) : pickedRow.current ? ticketBranch(pickedRow.current.row, m) : "");
+  useEffect(() => {
+    if (!pickedRow.current) return;
+    const next = derive(mapping);
+    const prev = autoName.current;
+    setName((cur) => (cur === prev ? next : cur));
+    autoName.current = next;
+  }, [mapping]);
+  useEffect(() => {
+    let current = true;
+    orchestrator.getLabelMapping(project.daemonId).then(
+      (entries) => current && setMapping(entries),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [orchestrator, project.daemonId]);
 
   useEffect(() => {
     // Each switch to Existing branch lists again, so a failed list can be retried.
@@ -113,6 +137,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                     if (source === from) return;
                     setSource(from);
                     setIssue(undefined);
+                    pickedRow.current = undefined;
                     setName("");
                   }}
                   label={t(from === "issue" ? "worktree.new.fromIssue" : "worktree.new.fromTicket")}
@@ -166,7 +191,9 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                   disabled={busy}
                   onPick={(i) => {
                     setIssue(String(i.number));
-                    setName(issueBranch(i));
+                    pickedRow.current = { kind: "issue", row: i };
+                    autoName.current = issueBranch(i, mapping);
+                    setName(autoName.current);
                   }}
                 />
                 {pickedBranch(issue, "worktree.new.issueBranchHint")}
@@ -181,7 +208,9 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
                   disabled={busy}
                   onPick={(r) => {
                     setIssue(r.key);
-                    setName(ticketBranch(r));
+                    pickedRow.current = { kind: "ticket", row: r };
+                    autoName.current = ticketBranch(r, mapping);
+                    setName(autoName.current);
                   }}
                 />
                 {pickedBranch(issue, "worktree.new.ticketBranchHint")}
