@@ -426,6 +426,6 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T109–T112
 - **Deliverable**: a client of the daemon reads an entry's review comments and reviewed marks without attaching (`ReviewRead`, protocol 94); tests only
 - **Satisfies**: FR-040 (review, server side)
-- **Verify**: `cargo test -p micold-daemon --test mcp m5e`; `cargo test -p micold-core --test main protocol_roundtrip schema_hash`
+- **Verify**: `cargo test -p micold-daemon --test mcp m5e`; `cargo test -p micold-daemon --lib review::tests`; `cargo test -p micold-core --test main protocol_roundtrip`; `cargo test -p micold-core --test main schema_hash`
 - **Depends on**: M5d2
 - **Tier**: full

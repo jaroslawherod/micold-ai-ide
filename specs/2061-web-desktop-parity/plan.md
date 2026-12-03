@@ -358,7 +358,8 @@ to nothing (it opens one request per conversation, as for `ChangeList`), so what
   {..., edit}` over `/api/ws` (edit: `add`, `set_text`, `delete`, `clear_sent`, `discard_pending`,
   `mark`), both answered `review {comments, sending}` read after the edit; web-shaped comment type
   (id, path, side, start, end, quote, text, status draft/sent/applied/answered, reply, pr number),
-  classify (read / write), schema and TS types, real and mock `OrchestratorApi`.
+  classify (read / write), schema and TS types, real and mock `OrchestratorApi`. M5e3 extends the
+  web `review` answer with the reviewed marks (M5e2's answer carries comments and `sending` only).
 - **M5e3 (own pass): reviewed marks, PR diff, send.** A mark is made on a file's change id, which
   only the daemon can compute from the working tree (`GitCli::whole_change`), so the web sends
   `set_reviewed {path, reviewed}` and the daemon fills the id; a pull request's diff is fetched by

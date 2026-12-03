@@ -2017,3 +2017,71 @@ async fn m5e_a_review_read_loads_the_stored_file_on_first_use() {
     assert!(!sending);
     assert_eq!(marks, vec![a_mark(Scope::WorkingTree, "src/lib.rs", 0xab)]);
 }
+
+/// #2061 M5e: set text and delete are read back, and `sending` is true while a send is open and
+/// false once it is closed as delivered.
+#[tokio::test]
+async fn m5e_a_review_read_shows_text_edits_deletes_and_the_send_flag() {
+    use micold_core::review::prompt::EntryKind;
+
+    let f = Fixture::new();
+    let state = f.service();
+    let mut client = connect(&state).await;
+    attach(&mut client, &f.project()).await;
+    let first = add_one(&mut client, 1, &f.project(), "one").await;
+    let second = add_one(&mut client, 2, &f.project(), "two").await;
+    let (r, _) = edit(
+        &mut client,
+        3,
+        &f.project(),
+        "feat",
+        ReviewEditOp::SetText {
+            id: first.id,
+            text: "uno".into(),
+        },
+    )
+    .await;
+    r.expect("set text");
+    let (r, _) = edit(
+        &mut client,
+        4,
+        &f.project(),
+        "feat",
+        ReviewEditOp::Delete { id: second.id },
+    )
+    .await;
+    r.expect("delete");
+    let (comments, sending, _) = read(&mut client, 5, &f.project(), "feat").await.unwrap();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(
+        (comments[0].id, comments[0].text.as_str()),
+        (first.id, "uno")
+    );
+    assert!(!sending);
+
+    // The send flag, on the store the read answers from.
+    let catalog = Catalog::load(
+        Box::new(f.files()),
+        Box::new(JsonFileSettingsStore::at(
+            f.store.path().join("settings.json"),
+        )),
+    );
+    let mut reviews = Reviews::default();
+    let (snapshot, _) = reviews
+        .begin_send(
+            &catalog,
+            &f.project(),
+            "feat",
+            EntryKind::Worktree,
+            (Scope::WorkingTree, None),
+            &[],
+        )
+        .expect("the send opens");
+    let during = |r: &mut Reviews| match r.read(&catalog, &f.project(), "feat") {
+        OperationResult::Review { sending, .. } => sending,
+        other => panic!("{other:?}"),
+    };
+    assert!(during(&mut reviews), "an open send reads sending: true");
+    reviews.finish_send(&catalog, &f.project(), "feat", &snapshot, 1_790_000_200);
+    assert!(!during(&mut reviews), "a delivered send reads false");
+}

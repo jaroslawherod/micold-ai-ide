@@ -592,3 +592,59 @@ pub fn relocate(root: &Path, drafts: &[ReviewComment]) -> Relocated {
     }
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::JsonFileStore;
+
+    fn catalog(dir: &Path) -> Catalog {
+        Catalog::load(
+            Box::new(JsonFileStore::at(dir.join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(dir.join("settings.json"))),
+        )
+    }
+
+    fn review(result: OperationResult) -> (usize, bool, usize) {
+        match result {
+            OperationResult::Review {
+                comments,
+                sending,
+                marks,
+            } => (comments.len(), sending, marks.len()),
+            other => panic!("not a review: {other:?}"),
+        }
+    }
+
+    /// #2061 M5e: an entry nobody has touched reads empty and creates nothing.
+    #[test]
+    fn reading_an_unknown_entry_answers_empty_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut reviews = Reviews::default();
+        let result = reviews.read(&catalog(dir.path()), Path::new("/p"), "feat");
+        assert_eq!(review(result), (0, false, 0));
+    }
+
+    /// #2061 M5e: an entry in the project's review file is returned whole.
+    #[test]
+    fn reading_a_stored_entry_returns_its_comments_and_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Path::new("/p");
+        let mark = micold_core::review::marks::ReviewMark {
+            scope: Scope::WorkingTree,
+            path: RelPath::from_native("a.rs").unwrap(),
+            change: micold_core::review::marks::ChangeId::parse(&"ab".repeat(20)).unwrap(),
+        };
+        let mut file = ReviewFile::default();
+        file.marks.insert("feat".into(), vec![mark]);
+        JsonFileStore::at(dir.path().join("projects.json"))
+            .save_reviews(project, &file)
+            .unwrap();
+        let mut reviews = Reviews::default();
+        let result = reviews.read(&catalog(dir.path()), project, "feat");
+        assert_eq!(review(result), (0, false, 1));
+        let other = reviews.read(&catalog(dir.path()), project, "other");
+        assert_eq!(review(other), (0, false, 0));
+    }
+}

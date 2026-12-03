@@ -139,7 +139,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c A | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2, F3 fixed; F1 declined) |
 | M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
-- M5e review A: code-review skill ran (medium) and returned no findings text. M5e plan review: not run — this unit had no Agent tool (no subagent dispatch); the orchestrator should dispatch the plan+tasks review (opus) and review B on the PR. Design is small (one read message, no new mechanism).
+- M5e plan review + review B (opus, round 1, #2111): MINOR-ONLY (T112 tests for set text/delete/sending, lib tests for `Reviews::read`, split Verify, M5e2 note on marks) all fixed. Earlier: code-review skill ran (medium) and returned no findings text. Design is small (one read message, no new mechanism).
 
 ## Declined review findings
 
