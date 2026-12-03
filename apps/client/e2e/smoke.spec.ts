@@ -101,6 +101,11 @@ test("the sign-in and home screens have no axe violations", async ({ page }) => 
   await page.getByRole("button", { name: /GitHub/ }).click();
   await expect(page.getByTestId("sidebar")).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
+  // The settings dialog (#2061 M5d), with the Jira token and label mapping fields shown.
+  await page.getByTestId("settings-open").click();
+  await page.getByRole("switch", { name: "Jira" }).first().click();
+  await expect(page.getByLabel(/^Jira API token for /).first()).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
 });
 
 for (const [what, width] of [

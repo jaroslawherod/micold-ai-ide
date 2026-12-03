@@ -1,0 +1,68 @@
+// #2061 T101: daemon settings, Jira token and label mapping on the real client, over a fake socket (contracts/settings-ws.md).
+import { ApiError } from "../../src/api";
+import { RealOrchestratorApi } from "../../src/real/RealOrchestratorApi";
+import { daemonId, projectId } from "../../src/types";
+import { FakeClock, FakeTransport } from "../fakes";
+
+async function connected() {
+  const transport = new FakeTransport();
+  const api = new RealOrchestratorApi(transport, new FakeClock(), { random: () => 1 });
+  const snap = api.getSnapshot();
+  transport.accept();
+  transport.deliver({ id: 1, type: "subscribed", epoch: 7, seq: 1, snapshot: { epoch: 7, seq: 1, daemons: [], projects: [], locations: [], sessions: [] } });
+  await snap;
+  return { transport, api, lastId: () => transport.sent.at(-1)!.id as number };
+}
+
+const d1 = daemonId("d1");
+const p1 = projectId("d1:p1");
+const wire = { pull_requests: false, github_issues: true, jira: false, worktree_guard: true, notifications: true, save_terminal_history: false, default_provider: "claude_code" };
+
+describe("RealOrchestratorApi settings (#2061 M5d)", () => {
+  it("reads the settings, and sends only the switches that changed", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getSettings(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "get_settings", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "settings", settings: wire });
+    expect(await read).toEqual({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" });
+    const changed = api.updateSettings(d1, { pullRequests: true, saveTerminalHistory: false });
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "update_settings", daemon: "d1", pull_requests: true, save_terminal_history: false });
+    transport.deliver({ id: lastId(), type: "settings", settings: { ...wire, pull_requests: true } });
+    expect((await changed).pullRequests).toBe(true);
+  });
+
+  it("passes the daemon's refusal to save through as io_failed", async () => {
+    const { api, transport, lastId } = await connected();
+    const saved = api.updateSettings(d1, { jira: true });
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "io_failed", message: "x" });
+    await expect(saved).rejects.toEqual(new ApiError("refused", "io_failed"));
+  });
+
+  it("saves and removes a Jira token and reads only whether one is stored", async () => {
+    const { api, transport, lastId } = await connected();
+    const set = api.setJiraToken(d1, p1, "ATATT3x");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_jira_token", daemon: "d1", project: "d1:p1", token: "ATATT3x" });
+    transport.deliver({ id: lastId(), type: "jira_token", saved: true });
+    expect(await set).toBe(true);
+    const removed = api.setJiraToken(d1, p1, null);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_jira_token", token: null });
+    transport.deliver({ id: lastId(), type: "jira_token", saved: false });
+    expect(await removed).toBe(false);
+    const state = api.getJiraToken(d1, p1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "get_jira_token", daemon: "d1", project: "d1:p1" });
+    transport.deliver({ id: lastId(), type: "jira_token", saved: true });
+    expect(await state).toBe(true);
+  });
+
+  it("reads and replaces the label mapping", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getLabelMapping(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "get_label_mapping", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "label_mapping", entries: [{ label: "bug", type: "fix" }] });
+    expect(await read).toEqual([{ label: "bug", type: "fix" }]);
+    const set = api.setLabelMapping(d1, [{ label: "chore", type: "chore" }]);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_label_mapping", entries: [{ label: "chore", type: "chore" }] });
+    transport.deliver({ id: lastId(), type: "label_mapping", entries: [{ label: "chore", type: "chore" }] });
+    expect(await set).toEqual([{ label: "chore", type: "chore" }]);
+  });
+});

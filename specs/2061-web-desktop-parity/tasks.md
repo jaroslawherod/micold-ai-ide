@@ -105,12 +105,20 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T098 [US4] Red: `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: `set_jira_token` writes the daemon's token file (mode 0600), answers `saved: true` and never the token; `get_jira_token` reads `saved`; a `null` token removes the file; a blank token is `invalid_token`; `get_label_mapping` answers the default; `set_label_mapping` saves it and a second client reads it; a blank or repeated label is `invalid_mapping`; a foreign daemon's writes are `not_permitted` and change nothing
 - [x] T099 [US4] Green: daemon handlers in `server.rs` (`DaemonState::{jira_token_saved, set_jira_token, set_label_mapping}`, `Catalog::set_label_mapping`), relay in `orchestrator/directory.rs` and `ws.rs`
 
+### M5d: settings in the web client
+
+- [x] T100 [US4] Design pass for M5d: plan.md *M5d design* (what shows, GitHub API base and container name deferred, GitHub tokens proposed as M5d2)
+- [x] T101 [P] [US4] Red then green: `OrchestratorApi` `getSettings`/`updateSettings`/`getJiraToken`/`setJiraToken`/`getLabelMapping`/`setLabelMapping` on the real client (`packages/protocol/tests/real/settings.test.ts`) and the mock (`mockProjects.test.ts`, `control.failSettingsSave`)
+- [x] T102 [US4] Red then green: settings dialog (`apps/client/src/features/settings/`, header **Settings**): switches saved as flipped, "PR status off", the `io_failed` save refusal as an error state (T095 deferral), Jira token save/remove, label mapping editor; en + pl; `tests/settings/settings.test.tsx`, pseudo and axe e2e
+- [x] T103 [US4] Issue type from the daemon's own mapping: `typeForLabels`/`issueBranch`/`ticketBranch` take it, `NewWorktreeDialog` reads it (the mirrored default stays only as the fallback while it is read or if the read fails); user guide *Settings*
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
 - M5c settings relay: done above (T092–T095)
 - M5c2 Jira token save and label mapping: tasks below (T096–T099)
-- M5d settings in the web client; shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
+- M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
+- M5d2 (proposed, not scheduled) GitHub tokens: paste a fine-grained token, daemon "GitHub tokens" opt-in (plan.md *M5d design*)
 - M5e review backend: worktree diff, file tree, PR review comments, replies, reviewed marks
 - M5f review tab and drawer in the web client
 - M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs

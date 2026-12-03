@@ -47,6 +47,8 @@ const REASONS = [
   "timed_out",
   "github_unavailable",
   "github_failed",
+  "invalid_token",
+  "invalid_mapping",
 ];
 
 describe("refusal reasons", () => {
