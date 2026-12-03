@@ -275,3 +275,4 @@ None.
 
 - M4a CI red (diff coverage 78.9%): added default-refusal test for M4a LinkDirectory methods.
 - M4c2 review B: CLEAN (3 nits; T078 wording fixed; dialog keeps issue name when switching back to New branch, logged).
+- M5e5 review B round 1: CHANGES F1-F3 fixed; F4 red waiver accepted (M5e3 precedent)

@@ -160,6 +160,10 @@ pub(super) fn web_comment(c: &WireComment) -> ReviewComment {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use micold_core::client_api::messages::ErrorCode;
+    use serde_json::json;
+
     /// #2061 M5e5: a pull request's mark is current on its file's id now, not current when the
     /// file left a fully listed pull request, and unknown past the daemon's cap or unread.
     #[test]
@@ -193,10 +197,6 @@ mod tests {
         assert_eq!(current("a.rs", &BTreeMap::new()), None);
         assert_eq!(web_mark(&mark("a.rs"), None, &listed(true)).pr, Some(30));
     }
-
-    use super::*;
-    use micold_core::client_api::messages::ErrorCode;
-    use serde_json::json;
 
     fn wire(state: serde_json::Value, pr: serde_json::Value) -> WireComment {
         serde_json::from_value(
