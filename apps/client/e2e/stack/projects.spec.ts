@@ -1,6 +1,6 @@
 // Projects and worktrees end to end against the real stack (#2061 T071, US2 independent test): add a
 // git repository as a project, create a worktree on a new branch, start a session in it, and forget
-// the project, whose files stay on disk. Chromium, Firefox and WebKit (playwright.stack.config.ts).
+// the project, whose files stay on disk. The dialog's refusals run on the mock (e2e/projects.spec.ts, #2121). Chromium, Firefox and WebKit (playwright.stack.config.ts).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,9 +39,6 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   await page.getByRole("button", { name: "Add project" }).click();
   // #2081: the dialog opens on the URL field; this repository is a local path.
   await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
-  await page.getByTestId("add-project-path").fill(join(repo, "not-here"));
-  await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
-  await expect(page.getByTestId("add-project-dialog").getByRole("alert")).toBeVisible({ timeout: 70_000 });
   await page.getByTestId("add-project-path").fill(repo);
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
   await expect(header).toBeVisible({ timeout: 70_000 });
