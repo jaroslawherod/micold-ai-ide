@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-9qjwu4
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: round-1 fixes pushed; re-review (round 2, sonnet) on #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
+- **Next step**: reviews done (round 2 docs-only fixes applied); wait on CI and merge #2104 (no Agent tool in the M5c unit), wait on CI and merge; then M5c2 (own design pass) in a fresh thread.
 
 ## Pull requests
 
@@ -120,6 +120,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b A | 1 | origin/main...dc9be2f | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 3437351916ddf2b5733c8dbb31028396505d3a44:dc9be2ffbae84fba3ba58e07696eb18986e4216d | CHANGES |
 | M5b A | 2 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | 23af90abeb335058af205a96a29b2f61feb2463e:bd7dd6c07233736e89207de7738fe1698a595de1 | CHANGES |
 | M5b A | 3 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | - | CHANGES |
+| M5c A+B | 2 | 2104 | e9315bdc2eae68ab4c5362f1d8019348a4ba77e2 | fix-diff | MINOR-ONLY docs-only fixes (drift-M5c.md, T094 wording) applied; no round 3 |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
