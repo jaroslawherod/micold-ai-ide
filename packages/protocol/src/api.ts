@@ -238,7 +238,6 @@ export type ReviewEdit =
   | { kind: "discard_pending"; pr?: number }
   | { kind: "mark"; id: string; outcome: "applied" | "answered"; note: string };
 
-/** A location's changes (#2098): `ahead` and `behind` only with a merge-base; `omitted` files are not in `files`. */
 /** A pull request's changed files (#2061 M5e5): the rows sent, every file's count, and those left out. */
 export interface PrChangeList {
   files: ChangedFile[];
@@ -246,6 +245,7 @@ export interface PrChangeList {
   omitted: number;
 }
 
+/** A location's changes (#2098): `ahead` and `behind` only with a merge-base; `omitted` files are not in `files`. */
 export interface ChangeList {
   branch?: string;
   base: ChangeBase;

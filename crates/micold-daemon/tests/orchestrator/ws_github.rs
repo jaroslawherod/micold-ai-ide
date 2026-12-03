@@ -167,7 +167,7 @@ pub(crate) async fn linked_with(
     (api, daemon)
 }
 
-async fn ask(ws: &mut Ws, id: u64, kind: &str, project: &str, extra: Value) -> Value {
+pub(crate) async fn ask(ws: &mut Ws, id: u64, kind: &str, project: &str, extra: Value) -> Value {
     let mut request = json!({"id":id,"type":kind,"daemon":"d1","project":project});
     if let (Some(request), Some(extra)) = (request.as_object_mut(), extra.as_object()) {
         request.extend(extra.clone());

@@ -491,6 +491,10 @@ const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long a review read waits, in all, on GitHub for its pull request marks' currency (#2061
+/// M5e5): past it the marks not yet read have no `current`, and the comments still answer.
+const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// How long a daemon has to create a worktree: its setup scripts and submodules run first.
 const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
 
@@ -1490,6 +1494,19 @@ impl InProcess {
         Ok((files.into_iter().map(web_file).collect(), total, omitted))
     }
 
+    /// Pull request `pr`'s change ids, with whether they cover every file of it (#2061 M5e5).
+    async fn pr_ids(
+        conversation: &mut Conversation,
+        project: &std::path::Path,
+        pr: u64,
+    ) -> Result<review_relay::PrIds, ApiError> {
+        let (_, _, omitted, ids) = Self::pr_read(conversation, project, pr).await?;
+        Ok(review_relay::PrIds {
+            ids,
+            complete: omitted == 0,
+        })
+    }
+
     /// The daemon's `PrChanges` answer for pull request `pr`: files, total, omitted, ids.
     async fn pr_read(
         conversation: &mut Conversation,
@@ -1546,21 +1563,41 @@ impl InProcess {
             ReviewAction::Read => None,
             ReviewAction::Edit(e) => Some(edit(review_relay::wire_edit(e)?)),
             ReviewAction::SetReviewed(file) => {
-                // A malformed path or pull request is refused before any read.
+                // A malformed path or pull request is refused before any read, and so is a pull
+                // request's mark on the project root, which has none (the daemon's W18).
                 let unmark = review_relay::set_reviewed(file.path, file.pr, None)?;
+                if file.pr.is_some() && file.reviewed && worktree.is_none() {
+                    return Err(ApiError::refused(
+                        "invalid_input",
+                        "the project root has no pull request to mark files of",
+                    ));
+                }
                 let change = if file.reviewed {
                     let read = match file.pr {
-                        None => Self::change_ids(&mut conversation, &path, &worktree).await?,
-                        Some(pr) => Self::pr_read(&mut conversation, &path, pr).await?.3,
+                        None => review_relay::PrIds {
+                            ids: Self::change_ids(&mut conversation, &path, &worktree).await?,
+                            complete: true,
+                        },
+                        Some(pr) => Self::pr_ids(&mut conversation, &path, pr).await?,
                     };
-                    let change = read.get(file.path).cloned().ok_or_else(|| {
-                        ApiError::refused(
-                            "not_changed",
-                            format!("{} has no change to mark", file.path),
-                        )
-                    })?;
+                    let change = match read.ids.get(file.path) {
+                        Some(change) => change.clone(),
+                        // Past the daemon's cap the file may be changed but has no id here.
+                        None if !read.complete => {
+                            return Err(ApiError::refused(
+                                "not_listed",
+                                format!("{} is past the pull request's listed files", file.path),
+                            ))
+                        }
+                        None => {
+                            return Err(ApiError::refused(
+                                "not_changed",
+                                format!("{} has no change to mark", file.path),
+                            ))
+                        }
+                    };
                     match file.pr {
-                        None => ids = Some(read),
+                        None => ids = Some(read.ids),
                         Some(pr) => {
                             pr_ids.insert(pr, read);
                         }
@@ -1628,25 +1665,36 @@ impl InProcess {
             }
             ids => ids,
         };
-        // One `PrChanges` read per pull request with a mark; an unreadable one (GitHub refuses,
-        // status turned off) leaves its marks' currency unknown (#2061 M5e5).
+        // One `PrChanges` read per pull request with a mark, within PR_MARKS_DEADLINE in all; an
+        // unreadable one (GitHub refuses, status turned off, too slow) leaves its marks' currency
+        // unknown (#2061 M5e5). The reads stop at the first failure: a timed-out read's late
+        // answer would otherwise be taken for the next one's on this conversation.
         let prs: BTreeSet<u64> = marks
             .iter()
             .filter_map(|m| match m.scope {
                 micold_core::review::comment::Scope::PullRequest(n) => Some(n),
                 micold_core::review::comment::Scope::WorkingTree => None,
             })
+            .filter(|n| !pr_ids.contains_key(n))
             .collect();
-        for pr in prs {
-            if pr_ids.contains_key(&pr) {
-                continue;
-            }
-            match Self::pr_read(&mut conversation, &path, pr).await {
-                Ok((_, _, _, read)) => {
-                    pr_ids.insert(pr, read);
+        let reads = async {
+            for pr in prs {
+                match Self::pr_ids(&mut conversation, &path, pr).await {
+                    Ok(read) => {
+                        pr_ids.insert(pr, read);
+                    }
+                    Err(e) => {
+                        tracing::warn!(?e, pr, "review marks: pull request ids unreadable");
+                        break;
+                    }
                 }
-                Err(e) => tracing::warn!(?e, pr, "review marks: pull request ids unreadable"),
             }
+        };
+        if tokio::time::timeout(PR_MARKS_DEADLINE, reads)
+            .await
+            .is_err()
+        {
+            tracing::warn!("review marks: pull request ids not read in time");
         }
         Ok((
             comments.iter().map(review_relay::web_comment).collect(),

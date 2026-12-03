@@ -64,8 +64,10 @@ diff), `gh_missing`, `no_github_remote`, `not_signed_in`, `rate_limited`, `githu
 `github_failed`.
 
 `set_reviewed` with `pr` marks the file on the change id `PrChanges` reads now; a file the pull
-request does not change is `not_changed`, and the project root has no pull requests to mark
-(`invalid_input`, the daemon's). In `review`, a pull request's mark is `current` while it is on
-the file's id now; the orchestrator reads `PrChanges` once per pull request with a mark, and one it
-cannot read leaves those marks without `current`. A pull request's per-file diff, its comment
+request does not change is `not_changed`, one past the daemon's listed files (`omitted` above 0)
+is `not_listed`, and the project root has no pull requests to mark (`invalid_input`, refused
+before any read). In `review`, a pull request's mark is `current` while it is on the file's id
+now; the orchestrator reads `PrChanges` once per pull request with a mark, at most 10 s in all and
+stopping at the first failure, and a pull request it did not read, or a file past its listed ones,
+leaves the mark without `current`. A pull request's per-file diff, its comment
 anchors and its send come with M5e6.

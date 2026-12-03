@@ -97,19 +97,34 @@ pub(super) fn set_reviewed(
     })
 }
 
+/// A pull request's change ids, and whether they cover every file of it: the daemon lists at most
+/// its cap (#2061 M5e5).
+pub(super) struct PrIds {
+    /// The ids by path.
+    pub(super) ids: ChangeIds,
+    /// No file was left out.
+    pub(super) complete: bool,
+}
+
 /// The web's mark for the daemon's: a mark is current when it is on the file's change id in
-/// `ids` (the working tree's) or `pr_ids` (its pull request's); unknown when those were not read.
+/// `ids` (the working tree's) or `pr_ids` (its pull request's); unknown when those were not read,
+/// or the file is not among a pull request's listed ids while some were left out.
 pub(super) fn web_mark(
     mark: &WireMark,
     ids: Option<&ChangeIds>,
-    pr_ids: &BTreeMap<u64, ChangeIds>,
+    pr_ids: &BTreeMap<u64, PrIds>,
 ) -> ReviewMark {
     let path = mark.path.as_str().to_owned();
-    let (pr, ids) = match mark.scope {
-        Scope::WorkingTree => (None, ids),
-        Scope::PullRequest(n) => (Some(n), pr_ids.get(&n)),
+    let (pr, current) = match mark.scope {
+        Scope::WorkingTree => (None, ids.map(|ids| ids.get(&path) == Some(&mark.change))),
+        Scope::PullRequest(n) => (
+            Some(n),
+            pr_ids.get(&n).and_then(|read| match read.ids.get(&path) {
+                Some(change) => Some(change == &mark.change),
+                None => read.complete.then_some(false),
+            }),
+        ),
     };
-    let current = ids.map(|ids| ids.get(&path) == Some(&mark.change));
     ReviewMark { path, pr, current }
 }
 
@@ -145,6 +160,40 @@ pub(super) fn web_comment(c: &WireComment) -> ReviewComment {
 
 #[cfg(test)]
 mod tests {
+    /// #2061 M5e5: a pull request's mark is current on its file's id now, not current when the
+    /// file left a fully listed pull request, and unknown past the daemon's cap or unread.
+    #[test]
+    fn a_pull_requests_mark_is_unknown_past_the_listed_files() {
+        let id = |c: char| -> ChangeId {
+            serde_json::from_value(json!(c.to_string().repeat(40))).unwrap()
+        };
+        let mark = |path: &str| WireMark {
+            scope: Scope::PullRequest(30),
+            path: RelPath::from_wire(path).unwrap(),
+            change: id('a'),
+        };
+        let listed = |complete| {
+            BTreeMap::from([(
+                30,
+                PrIds {
+                    ids: BTreeMap::from([
+                        ("a.rs".to_owned(), id('a')),
+                        ("b.rs".to_owned(), id('b')),
+                    ]),
+                    complete,
+                },
+            )])
+        };
+        let current =
+            |path: &str, pr_ids: &BTreeMap<u64, PrIds>| web_mark(&mark(path), None, pr_ids).current;
+        assert_eq!(current("a.rs", &listed(true)), Some(true));
+        assert_eq!(current("b.rs", &listed(true)), Some(false));
+        assert_eq!(current("z.rs", &listed(true)), Some(false));
+        assert_eq!(current("z.rs", &listed(false)), None);
+        assert_eq!(current("a.rs", &BTreeMap::new()), None);
+        assert_eq!(web_mark(&mark("a.rs"), None, &listed(true)).pr, Some(30));
+    }
+
     use super::*;
     use micold_core::client_api::messages::ErrorCode;
     use serde_json::json;

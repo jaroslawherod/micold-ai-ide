@@ -8,9 +8,8 @@ use micold_core::github::FakeIssueSource;
 use micold_core::pull_request::{DiffReadFailure, FakePullRequestSource};
 use serde_json::{json, Value};
 
-use crate::ws_github::{linked_with, Scripted};
+use crate::ws_github::{ask, linked_with, Scripted};
 use crate::ws_session_control::project_and_root;
-use crate::ws_support::Ws;
 
 /// A pull request changing `src/a.rs` (its added line `line`) and adding `b.txt`.
 fn diff(line: &str) -> String {
@@ -37,14 +36,6 @@ fn scripted(prs: FakePullRequestSource) -> Option<Scripted> {
         issues: FakeIssueSource::new(),
         prs,
     })
-}
-
-async fn ask(ws: &mut Ws, id: u64, kind: &str, project: &str, extra: Value) -> Value {
-    let mut request = json!({"id":id,"type":kind,"daemon":"d1","project":project});
-    for (k, v) in extra.as_object().unwrap() {
-        request[k] = v.clone();
-    }
-    ws.ask(request).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -101,7 +92,17 @@ async fn a_pull_requests_file_is_marked_on_its_change_and_goes_stale_when_the_pu
         .with_diff_answer(diff("other"));
     let (api, _daemon) = linked_with(dir.path(), scripted(prs), true).await;
     let mut ws = api.client().await;
-    let (project, _root) = project_and_root(&mut ws).await;
+    let (project, root) = project_and_root(&mut ws).await;
+    // The project root has none: refused before any diff is read (none is scripted for it).
+    let on_root = ask(
+        &mut ws,
+        8,
+        "set_reviewed",
+        &project,
+        json!({"location":root,"path":"src/a.rs","reviewed":true,"pr":30}),
+    )
+    .await;
+    assert_eq!(on_root["reason"], "invalid_input", "{on_root}");
     // The project root has no pull requests (W18): the marks go on a worktree's entry.
     let created = ask(
         &mut ws,
@@ -112,12 +113,9 @@ async fn a_pull_requests_file_is_marked_on_its_change_and_goes_stale_when_the_pu
     )
     .await;
     let location = created["location"].as_str().unwrap().to_owned();
-    let at = |extra: Value| {
-        let mut e = json!({"location":location});
-        for (k, v) in extra.as_object().unwrap() {
-            e[k] = v.clone();
-        }
-        e
+    let at = |mut extra: Value| {
+        extra["location"] = json!(location);
+        extra
     };
 
     let marked = ask(
