@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: #2113 (M5e3): scoped review A round 2 on the round-1 fix diff (F1 failed ChangeIds read leaves marks unknown, F2 path checked before the read, F3 mock path check), then merge; after merge, M5e4 design pass (pull request diff via the daemon's `gh`, its anchors, marks and send).
+- **Next step**: merge #2113 on green CI, then M5e4 design pass (PR diff via daemon gh, PR anchors, marks, send); fresh thread with `/speckit-autopilot resume`.
 
 ## Pull requests
 
