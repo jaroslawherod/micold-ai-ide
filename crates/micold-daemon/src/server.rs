@@ -2492,6 +2492,42 @@ where
                     send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
                 });
             }
+            ClientMsg::PrHead {
+                req,
+                project,
+                worktree,
+                number,
+            } => {
+                if !matches!(state.project_repo(&project), Some((_, true))) {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer =
+                        crate::github_reads::pr_head(&state, project, worktree, number).await;
+                    send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
+                });
+            }
+            ClientMsg::PrFileDiff {
+                req,
+                project,
+                worktree,
+                number,
+                path,
+            } => {
+                if !matches!(state.project_repo(&project), Some((_, true))) {
+                    reject_non_repo(state, id, req, &project);
+                    continue;
+                }
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let answer =
+                        crate::github_reads::pr_file_diff(&state, project, worktree, number, path)
+                            .await;
+                    send_refusable_answer(&state, id, req, answer.map_err(|r| (r.code, r.message)));
+                });
+            }
             ClientMsg::ChangeList {
                 req,
                 project,

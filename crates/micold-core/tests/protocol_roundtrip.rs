@@ -364,6 +364,20 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             project: PathBuf::from("/a"),
             worktree: None,
         },
+        // #2061 M5e6a: a pull request's head and one file's diff.
+        ClientMsg::PrHead {
+            req: 175,
+            project: PathBuf::from("/a"),
+            worktree: "wt".into(),
+            number: 2061,
+        },
+        ClientMsg::PrFileDiff {
+            req: 176,
+            project: PathBuf::from("/a"),
+            worktree: "wt".into(),
+            number: 2061,
+            path: "src/a.rs".into(),
+        },
         // #2061 M5e4: a pull request's files.
         ClientMsg::PrChanges {
             req: 174,
@@ -1028,6 +1042,20 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 }],
             },
         },
+        // #2061 M5e6a: a pull request's head and one file's diff.
+        DaemonMsg::OperationOk {
+            req: 175,
+            result: OperationResult::PrHead {
+                pr: sample_pr_send(),
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 176,
+            result: OperationResult::PrFileDiff {
+                diff: micold_core::protocol::messages::ChangeFileDiff::Binary,
+                pr: sample_pr_send(),
+            },
+        },
         // #2061 M5e4: a pull request's files and their ids.
         DaemonMsg::OperationOk {
             req: 174,
@@ -1396,7 +1424,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 96);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 97);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -3665,4 +3693,15 @@ fn a_github_token_does_not_print() {
         )),
     };
     assert!(!format!("{msg:?}").contains("github_pat_secret"));
+}
+
+/// The pull request head the M5e6a samples carry.
+fn sample_pr_send() -> micold_core::protocol::messages::PrSend {
+    micold_core::protocol::messages::PrSend {
+        number: 2061,
+        title: "Parity".into(),
+        head_branch: "feat/x".into(),
+        state: micold_core::pull_request::BranchPrState::Open,
+        current_head: "ab".repeat(20),
+    }
 }

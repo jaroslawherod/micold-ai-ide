@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ink3vy
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5e5 PR in CI; then M5e6 design pass (per-file PR diff with head commit, protocol 97; `add` with a PR anchor; `send_review` with `pr`).
+- **Next step**: M5e6a (T128–T130) in progress: design pass done, daemon `PrHead`/`PrFileDiff` (protocol 97); then M5e6b (T131–T133) web relay, anchor, send, en+pl.
 
 ## Pull requests
 
@@ -43,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2112 | M5e2 | merged | 5367216 |
 | #2113 | M5e3 | merged | 071ae0b |
 | #2114 | M5e4 | merged | 5b523f6 |
-| #2118 | M5e5 | open (draft) | — |
+| #2118 | M5e5 | merged | 907086d |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -77,8 +77,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
 | M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
-| M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | open (draft) |
-| M5e6-M5g | (own passes) | full | per-file PR diff (daemon read, protocol 97) and its relay, PR anchors (`add` with pr) and PR send; review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
+| M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | — | in progress |
+| M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | — | pending |
+| M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 

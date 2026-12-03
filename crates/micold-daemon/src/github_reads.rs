@@ -32,8 +32,8 @@ impl<T: IssueSource + PullRequestSource + Send + Sync> GithubSource for T {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubRefusal {
     /// `github_disabled`, `no_github_remote`, `gh_missing`, `not_signed_in`, `no_access`,
-    /// `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `pr_too_large` or
-    /// `github_failed`.
+    /// `offline`, `rate_limited`, `timed_out`, `github_unavailable`, `pr_too_large`,
+    /// `not_found`, `pr_not_found`, `not_in_pr`, `diff_too_large` or `github_failed`.
     pub code: &'static str,
     /// What happened, for logs.
     pub message: String,
@@ -328,12 +328,7 @@ pub async fn pr_changes(
     project: PathBuf,
     number: u64,
 ) -> Result<OperationResult, GithubRefusal> {
-    if !state.pr_status_enabled() {
-        return Err(GithubRefusal::new(
-            "github_disabled",
-            "pull request status is turned off in Settings",
-        ));
-    }
+    require_pr_status(state)?;
     let state = Arc::clone(state);
     blocking(move || {
         let (repo, source) = connect(&state, &project)?;
@@ -348,18 +343,7 @@ fn pr_changes_from(
     repo: &GithubRepo,
     number: u64,
 ) -> Result<OperationResult, GithubRefusal> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let raw = source
-        .diff(repo, number, now)
-        .map_err(|failure| match failure {
-            DiffReadFailure::TooLarge => GithubRefusal::new(
-                "pr_too_large",
-                format!("GitHub refuses to diff pull request {number}: too large"),
-            ),
-            DiffReadFailure::Failed(reading) => reading_refusal(reading),
-        })?;
+    let raw = read_pr_diff(source, repo, number)?;
     let diff = micold_core::review::pr_diff::split_pr_diff(&raw);
     let mut files = Vec::with_capacity(diff.files.len());
     let mut patches = std::collections::BTreeMap::new();
@@ -387,6 +371,154 @@ fn pr_changes_from(
         omitted,
         ids,
     })
+}
+
+/// Refused `github_disabled` while pull request status is off (feature 040 FR-030).
+fn require_pr_status(state: &DaemonState) -> Result<(), GithubRefusal> {
+    if state.pr_status_enabled() {
+        Ok(())
+    } else {
+        Err(GithubRefusal::new(
+            "github_disabled",
+            "pull request status is turned off in Settings",
+        ))
+    }
+}
+
+/// The branch worktree `worktree` of `project` has checked out, from the catalog.
+fn worktree_branch(
+    state: &DaemonState,
+    project: &Path,
+    worktree: &str,
+) -> Result<String, GithubRefusal> {
+    state
+        .catalog_snapshot()
+        .projects
+        .into_iter()
+        .find(|p| p.path == project)
+        .and_then(|p| p.worktrees.into_iter().find(|w| w.dir_name == worktree))
+        .and_then(|w| w.branch)
+        .ok_or_else(|| GithubRefusal::new("not_found", "no such worktree with a branch"))
+}
+
+/// Unix seconds now, for `Retry-After`.
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The answer to `PrHead` (#2061 M5e6a): pull request `number` of the worktree's branch.
+pub async fn pr_head(
+    state: &Arc<DaemonState>,
+    project: PathBuf,
+    worktree: String,
+    number: u64,
+) -> Result<OperationResult, GithubRefusal> {
+    require_pr_status(state)?;
+    let branch = worktree_branch(state, &project, &worktree)?;
+    let state = Arc::clone(state);
+    blocking(move || {
+        let (repo, source) = connect(&state, &project)?;
+        let pr = pr_head_from(source.as_ref(), &repo, &branch, number)?;
+        Ok(OperationResult::PrHead { pr })
+    })
+    .await
+}
+
+/// The answer to `PrFileDiff` (#2061 M5e6a): one file's diff of pull request `number` of the
+/// worktree's branch, with the head read just before it.
+pub async fn pr_file_diff(
+    state: &Arc<DaemonState>,
+    project: PathBuf,
+    worktree: String,
+    number: u64,
+    path: String,
+) -> Result<OperationResult, GithubRefusal> {
+    require_pr_status(state)?;
+    let branch = worktree_branch(state, &project, &worktree)?;
+    let state = Arc::clone(state);
+    blocking(move || {
+        let (repo, source) = connect(&state, &project)?;
+        pr_file_diff_from(source.as_ref(), &repo, &branch, number, &path)
+    })
+    .await
+}
+
+/// [`pr_head`] once connected: `number` among `branch`'s pull requests, as a send names it.
+fn pr_head_from(
+    source: &(impl PullRequestSource + ?Sized),
+    repo: &GithubRepo,
+    branch: &str,
+    number: u64,
+) -> Result<micold_core::protocol::messages::PrSend, GithubRefusal> {
+    let list = source
+        .list_branches(repo, &[branch.to_owned()], now_secs())
+        .map_err(reading_refusal)?;
+    let found = list
+        .into_iter()
+        .find(|p| p.number == number)
+        .ok_or_else(|| {
+            GithubRefusal::new(
+                "pr_not_found",
+                format!("pull request {number} is not one of this branch's"),
+            )
+        })?;
+    Ok(micold_core::protocol::messages::PrSend {
+        number,
+        title: found.title,
+        head_branch: found.head_branch,
+        state: found.state,
+        current_head: found.head,
+    })
+}
+
+/// [`pr_file_diff`] once connected.
+fn pr_file_diff_from(
+    source: &(impl PullRequestSource + ?Sized),
+    repo: &GithubRepo,
+    branch: &str,
+    number: u64,
+    path: &str,
+) -> Result<OperationResult, GithubRefusal> {
+    let pr = pr_head_from(source, repo, branch, number)?;
+    let raw = read_pr_diff(source, repo, number)?;
+    let patch = micold_core::review::pr_diff::split_pr_diff(&raw)
+        .files
+        .into_iter()
+        .find(|f| f.file.path.as_str() == path)
+        .ok_or_else(|| {
+            GithubRefusal::new(
+                "not_in_pr",
+                format!("the file is not in pull request {number}"),
+            )
+        })?
+        .patch;
+    let diff = crate::change_reads::map_diff(micold_core::review::diff::parse_unified(&patch));
+    if crate::change_reads::wire_weight(&diff) > crate::change_reads::DIFF_WIRE_BUDGET {
+        return Err(GithubRefusal::new(
+            "diff_too_large",
+            "the diff is too large to send",
+        ));
+    }
+    Ok(OperationResult::PrFileDiff { diff, pr })
+}
+
+/// Pull request `number`'s whole diff; GitHub's 406 is `pr_too_large`.
+fn read_pr_diff(
+    source: &(impl PullRequestSource + ?Sized),
+    repo: &GithubRepo,
+    number: u64,
+) -> Result<String, GithubRefusal> {
+    source
+        .diff(repo, number, now_secs())
+        .map_err(|failure| match failure {
+            DiffReadFailure::TooLarge => GithubRefusal::new(
+                "pr_too_large",
+                format!("GitHub refuses to diff pull request {number}: too large"),
+            ),
+            DiffReadFailure::Failed(reading) => reading_refusal(reading),
+        })
 }
 
 #[cfg(test)]
@@ -460,5 +592,132 @@ Binary files /dev/null and b/img.png differ\n";
             .await
             .unwrap_err();
         assert_eq!(refusal.code, "github_disabled");
+    }
+
+    fn branch_pr(number: u64) -> micold_core::pull_request::BranchPullRequest {
+        micold_core::pull_request::BranchPullRequest {
+            number,
+            title: "Parity".into(),
+            url: "https://github.com/octo/repo/pull/7".into(),
+            state: micold_core::pull_request::BranchPrState::Open,
+            created_at: "2026-12-03T00:00:00Z".into(),
+            base: "main".into(),
+            head: "ab".repeat(20),
+            head_branch: "feat/x".into(),
+            checks: CheckStatus::None,
+        }
+    }
+
+    #[test]
+    fn a_pull_requests_head_comes_from_its_branchs_list() {
+        let source = FakePullRequestSource::new().with_list_answer(vec![branch_pr(7)]);
+        let pr = pr_head_from(&source, &repo(), "feat/x", 7).unwrap();
+        assert_eq!(
+            (pr.number, pr.head_branch.as_str(), pr.current_head.clone()),
+            (7, "feat/x", "ab".repeat(20))
+        );
+        assert_eq!(pr.title, "Parity");
+        assert_eq!(
+            source.list_calls(),
+            vec![("octo/repo".to_owned(), vec!["feat/x".to_owned()])]
+        );
+    }
+
+    #[test]
+    fn a_number_not_among_the_branchs_pull_requests_is_pr_not_found() {
+        let source = FakePullRequestSource::new().with_list_answer(vec![branch_pr(8)]);
+        assert_eq!(
+            pr_head_from(&source, &repo(), "feat/x", 7)
+                .unwrap_err()
+                .code,
+            "pr_not_found"
+        );
+        let failing = FakePullRequestSource::new().with_list_failure(ReadingFailure::Unavailable);
+        assert_eq!(
+            pr_head_from(&failing, &repo(), "feat/x", 7)
+                .unwrap_err()
+                .code,
+            "github_unavailable"
+        );
+    }
+
+    #[test]
+    fn a_files_diff_comes_with_the_head_it_was_read_at() {
+        let source = FakePullRequestSource::new()
+            .with_list_answer(vec![branch_pr(7)])
+            .with_list_answer(vec![branch_pr(7)])
+            .with_diff_answer(TWO_FILES.into())
+            .with_diff_answer(TWO_FILES.into());
+        let OperationResult::PrFileDiff { diff, pr } =
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs").unwrap()
+        else {
+            panic!("not PrFileDiff");
+        };
+        assert_eq!(pr.current_head, "ab".repeat(20));
+        let micold_core::protocol::messages::ChangeFileDiff::Text { hunks } = diff else {
+            panic!("not a text diff");
+        };
+        let texts: Vec<&str> = hunks[0].lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["old", "new", "more"]);
+        let OperationResult::PrFileDiff { diff, .. } =
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "img.png").unwrap()
+        else {
+            panic!("not PrFileDiff");
+        };
+        assert_eq!(
+            diff,
+            micold_core::protocol::messages::ChangeFileDiff::Binary
+        );
+    }
+
+    #[test]
+    fn a_file_outside_the_pull_request_is_not_in_pr() {
+        let source = FakePullRequestSource::new()
+            .with_list_answer(vec![branch_pr(7)])
+            .with_diff_answer(TWO_FILES.into());
+        assert_eq!(
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/a.rs")
+                .unwrap_err()
+                .code,
+            "not_in_pr"
+        );
+        let too_large = FakePullRequestSource::new()
+            .with_list_answer(vec![branch_pr(7)])
+            .with_diff_failure(DiffReadFailure::TooLarge);
+        assert_eq!(
+            pr_file_diff_from(&too_large, &repo(), "feat/x", 7, "src/z.rs")
+                .unwrap_err()
+                .code,
+            "pr_too_large"
+        );
+    }
+
+    #[test]
+    fn an_unknown_pull_request_reads_no_diff() {
+        let source = FakePullRequestSource::new()
+            .with_list_answer(vec![])
+            .with_diff_answer(TWO_FILES.into());
+        assert_eq!(
+            pr_file_diff_from(&source, &repo(), "feat/x", 7, "src/z.rs")
+                .unwrap_err()
+                .code,
+            "pr_not_found"
+        );
+        assert!(source.diff_calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_head_and_file_reads_are_github_disabled_while_pull_request_status_is_off() {
+        let state = Arc::new(DaemonState::new(crate::catalog::Catalog::ephemeral()));
+        let head = pr_head(&state, PathBuf::from("/nowhere"), "wt".into(), 7).await;
+        assert_eq!(head.unwrap_err().code, "github_disabled");
+        let diff = pr_file_diff(
+            &state,
+            PathBuf::from("/nowhere"),
+            "wt".into(),
+            7,
+            "a".into(),
+        );
+        assert_eq!(diff.await.unwrap_err().code, "github_disabled");
     }
 }

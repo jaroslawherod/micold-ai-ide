@@ -1312,6 +1312,35 @@ pub enum ClientMsg {
         /// The worktree's directory name; `None` for the project root.
         worktree: Option<String>,
     },
+    /// Pull request `number` of worktree `worktree`'s branch as a send names it: title, head
+    /// branch, state and head commit (#2061 M5e6a), from this machine's own `gh` list of the
+    /// branch's pull requests. Read-only. Answered [`OperationResult::PrHead`], or refused as
+    /// [`ClientMsg::PrChanges`] is, plus `pr_not_found` (not one of the branch's pull requests).
+    PrHead {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The worktree's directory name.
+        worktree: String,
+        /// The pull request's number.
+        number: u64,
+    },
+    /// One file's diff in pull request `number` of worktree `worktree`'s branch, with the head
+    /// it was read at (#2061 M5e6a). Read-only. Answered [`OperationResult::PrFileDiff`], or
+    /// refused as [`ClientMsg::PrHead`] is, plus `not_in_pr` and `diff_too_large`.
+    PrFileDiff {
+        /// Correlation id.
+        req: u64,
+        /// Project path.
+        project: PathBuf,
+        /// The worktree's directory name.
+        worktree: String,
+        /// The pull request's number.
+        number: u64,
+        /// The file, `/`-separated, as `PrChanges` lists it.
+        path: String,
+    },
     /// The files of pull request `number` of the project's GitHub repository and their change
     /// ids (#2061 M5e4), read with this machine's own `gh` as the desktop read them. Read-only.
     /// Answered [`OperationResult::PrChanges`], or refused as [`ClientMsg::ReviewStatus`] is, plus
@@ -2941,6 +2970,19 @@ pub enum OperationResult {
     ChangeIds {
         /// The changed files' ids.
         ids: Vec<FileChangeId>,
+    },
+    /// The answer to [`ClientMsg::PrHead`] (#2061 M5e6a).
+    PrHead {
+        /// The pull request, its head commit in `current_head`.
+        pr: PrSend,
+    },
+    /// The answer to [`ClientMsg::PrFileDiff`] (#2061 M5e6a).
+    PrFileDiff {
+        /// The file's diff.
+        diff: ChangeFileDiff,
+        /// The pull request as read just before the diff: a comment on these lines is anchored
+        /// on its head branch and `current_head`.
+        pr: PrSend,
     },
     /// The answer to [`ClientMsg::PrChanges`] (#2061 M5e4).
     PrChanges {
