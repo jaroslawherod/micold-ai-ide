@@ -14,7 +14,9 @@ The removed desktop app showed, per worktree and for the project root ("Default"
 
 ## Clarifications
 
-None yet.
+### Session 2026-12-03
+
+- Q: Should the web view offer the desktop's committed / uncommitted toggles, or always show both? → A: Always show both, no toggles; one list of changes since the base, a file changed in both appearing once. _(agent-resolved: specs/2098-web-changes-view/spec.md#Requirements FR-003)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -86,10 +88,10 @@ The user presses Refresh to re-read the list and the open diff after the agent h
 - **FR-002**: The same answer MUST carry the location's branch, its base branch, and its ahead and behind commit counts against the base; for the project root the base and counts are absent. When the base branch cannot be found the answer says the base is unknown and the list is against `HEAD`; a repository with no commits lists its files as untracked or added with no base.
 - **FR-003**: A worktree's base MUST be chosen as the desktop chose it (spec 482 FR-003: merge-base with the default branch, via the existing review base logic); the committed and uncommitted changes since that point are both listed, a file changed in both appearing once.
 - **FR-004**: The client API MUST accept a read request for one file's diff in a location and answer unified hunks (header, old and new line numbers, kind of each line), or a marker that the file is binary, non-UTF-8 or too large.
-- **FR-004a**: The change list MUST carry at most 1000 files; when more changed, the answer carries the total count and the number omitted, and the view shows them (SC-001 covers up to 500).
+- **FR-004a**: The change list MUST carry at most 1000 files; when more changed, the answer carries the total count and the number omitted, and the view shows the total and omitted counts (SC-001 covers up to 500).
 - **FR-005**: A too-large diff MUST be sent only when the request explicitly asks for it.
 - **FR-006**: Both requests MUST need the same access as the other project reads, be relayed to the daemon that owns the location, and be refused with a typed reason when the daemon is offline, the location is unknown, it is not a git repository, or git fails. They MUST NOT modify the repository.
-- **FR-007**: The web client MUST offer a Changes view for each worktree and for the project root, showing the header (branch, base, ahead/behind, the existing PR/CI badge), the file list, and the selected file's unified diff.
+- **FR-007**: The web client MUST offer a Changes view for each worktree and for the project root, showing the header (branch, base, ahead/behind, the existing PR/CI badge, shown as the project view shows it, including PR status off and the refusal state), the file list, and the selected file's unified diff.
 - **FR-008**: The view MUST have a Refresh action that re-reads the list, header and open diff, and MUST show loading, empty, offline and error states.
 - **FR-009**: All text in the view MUST be available in English and Polish and the view MUST be keyboard operable.
 - **FR-010**: Review comments, reviewed marks, sending comments to the agent and pull request diffs MUST NOT be part of this feature (they stay in #2061 M5).
@@ -116,7 +118,6 @@ The user presses Refresh to re-read the list and the open diff after the agent h
 - Refresh is manual in this feature; live updates on file change are not included.
 - The size limits are those of spec 482 (R8).
 - The PR/CI badge reuses `review_status` (#2061 M4c1); no new GitHub call is added.
-- [NEEDS CLARIFICATION: Should the web view offer the desktop's committed / uncommitted toggles, or always show both? Default assumed: always both, no toggles.]
 
 ## Out of Scope
 

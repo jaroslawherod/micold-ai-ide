@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-az58fd
 - **Started**: 2026-12-03
-- **Phase**: spec
-- **Next step**: clarify unit: answer the one [NEEDS CLARIFICATION] in spec.md (toggles)
+- **Phase**: clarify
+- **Next step**: plan unit
 
 ## Pull requests
 
@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Spec A | 1 | spec | f5d369d8603c89ebc21ac52f80a0b5b1ea3f48e8 | 021ebb5670f2be1f1bfff2cad641c67ccfa866f4:f5d369d8603c89ebc21ac52f80a0b5b1ea3f48e8 | CHANGES: 3 MAJOR (M5 overlap, file cap, PR badge state) + 3 MINOR; all fixed |
+| Spec A | 2 | spec (scoped f5d369d86..9568122366, sonnet) | 9568122366 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (FR-004a counts, FR-007 badge state) |
 
 ## Declined review findings
 
