@@ -1,4 +1,5 @@
 // The mock's fixture (SC-001 data): 2 daemons, 6 projects, 30 worktrees, 60 sessions.
+import type { ChangeList, ChangedFile, DiffLine, FileDiff } from "../api";
 import type { ContentEntry } from "../generated/client-api";
 import { daemonId, locationId, projectId, sessionId, type Snapshot, type SessionState } from "../types";
 
@@ -37,4 +38,42 @@ export function mockContent(id: string): ContentEntry[] {
     { seq: 1, role: "user", kind: "text", text: `Hello from ${id}` },
     { seq: 2, role: "assistant", kind: "text", text: "Hello. What shall we do?" },
   ];
+}
+
+const HUNK_LINES = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "added" as const, new: i + 1, text: `line ${i + 1}` }));
+
+/** The mock's changes of one location (#2098): the project root is against `HEAD`, a worktree against `main`. */
+export function mockChanges(isRoot: boolean): ChangeList {
+  if (isRoot) {
+    const files: ChangedFile[] = [{ path: "notes.txt", status: "added", untracked: true, added: 3, removed: 0, binary: false, large: false }];
+    return { branch: "main", base: { kind: "head" }, files, total: 1, omitted: 0 };
+  }
+  const files: ChangedFile[] = [
+    { path: "docs/guide.md", status: "added", untracked: true, added: 12, removed: 0, binary: false, large: false },
+    { path: "lib/renamed.ts", from: "lib/old.ts", status: "renamed", untracked: false, added: 1, removed: 1, binary: false, large: false },
+    { path: "src/app.ts", status: "modified", untracked: false, added: 4, removed: 2, binary: false, large: false },
+    { path: "src/gone.ts", status: "deleted", untracked: false, added: 0, removed: 9, binary: false, large: false },
+    { path: "assets/logo.png", status: "modified", untracked: false, added: 0, removed: 0, binary: true, large: false },
+    { path: "data/big.json", status: "modified", untracked: false, added: 90000, removed: 10, binary: false, large: true },
+  ];
+  return { branch: "feature", base: { kind: "merge_base", branch: "main" }, ahead: 2, behind: 1, files, total: files.length, omitted: 0 };
+}
+
+/** The mock's diff of one path (#2098): binary and over-size files answer as the daemon does, an unlisted path is unchanged. */
+export function mockDiff(path: string, forceLarge: boolean): FileDiff {
+  if (path === "assets/logo.png") return { kind: "binary" };
+  if (path === "data/big.json" && !forceLarge) return { kind: "too_large", added: 90000, removed: 10 };
+  if (path === "src/app.ts") {
+    const lines: DiffLine[] = [
+      { kind: "context", old: 1, new: 1, text: "import { run } from './run';" },
+      { kind: "removed", old: 2, text: "run(1);" },
+      { kind: "added", new: 2, text: "run(2);" },
+      { kind: "context", old: 3, new: 3, text: "" },
+    ];
+    return { kind: "text", hunks: [{ oldStart: 1, oldLen: 3, newStart: 1, newLen: 3, section: "", lines, oldNoNewline: false, newNoNewline: false }] };
+  }
+  if (path === "docs/guide.md" || path === "notes.txt" || path === "data/big.json") {
+    return { kind: "text", hunks: [{ oldStart: 0, oldLen: 0, newStart: 1, newLen: 3, section: "", lines: HUNK_LINES(3), oldNoNewline: false, newNoNewline: false }] };
+  }
+  return { kind: "text", hunks: [] };
 }

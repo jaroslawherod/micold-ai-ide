@@ -34,7 +34,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
-use super::directory::{ApiError, LinkDirectory};
+use super::directory::{ApiError, FileDiffRequest, LinkDirectory};
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::transcript::TranscriptHandle;
@@ -678,6 +678,46 @@ impl Connection {
                     pull_requests,
                     issues,
                 }
+            }
+            RequestBody::ListChanges {
+                daemon,
+                project,
+                location,
+            } => {
+                let l = self
+                    .directory
+                    .list_changes(&daemon, &project, &location)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::ChangeList {
+                    branch: l.branch,
+                    base: l.base,
+                    ahead: l.ahead,
+                    behind: l.behind,
+                    files: l.files,
+                    total: l.total,
+                    omitted: l.omitted,
+                }
+            }
+            RequestBody::FileDiff {
+                daemon,
+                project,
+                location,
+                path,
+                from,
+                force_large,
+            } => {
+                let file = FileDiffRequest {
+                    path,
+                    from,
+                    force_large,
+                };
+                let diff = self
+                    .directory
+                    .file_diff(&daemon, &project, &location, &file)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::FileDiff { diff }
             }
             RequestBody::CreateWorktree {
                 daemon,

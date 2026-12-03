@@ -1,11 +1,11 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ContentEntry, type DaemonSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
-import { buildFixture, mockContent } from "./fixture";
+import { buildFixture, mockChanges, mockDiff, mockContent } from "./fixture";
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
@@ -326,6 +326,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
             rows.set(l.id, pr ? { pullRequest: { ...pr, number: 100 + i, url: `https://github.com/example/app/pull/${100 + i}` } } : {});
           });
         return { rows, pullRequests: on, issues: true };
+      },
+      async listChanges(_daemon, project, location) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        return mockChanges(found.isDefault);
+      },
+      async fileDiff(_daemon, project, location, file, options) {
+        const found = snap.locations.find((l) => l.id === location && l.projectId === project);
+        if (!found) throw new ApiError("not_found");
+        if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
+        return mockDiff(file.path, options?.forceLarge === true);
       },
       async getSettings(daemon) {
         return { ...settingsOf(daemon) };

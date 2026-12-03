@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2098
-- **Worktree branch**: claude/project-thread-az58fd
+- **Worktree branch**: claude/project-thread-asw07u
 - **Started**: 2026-12-03
 - **Phase**: implement M1a
 - **Next step**: wait on CI for #2103, merge, then M1b
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | PR open (draft) |
-| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | - | pending |
+| M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | pending | in review |
 | M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | pending |
 | M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
 
@@ -65,6 +65,8 @@ None.
 - M1a: T010's test lives in `crates/micold-daemon/tests/change_reads.rs` (socket-level, wired in Cargo.toml), not in server.rs tests. Added `RelPath::from_wire`, `GitCli::has_head`. `branch-start.sh` could not read #2099's state (gh porcelain refused); the merge SHA is an ancestor of HEAD.
 
 - M1a round 1: `micold-core --test main` `settings_refuses_save_over_failed_read` and `settings_write_is_logged` (unreadable-file cases) fail in the root sandbox, unrelated to the diff (no settings code touched); also fail with the round-1 changes stashed.
+
+- M1b: the `list_changes` answer is `type:"change_list"`, not `changes` (the feed's unsolicited batch already owns `changes`); `ServerBody::ChangeList`, contract updated. The relay reuses `Self::github` for its 30 s deadline and detail-as-reason mapping; no review round was run in this cloud thread (no orchestrator-dispatched reviewers yet), so Review A/B for M1b are pending.
 
 ## Open escalation
 
