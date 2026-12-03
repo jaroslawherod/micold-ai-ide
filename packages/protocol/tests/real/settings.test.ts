@@ -54,6 +54,29 @@ describe("RealOrchestratorApi settings (#2061 M5d)", () => {
     expect(await state).toBe(true);
   });
 
+  it("reads the GitHub tokens state, switches the opt-in and saves or removes the token", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getGithubTokens(d1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "get_github_tokens", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "github_tokens", enabled: false, saved: false });
+    expect(await read).toEqual({ enabled: false, saved: false });
+    const on = api.setGithubTokensEnabled(d1, true);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "set_github_tokens", daemon: "d1", enabled: true });
+    transport.deliver({ id: lastId(), type: "github_tokens", enabled: true, saved: false });
+    expect(await on).toEqual({ enabled: true, saved: false });
+    const set = api.setGithubToken(d1, "github_pat_x");
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "set_github_token", daemon: "d1", token: "github_pat_x" });
+    transport.deliver({ id: lastId(), type: "github_tokens", enabled: true, saved: true });
+    expect(await set).toEqual({ enabled: true, saved: true });
+    const removed = api.setGithubToken(d1, null);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_github_token", token: null });
+    transport.deliver({ id: lastId(), type: "github_tokens", enabled: true, saved: false });
+    expect(await removed).toEqual({ enabled: true, saved: false });
+    const refused = api.setGithubToken(d1, " ");
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_token", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "invalid_token"));
+  });
+
   it("reads and replaces the label mapping", async () => {
     const { api, transport, lastId } = await connected();
     const read = api.getLabelMapping(d1);

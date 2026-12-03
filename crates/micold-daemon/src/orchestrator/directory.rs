@@ -84,6 +84,26 @@ pub type OpenedTerminal = (ServerBody, TerminalHandle);
 /// The answer to `open_transcript` and the handle that keeps its relay running.
 pub type OpenedTranscript = (ServerBody, TranscriptHandle);
 
+/// What a web client changes about a daemon's stored GitHub token (#2061 M5d2).
+#[derive(Clone, Copy)]
+pub enum GithubTokensChange<'a> {
+    /// Nothing: read the state.
+    Read,
+    /// Turn the opt-in on or off.
+    Enable(bool),
+    /// Store the token, or remove it for `None`.
+    Token(Option<&'a SecretText>),
+}
+
+/// A daemon's stored GitHub token as the web sees it: never the token (#2061 M5d2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GithubTokensState {
+    /// The opt-in is on.
+    pub enabled: bool,
+    /// A token is stored.
+    pub saved: bool,
+}
+
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
     /// Every daemon, project, location and session, in the stable order (epoch and seq 0).
@@ -275,6 +295,16 @@ pub trait LinkDirectory: Send + Sync {
         token: Option<Option<&'a SecretText>>,
     ) -> BoxFuture<'a, Result<bool, ApiError>> {
         let _ = (daemon, project, token);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s "GitHub tokens" opt-in and whether it stores a token, after `change` (#2061
+    /// M5d2). The token goes to the daemon and nowhere else.
+    fn github_tokens<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: GithubTokensChange<'a>,
+    ) -> BoxFuture<'a, Result<GithubTokensState, ApiError>> {
+        let _ = (daemon, change);
         async { Err(unsupported()) }.boxed()
     }
     /// `daemon`'s label mapping, after replacing it with `entries` when given (#2061 M5c2).
@@ -1093,6 +1123,31 @@ impl InProcess {
         }
     }
 
+    /// The daemon's "GitHub tokens" state, after `change` (#2061 M5d2).
+    async fn github_tokens_of(
+        &self,
+        daemon: &str,
+        change: GithubTokensChange<'_>,
+    ) -> Result<GithubTokensState, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let ask = match change {
+            GithubTokensChange::Read => ClientMsg::GithubTokensState { req: REQ },
+            GithubTokensChange::Enable(enabled) => {
+                ClientMsg::GithubTokensEnable { req: REQ, enabled }
+            }
+            GithubTokensChange::Token(token) => ClientMsg::GithubTokenSet {
+                req: REQ,
+                token: token.cloned(),
+            },
+        };
+        match Self::github(&mut conversation, &ask).await? {
+            OperationResult::GithubTokens { enabled, saved } => {
+                Ok(GithubTokensState { enabled, saved })
+            }
+            _ => Err(ApiError::new(ErrorCode::Internal, "no GitHub tokens state")),
+        }
+    }
+
     /// The daemon's label mapping, after replacing it when `entries` is `Some` (#2061 M5c2).
     async fn mapping(
         &self,
@@ -1515,6 +1570,14 @@ impl LinkDirectory for InProcess {
         self.token(daemon, project, token).boxed()
     }
 
+    fn github_tokens<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: GithubTokensChange<'a>,
+    ) -> BoxFuture<'a, Result<GithubTokensState, ApiError>> {
+        self.github_tokens_of(daemon, change).boxed()
+    }
+
     fn label_mapping<'a>(
         &'a self,
         daemon: &'a str,
@@ -1817,6 +1880,7 @@ mod tests {
         assert_unsupported(d.list_tickets("d", "p", None).await);
         assert_unsupported(d.jira_token("d", "p", None).await);
         assert_unsupported(d.label_mapping("d", None).await);
+        assert_unsupported(d.github_tokens("d", GithubTokensChange::Read).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,

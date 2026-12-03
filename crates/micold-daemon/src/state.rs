@@ -157,6 +157,8 @@ pub struct DaemonState {
     /// Where the web's ticket list reads Jira and its token files (#2061 M4c3): `None` outside
     /// tests, which is Jira Cloud and `<data_dir>/jira`.
     jira_reads: Mutex<Option<(Arc<dyn micold_core::jira::JiraSource>, PathBuf)>>,
+    /// Where the stored GitHub token and its opt-in live; `None`: `<data_dir>/github` (#2061 M5d2).
+    github_tokens_dir: Mutex<Option<PathBuf>>,
     /// Every session start that has finished, whoever asked for it: each connection loop listens,
     /// so a window already viewing a session builds its stream once the session is live, including
     /// one an agent created (feature 034).
@@ -1356,6 +1358,7 @@ impl DaemonState {
             issue_lookup: Mutex::new(None),
             github_source: Mutex::new(None),
             jira_reads: Mutex::new(None),
+            github_tokens_dir: Mutex::new(None),
             session_started: tokio::sync::broadcast::channel(64).0,
             auth_token: std::sync::OnceLock::new(),
             terminal_colors: TerminalColors::default(),
@@ -1810,6 +1813,97 @@ impl DaemonState {
             &std::env::var("PATH").unwrap_or_default(),
         )?;
         Some(micold_core::github::GhCli::new(gh))
+    }
+
+    /// Replace where the GitHub token and its opt-in are kept, so a test uses a directory of its
+    /// own (#2061 M5d2).
+    pub fn set_github_tokens_dir(&self, dir: PathBuf) {
+        *self
+            .github_tokens_dir
+            .lock()
+            .expect("github tokens dir poisoned") = Some(dir);
+    }
+
+    /// The directory the stored GitHub token and its opt-in live in: the injected one, else
+    /// `<data_dir>/github`; `None` when there is no data directory.
+    pub fn github_tokens_dir(&self) -> Option<PathBuf> {
+        self.github_tokens_dir
+            .lock()
+            .expect("github tokens dir poisoned")
+            .clone()
+            .or_else(micold_core::github_tokens::dir)
+    }
+
+    /// The opt-in and whether a token is stored (#2061 M5d2). Never the token. **Blocking.**
+    pub fn github_tokens_state(&self) -> (bool, bool) {
+        self.github_tokens_dir().map_or((false, false), |dir| {
+            (
+                micold_core::github_tokens::is_enabled(&dir),
+                micold_core::github_tokens::token_saved(&dir),
+            )
+        })
+    }
+
+    /// Turn the "GitHub tokens" opt-in on or off, answering the state after it (#2061 M5d2).
+    /// A failed write is `io_failed`. **Blocking.**
+    pub fn set_github_tokens_enabled(
+        &self,
+        enabled: bool,
+    ) -> Result<(bool, bool), (&'static str, String)> {
+        let io_failed = |err: std::io::Error| {
+            tracing::warn!(kind = ?err.kind(), "the GitHub tokens opt-in could not be written");
+            ("io_failed", "the setting could not be saved".to_owned())
+        };
+        let Some(dir) = self.github_tokens_dir() else {
+            return Err(("io_failed", "this machine has no data directory".to_owned()));
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        micold_core::github_tokens::set_enabled(&dir, enabled).map_err(io_failed)?;
+        Ok(self.github_tokens_state())
+    }
+
+    /// Store this machine's GitHub token (mode 0600), or remove it for `None`, answering the state
+    /// after it (#2061 M5d2): `invalid_token` for a blank or malformed token, `io_failed` for a
+    /// failed write. Neither the refusal nor the log carries the token. **Blocking.**
+    pub fn set_github_token(
+        &self,
+        token: Option<&str>,
+    ) -> Result<(bool, bool), (&'static str, String)> {
+        use micold_core::github_tokens::{parse_token, save_token, TokenRefusal};
+        let io_failed = |err: std::io::Error| {
+            tracing::warn!(kind = ?err.kind(), "the GitHub token file could not be written");
+            (
+                "io_failed",
+                "the GitHub token could not be saved".to_owned(),
+            )
+        };
+        let Some(dir) = self.github_tokens_dir() else {
+            return match token {
+                None => Ok((false, false)),
+                Some(_) => Err(("io_failed", "this machine has no data directory".to_owned())),
+            };
+        };
+        let token = match token.map(parse_token).transpose() {
+            Ok(token) => token,
+            Err(TokenRefusal::Blank) => {
+                return Err(("invalid_token", "the GitHub token is blank".to_owned()))
+            }
+            Err(TokenRefusal::Malformed) => {
+                return Err((
+                    "invalid_token",
+                    "the GitHub token has spaces or line breaks in it".to_owned(),
+                ))
+            }
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        save_token(&dir, token).map_err(io_failed)?;
+        Ok(self.github_tokens_state())
     }
 
     /// Whether a Jira API token for `project` is stored on this machine (#2061 M5c2). **Blocking.**

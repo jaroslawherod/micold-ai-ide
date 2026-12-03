@@ -332,6 +332,15 @@
   "settings.jiraTokens.save": "Zapisz token Jira dla {project}",
   "settings.jiraTokens.remove": "Usuń token Jira dla {project}",
   "settings.jiraTokens.removeAction": "Usuń",
-  "refusal.invalidToken": "Token jest pusty.",
+  "settings.githubTokens.title": "Token GitHub",
+  "settings.githubTokens.hint": "Szczegółowy token z dostępem do repozytoriów, na których pracuje ten demon, pozwala jego git i gh klonować prywatne repozytoria i wysyłać zmiany, gdy nie ma własnego logowania gh. Jest zapisany na maszynie demona i nigdy nie jest ponownie pokazywany; każdy, kto może czytać pliki tej maszyny, może go odczytać.",
+  "settings.githubTokens.use": "Używaj zapisanego tokenu GitHub w git i gh",
+  "settings.githubTokens.field": "Token GitHub",
+  "settings.githubTokens.saved": "Token jest zapisany",
+  "settings.githubTokens.none": "Brak zapisanego tokenu",
+  "settings.githubTokens.save": "Zapisz token GitHub",
+  "settings.githubTokens.remove": "Usuń token GitHub",
+  "settings.githubTokens.removeAction": "Usuń",
+  "refusal.invalidToken": "Token jest pusty albo zawiera spacje.",
   "refusal.invalidMapping": "Mapowanie etykiet jest nieprawidłowe: etykieta jest pusta lub się powtarza albo typ jest nieznany."
 }

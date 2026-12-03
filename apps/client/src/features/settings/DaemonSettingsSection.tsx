@@ -10,6 +10,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 import { useRequest } from "../projects/useRequest";
+import { GithubTokens } from "./GithubTokens";
 import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
 
@@ -76,6 +77,7 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
           ) : null}
         </>
       ) : null}
+      <GithubTokens daemon={daemon.id} />
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}
     </View>

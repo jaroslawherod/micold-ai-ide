@@ -46,6 +46,9 @@ pub const KINDS: &[&str] = &[
     "set_jira_token",
     "get_label_mapping",
     "set_label_mapping",
+    "get_github_tokens",
+    "set_github_tokens",
+    "set_github_token",
 ];
 
 /// Whether `request` reads or changes.
@@ -63,6 +66,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetJiraToken { .. }
+        | RequestBody::GetGithubTokens { .. }
         | RequestBody::GetLabelMapping { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
@@ -82,6 +86,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ForgetProject { .. }
         | RequestBody::UpdateSettings { .. }
         | RequestBody::SetJiraToken { .. }
+        | RequestBody::SetGithubTokens { .. }
+        | RequestBody::SetGithubToken { .. }
         | RequestBody::SetLabelMapping { .. }
         | RequestBody::CreateWorktree { .. } => Access::Write,
     }
@@ -130,10 +136,11 @@ mod tests {
                 r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
             }
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
-            "list_providers" | "get_settings" | "update_settings" | "get_label_mapping" => {
-                r#","daemon":"d""#
-            }
+            "list_providers" | "get_settings" | "update_settings" | "get_label_mapping"
+            | "get_github_tokens" => r#","daemon":"d""#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
+            "set_github_tokens" => r#","daemon":"d","enabled":true"#,
+            "set_github_token" => r#","daemon":"d","token":null"#,
             "get_jira_token" => r#","daemon":"d","project":"p""#,
             "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
             "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
@@ -174,6 +181,7 @@ mod tests {
             "get_settings",
             "get_jira_token",
             "get_label_mapping",
+            "get_github_tokens",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {

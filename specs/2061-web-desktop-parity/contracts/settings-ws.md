@@ -62,3 +62,30 @@ Each example round-trips in `client_api::messages` tests.
   `perf`, `style`. The reply is the mapping read back from the daemon's settings file.
 - A failed write is `refused` `io_failed`. An unknown project is `not_found`; an unknown daemon is
   `not_found` for the gets and `refused` `not_permitted` for the sets (writes are authorized first).
+
+## M5d2: GitHub token (protocol 92)
+
+```json
+{"id":9,"type":"get_github_tokens","daemon":"d1"}
+{"id":10,"type":"set_github_tokens","daemon":"d1","enabled":true}
+{"id":11,"type":"set_github_token","daemon":"d1","token":"github_pat_x1"}
+{"id":12,"type":"set_github_token","daemon":"d1","token":null}
+```
+
+```json
+{"id":11,"type":"github_tokens","enabled":true,"saved":false}
+```
+
+- `get_github_tokens` is a read; `set_github_tokens` and `set_github_token` are writes (D1
+  `may_drive`; a daemon not seen is `not_permitted` and nothing changes; an unknown daemon is
+  `not_found` for the get). All three are answered `github_tokens` with the state read back.
+- The opt-in is per daemon and off by default. `set_github_token` writes `<data_dir>/github/token`
+  (mode 0600), `null` removes it; the opt-in is the marker file `<data_dir>/github/enabled`. A token
+  is trimmed and must be one word: blank or with whitespace is `refused` `invalid_token`; a failed
+  write is `io_failed`.
+- The token is never sent back, logged or put in an error: the reply carries `enabled` and `saved`
+  only; `SecretText` redacts it in `Debug`.
+- While the opt-in is on and a token is stored, the daemon adds it as one more `github.com` entry
+  to its `[[github.tokens]]` for the git credential helper, the `gh` shim, the session git
+  environment and add by URL (its own clone), read on every call. A token the configuration file
+  names for a repository wins.

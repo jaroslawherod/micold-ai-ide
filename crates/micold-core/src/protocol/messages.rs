@@ -643,6 +643,31 @@ pub enum ClientMsg {
         /// The token; `None` removes the stored one.
         token: Option<SecretText>,
     },
+    /// Whether this machine uses a stored GitHub token for its git and `gh`, and whether one is
+    /// stored (#2061 M5d2). Answered [`OperationResult::GithubTokens`]; the token itself never
+    /// leaves the machine.
+    GithubTokensState {
+        /// Correlation id.
+        req: u64,
+    },
+    /// Turn the "GitHub tokens" opt-in on or off (#2061 M5d2): only while it is on does this
+    /// machine's git and `gh` use the stored token. Answered [`OperationResult::GithubTokens`]; a
+    /// failed write is refused `io_failed`.
+    GithubTokensEnable {
+        /// Correlation id.
+        req: u64,
+        /// The opt-in.
+        enabled: bool,
+    },
+    /// Store this machine's GitHub token (`<data_dir>/github/token`, mode 0600), or remove it for
+    /// `None` (#2061 M5d2). Answered [`OperationResult::GithubTokens`]; a blank token is refused
+    /// `invalid_token`, a failed write `io_failed`.
+    GithubTokenSet {
+        /// Correlation id.
+        req: u64,
+        /// The token; `None` removes the stored one.
+        token: Option<SecretText>,
+    },
     /// The label-to-type mapping in this machine's settings file (#2061 M5c2). Answered
     /// [`OperationResult::LabelMapping`].
     LabelMappingGet {
@@ -2801,6 +2826,14 @@ pub enum OperationResult {
     /// The answer to [`ClientMsg::JiraTokenState`] and [`ClientMsg::JiraTokenSet`] (#2061 M5c2).
     JiraToken {
         /// A token is stored for the project.
+        saved: bool,
+    },
+    /// The answer to [`ClientMsg::GithubTokensState`], [`ClientMsg::GithubTokensEnable`] and
+    /// [`ClientMsg::GithubTokenSet`] (#2061 M5d2). Never carries the token.
+    GithubTokens {
+        /// The opt-in is on.
+        enabled: bool,
+        /// A token is stored.
         saved: bool,
     },
     /// The answer to [`ClientMsg::LabelMappingGet`] and [`ClientMsg::LabelMappingSet`] (#2061
