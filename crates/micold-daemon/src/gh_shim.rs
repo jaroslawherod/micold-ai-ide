@@ -63,7 +63,8 @@ pub fn resolve(dir: &Path, now: UnixTime) -> Option<ChosenToken> {
     use micold_core::scoped_credential::git_env::CONFIG_ENV;
     let config_path = std::env::var_os(CONFIG_ENV).filter(|v| !v.is_empty())?;
     let (host, owner, name) = origin_repo(dir)?;
-    let loaded = crate::config_load::load_file(Path::new(&config_path)).ok()?;
+    let mut loaded = crate::config_load::load_file(Path::new(&config_path)).ok()?;
+    crate::credential_config::with_stored_token(&mut loaded.config);
     let cache = loaded
         .config
         .daemon

@@ -2406,6 +2406,32 @@ where
                     send_refusable_answer(&state, id, req, answer);
                 });
             }
+            ClientMsg::GithubTokensState { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let (enabled, saved) = state.github_tokens_state();
+                    let answer = Ok(OperationResult::GithubTokens { enabled, saved });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::GithubTokensEnable { req, enabled } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .set_github_tokens_enabled(enabled)
+                        .map(|(enabled, saved)| OperationResult::GithubTokens { enabled, saved });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::GithubTokenSet { req, token } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .set_github_token(token.as_ref().map(|t| t.expose()))
+                        .map(|(enabled, saved)| OperationResult::GithubTokens { enabled, saved });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::LabelMappingGet { req } => {
                 let state = Arc::clone(state);
                 tokio::task::spawn_blocking(move || {

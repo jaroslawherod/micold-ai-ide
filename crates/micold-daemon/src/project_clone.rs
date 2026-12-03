@@ -367,11 +367,16 @@ pub fn register(state: &DaemonState, url: &str) -> Result<Registered, Refusal> {
 pub fn run(state: &DaemonState, job: &Job) {
     let gh =
         micold_core::github::locate_gh_on_host(None, &std::env::var("PATH").unwrap_or_default());
+    let stored = state
+        .github_tokens_dir()
+        .filter(|dir| micold_core::github_tokens::active_entry(dir).is_some())
+        .map(|dir| micold_core::github_tokens::token_path(&dir));
     let outcome = crate::repo_clone::ensure_clone_github(
         &job.root,
         &job.base,
         &job.repo,
         gh.as_deref(),
+        stored.as_deref(),
         &job.cancel,
     );
     let key = job.repo.to_string();

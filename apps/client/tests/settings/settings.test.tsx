@@ -126,11 +126,47 @@ describe("settings (#2061 M5d)", () => {
     jest.spyOn(mock.api.orchestrator, "setJiraToken").mockRejectedValueOnce(new ApiError("refused", "invalid_token"));
     await act(async () => fireEvent.changeText(screen.getAllByLabelText(/^Jira API token for /)[0]!, "ATATT3x"));
     await press(screen.getAllByRole("button", { name: /^Save Jira token for / })[0]!);
-    expect(screen.getAllByText("The token is empty.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("The token is empty or has spaces in it.").length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText(/^Jira API token for /)[0]!.props.value).toBe("ATATT3x");
     jest.spyOn(mock.api.orchestrator, "setJiraToken").mockRejectedValueOnce(new ApiError("refused", "io_failed"));
     await press(screen.getAllByRole("button", { name: /^Save Jira token for / })[0]!);
     expect(screen.getAllByLabelText(/^Jira API token for /)[0]!.props.value).toBe("ATATT3x");
+  });
+
+  it("switches the GitHub tokens opt-in and saves the token without keeping it in the field, then removes it", async () => {
+    const mock = await openSettings();
+    const d1 = daemonId("d1");
+    expect(await mock.api.orchestrator.getGithubTokens(d1)).toEqual({ enabled: false, saved: false });
+    await flip(screen.getAllByRole("switch", { name: "Use the stored GitHub token for git and gh" })[0]!, true);
+    expect(await mock.api.orchestrator.getGithubTokens(d1)).toEqual({ enabled: true, saved: false });
+    await act(async () => fireEvent.changeText(screen.getAllByLabelText("GitHub token")[0]!, "github_pat_x"));
+    await press(screen.getAllByRole("button", { name: "Save GitHub token" })[0]!);
+    expect(await mock.api.orchestrator.getGithubTokens(d1)).toEqual({ enabled: true, saved: true });
+    expect(screen.getAllByLabelText("GitHub token")[0]!.props.value).toBe("");
+    expect(screen.getAllByText("A token is saved").length).toBeGreaterThan(0);
+    expect(JSON.stringify(screen.toJSON())).not.toContain("github_pat_x");
+    await press(screen.getAllByRole("button", { name: "Remove GitHub token" })[0]!);
+    expect(await mock.api.orchestrator.getGithubTokens(d1)).toEqual({ enabled: true, saved: false });
+  });
+
+  it("says why a GitHub token or the opt-in was refused and keeps what was typed", async () => {
+    const mock = await openSettings();
+    jest.spyOn(mock.api.orchestrator, "setGithubToken").mockRejectedValueOnce(new ApiError("refused", "invalid_token"));
+    await act(async () => fireEvent.changeText(screen.getAllByLabelText("GitHub token")[0]!, "two words"));
+    await press(screen.getAllByRole("button", { name: "Save GitHub token" })[0]!);
+    expect(screen.getAllByText("The token is empty or has spaces in it.").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("GitHub token")[0]!.props.value).toBe("two words");
+    mock.control.failSettingsSave(true);
+    await flip(screen.getAllByRole("switch", { name: "Use the stored GitHub token for git and gh" })[0]!, true);
+    expect(screen.getAllByText("The daemon refused: a file operation failed.").length).toBeGreaterThan(0);
+    expect(await mock.api.orchestrator.getGithubTokens(daemonId("d1"))).toEqual({ enabled: false, saved: false });
+  });
+
+  it("says so when the GitHub token state cannot be read", async () => {
+    const mock = createMockApi();
+    jest.spyOn(mock.api.orchestrator, "getGithubTokens").mockRejectedValue(new ApiError("refused", "io_failed"));
+    await openSettings(mock);
+    expect(screen.getAllByTestId("settings-github-load-failed")[0]).toHaveTextContent("Settings unavailable: The daemon refused: a file operation failed.");
   });
 
   it("says so when a Jira token cannot be read", async () => {

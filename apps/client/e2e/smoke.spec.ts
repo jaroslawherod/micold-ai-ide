@@ -105,6 +105,7 @@ test("the sign-in and home screens have no axe violations", async ({ page }) => 
   await page.getByTestId("settings-open").click();
   await page.getByRole("switch", { name: "Jira" }).first().click();
   await expect(page.getByLabel(/^Jira API token for /).first()).toBeVisible();
+  await expect(page.getByLabel("GitHub token").first()).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
 });
 

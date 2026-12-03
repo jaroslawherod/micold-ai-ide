@@ -349,9 +349,10 @@ pub(crate) fn config_git_edits(
     ) else {
         return Vec::new();
     };
-    let Ok(loaded) = crate::config_load::load_file(path) else {
+    let Ok(mut loaded) = crate::config_load::load_file(path) else {
         return Vec::new();
     };
+    crate::credential_config::with_stored_token(&mut loaded.config);
     let config = &loaded.config;
     let mut bases: Vec<String> = Vec::new();
     for token in &config.github.tokens {
@@ -1393,6 +1394,44 @@ mod config_git_tests {
         };
         let edits = config_git_edits(&settings, Some(Path::new(EXE)));
         (dir, edits)
+    }
+
+    /// #2061 M5d2: a host daemon with no `[[github.tokens]]` gets the git helper for github.com in
+    /// its sessions once a web client stored a token and turned the opt-in on, and not before.
+    #[test]
+    fn a_stored_github_token_adds_the_git_helper_only_while_the_opt_in_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("daemon.toml");
+        std::fs::write(
+            &file,
+            format!(
+                "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+                dir.path().display()
+            ),
+        )
+        .unwrap();
+        let settings = crate::settings::DaemonSettings {
+            config_path: Some(file),
+            ..Default::default()
+        };
+        let tokens = micold_core::github_tokens::dir_in(dir.path());
+        micold_core::github_tokens::save_token(&tokens, Some("github_pat_x")).unwrap();
+        assert!(config_git_edits(&settings, Some(Path::new(EXE))).is_empty());
+
+        micold_core::github_tokens::set_enabled(&tokens, true).unwrap();
+        let env = set(&config_git_edits(&settings, Some(Path::new(EXE))));
+        let values: Vec<&String> = env
+            .iter()
+            .filter(|(k, _)| k.starts_with("GIT_CONFIG_VALUE_"))
+            .map(|(_, v)| v)
+            .collect();
+        assert!(
+            values
+                .iter()
+                .any(|v| **v == format!("!{EXE} git-credential")),
+            "{env:?}"
+        );
+        assert!(env.values().all(|v| !v.contains("github_pat_x")), "{env:?}");
     }
 
     /// #1536, I16-3: `config_extra_edits` with a configuration file of `kind` carrying an SSH key, a

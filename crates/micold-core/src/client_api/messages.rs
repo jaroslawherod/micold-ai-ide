@@ -281,6 +281,27 @@ pub enum RequestBody {
         /// The token; `null` removes the stored one.
         token: Option<crate::protocol::messages::SecretText>,
     },
+    /// Whether the daemon's "GitHub tokens" opt-in is on and a token is stored on its machine;
+    /// answered `github_tokens` (#2061 M5d2).
+    GetGithubTokens {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Turn the daemon's "GitHub tokens" opt-in on or off; answered `github_tokens` (#2061 M5d2).
+    SetGithubTokens {
+        /// The daemon's id.
+        daemon: String,
+        /// The opt-in.
+        enabled: bool,
+    },
+    /// Store the daemon's GitHub token on its machine, or remove it for `null`; answered
+    /// `github_tokens`. The token is never sent back (#2061 M5d2).
+    SetGithubToken {
+        /// The daemon's id.
+        daemon: String,
+        /// The token; `null` removes the stored one.
+        token: Option<crate::protocol::messages::SecretText>,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -658,6 +679,9 @@ impl RequestBody {
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
+            | Self::GetGithubTokens { daemon }
+            | Self::SetGithubTokens { daemon, .. }
+            | Self::SetGithubToken { daemon, .. }
             | Self::GetLabelMapping { daemon }
             | Self::SetLabelMapping { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
@@ -967,6 +991,14 @@ pub enum ServerBody {
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
         /// A token is stored for the project.
+        saved: bool,
+    },
+    /// The answer to `get_github_tokens`, `set_github_tokens` and `set_github_token` (#2061
+    /// M5d2). Never carries the token.
+    GithubTokens {
+        /// The opt-in is on.
+        enabled: bool,
+        /// A token is stored.
         saved: bool,
     },
     /// The answer to `get_label_mapping` and `set_label_mapping` (#2061 M5c2).
@@ -1788,6 +1820,19 @@ mod tests {
             assert!(!format!("{request:?}").contains("ATATT3x"), "{value}");
         }
         round_trips_server(json!({"id":5,"type":"jira_token","saved":true}));
+        for value in [
+            json!({"id":9,"type":"get_github_tokens","daemon":"d1"}),
+            json!({"id":10,"type":"set_github_tokens","daemon":"d1","enabled":true}),
+            json!({"id":11,"type":"set_github_token","daemon":"d1","token":"github_pat_x1"}),
+            json!({"id":12,"type":"set_github_token","daemon":"d1","token":null}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"), "{value}");
+            assert!(!format!("{request:?}").contains("github_pat_x1"), "{value}");
+        }
+        round_trips_server(json!({"id":11,"type":"github_tokens","enabled":true,"saved":false}));
         round_trips_server(json!({"id":8,"type":"label_mapping","entries":[
             {"label":"bug","type":"fix"},{"label":"feature","type":"feat"}]}));
     }

@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type GithubTokensState, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -85,6 +85,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const settingsOf = (daemon: DaemonId) => settings.get(daemon) ?? { ...DEFAULT_SETTINGS };
   const jiraTokens = new Set<ProjectId>();
   const labelMappings = new Map<DaemonId, LabelType[]>();
+  const githubTokens = new Map<DaemonId, GithubTokensState>();
   let settingsFailure = false;
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
@@ -358,6 +359,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (token === null) jiraTokens.delete(project);
         else jiraTokens.add(project);
         return jiraTokens.has(project);
+      },
+      async getGithubTokens(daemon) {
+        return { ...(githubTokens.get(daemon) ?? { enabled: false, saved: false }) };
+      },
+      async setGithubTokensEnabled(daemon, enabled) {
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        const next = { ...(githubTokens.get(daemon) ?? { enabled: false, saved: false }), enabled };
+        githubTokens.set(daemon, next);
+        return { ...next };
+      },
+      async setGithubToken(daemon, token) {
+        if (token !== null && (token.trim() === "" || /\s/.test(token.trim()))) throw new ApiError("refused", "invalid_token");
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        const next = { ...(githubTokens.get(daemon) ?? { enabled: false, saved: false }), saved: token !== null };
+        githubTokens.set(daemon, next);
+        return { ...next };
       },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));

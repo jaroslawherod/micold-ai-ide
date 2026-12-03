@@ -296,7 +296,7 @@ the read fails.
   daemon's `Welcome` carries neither, so showing them read-only needs a new daemon protocol field
   (and an orchestrator reply). Nobody changes them from a client, so it is not worth a protocol bump
   here; a later milestone may add them to `settings` if wanted.
-- **GitHub tokens (proposed M5d2, not built).** `github_tokens` is a key of `KubeSettings`
+- **GitHub tokens (proposed M5d2; built differently, see *M5d2 design*).** `github_tokens` is a key of `KubeSettings`
   (crates/micold-core/src/kube/settings.rs): a deployment-level opt-in that delivers stored GitHub
   tokens into a pod's startup Secret, not a `DaemonSettings` field, and a token pasted from the web
   would need a store on the orchestrator or the daemon. Design note: a `ClientMsg` pair on the
@@ -305,6 +305,35 @@ the read fails.
   (warning about who can read Secrets), relayed as `get_github_tokens`/`set_github_tokens`; then a
   "GitHub tokens" section in the dialog. It needs protocol 91 to 92 and a security review of where
   the token is kept, so it is a separate milestone.
+
+## M5d2 design (T104, 2026-12-03)
+
+Resolves the "GitHub tokens (proposed M5d2)" note of *M5d design* differently from its first sketch:
+the opt-in and the token live **on the daemon**, not in the Kubernetes deployment's settings
+(`KubeSettings.github_tokens` is the desktop's delivery of its own stored tokens into a pod's startup
+Secret and stays as it is). A cluster daemon has no `gh` login and no desktop store, so the web
+pastes a fine-grained token straight to the daemon that needs it.
+
+- **Wire (protocol 91 to 92).** `ClientMsg::{GithubTokensState, GithubTokensEnable, GithubTokenSet}`
+  answered `OperationResult::GithubTokens {enabled, saved}`; client API `get_github_tokens`,
+  `set_github_tokens {enabled}`, `set_github_token {token|null}` answered `github_tokens`
+  (contracts/settings-ws.md *M5d2*). The token is a `SecretText`: redacted in `Debug`.
+- **Store.** `micold_core::github_tokens`: `<data_dir>/github/token` (owner-only, written with
+  `owner_only::write`) and the marker `<data_dir>/github/enabled`. Not in the daemon's settings
+  file, because the git credential helper and the `gh` shim are separate processes that read files
+  on every call and need no settings parser; the marker keeps the opt-in beside the token.
+- **Use.** `credential_config::with_stored_token` adds the token to a loaded `DaemonConfig` as a
+  `github.com` entry while the opt-in is on and a token is stored: `git-credential get`, `gh-token`
+  and `supervisor::config_git_edits` (so a session's git gets the helper for github.com even when
+  the file names no token) all call it; add by URL's own clone (`project_clone::run`) uses a helper
+  that reads the file (`repo_clone::stored_token_credential_config`), so the token is in no argument.
+- **Never sent back, never logged.** The reply has `enabled` and `saved` only; a failed write logs
+  the error kind, not the value; the refusal texts do not carry it. Tested over the WS (replies) and
+  with a captured log (`ws_settings.rs`).
+- **Security note shown in the dialog.** The token is stored on the daemon's machine and readable by
+  anyone who can read that machine's files as that user; give it only the access needed.
+- **Client.** `OrchestratorApi.getGithubTokens/setGithubTokensEnabled/setGithubToken`, mock and real;
+  a "GitHub token" block in each daemon's section (opt-in switch, token field, save/remove), en + pl.
 
 ## Risks
 

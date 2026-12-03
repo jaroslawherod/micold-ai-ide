@@ -134,6 +134,10 @@ spec:
             periodSeconds: 10
             failureThreshold: 3
           {{- end }}
+          env:
+            # #2082: the orchestrator logs to stderr, but shows only errors without RUST_LOG.
+            - name: RUST_LOG
+              value: "info"
           securityContext:
             {{- include "micold.containerSecurityContext" . | nindent 12 }}
           {{- with .Values.resources }}
@@ -163,6 +167,10 @@ spec:
           image: {{ default (include "micold.image" (list $ $.Values.image)) $.Values.daemons.image | quote }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: ["/micold-daemon", "--config", {{ printf "%s/daemon.toml" (include "micold.daemonDir" (list $ $i)) | quote }}]
+          env:
+            # #2082: log to stderr so `kubectl logs` shows it, not to a file inside the pod.
+            - name: MICOLD_LOG_STDERR
+              value: "1"
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
           volumeMounts:

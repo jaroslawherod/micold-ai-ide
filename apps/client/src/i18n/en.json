@@ -373,5 +373,16 @@
   "changes.diff.showAnyway": "Show anyway",
   "changes.diff.noNewline": "No newline at end of file",
   "changes.diff.added": "added",
-  "changes.diff.removed": "removed"
+  "changes.diff.removed": "removed",
+  "settings.githubTokens.title": "GitHub token",
+  "settings.githubTokens.hint": "A fine-grained token with access to the repositories this daemon works on lets its git and gh clone private repositories and push, where it has no gh login of its own. It is stored on the daemon's machine and never shown again; anyone who can read that machine's files can read it.",
+  "settings.githubTokens.use": "Use the stored GitHub token for git and gh",
+  "settings.githubTokens.field": "GitHub token",
+  "settings.githubTokens.saved": "A token is saved",
+  "settings.githubTokens.none": "No token saved",
+  "settings.githubTokens.save": "Save GitHub token",
+  "settings.githubTokens.remove": "Remove GitHub token",
+  "settings.githubTokens.removeAction": "Remove",
+  "refusal.invalidToken": "The token is empty or has spaces in it.",
+  "refusal.invalidMapping": "The label mapping is not valid: a label is blank or repeated, or a type is unknown."
 }

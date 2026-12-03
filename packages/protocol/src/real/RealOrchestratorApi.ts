@@ -14,6 +14,7 @@ import {
   type Clock,
   type ConnectionOptions,
   type DaemonSettings,
+  type GithubTokensState,
   type LabelType,
   type SettingsChange,
   type Handle,
@@ -417,6 +418,24 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "set_jira_token", daemon, project, token });
     if (reply.type !== "jira_token") throw new ApiError("internal");
     return reply.saved;
+  }
+
+  async getGithubTokens(daemon: DaemonId): Promise<GithubTokensState> {
+    return this.githubTokens({ type: "get_github_tokens", daemon });
+  }
+
+  async setGithubTokensEnabled(daemon: DaemonId, enabled: boolean): Promise<GithubTokensState> {
+    return this.githubTokens({ type: "set_github_tokens", daemon, enabled });
+  }
+
+  async setGithubToken(daemon: DaemonId, token: string | null): Promise<GithubTokensState> {
+    return this.githubTokens({ type: "set_github_token", daemon, token });
+  }
+
+  private async githubTokens(ask: Record<string, unknown>): Promise<GithubTokensState> {
+    const reply = await this.request(ask);
+    if (reply.type !== "github_tokens") throw new ApiError("internal");
+    return { enabled: reply.enabled, saved: reply.saved };
   }
 
   async getLabelMapping(daemon: DaemonId): Promise<LabelType[]> {
