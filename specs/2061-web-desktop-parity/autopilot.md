@@ -64,7 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T087–T091 | full | back/forward (browser history), Alt+Up/Down session moves, breadcrumb, status bar, en+pl, e2e | #2101 | merged 0dd8962 |
 | M5c | T092–T095 | full | design pass for M5c (plan.md *M5c design*); daemon settings read and switches over WS (tests only) | #2104 | merged 5151a11 |
 | M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | merged 40fec77 |
-| M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | (this PR) | in review |
+| M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | in review |
 | M5d2 | proposed | full | GitHub tokens (deployment opt-in, token paste): needs protocol 92, not scheduled | — | proposed |
 | M5e-M5g | (own passes) | full | review backend/client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
