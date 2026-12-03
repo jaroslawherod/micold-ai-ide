@@ -40,6 +40,7 @@ function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedF
       tabIndex={tabStop ? 0 : -1}
       accessibilityLabel={`${t("changes.fileRow", { path: name, status, added: file.added, removed: file.removed })}${marks.length ? `, ${marks.join(", ")}` : ""}`}
       accessibilityState={{ selected }}
+      aria-selected={selected}
       focusable
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
