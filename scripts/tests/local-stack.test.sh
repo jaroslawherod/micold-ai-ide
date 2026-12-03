@@ -65,6 +65,9 @@ rm "$seed/daemon/projects.json"
 SEED_DEMO=1 SEED_NAME=two sh deploy/helm/micold/files/seed-catalog.sh "$seed" >/dev/null 2>&1
 grep -q '"display_name":"demo"' "$seed/daemon/projects.json" && pass "the seed writes a missing projects.json" || fail "seed did not write projects.json"
 
+# The seeded daemon clones GitHub projects out of the box: storage.clone_root under its own directory.
+grep -q "^\[storage\]" "$seed/daemon.toml" && grep -qx "clone_root = \"$seed/repos\"" "$seed/daemon.toml" && [ -d "$seed/repos" ] && pass "the seed sets storage.clone_root to <dir>/repos" || fail "no clone_root: $(cat "$seed/daemon.toml")"
+
 # BUG-2093: without SEED_DEMO the catalog starts empty: no repo, no projects.json, no [[projects]].
 empty="$tmp/seed-empty"
 SEED_NAME=none sh deploy/helm/micold/files/seed-catalog.sh "$empty" >/dev/null 2>&1

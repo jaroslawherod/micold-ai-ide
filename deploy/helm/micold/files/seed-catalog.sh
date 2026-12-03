@@ -20,7 +20,7 @@ name="${SEED_NAME:-local}"
 repo="$dir/seed/demo"
 g() { git -C "$repo" -c user.name=micold-local -c user.email=local@micold.invalid "$@"; }
 
-mkdir -p "$dir/daemon" "$dir/orchestrator" "$dir/run"
+mkdir -p "$dir/daemon" "$dir/orchestrator" "$dir/run" "$dir/repos"
 chmod 700 "$dir/run"
 # The demo project is for tests only (BUG-2093): with SEED_DEMO=1 it is created and listed; without,
 # the catalog starts empty. projects.json is the user's catalog once it exists (#2071): the seed
@@ -55,6 +55,10 @@ name = "$name"
 id = "$name"
 kind = "${SEED_KIND:-host}"
 data_dir = "$dir/daemon"
+
+# Where adding a project by GitHub URL clones it (needs git in the daemon's image).
+[storage]
+clone_root = "$dir/repos"
 
 $listen
 

@@ -69,6 +69,27 @@ hostPath:
 {{- end -}}
 
 {{/*
+Where daemon <i>'s directory (daemon.toml, catalog, clones) is inside its containers. On the
+persistent claim it is `daemon-<i>` under the whole data volume mounted at /var/lib/micold-daemons,
+created by the seed init container (a subPath mount would be root-owned and unwritable by UID 65532).
+Otherwise a volume of its own at /var/lib/micold-daemon.
+*/}}
+{{- define "micold.daemonDir" -}}
+{{- if include "micold.persistent" (index . 0) -}}{{ printf "/var/lib/micold-daemons/daemon-%d" (int (index . 1)) }}{{- else -}}/var/lib/micold-daemon{{- end -}}
+{{- end -}}
+
+{{/* The volumeMount of daemon <i>'s directory, for its seed init container and its sidecar. */}}
+{{- define "micold.daemonMount" -}}
+{{- if include "micold.persistent" (index . 0) -}}
+- name: data
+  mountPath: /var/lib/micold-daemons
+{{- else -}}
+- name: daemon-{{ index . 1 }}
+  mountPath: /var/lib/micold-daemon
+{{- end -}}
+{{- end -}}
+
+{{/*
 The pod security context every component uses (US1-1). Not a value: it cannot be weakened, except
 by the test-only seeded breakage `testing.breakage=user` (root), which the e2e suite must catch.
 */}}
