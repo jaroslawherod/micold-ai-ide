@@ -2,7 +2,7 @@
 feature: 2098-web-changes-view
 verdict: FAIL
 standard: .specify/extensions/tdd/templates/tdd-test-quality-rubric.md # rubric graded against (no preset or override present)
-verified_at: 67b759531 # PRs #2103 99163ec, #2109 82fe5b3, #2110 43e230f, #2116 67b7595 all merged
+verified_at: 6a2455664 # first audit at 67b759531 (PRs #2103, #2109, #2110, #2116); re-audit of T038-T044 on 6a2455664 plus the uncommitted close-unit working tree
 test_list: absent # tdd/test-list.md was never written; behaviors derived from cycle-log.md rows plus unlogged fix commits
 behaviors: 33
 proven: 3
@@ -11,18 +11,18 @@ test_after: 22
 no_test: 1
 not_applicable: 2
 high_smells: 0 # catalogue HIGH smells; the HIGH findings below come from the rubric's FAIL conditions
-high_findings: 5
+high_findings: 2 # open after re-audit: F1, F2 (was 5; F3, F4, F5 cleared)
 criteria_total: 13 # the 13 acceptance scenarios of US1-US3
 criteria_covered: 13 # each has at least one test
 criteria_end_to_end: 8 # 5 are covered only by unit or mock-API tests, or by CI-only e2e
-mutation_score: "6 of 12 deliberate mutants caught (50%), hand-picked sample, NOT a tool score; no mutation tool installed"
-mutants_survived: 6 # 4 in useChanges.ts, 2 in change_reads.rs
-suite: "targeted, not workspace: daemon lib change_reads 27 passed; daemon test change_reads 3 passed; orchestrator ws_changes 2 passed; core review::git 6 passed; client jest 586 passed; protocol jest 159 passed (about 4 s); no failure attributable to the feature"
+mutation_score: "first audit: 6 of 12 deliberate mutants caught (50%), hand-picked sample, NOT a tool score. Re-audit: mutants not re-run (skipped by request); the 5 survivors targeted by T039-T042 are claimed caught by the cycle log, unverified here"
+mutants_survived: 1 # R3 (F11) still open; 5 closed on the cycle log's word, plus 1 residual unobservable (useChanges.ts:129)
+suite: "re-audit: client jest tests/changes 45 passed; daemon lib change_reads 28 passed; orchestrator ws_changes 2 passed; no failures. First audit, targeted, not workspace: daemon lib change_reads 27 passed; daemon test change_reads 3 passed; orchestrator ws_changes 2 passed; core review::git 6 passed; client jest 586 passed; protocol jest 159 passed (about 4 s); no failure attributable to the feature"
 ---
 
 # TDD Verification: Web client: check a repository's git changes (#2098)
 
-**Verdict: FAIL.** 22 of 33 behaviors have no recorded red (tests written with the code, which the cycle log admits), against a `tasks.md` header that makes "each test task precedes the implementation and must be seen failing first" mandatory. Four more FAIL conditions stand on their own: an untested source change, surviving mutants in behaviors marked done, tasks that claim tests that do not exist, and acceptance criteria whose only end-to-end test is CI-only and root-only.
+**Verdict: FAIL (unchanged after re-audit).** Still decisive: F1, 22 of 33 behaviors have no recorded red, and T045 is open. The close unit cleared F3, F4 and F5 and left F2 declined; see "Re-audit" below. Original text follows. 22 of 33 behaviors have no recorded red (tests written with the code, which the cycle log admits), against a `tasks.md` header that makes "each test task precedes the implementation and must be seen failing first" mandatory. Four more FAIL conditions stand on their own: an untested source change, surviving mutants in behaviors marked done, tasks that claim tests that do not exist, and acceptance criteria whose only end-to-end test is CI-only and root-only.
 
 Not independent in one respect: nothing here was written by this session; the audit read every cited file cold. Findings from Phase 4 were produced by running mutants myself, not delegated.
 
@@ -74,6 +74,22 @@ Existing tests changed by the feature: no weakening. Removed assertions over `d9
 
 `tasks.md` against evidence: all 37 tasks are ticked `[X]`. No list exists to compare behavior states against, so completion claims for T015, T018, T021 and T027 are checked in F5 instead; T031 and T036 are ticked although the e2e has never run locally.
 
+## Re-audit of T038-T044 (working tree on 6a2455664, close unit)
+
+Read cold; the client and daemon sets above were re-run and are green. Mutants were not re-run, so "red" below is the cycle log's claim (`tdd/cycle-log.md` "Close") checked against what the test asserts today.
+
+| Task | Finding | Result | Basis |
+|---|---|---|---|
+| T038 | F2 | Open, declined. Rationale is plausible, not a fix | `ChangedFileList.test.tsx` runs under the native `jest-expo` project (`jest.config.js:44-48`, tsx), where `Pressable` folds `aria-selected` into `accessibilityState`; the test asserts that (`:46`) and cannot see the prop. Deleting `ChangedFileList.tsx:43` still passes every unit test. Only CI-only e2e (`changes.spec.ts:104,106`) reads the DOM attribute. Not independently verified that the fold happens |
+| T039 | F3 (M2) | Closed | `ChangesViewRefresh.test.tsx:173-203` resolves an older list answer (`lists[0]`) after the location changed and asserts it is not shown (`stale.ts` absent, `x.ts`/`y.ts` shown). Note: the task text said "after a Refresh"; the test supersedes via location change because Refresh is disabled while reading. The Refresh-supersedes-list path itself is untested, which is acceptable since it is unreachable from the UI |
+| T040 | F3 (M5, M6) | Closed, with a residue | Same test asserts the late diff answer is dropped, selection and diff note cleared. Log: `:97`, `:130`, `:135` deletions fail it; `:134` judged equivalent (the next `load` bumps `listToken`), `:129` unobservable (selection state is not asserted after the rerender). One test carries three behaviors (list drop, diff drop, reset), a MED-level smell, not HIGH |
+| T041 | F3 (M4) | Closed | `:205-224` asserts the exact `fileDiff` call sequence `[big,false],[big,true],[b,false],[big,false],[big,false]`; with `useChanges.ts:142` removed the last entry would be `true`. Assertion pins values, not truthiness |
+| T042 | F4 | Closed | `change_reads.rs:923-936` derives over/under from `MAX_FRAME_LENGTH / 2` and the per-line wire weight, not from `DIFF_WIRE_BUDGET`, so a doubled or halved budget fails on one side; the under-budget answer is postcard-encoded and bounded by `MAX_FRAME_LENGTH` (new dev-dependency `postcard`, `Cargo.toml:76`). The old test `:907-920` remains, redundant but harmless |
+| T043 | F5, F7 | Partial, marked `[x]` | Delivered: `not_a_repository` at the relay (`ws_changes.rs:187-197`, red claimed by mapping to `git_failed`). Not delivered: `git_failed`, `timeout`, and the no-access user (US3 AC4). The close note explains why (no fault hook, single-user harness) but no open task carries the residue, so T051 was appended. The `ws_changes.rs` change also renumbers the offline loop ids (`8..108`), no assertion loosened |
+| T044 | F5 | Closed by rewording | T006, T015, T018, T021, T027 now name tests that resolve: `a_repository_with_no_commit...` (`change_reads.rs:714`), `a_symlink_and_a_submodule_are_listed` (`:754`), `a_directory_that_is_not_a_repository_is_refused` (`:1040`), `mockProjects.test.ts`, `ChangesView.test.tsx:43,50` (root, unknown base), `DiffView.test.tsx:50,60-61`. SC-003 now says renames are compared from T047, matching `change_reads.rs:601`. Rewording is allowed by T044 but it lowers the claim rather than adding coverage |
+
+Existing-test weakening in the close diff: none. The one changed assertion (`change_reads.rs:933-935`) replaces `is_ok()` with `unwrap()` plus a frame-size bound (stronger). No skip, exclusion or threshold change. Tasks versus evidence: T038 unticked and declined (consistent); T039-T044 ticked, with T043 over-claimed as noted.
+
 ## Findings
 
 Ordered by severity. IDs are the remediation references used in `tasks.md` Phase 8.
@@ -81,10 +97,10 @@ Ordered by severity. IDs are the remediation references used in `tasks.md` Phase
 | # | Sev | Finding | Evidence |
 |---|---|---|---|
 | F1 | HIGH | 22 of 33 behaviors are TEST_AFTER. The feature's own `tasks.md` says tests "must be seen failing first"; the log records the opposite for every first-pass commit (`d9aa6373c`, `bdfdbd44b`, the M1b and M3 squashes). Review-round fixes were red-first, the first implementation never was | `tdd/cycle-log.md` rows 1-6, 14-20, 22, 25-27; `tasks.md:5` |
-| F2 | HIGH | NO_TEST: `aria-selected` was added after the fact with no test. A regression removing it passes the whole suite | `apps/client/src/components/ChangedFileList.tsx:43`, commit `e72d48efa`; `tests/changes/ChangedFileList.test.tsx` asserts only `accessibilityState.selected` (`:46`) |
-| F3 | HIGH | Four surviving mutants in `useChanges`, the state machine behind rows 15, 18, 25-31 (see Mutation results): a late list answer for a replaced read is not dropped (M2, `:97`); the forced flag is not reset on reselect, so a later Refresh sends `force_large` without the user asking, against FR-005 (M4, `:142`); the unmount/location-change token invalidation (M5, `:134-135`) and the reset of selection and diff on location change (M6, `:125-131`) are untested, although the spec's Concurrency edge case says two locations "read independently" | `apps/client/src/features/changes/useChanges.ts`; no test renders `ChangesView` with a changed `location` prop or resolves a superseded list read |
-| F4 | HIGH | Surviving mutant in behavior 8 (marked done): `DIFF_WIRE_BUDGET` doubled to a full frame still passes. The test oversizes by 4.5x and 9x, so it pins "refuses something huge", not the budget. A diff just under a full frame, whose real encoding exceeds `MAX_FRAME_LENGTH` once overhead is counted, would drop the connection, which review A F1 was written to prevent | `crates/micold-daemon/src/change_reads.rs:231,265`; test at `:907-920` |
-| F5 | HIGH | `tasks.md` claims tests that do not exist (rubric: the list overstates coverage). T015 names "non-repo" and "a project the user cannot read is refused like other reads" in `ws_changes.rs`: neither is there (the file has these refusals: unknown location, foreign location, unknown project, `invalid_path`, `worktree_dir_gone`, plus offline); the M1b review's MINOR gap for `not_a_repository`/`git_failed`/timeout was left open. T021 claims a "no commits" header test: absent. T027 claims "long-line wrap": absent. T018 names `packages/protocol/tests/mock.test.ts`: the file is `mockProjects.test.ts`. T006 claims SC-003 equals `git status --porcelain=v1`: the test uses `git diff --name-only` plus `ls-files` | `tasks.md` T006, T015, T018, T021, T027; `crates/micold-daemon/tests/orchestrator/ws_changes.rs:127-205`; `apps/client/tests/changes/*` |
+| F2 | HIGH (open, T038 declined) | NO_TEST: `aria-selected` was added after the fact with no test. A regression removing it passes the whole suite | `apps/client/src/components/ChangedFileList.tsx:43`, commit `e72d48efa`; `tests/changes/ChangedFileList.test.tsx` asserts only `accessibilityState.selected` (`:46`) |
+| F3 | ~~HIGH~~ CLOSED by T039-T041 on re-audit (residue: `useChanges.ts:129`, `:134` judged unobservable/equivalent) | Four surviving mutants in `useChanges`, the state machine behind rows 15, 18, 25-31 (see Mutation results): a late list answer for a replaced read is not dropped (M2, `:97`); the forced flag is not reset on reselect, so a later Refresh sends `force_large` without the user asking, against FR-005 (M4, `:142`); the unmount/location-change token invalidation (M5, `:134-135`) and the reset of selection and diff on location change (M6, `:125-131`) are untested, although the spec's Concurrency edge case says two locations "read independently" | `apps/client/src/features/changes/useChanges.ts`; no test renders `ChangesView` with a changed `location` prop or resolves a superseded list read |
+| F4 | ~~HIGH~~ CLOSED by T042 on re-audit | Surviving mutant in behavior 8 (marked done): `DIFF_WIRE_BUDGET` doubled to a full frame still passes. The test oversizes by 4.5x and 9x, so it pins "refuses something huge", not the budget. A diff just under a full frame, whose real encoding exceeds `MAX_FRAME_LENGTH` once overhead is counted, would drop the connection, which review A F1 was written to prevent | `crates/micold-daemon/src/change_reads.rs:231,265`; test at `:907-920` |
+| F5 | ~~HIGH~~ CLOSED by T044 (rewording); the `git_failed`, `timeout` and no-access gap stays under F7 and T051 | `tasks.md` claims tests that do not exist (rubric: the list overstates coverage). T015 names "non-repo" and "a project the user cannot read is refused like other reads" in `ws_changes.rs`: neither is there (the file has these refusals: unknown location, foreign location, unknown project, `invalid_path`, `worktree_dir_gone`, plus offline); the M1b review's MINOR gap for `not_a_repository`/`git_failed`/timeout was left open. T021 claims a "no commits" header test: absent. T027 claims "long-line wrap": absent. T018 names `packages/protocol/tests/mock.test.ts`: the file is `mockProjects.test.ts`. T006 claims SC-003 equals `git status --porcelain=v1`: the test uses `git diff --name-only` plus `ls-files` | `tasks.md` T006, T015, T018, T021, T027; `crates/micold-daemon/tests/orchestrator/ws_changes.rs:127-205`; `apps/client/tests/changes/*` |
 | F6 | MED | Evidence is incomplete: no `tdd/test-list.md`; no cycle-log section for M1b (T013-T019, 1845 lines changed); M3 cites commit `6039b54b7` that cannot be found; two M2 fix commits (`b6064b6cf`, `e72d48efa`) have no log row | `specs/2098-web-changes-view/tdd/` holds only `cycle-log.md` |
 | F7 | MED | End-to-end gaps. The only browser-to-daemon test (`changes.spec.ts`) opens the project root, never a worktree, so worktree header, ahead/behind and the committed-change case from US1's independent test are not run through the UI. It is CI-only (`client-e2e-stack`), never run locally, and its CI result was not checkable here (GraphQL blocked). US3 AC4 (user without access refused) has only the classification test (`classify.rs`, both requests `Read`) and a mock-API UI string; no orchestrator test sends an unauthorised `list_changes`/`file_diff` | `apps/client/e2e/stack/changes.spec.ts:42-56`; traceability below |
 | F8 | MED | SC-003 check skips renames and branches inside the test: the numstat loop `continue`s for the rename row, so a wrong added/removed count on a renamed file is never compared with git. The loop is guarded by a preceding unconditional path-set equality, so it cannot assert nothing, hence MED not HIGH | `crates/micold-daemon/src/change_reads.rs:593-617` |
@@ -98,6 +114,8 @@ Ordered by severity. IDs are the remediation references used in `tasks.md` Phase
 Suite properties: isolation is good (tempdir fixtures, no shared state; the Rust daemon set runs in 3.5 s). Specificity is good in the Rust tests (message strings in assertions), weaker in the UI tests that match on `testID` and long literal strings. Refactor-insensitivity: the UI tests assert rendered text and `testID`, not hook internals, except `changesErrorKey` which is asserted directly (`ChangesViewRefresh.test.tsx:117`, acceptable, it is exported for that). Two non-feature observations from the suite runs: the first full client jest run had 1 failure under heavy machine load (a Rust build was compiling alongside; the test was not recorded and the next three runs passed), and a later run failed `tests/sidebar/latency.test.tsx` ("within 100 ms"), a timing test outside this feature. A third failure of `ChangesView.test.tsx` "drops a late answer" occurred only while my mutant M1 was applied by an overlapping run, so it says nothing about flakiness.
 
 ## Mutation results
+
+Re-audit: not re-run. The table is the first audit's. Per the cycle log, M2, M4, M5 (`:135`), M6 (`:130`) and R4 are now caught; R3 is untouched (T049).
 
 Tool: none. `cargo-mutants` and `cargo-llvm-cov` are not installed and `mise` is absent, so `mise run mutants-diff` and `mise run coverage-diff` did not run. Method: deliberate mutants, one at a time, each restored with `git checkout` and re-verified (suite green after: client jest 586/586, daemon lib `change_reads` 27/27, core `review::git` 6/6; `git status` clean). Sample: 12 mutants over 4 high-risk behaviors (header counts, binary/large classification, wire budget, client Refresh and diff state). This is a hand-picked sample and not exhaustive.
 
@@ -144,6 +162,7 @@ Untested criteria: none outright, but US3-4 has no real-entry-point test and fiv
 
 ## What was not audited
 
+- Re-audit scope: only T038-T044 were re-read; F1, F6-F14, the traceability table and the other behaviors were not re-audited and carry the first audit's state. No mutants were run in the re-audit, and the cycle log's reds were not reproduced.
 - Mutation was a 12-mutant hand-picked sample, not a tool run; no `cargo-mutants`, `mise run mutants-diff`, or Stryker equivalent for the TypeScript. `ChangedFileList.tsx`, `DiffView.tsx`, `LocationRow.tsx`, the protocol package, `directory.rs` and `ws.rs` received no mutants.
 - Coverage: not run (`mise` and `cargo-llvm-cov` absent).
 - The workspace suite (`mise run gate`, about 343 s per the profile) was not run; only the targeted sets listed in the frontmatter. The 35-target client architecture gates and clippy/fmt were not run.

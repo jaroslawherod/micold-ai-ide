@@ -930,7 +930,9 @@ mod tests {
         let refusal = file_diff_at(&f.wt, false, "over.txt", None, true).unwrap_err();
         assert_eq!(refusal.code, "diff_too_large");
         write(&f.wt, "under.txt", "x\n".repeat(over - 1));
-        assert!(file_diff_at(&f.wt, false, "under.txt", None, true).is_ok());
+        let answer = file_diff_at(&f.wt, false, "under.txt", None, true).unwrap();
+        let encoded = postcard::to_stdvec(&answer).unwrap();
+        assert!(encoded.len() <= MAX_FRAME_LENGTH, "{}", encoded.len());
     }
 
     #[cfg(unix)]
