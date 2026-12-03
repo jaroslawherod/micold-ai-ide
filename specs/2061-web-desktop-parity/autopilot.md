@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-w0ecnw
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: merge #2113 on green CI, then M5e4 design pass (PR diff via daemon gh, PR anchors, marks, send); fresh thread with `/speckit-autopilot resume`.
+- **Next step**: M5e4 design pass (PR diff via daemon gh + split_pr_diff, PR comment anchors, marks, send); fresh thread with `/speckit-autopilot resume`.
 
 ## Pull requests
 
@@ -41,6 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2108 | M5d2 | merged | 27d022b |
 | #2111 | M5e | merged | a087637 |
 | #2112 | M5e2 | merged | 5367216 |
+| #2113 | M5e3 | merged | 071ae0b |
 | #2113 | M5e3 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
@@ -180,6 +181,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
 
 ## Handover
+- 2026-12-03: M5e3 merged #2113 071ae0b (protocol 95: ChangeIds; web set_reviewed, send_review, marks). Mutants job timed out (advisory). Next: M5e4 design pass.
 - 2026-12-03: M5e3 review A round 1 re-run on 98c5bc5: CHANGES. F1 MAJOR get_review failed whole on an unreadable ChangeIds read, now marks `current` unknown with a warn; F2 set_reviewed path validated before the git read; F3 mock refuses malformed paths `invalid_input`. Round 2 (scoped, fix diff) owed: this unit has no Agent tool.
 - 2026-12-03: M5e3 cut by its design pass: this PR does working-tree marks and send; M5e4 (own pass) does the pull request diff and everything scoped to a pull request.
 - 2026-12-03: M5e2 merged #2112 5367216 (web review relay). Next: M5e3 design pass.
