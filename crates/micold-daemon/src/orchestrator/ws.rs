@@ -34,7 +34,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
-use super::directory::{ApiError, FileDiffRequest, LinkDirectory};
+use super::directory::{ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory};
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::transcript::TranscriptHandle;
@@ -623,6 +623,33 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
+            RequestBody::GetGithubTokens { daemon } => {
+                github_tokens(
+                    self.directory.as_ref(),
+                    id,
+                    &daemon,
+                    GithubTokensChange::Read,
+                )
+                .await?
+            }
+            RequestBody::SetGithubTokens { daemon, enabled } => {
+                github_tokens(
+                    self.directory.as_ref(),
+                    id,
+                    &daemon,
+                    GithubTokensChange::Enable(enabled),
+                )
+                .await?
+            }
+            RequestBody::SetGithubToken { daemon, token } => {
+                github_tokens(
+                    self.directory.as_ref(),
+                    id,
+                    &daemon,
+                    GithubTokensChange::Token(token.as_ref()),
+                )
+                .await?
+            }
             RequestBody::GetLabelMapping { daemon } => ServerBody::LabelMapping {
                 entries: self
                     .directory
@@ -951,6 +978,24 @@ async fn send(
 ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
     let text = serde_json::to_string(message).expect("a server message serializes");
     socket.send(Message::text(text)).await
+}
+
+/// The answer to a GitHub tokens request: the opt-in and whether a token is stored, never the
+/// token (#2061 M5d2).
+async fn github_tokens(
+    directory: &dyn LinkDirectory,
+    id: u64,
+    daemon: &str,
+    change: GithubTokensChange<'_>,
+) -> Result<ServerBody, Box<ServerMessage>> {
+    directory
+        .github_tokens(daemon, change)
+        .await
+        .map(|state| ServerBody::GithubTokens {
+            enabled: state.enabled,
+            saved: state.saved,
+        })
+        .map_err(|e| Box::new(e.to_message(id)))
 }
 
 #[cfg(test)]

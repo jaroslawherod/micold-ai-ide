@@ -80,6 +80,21 @@ impl Transport for UreqTransport {
     }
 }
 
+/// Add the GitHub token a web client stored on this machine (#2061 M5d2) to `config`'s tokens as a
+/// `github.com` entry, while the "GitHub tokens" opt-in is on and a token is stored. The entry
+/// goes last, so a token the file names for a repository wins. Read on every call, like the file.
+pub fn with_stored_token(config: &mut DaemonConfig) {
+    let data_dir = config
+        .daemon
+        .data_dir
+        .clone()
+        .or_else(micold_core::paths::data_dir);
+    let stored = data_dir
+        .map(|dir| micold_core::github_tokens::dir_in(&dir))
+        .and_then(|dir| micold_core::github_tokens::active_entry(&dir));
+    config.github.tokens.extend(stored);
+}
+
 /// The forge base a token is for.
 fn base_of(token: &GithubToken) -> String {
     forge_base(token.host.as_deref().unwrap_or(DEFAULT_FORGE_HOST))
@@ -254,6 +269,7 @@ pub fn run_fallback(helpers: &[String], request: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn a_helper_is_run_the_way_git_runs_it() {
@@ -369,6 +385,57 @@ mod tests {
                     .find_map(|l| l.strip_prefix("password=").map(String::from))
             })
         }
+    }
+
+    /// A host daemon's configuration with no `[[github.tokens]]` and `data_dir` `dir` (#2061
+    /// M5d2).
+    fn config_with_data_dir(dir: &Path) -> DaemonConfig {
+        std::fs::write(
+            dir.join("daemon.toml"),
+            format!(
+                "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        crate::config_load::load_file(&dir.join("daemon.toml"))
+            .unwrap()
+            .config
+    }
+
+    /// #2061 M5d2: the token a web client stored answers git for github.com only while the opt-in
+    /// is on, and a config with no token of its own then has one.
+    #[test]
+    fn the_stored_token_answers_git_only_while_the_opt_in_is_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = micold_core::github_tokens::dir_in(tmp.path());
+        let request = CredentialRequest {
+            protocol: Some("https".into()),
+            host: Some("github.com".into()),
+            path: Some("acme/app".into()),
+        };
+        let ask = |config: &DaemonConfig| {
+            let forge = Forge::new(vec![Ok(vec!["acme/app"])]);
+            answer(config, None, &request, 1000, &forge)
+        };
+
+        micold_core::github_tokens::save_token(&dir, Some("github_pat_stored")).unwrap();
+        let mut off = config_with_data_dir(tmp.path());
+        with_stored_token(&mut off);
+        assert!(off.github.tokens.is_empty(), "the opt-in is off");
+        assert_eq!(ask(&off), None);
+
+        micold_core::github_tokens::set_enabled(&dir, true).unwrap();
+        let mut on = config_with_data_dir(tmp.path());
+        with_stored_token(&mut on);
+        assert_eq!(on.github.tokens.len(), 1);
+        let reply = ask(&on).expect("the stored token answers");
+        assert!(reply.contains("password=github_pat_stored"), "{reply}");
+
+        micold_core::github_tokens::save_token(&dir, None).unwrap();
+        let mut removed = config_with_data_dir(tmp.path());
+        with_stored_token(&mut removed);
+        assert!(removed.github.tokens.is_empty(), "no token stored");
     }
 
     #[test]

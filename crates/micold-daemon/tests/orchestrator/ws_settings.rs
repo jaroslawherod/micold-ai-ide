@@ -228,3 +228,181 @@ async fn the_label_mapping_is_read_and_saved() {
         .await;
     assert_eq!(kept["entries"], entries, "{kept}");
 }
+
+/// #2061 M5d2: d1 keeping its GitHub token and opt-in in `github`, and a client.
+async fn with_github_dir(
+    dir: &std::path::Path,
+    github: &std::path::Path,
+) -> (Api, crate::linked_daemon::Daemon) {
+    let api = Api::start().await;
+    let github = github.to_owned();
+    let daemon = api
+        .daemon_with("d1", catalog(dir, vec![]), move |state: &DaemonState| {
+            state.set_github_tokens_dir(github);
+        })
+        .await;
+    (api, daemon)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_github_token_is_stored_on_the_daemons_machine_and_never_sent_back() {
+    const TOKEN: &str = "github_pat_11AAAA-s3cret";
+    let dir = tempfile::tempdir().unwrap();
+    let github_root = tempfile::tempdir().unwrap();
+    let github = github_root.path().join("github");
+    let (api, _daemon) = with_github_dir(dir.path(), &github).await;
+    let mut ws = api.client().await;
+    let file = micold_core::github_tokens::token_path(&github);
+
+    let none = ws
+        .ask(json!({"id":1,"type":"get_github_tokens","daemon":"d1"}))
+        .await;
+    assert_eq!(
+        none,
+        json!({"id":1,"type":"github_tokens","enabled":false,"saved":false})
+    );
+
+    let saved = ws
+        .ask(json!({"id":2,"type":"set_github_token","daemon":"d1","token":format!(" {TOKEN}\n")}))
+        .await;
+    assert_eq!(
+        saved,
+        json!({"id":2,"type":"github_tokens","enabled":false,"saved":true})
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), TOKEN);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "token file mode {mode:#o}");
+    }
+
+    let enabled = ws
+        .ask(json!({"id":3,"type":"set_github_tokens","daemon":"d1","enabled":true}))
+        .await;
+    assert_eq!(
+        enabled,
+        json!({"id":3,"type":"github_tokens","enabled":true,"saved":true})
+    );
+    let mut other = api.client().await;
+    let read = other
+        .ask(json!({"id":4,"type":"get_github_tokens","daemon":"d1"}))
+        .await;
+    assert_eq!(
+        read,
+        json!({"id":4,"type":"github_tokens","enabled":true,"saved":true})
+    );
+
+    for (id, token) in [(5, "  "), (6, "two words")] {
+        let refused = ws
+            .ask(json!({"id":id,"type":"set_github_token","daemon":"d1","token":token}))
+            .await;
+        assert_eq!(refused["reason"], "invalid_token", "{refused}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), TOKEN);
+    }
+
+    let foreign = ws
+        .ask(json!({"id":7,"type":"set_github_token","daemon":"d9","token":"other"}))
+        .await;
+    assert_eq!(foreign["reason"], "not_permitted", "{foreign}");
+    let foreign_switch = ws
+        .ask(json!({"id":8,"type":"set_github_tokens","daemon":"d9","enabled":false}))
+        .await;
+    assert_eq!(
+        foreign_switch["reason"], "not_permitted",
+        "{foreign_switch}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), TOKEN);
+    assert!(micold_core::github_tokens::is_enabled(&github));
+
+    let unknown = ws
+        .ask(json!({"id":9,"type":"get_github_tokens","daemon":"d9"}))
+        .await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+
+    let off = ws
+        .ask(json!({"id":10,"type":"set_github_tokens","daemon":"d1","enabled":false}))
+        .await;
+    assert_eq!(
+        off,
+        json!({"id":10,"type":"github_tokens","enabled":false,"saved":true})
+    );
+    let removed = ws
+        .ask(json!({"id":11,"type":"set_github_token","daemon":"d1","token":null}))
+        .await;
+    assert_eq!(
+        removed,
+        json!({"id":11,"type":"github_tokens","enabled":false,"saved":false})
+    );
+    assert!(!file.exists());
+
+    for reply in [
+        none,
+        saved,
+        enabled,
+        read,
+        foreign,
+        foreign_switch,
+        off,
+        removed,
+    ] {
+        assert!(!reply.to_string().contains(TOKEN), "{reply}");
+    }
+}
+
+/// A `tracing` writer that keeps what is logged.
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = LogBuffer;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// #2061 M5d2: a GitHub token is in no log line and no refusal, even when the write fails.
+#[test]
+fn a_github_token_is_never_logged_or_put_in_a_refusal() {
+    const TOKEN: &str = "github_pat_11BBBB-l0gme-not";
+    let log = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(log.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::TRACE)
+        .finish();
+    let tmp = tempfile::tempdir().unwrap();
+    let state = DaemonState::new(micold_daemon::catalog::Catalog::ephemeral());
+    // A file where the directory should be: every write fails.
+    let blocked = tmp.path().join("blocked");
+    std::fs::write(&blocked, "x").unwrap();
+    state.set_github_tokens_dir(blocked.join("github"));
+
+    let mut refusals = Vec::new();
+    tracing::subscriber::with_default(subscriber, || {
+        refusals.push(state.set_github_token(Some(TOKEN)));
+        refusals.push(state.set_github_token(Some(&format!("{TOKEN} {TOKEN}"))));
+        refusals.push(state.set_github_tokens_enabled(true));
+    });
+    let io_failed = refusals[0].as_ref().unwrap_err();
+    assert_eq!(io_failed.0, "io_failed");
+    assert_eq!(refusals[1].as_ref().unwrap_err().0, "invalid_token");
+    assert_eq!(refusals[2].as_ref().unwrap_err().0, "io_failed");
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        logged.contains("could not be written"),
+        "the failure is logged: {logged}"
+    );
+    assert!(!logged.contains(TOKEN), "{logged}");
+    assert!(!format!("{refusals:?}").contains(TOKEN), "{refusals:?}");
+}

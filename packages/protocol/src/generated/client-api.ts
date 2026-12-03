@@ -418,6 +418,35 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_github_tokens";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The opt-in.
+       */
+      enabled: boolean;
+      type: "set_github_tokens";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The token; `null` removes the stored one.
+       */
+      token?: SecretText | null;
+      type: "set_github_token";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       type: "get_label_mapping";
     }
   | {
@@ -878,6 +907,17 @@ export type ServerMessage1 =
        */
       saved: boolean;
       type: "jira_token";
+    }
+  | {
+      /**
+       * The opt-in is on.
+       */
+      enabled: boolean;
+      /**
+       * A token is stored.
+       */
+      saved: boolean;
+      type: "github_tokens";
     }
   | {
       /**

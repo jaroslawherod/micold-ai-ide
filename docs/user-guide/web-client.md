@@ -301,8 +301,22 @@ its settings file, the switch stays where it was and the dialog says it did not 
   machine, or remove it. The token is sent one way: the field is cleared once saved, and the page
   never shows it again, only whether one is saved.
 
+- **GitHub token.** A daemon with no `gh` sign-in of its own, such as the one the local stack runs in
+  the cluster, cannot clone a private repository or push. Paste a fine-grained GitHub token for the
+  repositories it works on and switch on **Use the stored GitHub token for git and gh**: the daemon's
+  git, `gh` and add by URL then use it for github.com (for add by URL it replaces the daemon's `gh`
+  sign-in while it is on; git and `gh` in sessions need the daemon to run with a configuration file,
+  as the local stack's does). The option is off until you turn it on. The
+  token is saved on the daemon's machine (a file only its user can read) and is sent one way: the
+  field is cleared once saved, and the page never shows it again, only whether one is saved. It is
+  never written to a log. Anyone who can read that machine's files can read the token, so give it
+  only the access the daemon needs (contents read and write on those repositories). Remove it here
+  to stop using it. A token a daemon's own configuration file names for a repository still wins for
+  that repository.
+
 The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
-are daemon configuration and are not changed from the web client.
+(which delivers the desktop's stored tokens into the pod) are daemon configuration and are not
+changed from the web client.
 
 ## The connection
 

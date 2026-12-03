@@ -65,10 +65,22 @@ export interface OrchestratorApi {
   getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
   /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
   setJiraToken(daemon: DaemonId, project: ProjectId, token: string | null): Promise<boolean>;
+  /** The daemon's "GitHub tokens" opt-in and whether it stores a GitHub token; the token itself is never read back (#2061 M5d2). */
+  getGithubTokens(daemon: DaemonId): Promise<GithubTokensState>;
+  /** Turns the daemon's "GitHub tokens" opt-in on or off; resolves with the state read back. */
+  setGithubTokensEnabled(daemon: DaemonId, enabled: boolean): Promise<GithubTokensState>;
+  /** Stores a GitHub token on the daemon's machine, or removes it with `null`; a blank one is refused `invalid_token`. */
+  setGithubToken(daemon: DaemonId, token: string | null): Promise<GithubTokensState>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
   setLabelMapping(daemon: DaemonId, entries: LabelType[]): Promise<LabelType[]>;
+}
+
+/** A daemon's stored GitHub token as the web sees it: whether its git and `gh` may use one, and whether one is stored (#2061 M5d2). */
+export interface GithubTokensState {
+  enabled: boolean;
+  saved: boolean;
 }
 
 /** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */

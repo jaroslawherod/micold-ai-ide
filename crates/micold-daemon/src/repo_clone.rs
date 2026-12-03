@@ -136,6 +136,19 @@ const NULL_DEVICE: &str = "/dev/null";
 /// The failure text of a cancelled [`run_git`].
 pub const CANCELLED: &str = "cancelled";
 
+/// The `-c` pairs that make the GitHub token stored in `token_file` the only credential helper for
+/// one command (#2061 M5d2): a shell helper that reads the file when git asks, so the token is
+/// in no argument and no log.
+pub fn stored_token_credential_config(token_file: &Path) -> Vec<String> {
+    let file = token_file.display().to_string().replace('\'', "'\\''");
+    vec![
+        "credential.helper=".to_owned(),
+        format!(
+            "credential.helper=!f() {{ test \"$1\" = get && printf 'username=x-access-token\\npassword=%s\\n' \"$(cat '{file}')\"; }}; f"
+        ),
+    ]
+}
+
 /// The `-c` pairs that make `gh` the only credential helper for one command (FR-012): the empty
 /// value clears any configured helper, so the global git config is neither read for credentials
 /// nor written. No `gh` gives no pairs: an anonymous clone.
@@ -153,13 +166,15 @@ pub fn gh_credential_config(gh: Option<&Path>) -> Vec<String> {
 }
 
 /// Clone `repo` from `base` (`https://github.com` outside tests) into `<root>/<owner>/<repo>`,
-/// authenticated by `gh` when given (FR-004, FR-012). Atomic like [`ensure_clone`]; a cancel kills
+/// authenticated by the stored token when `token_file` is given, else by `gh` when given (FR-004,
+/// FR-012). Atomic like [`ensure_clone`]; a cancel kills
 /// git and removes the partial directory.
 pub fn ensure_clone_github(
     root: &Path,
     base: &str,
     repo: &micold_core::github_url::RepoIdentity,
     gh: Option<&Path>,
+    token_file: Option<&Path>,
     cancel: &CancelToken,
 ) -> Result<PathBuf, CloneFailureWire> {
     let dest = root.join(repo.owner()).join(repo.repo());
@@ -175,7 +190,11 @@ pub fn ensure_clone_github(
             .map_err(|e| refuse(format!("could not clear {}: {e}", dest.display())))?;
     }
     let partial = partial_beside(&dest)?;
-    let config = gh_credential_config(gh);
+    // The token a web client stored wins over `gh`'s login: a cluster daemon has none.
+    let config = match token_file {
+        Some(file) => stored_token_credential_config(file),
+        None => gh_credential_config(gh),
+    };
     let cloned = run_git(
         None,
         &["clone", "--", &url, &partial.to_string_lossy()],
@@ -473,7 +492,8 @@ mod tests {
         let repo = github_fixture(tmp.path());
         let root = tmp.path().join("root");
         let base = format!("file://{}", tmp.path().display());
-        let dest = ensure_clone_github(&root, &base, &repo, None, &CancelToken::new()).unwrap();
+        let dest =
+            ensure_clone_github(&root, &base, &repo, None, None, &CancelToken::new()).unwrap();
         assert_eq!(dest, root.join("o").join("r"));
         assert!(dest.join("a.txt").exists());
         assert_eq!(entries(&root.join("o")), vec!["r".to_owned()]);
@@ -487,7 +507,7 @@ mod tests {
         let base = format!("file://{}", tmp.path().display());
         let cancel = CancelToken::new();
         cancel.cancel();
-        let err = ensure_clone_github(&root, &base, &repo, None, &cancel).unwrap_err();
+        let err = ensure_clone_github(&root, &base, &repo, None, None, &cancel).unwrap_err();
         assert_eq!(err, CloneFailureWire::Other(CANCELLED.into()));
         assert!(entries(&root.join("o")).is_empty());
     }
@@ -509,6 +529,34 @@ mod tests {
         assert!(gh_credential_config(None).is_empty());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_stored_token_is_answered_to_git_from_its_file_and_is_in_no_argument() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("it's a token");
+        std::fs::write(&file, "github_pat_secret\n").unwrap();
+        let config = stored_token_credential_config(&file);
+        assert_eq!(config[0], "credential.helper=");
+        assert!(
+            !config.join(" ").contains("github_pat_secret"),
+            "{config:?}"
+        );
+        let helper = config[1].strip_prefix("credential.helper=!").unwrap();
+        let out = Command::new("sh")
+            .args(["-c", &format!("{helper} get")])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "username=x-access-token\npassword=github_pat_secret\n"
+        );
+        let out = Command::new("sh")
+            .args(["-c", &format!("{helper} store")])
+            .output()
+            .unwrap();
+        assert!(out.stdout.is_empty());
+    }
+
     #[test]
     fn a_retry_clears_a_destination_that_is_not_a_clone() {
         let tmp = tempfile::tempdir().unwrap();
@@ -516,7 +564,8 @@ mod tests {
         let root = tmp.path().join("root");
         std::fs::create_dir_all(root.join("o/r/junk")).unwrap();
         let base = format!("file://{}", tmp.path().display());
-        let dest = ensure_clone_github(&root, &base, &repo, None, &CancelToken::new()).unwrap();
+        let dest =
+            ensure_clone_github(&root, &base, &repo, None, None, &CancelToken::new()).unwrap();
         assert!(dest.join(".git").exists());
         assert!(!dest.join("junk").exists());
     }

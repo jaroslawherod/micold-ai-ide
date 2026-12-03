@@ -126,6 +126,19 @@ describe("mock settings (#2061 M5d)", () => {
     await expect(api.orchestrator.setJiraToken(d1, p, " ")).rejects.toEqual(new ApiError("refused", "invalid_token"));
     expect(await api.orchestrator.setJiraToken(d1, p, null)).toBe(false);
   });
+  it("keeps the GitHub tokens opt-in and token state per daemon, refusing a blank token", async () => {
+    const { api, control } = createMockApi();
+    expect(await api.orchestrator.getGithubTokens(d1)).toEqual({ enabled: false, saved: false });
+    expect(await api.orchestrator.setGithubTokensEnabled(d1, true)).toEqual({ enabled: true, saved: false });
+    expect(await api.orchestrator.setGithubToken(d1, "github_pat_x")).toEqual({ enabled: true, saved: true });
+    expect(await api.orchestrator.getGithubTokens(d1)).toEqual({ enabled: true, saved: true });
+    await expect(api.orchestrator.setGithubToken(d1, "  ")).rejects.toEqual(new ApiError("refused", "invalid_token"));
+    await expect(api.orchestrator.setGithubToken(d1, "two words")).rejects.toEqual(new ApiError("refused", "invalid_token"));
+    control.failSettingsSave(true);
+    await expect(api.orchestrator.setGithubTokensEnabled(d1, false)).rejects.toEqual(new ApiError("refused", "io_failed"));
+    control.failSettingsSave(false);
+    expect(await api.orchestrator.setGithubToken(d1, null)).toEqual({ enabled: true, saved: false });
+  });
   it("answers the default label mapping, saves a new one and refuses a repeated label", async () => {
     const { api } = createMockApi();
     expect(await api.orchestrator.getLabelMapping(d1)).toContainEqual({ label: "bug", type: "fix" });

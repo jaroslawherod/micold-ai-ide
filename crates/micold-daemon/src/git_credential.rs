@@ -77,9 +77,10 @@ fn answer_from_config(file: &Path, request_text: &str, now: UnixTime) -> String 
             request_text,
         )
     };
-    let Ok(loaded) = crate::config_load::load_file(file) else {
+    let Ok(mut loaded) = crate::config_load::load_file(file) else {
         return fallback();
     };
+    crate::credential_config::with_stored_token(&mut loaded.config);
     let cache = loaded
         .config
         .daemon

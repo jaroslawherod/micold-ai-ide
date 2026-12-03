@@ -31,6 +31,7 @@ pub mod fs_scan;
 pub mod git;
 pub mod github;
 pub mod github_filter;
+pub mod github_tokens;
 pub mod github_url;
 pub mod history;
 pub mod hook_activity;

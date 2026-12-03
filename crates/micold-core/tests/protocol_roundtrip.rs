@@ -379,6 +379,22 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             project: PathBuf::from("/a"),
             token: None,
         },
+        // #2061 M5d2: the GitHub tokens opt-in and token.
+        ClientMsg::GithubTokensState { req: 160 },
+        ClientMsg::GithubTokensEnable {
+            req: 161,
+            enabled: true,
+        },
+        ClientMsg::GithubTokenSet {
+            req: 162,
+            token: Some(micold_core::protocol::messages::SecretText::new(
+                "github_pat_x",
+            )),
+        },
+        ClientMsg::GithubTokenSet {
+            req: 163,
+            token: None,
+        },
         ClientMsg::LabelMappingGet { req: 153 },
         ClientMsg::LabelMappingSet {
             req: 154,
@@ -970,6 +986,14 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             req: 9,
             result: OperationResult::RemoteList { remotes: vec![] },
         },
+        // #2061 M5d2: the GitHub tokens' state.
+        DaemonMsg::OperationOk {
+            req: 162,
+            result: OperationResult::GithubTokens {
+                enabled: true,
+                saved: false,
+            },
+        },
         // #2061 M5c2: the Jira token's state and the label mapping.
         DaemonMsg::OperationOk {
             req: 151,
@@ -1274,7 +1298,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 92);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 93);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -3531,4 +3555,16 @@ fn a_jira_token_does_not_print() {
         )),
     };
     assert!(!format!("{msg:?}").contains("ATATT3x-secret"));
+}
+
+/// #2061 M5d2: a GitHub token on the wire does not print in `Debug`.
+#[test]
+fn a_github_token_does_not_print() {
+    let msg = ClientMsg::GithubTokenSet {
+        req: 1,
+        token: Some(micold_core::protocol::messages::SecretText::new(
+            "github_pat_secret",
+        )),
+    };
+    assert!(!format!("{msg:?}").contains("github_pat_secret"));
 }

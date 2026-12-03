@@ -1236,6 +1236,76 @@
           "type": "object"
         },
         {
+          "description": "Whether the daemon's \"GitHub tokens\" opt-in is on and a token is stored on its machine;\nanswered `github_tokens` (#2061 M5d2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_github_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Turn the daemon's \"GitHub tokens\" opt-in on or off; answered `github_tokens` (#2061 M5d2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "The opt-in.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "set_github_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "enabled"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Store the daemon's GitHub token on its machine, or remove it for `null`; answered\n`github_tokens`. The token is never sent back (#2061 M5d2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The token; `null` removes the stored one."
+            },
+            "type": {
+              "const": "set_github_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -3610,6 +3680,29 @@
           },
           "required": [
             "type",
+            "saved"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_github_tokens`, `set_github_tokens` and `set_github_token` (#2061\nM5d2). Never carries the token.",
+          "properties": {
+            "enabled": {
+              "description": "The opt-in is on.",
+              "type": "boolean"
+            },
+            "saved": {
+              "description": "A token is stored.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "github_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "enabled",
             "saved"
           ],
           "type": "object"
