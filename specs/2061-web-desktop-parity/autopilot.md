@@ -83,7 +83,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
 | M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
-| M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | #2125 | open (review A/B owed: no Agent tool in this unit) |
 | M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
