@@ -209,6 +209,167 @@
       ],
       "type": "object"
     },
+    "ChangeBase": {
+      "description": "What a change list is compared with (#2098).",
+      "oneOf": [
+        {
+          "description": "The merge-base of `HEAD` and the default branch.",
+          "properties": {
+            "branch": {
+              "description": "The default branch as git names it.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "merge_base",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "branch"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No base: the list is against `HEAD` as far as it can be.",
+          "properties": {
+            "kind": {
+              "const": "unknown",
+              "type": "string"
+            },
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChangeBaseUnknown"
+                }
+              ],
+              "description": "Why."
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`HEAD`: the project root, or a repository with no commit.",
+          "properties": {
+            "kind": {
+              "const": "head",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ChangeBaseUnknown": {
+      "description": "Why a worktree has no base (#2098).",
+      "oneOf": [
+        {
+          "const": "no_default_branch",
+          "description": "No `origin/HEAD`, `main` or `master`.",
+          "type": "string"
+        },
+        {
+          "const": "no_common_history",
+          "description": "`HEAD` and the default branch share no commit.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChangedFile": {
+      "description": "One changed file of `change_list` (#2098).",
+      "properties": {
+        "added": {
+          "description": "Lines added; 0 for a binary file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "binary": {
+          "description": "Binary or not UTF-8.",
+          "type": "boolean"
+        },
+        "from": {
+          "description": "The old path of a rename.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "large": {
+          "description": "Over the size limits: its diff needs `force_large`.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The path now.",
+          "type": "string"
+        },
+        "removed": {
+          "description": "Lines removed; 0 for a binary file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChangedFileStatus"
+            }
+          ],
+          "description": "How it changed."
+        },
+        "untracked": {
+          "description": "Not tracked by git.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "untracked",
+        "added",
+        "removed",
+        "binary",
+        "large"
+      ],
+      "type": "object"
+    },
+    "ChangedFileStatus": {
+      "description": "How a file changed (#2098).",
+      "oneOf": [
+        {
+          "const": "added",
+          "description": "New (an untracked file too, with `untracked` set).",
+          "type": "string"
+        },
+        {
+          "const": "modified",
+          "description": "Content changed.",
+          "type": "string"
+        },
+        {
+          "const": "deleted",
+          "description": "Gone.",
+          "type": "string"
+        },
+        {
+          "const": "renamed",
+          "description": "Moved from `from`.",
+          "type": "string"
+        },
+        {
+          "const": "mode_only",
+          "description": "Only the file mode changed.",
+          "type": "string"
+        }
+      ]
+    },
     "ChecksState": {
       "description": "A pull request's combined checks (#2061 M4c1).",
       "oneOf": [
@@ -838,6 +999,78 @@
           "type": "object"
         },
         {
+          "description": "The changed files of one location against its base; answered `change_list`, or refused with\nthe daemon's reason (#2098).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id (`project#dir`, an empty dir is the project root).",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_changes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One changed file's diff in a location; answered `file_diff` (#2098).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "force_large": {
+              "description": "Send a diff over the size limits too.",
+              "type": "boolean"
+            },
+            "from": {
+              "description": "The old path of a renamed file.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file's path, relative to the location and `/`-separated.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "file_diff",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The project's open Jira tickets, or Jira's hits for `search`, read with the daemon's own\nstored token; answered `tickets`, or refused with a Jira reason (#2061 M4c3).",
           "properties": {
             "daemon": {
@@ -1371,6 +1604,66 @@
         }
       ]
     },
+    "DiffLine": {
+      "description": "One line of a hunk, without its line ending (#2098).",
+      "properties": {
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DiffLineKind"
+            }
+          ],
+          "description": "Context, added or removed."
+        },
+        "new": {
+          "description": "The new line number; absent for a removed line.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "old": {
+          "description": "The old line number; absent for an added line.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "The text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
+    "DiffLineKind": {
+      "description": "Which side a [`DiffLine`] belongs to (#2098).",
+      "oneOf": [
+        {
+          "const": "context",
+          "description": "In both versions.",
+          "type": "string"
+        },
+        {
+          "const": "added",
+          "description": "Only in the new version.",
+          "type": "string"
+        },
+        {
+          "const": "removed",
+          "description": "Only in the old version.",
+          "type": "string"
+        }
+      ]
+    },
     "Entity": {
       "description": "A row of one of the snapshot's lists.",
       "oneOf": [
@@ -1592,6 +1885,98 @@
         }
       ]
     },
+    "FileDiff": {
+      "description": "One file's diff (#2098).",
+      "oneOf": [
+        {
+          "description": "A text diff; no hunks when the file is unchanged.",
+          "properties": {
+            "hunks": {
+              "description": "The unified hunks.",
+              "items": {
+                "$ref": "#/definitions/Hunk"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hunks"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A binary file.",
+          "properties": {
+            "kind": {
+              "const": "binary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A file that is not UTF-8.",
+          "properties": {
+            "kind": {
+              "const": "not_utf8",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Only the mode changed.",
+          "properties": {
+            "kind": {
+              "const": "mode_only",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Over the size limits and not asked for.",
+          "properties": {
+            "added": {
+              "description": "Lines added.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "too_large",
+              "type": "string"
+            },
+            "removed": {
+              "description": "Lines removed.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "added",
+            "removed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "GithubIssue": {
       "description": "One open GitHub issue (#2061 M4c1).",
       "properties": {
@@ -1627,6 +2012,65 @@
         "labels",
         "updated_at",
         "author"
+      ],
+      "type": "object"
+    },
+    "Hunk": {
+      "description": "One hunk of a unified diff (#2098).",
+      "properties": {
+        "lines": {
+          "description": "The lines, in order.",
+          "items": {
+            "$ref": "#/definitions/DiffLine"
+          },
+          "type": "array"
+        },
+        "new_len": {
+          "description": "New lines covered.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "new_no_newline": {
+          "description": "The new side's last line has no newline.",
+          "type": "boolean"
+        },
+        "new_start": {
+          "description": "The first new line (0 when the new side is empty).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "old_len": {
+          "description": "Old lines covered.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "old_no_newline": {
+          "description": "The old side's last line has no newline.",
+          "type": "boolean"
+        },
+        "old_start": {
+          "description": "The first old line (0 when the old side is empty).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "section": {
+          "description": "The text after the second `@@`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "old_start",
+        "old_len",
+        "new_start",
+        "new_len",
+        "section",
+        "lines",
+        "old_no_newline",
+        "new_no_newline"
       ],
       "type": "object"
     },
@@ -3106,6 +3550,97 @@
             "rows",
             "pull_requests",
             "issues"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_changes` (#2098): the header and the rows from one read.",
+          "properties": {
+            "ahead": {
+              "description": "Commits ahead of the base's branch; only with a merge-base.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "base": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChangeBase"
+                }
+              ],
+              "description": "What the files are compared with."
+            },
+            "behind": {
+              "description": "Commits behind the base's branch; only with a merge-base.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "branch": {
+              "description": "The checked-out branch; absent when detached.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "files": {
+              "description": "The changed files, sorted by path.",
+              "items": {
+                "$ref": "#/definitions/ChangedFile"
+              },
+              "type": "array"
+            },
+            "omitted": {
+              "description": "`total` minus the rows sent.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "total": {
+              "description": "Every changed file.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "change_list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "base",
+            "files",
+            "total",
+            "omitted"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `file_diff` (#2098).",
+          "properties": {
+            "diff": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FileDiff"
+                }
+              ],
+              "description": "The file's diff."
+            },
+            "type": {
+              "const": "file_diff",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "diff"
           ],
           "type": "object"
         },

@@ -114,7 +114,7 @@ Each pair below is red then green: the test task is committed and run failing be
 
 ### M5d2: GitHub token
 
-- [x] T104 [US4] Design pass for M5d2: plan.md *M5d2 design*, contracts/settings-ws.md *M5d2* (opt-in and token on the daemon, protocol 92)
+- [x] T104 [US4] Design pass for M5d2: plan.md *M5d2 design*, contracts/settings-ws.md *M5d2* (opt-in and token on the daemon, protocol 93)
 - [x] T105 [P] [US4] Red then green: protocol 91 → 92 (`crates/micold-core/tests/schema_hash.rs`, `protocol_roundtrip.rs`), `ClientMsg::{GithubTokensState, GithubTokensEnable, GithubTokenSet}`, `OperationResult::GithubTokens` in `protocol_roundtrip`; `client_api::messages` round-trips every M5d2 example; `classify` marks `get_github_tokens` Read, `set_github_tokens`, `set_github_token` Write; schema and TS types regenerated
 - [x] T106 [US4] Red then green: `micold_core::github_tokens` store (owner-only token file, opt-in marker, `active_entry`); daemon handlers (`server.rs`, `DaemonState::{github_tokens_state, set_github_tokens_enabled, set_github_token}`), relay in `orchestrator/directory.rs` and `ws.rs`; `ws_settings.rs`: state, opt-in, save/remove (mode 0600), blank and malformed refused `invalid_token`, foreign daemon `not_permitted`, token never in a reply, never in a log or a refusal
 - [x] T107 [US4] Red then green: git, `gh`, session git env and add by URL use the stored token while the opt-in is on (`credential_config::with_stored_token` called from `git_credential.rs`, `gh_shim.rs` and `supervisor::config_git_edits`; `repo_clone::stored_token_credential_config` from `project_clone.rs`); tests for each
@@ -411,7 +411,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 ### M5d2: GitHub token
 
 - **Tasks**: T104–T108
-- **Deliverable**: per daemon, the web client pastes a GitHub token and switches on "use the stored GitHub token for git and gh"; the daemon stores it (owner-only, never sent back or logged) and its git, `gh`, session git and add by URL use it while the opt-in is on (protocol 92)
+- **Deliverable**: per daemon, the web client pastes a GitHub token and switches on "use the stored GitHub token for git and gh"; the daemon stores it (owner-only, never sent back or logged) and its git, `gh`, session git and add by URL use it while the opt-in is on (protocol 93)
 - **Satisfies**: FR-040 (settings); SC-006 inventory (GitHub tokens)
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`; `cargo test -p micold-daemon --lib stored`; `cargo test -p micold-core --test protocol_roundtrip`; `pnpm --filter @micold/client test -- tests/settings packages/protocol`; `playwright test e2e/smoke.spec.ts e2e/pseudo.spec.ts`
 - **Depends on**: M5d

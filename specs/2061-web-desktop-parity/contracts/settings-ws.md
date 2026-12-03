@@ -63,7 +63,7 @@ Each example round-trips in `client_api::messages` tests.
 - A failed write is `refused` `io_failed`. An unknown project is `not_found`; an unknown daemon is
   `not_found` for the gets and `refused` `not_permitted` for the sets (writes are authorized first).
 
-## M5d2: GitHub token (protocol 92)
+## M5d2: GitHub token (protocol 93)
 
 ```json
 {"id":9,"type":"get_github_tokens","daemon":"d1"}

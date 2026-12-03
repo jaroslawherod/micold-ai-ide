@@ -115,7 +115,7 @@ for `platform/files`, `platform/notify` and picture removal to meet the web diff
 | Task | Behavior | Red | Green |
 |---|---|---|---|
 | T104 | design pass | n/a (docs) | n/a |
-| T105 | contract round-trips (`get_github_tokens`, `set_github_tokens`, `set_github_token`, `github_tokens`); classify; protocol 92 | written with the types: no separate red run recorded | core `client_api` and `protocol_roundtrip`, `schema_hash` passed |
+| T105 | contract round-trips (`get_github_tokens`, `set_github_tokens`, `set_github_token`, `github_tokens`); classify; protocol 93 | written with the types: no separate red run recorded | core `client_api` and `protocol_roundtrip`, `schema_hash` passed |
 | T106 | `ws_settings`: state, opt-in, save (mode 0600) and remove, blank and spaced token `invalid_token`, foreign `not_permitted`, unknown `not_found`; token in no reply, no log, no refusal | written with the relay: no separate red run recorded; mutation check after the gate (see below) | `cargo test -p micold-daemon --test orchestrator ws_settings` 8 passed |
 | T107 | stored token answers git only while the opt-in is on; session git env carries the github.com helper only then; add-by-URL helper reads the file and keeps the token out of argv | written with the code: no separate red run recorded; mutation check after the gate (see below) | `cargo test -p micold-daemon --lib stored` 3 passed |
 | T108 | real and mock API; dialog block: opt-in, save, remove, refusal, load failure; en + pl; axe and pseudo e2e | written with the code: no separate red run recorded | protocol and client jest passed; Playwright chromium smoke and pseudo 17 passed |

@@ -298,6 +298,48 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The location's id (`project#dir`, an empty dir is the project root).
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "list_changes";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * Send a diff over the size limits too.
+       */
+      force_large?: boolean;
+      /**
+       * The old path of a renamed file.
+       */
+      from?: string | null;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The file's path, relative to the location and `/`-separated.
+       */
+      path: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "file_diff";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The project's id.
        */
       project: string;
@@ -816,6 +858,44 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Commits ahead of the base's branch; only with a merge-base.
+       */
+      ahead?: number | null;
+      /**
+       * What the files are compared with.
+       */
+      base: ChangeBase;
+      /**
+       * Commits behind the base's branch; only with a merge-base.
+       */
+      behind?: number | null;
+      /**
+       * The checked-out branch; absent when detached.
+       */
+      branch?: string | null;
+      /**
+       * The changed files, sorted by path.
+       */
+      files: ChangedFile[];
+      /**
+       * `total` minus the rows sent.
+       */
+      omitted: number;
+      /**
+       * Every changed file.
+       */
+      total: number;
+      type: "change_list";
+    }
+  | {
+      /**
+       * The file's diff.
+       */
+      diff: FileDiff;
+      type: "file_diff";
+    }
+  | {
+      /**
        * The daemon's settings.
        */
       settings: Settings;
@@ -1050,6 +1130,70 @@ export type ReviewDecision = "none" | "approved" | "changes_requested" | "review
  * A pull request's state (#2061 M4c1).
  */
 export type PullRequestState = "open" | "draft" | "merged" | "closed";
+/**
+ * What a change list is compared with (#2098).
+ */
+export type ChangeBase =
+  | {
+      /**
+       * The default branch as git names it.
+       */
+      branch: string;
+      kind: "merge_base";
+    }
+  | {
+      kind: "unknown";
+      /**
+       * Why.
+       */
+      reason: ChangeBaseUnknown;
+    }
+  | {
+      kind: "head";
+    };
+/**
+ * Why a worktree has no base (#2098).
+ */
+export type ChangeBaseUnknown = "no_default_branch" | "no_common_history";
+/**
+ * How a file changed (#2098).
+ */
+export type ChangedFileStatus = "added" | "modified" | "deleted" | "renamed" | "mode_only";
+/**
+ * One file's diff (#2098).
+ */
+export type FileDiff =
+  | {
+      /**
+       * The unified hunks.
+       */
+      hunks: Hunk[];
+      kind: "text";
+    }
+  | {
+      kind: "binary";
+    }
+  | {
+      kind: "not_utf8";
+    }
+  | {
+      kind: "mode_only";
+    }
+  | {
+      /**
+       * Lines added.
+       */
+      added: number;
+      kind: "too_large";
+      /**
+       * Lines removed.
+       */
+      removed: number;
+    };
+/**
+ * Which side a [`DiffLine`] belongs to (#2098).
+ */
+export type DiffLineKind = "context" | "added" | "removed";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -1546,6 +1690,101 @@ export interface PullRequest {
    * Its address on GitHub.
    */
   url: string;
+}
+/**
+ * One changed file of `change_list` (#2098).
+ */
+export interface ChangedFile {
+  /**
+   * Lines added; 0 for a binary file.
+   */
+  added: number;
+  /**
+   * Binary or not UTF-8.
+   */
+  binary: boolean;
+  /**
+   * The old path of a rename.
+   */
+  from?: string | null;
+  /**
+   * Over the size limits: its diff needs `force_large`.
+   */
+  large: boolean;
+  /**
+   * The path now.
+   */
+  path: string;
+  /**
+   * Lines removed; 0 for a binary file.
+   */
+  removed: number;
+  /**
+   * How it changed.
+   */
+  status: ChangedFileStatus;
+  /**
+   * Not tracked by git.
+   */
+  untracked: boolean;
+}
+/**
+ * One hunk of a unified diff (#2098).
+ */
+export interface Hunk {
+  /**
+   * The lines, in order.
+   */
+  lines: DiffLine[];
+  /**
+   * New lines covered.
+   */
+  new_len: number;
+  /**
+   * The new side's last line has no newline.
+   */
+  new_no_newline: boolean;
+  /**
+   * The first new line (0 when the new side is empty).
+   */
+  new_start: number;
+  /**
+   * Old lines covered.
+   */
+  old_len: number;
+  /**
+   * The old side's last line has no newline.
+   */
+  old_no_newline: boolean;
+  /**
+   * The first old line (0 when the old side is empty).
+   */
+  old_start: number;
+  /**
+   * The text after the second `@@`.
+   */
+  section: string;
+}
+/**
+ * One line of a hunk, without its line ending (#2098).
+ */
+export interface DiffLine {
+  /**
+   * Context, added or removed.
+   */
+  kind: DiffLineKind;
+  /**
+   * The new line number; absent for a removed line.
+   */
+  new?: number | null;
+  /**
+   * The old line number; absent for an added line.
+   */
+  old?: number | null;
+  /**
+   * The text.
+   */
+  text: string;
 }
 /**
  * A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).

@@ -7,10 +7,12 @@ Same envelope as [2061 projects-ws](../../2061-web-desktop-parity/contracts/proj
 
 ## `list_changes`
 Request: `{"type":"list_changes","daemon","project","location"}`.
-Answer: `{"type":"changes","branch"?,"base":{...},"ahead"?,"behind"?,"files":[...],"total","omitted"}`
+Answer: `{"type":"change_list","branch"?,"base":{...},"ahead"?,"behind"?,"files":[...],"total","omitted"}`
 (shape: [data-model.md](../data-model.md) ChangeList). Header fields and file rows come from one
 daemon call. Root location: `base:{"kind":"head"}`, no ahead/behind. No commits: `base head`, files
 untracked/added. Base not found: `base unknown`, list against `HEAD`.
+
+The answer is `change_list`, not `changes`: `changes` is the feed's unsolicited batch.
 
 ## `file_diff`
 Request: `{"type":"file_diff","daemon","project","location","path","from"?,"force_large"?}`.
@@ -26,7 +28,7 @@ only for what the daemon decides: `not_a_repository`, `git_failed`, `invalid_pat
 catalog key (en, pl); the client's offline/stale state keys on code `daemon_unreachable`, as
 `features/session/errors.ts` does.
 
-## Daemon protocol (postcard), version 91
+## Daemon protocol (postcard), version 92
 `ClientMsg::ChangeList{req,project,worktree}`, `ClientMsg::ChangeDiff{req,project,worktree,path,from,
 force_large}`; `OperationResult::ChangeList{..}`, `OperationResult::ChangeDiff{diff}`; refusal as an
 `OperationError` of kind `Refused` whose `detail` is the reason code (as `TicketList`). Variants are

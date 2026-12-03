@@ -39,6 +39,8 @@ pub const KINDS: &[&str] = &[
     "create_worktree",
     "list_issues",
     "review_status",
+    "list_changes",
+    "file_diff",
     "list_tickets",
     "get_settings",
     "update_settings",
@@ -63,6 +65,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListBranches { .. }
         | RequestBody::ListIssues { .. }
         | RequestBody::ReviewStatus { .. }
+        | RequestBody::ListChanges { .. }
+        | RequestBody::FileDiff { .. }
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetJiraToken { .. }
@@ -152,6 +156,8 @@ mod tests {
             "add_project" => r#","daemon":"d","path":"/r""#,
             "forget_project" | "list_branches" | "list_issues" | "review_status"
             | "list_tickets" => r#","daemon":"d","project":"p""#,
+            "list_changes" => r#","daemon":"d","project":"p","location":"p#""#,
+            "file_diff" => r#","daemon":"d","project":"p","location":"p#","path":"a""#,
             "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
             _ => "",
         };
@@ -177,6 +183,8 @@ mod tests {
             "list_branches",
             "list_issues",
             "review_status",
+            "list_changes",
+            "file_diff",
             "list_tickets",
             "get_settings",
             "get_jira_token",

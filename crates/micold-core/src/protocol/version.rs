@@ -295,9 +295,11 @@
 /// `TicketRow`.
 /// And 90 → 91 for #2061's settings writes: `ClientMsg::{JiraTokenState, JiraTokenSet,
 /// LabelMappingGet, LabelMappingSet}`, `OperationResult::{JiraToken, LabelMapping}`, `SecretText`.
-/// And 91 → 92 for #2061's GitHub tokens: `ClientMsg::{GithubTokensState, GithubTokensEnable,
+/// And 91 → 92 for #2098's changes reads: `ClientMsg::{ChangeList, ChangeDiff}`,
+/// `OperationResult::{ChangeList, ChangeDiff}` and their row types.
+/// And 92 → 93 for #2061's GitHub tokens: `ClientMsg::{GithubTokensState, GithubTokensEnable,
 /// GithubTokenSet}` and `OperationResult::GithubTokens`.
-pub const PROTOCOL_VERSION: u32 = 92;
+pub const PROTOCOL_VERSION: u32 = 93;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));
