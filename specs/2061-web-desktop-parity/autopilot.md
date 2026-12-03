@@ -70,7 +70,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
 | M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
-| M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | — | implemented, gate run, PR pending |
+| M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | — | round-1 fixes pushed on #2112 (draft) |
 | M5e3-M5g | (own passes) | full | marks/PR diff/send, review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -133,6 +133,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b A | 3 | fix-diff | 621947ae5a73cc23cf7be32cffb3542fc45ab9e3 | - | CHANGES |
 | M5c A+B | 2 | 2104 | e9315bdc2eae68ab4c5362f1d8019348a4ba77e2 | fix-diff | MINOR-ONLY docs-only fixes (drift-M5c.md, T094 wording) applied; no round 3 |
 | M5c2 B | 1 | 2105 | - | - | MINOR-ONLY (F1 tests, F2 contract, F3 comment) fixed |
+| A code-review high | 1 | M5e2 | 96915144fa094c4124ead4bfdd5c12effe850412 | ea0a90b8:01d01d0f | CHANGES: F1-F3 MAJOR and F4-F6 MINOR fixed; round 2 pending |
+| B conformance | 1 | M5e2 | 96915144fa094c4124ead4bfdd5c12effe850412 | ea0a90b8:01d01d0f | CHANGES: F1-F3 MAJOR and F4 MINOR fixed; round 2 pending |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -141,7 +143,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c B | 1 | origin/main...f1b14575 | - | e0c14a47:f1b14575 | CHANGES (F2 named paths in T093/T095, F3 cycle log, F4 deferred in T095; F1 as A) |
 
 - M5e plan review + review B (opus, round 1, #2111): MINOR-ONLY (T112 tests for set text/delete/sending, lib tests for `Reviews::read`, split Verify, M5e2 note on marks) all fixed. Earlier: code-review skill ran (medium) and returned no findings text. Design is small (one read message, no new mechanism).
-- M5e2 reviews A and B: not run, no Agent tool in this unit; the orchestrator should dispatch them on the PR. The Rust tests were written alongside the code (no separate red run); the relay is a thin map over the M5e daemon read.
+- M5e2 round 1 (A code-review high at ea0a90b8:01d01d0f, B conformance): A F1-F3 MAJOR fixed (edit_review 70 s timeout, a read failure after a stored edit is `internal`, not a refused edit; mock refusals and Sent-only mark and quote length as the daemon), F4 (Sent/mark ws test), F5 (pr 0 refused), F6 (Verify via build-lock/mise) fixed. B F1 cycle-log rows added (red not possible for the Sent/mark reads, stated), F2 ws test added, F3 drift-M5e2.md, F4 this note. Round 2 pending.
 
 ## Declined review findings
 
