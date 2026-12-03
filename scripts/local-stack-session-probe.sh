@@ -8,7 +8,7 @@
 #
 # #2120: the same run then drives the web client's API black-box over /api/ws (the only client API;
 # the orchestrator's HTTP side is the ops port, covered by crates/micold-e2e's `ops` suite): the
-# project's branches, a worktree, the session list and content and a rename, the settings (changed
+# project's branches, a worktree, the session list, a refused read of a terminal session and a rename, the settings (changed
 # and put back), the working tree's changes and one file's diff, and the review comments and marks.
 # The requests this does not make are listed in docs/development/kube-e2e.md ("Web client API
 # coverage").
@@ -145,10 +145,10 @@ const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.c
 // Sessions: listed, content readable, renamed.
 const listed = await call({ type: "list_sessions" });
 expect(listed.type === "sessions" && listed.rows.some((s) => s.id === session), `list_sessions lacks ${session}: ${JSON.stringify(listed)}`);
-const content = await call({ type: "read_session", daemon, project, session });
-expect(content.type === "session_content" && content.session === session, `read_session answered ${JSON.stringify(content)}`);
+const content = await conn.ask({ type: "read_session", daemon, project, session }); // a terminal session has no structured content
+expect(content.type === "error" && content.code === "terminal_not_supported", `read_session of a terminal session answered ${JSON.stringify(content)}`);
 expect((await call({ type: "rename_session", daemon, session, name: "api probe" })).type === "ok", "rename_session was not ok");
-say("API: list_sessions, read_session, rename_session");
+say("API: list_sessions, a refused read_session, rename_session");
 
 // Branches and a worktree on a new branch, which the next snapshot lists as a location.
 const branches = await call({ type: "list_branches", daemon, project });

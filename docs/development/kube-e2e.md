@@ -135,8 +135,8 @@ The web client talks to the orchestrator only over `/api/ws`; its HTTP side is t
 project is cloned and the fake `claude` session runs:
 
 - covered: `list_daemons`, `list_providers`, `add_project` (by URL), `subscribe`, `create_session`,
-  `open_terminal` (and its `terminal_output`), `end_session`, `list_sessions`, `read_session`,
-  `rename_session`, `list_branches`, `create_worktree`, `get_settings`, `update_settings`,
+  `open_terminal` (and its `terminal_output`), `end_session`, `list_sessions`, a refused `read_session` (a terminal
+  session has no structured content), `rename_session`, `list_branches`, `create_worktree`, `get_settings`, `update_settings`,
   `list_changes`, `file_diff`, `edit_review` (`add`), `set_reviewed`, `get_review`, and a refused
   `list_changes` of an unknown location.
 - not covered, because each needs something the stack does not fake yet: `ping`, `list_issues`,
