@@ -207,6 +207,8 @@ None.
 None.
 
 ## Follow-ups not done
+
+- M5e5 local checks (cloud, no mise/nextest): scripts/gate.sh fmt + clippy -D warnings clean, stopped at nextest; cargo test --workspace --no-fail-fast green except the pre-existing root/env failures (settings unreadable-file x3, leftover cleanup x2, signed commit, worktree unremovable path) and `mcp_create_worktree::ten_concurrent_creates_of_one_branch_leave_one_worktree` (failed once under the full run, passes alone); ws_review 10 passed; client lint, typecheck, jest (protocol + i18n) 250; api-types current. scripts/tests left to CI. Review B not run (no Agent tool).
 - M5d local checks (cloud, no mise/nextest): Rust untouched; client lint, typecheck, jest, protocol tests; Playwright (installed Chrome) pseudo + axe pass. Reviews A/B run by the orchestrator.
 - M5d: GitHub API base and container name not shown (needs a daemon protocol field); GitHub tokens proposed as M5d2 (plan.md *M5d design*).
 - M5d: the closed M4c2 follow-up (issue type from the daemon's mapping) is done for issues and tickets; the client still mirrors the default only as a fallback.

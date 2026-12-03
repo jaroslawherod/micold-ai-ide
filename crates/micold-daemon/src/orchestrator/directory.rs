@@ -2414,6 +2414,27 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
     out.locations.extend(locations);
 }
 
+/// The web's row for one of the daemon's changed files (#2098, #2061 M5e5).
+fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
+    use micold_core::protocol::messages::ChangeStatus;
+    ChangedFile {
+        path: f.path,
+        from: f.from,
+        status: match f.status {
+            ChangeStatus::Added => ChangedFileStatus::Added,
+            ChangeStatus::Modified => ChangedFileStatus::Modified,
+            ChangeStatus::Deleted => ChangedFileStatus::Deleted,
+            ChangeStatus::Renamed => ChangedFileStatus::Renamed,
+            ChangeStatus::ModeOnly => ChangedFileStatus::ModeOnly,
+        },
+        untracked: f.untracked,
+        added: f.added,
+        removed: f.removed,
+        binary: f.binary,
+        large: f.large,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2481,26 +2502,5 @@ mod tests {
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,
         );
-    }
-}
-
-/// The web's row for one of the daemon's changed files (#2098, #2061 M5e5).
-fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
-    use micold_core::protocol::messages::ChangeStatus;
-    ChangedFile {
-        path: f.path,
-        from: f.from,
-        status: match f.status {
-            ChangeStatus::Added => ChangedFileStatus::Added,
-            ChangeStatus::Modified => ChangedFileStatus::Modified,
-            ChangeStatus::Deleted => ChangedFileStatus::Deleted,
-            ChangeStatus::Renamed => ChangedFileStatus::Renamed,
-            ChangeStatus::ModeOnly => ChangedFileStatus::ModeOnly,
-        },
-        untracked: f.untracked,
-        added: f.added,
-        removed: f.removed,
-        binary: f.binary,
-        large: f.large,
     }
 }
