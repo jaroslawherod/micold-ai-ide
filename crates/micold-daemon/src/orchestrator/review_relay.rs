@@ -56,7 +56,7 @@ pub(super) fn wire_edit(edit: &ReviewEdit) -> Result<ReviewEditOp, ApiError> {
                 .as_ref()
                 .map(|a| PrAnchor::checked(a.number, &a.head_branch, &a.head_commit))
                 .transpose()
-                .map_err(|e| ApiError::refused("invalid_input", format!("{e:?}")))?,
+                .map_err(|_| ApiError::refused("invalid_input", "invalid pull request anchor"))?,
         },
         ReviewEdit::SetText { id, text } => ReviewEditOp::SetText {
             id: comment_id(id)?,
