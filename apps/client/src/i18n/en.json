@@ -63,7 +63,7 @@
   "error.malformed": "The request was not understood.",
   "error.unknownType": "The orchestrator does not support this request.",
   "error.terminalNotSupported": "Terminal sessions cannot be shown here.",
-  "error.notFound": "That session no longer exists.",
+  "error.notFound": "That item no longer exists. Refresh the list.",
   "error.daemonUnreachable": "The daemon holding this session cannot be reached.",
   "error.timeout": "The orchestrator took too long to answer.",
   "error.internal": "The orchestrator hit an internal error.",

@@ -63,7 +63,7 @@
   "error.malformed": "Nie zrozumiano żądania.",
   "error.unknownType": "Orkiestrator nie obsługuje tego żądania.",
   "error.terminalNotSupported": "Sesji terminalowych nie można tu pokazać.",
-  "error.notFound": "Ta sesja już nie istnieje.",
+  "error.notFound": "Ten element już nie istnieje. Odśwież listę.",
   "error.daemonUnreachable": "Nie można połączyć się z demonem tej sesji.",
   "error.timeout": "Orkiestrator odpowiada zbyt długo.",
   "error.internal": "W orkiestratorze wystąpił błąd wewnętrzny.",

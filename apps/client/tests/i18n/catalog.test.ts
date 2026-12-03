@@ -104,4 +104,11 @@ describe("message catalogs", () => {
       expect((pl as Record<string, string>)[id]).toBeTruthy();
     }
   });
+
+  // #2082: a not_found also answers a project or worktree request, so it must not say "session".
+  it("words not_found for any item, not only a session", () => {
+    const id = errorMessageId("not_found");
+    expect((en as Record<string, string>)[id]).not.toMatch(/session/i);
+    expect((pl as Record<string, string>)[id]).not.toMatch(/sesj/i);
+  });
 });
