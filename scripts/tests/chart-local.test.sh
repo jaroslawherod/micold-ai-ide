@@ -44,6 +44,23 @@ grep -q "name: daemon-0" "$tmp/orch" && grep -q "name: seed-0" "$tmp/orch" && pa
 grep -q "SEED_DEMO" "$tmp/orch" && fail "default values render SEED_DEMO" || pass "no SEED_DEMO by default"
 render -f "$CHART/ci/local.yaml" --set daemons.demo=true >"$tmp/demo.yaml"
 doc "$tmp/demo.yaml" Deployment micold-orchestrator | grep -q "SEED_DEMO" && pass "daemons.demo=true renders SEED_DEMO" || fail "daemons.demo=true renders no SEED_DEMO"
+# #2115: ci/local-fakes.yaml (MICOLD_LOCAL_FAKES=1) adds the fake-GitHub and fake-CLI environment to the
+# daemon sidecar only, and the default values add none.
+render -f "$CHART/ci/local.yaml" -f "$CHART/ci/local-fakes.yaml" >"$tmp/fakes.yaml"
+python3 - "$tmp/fakes.yaml" "$tmp/local.yaml" <<'PY6' && pass "ci/local-fakes.yaml sets the daemon's PATH and git rewrite, nothing else does" || fail "fakes env: $(doc "$tmp/fakes.yaml" Deployment micold-orchestrator)"
+import sys, yaml
+def envs(f):
+    docs = [d for d in yaml.safe_load_all(open(f)) if d]
+    d = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "micold-orchestrator")
+    return {c["name"]: {e["name"]: e.get("value") for e in c.get("env", [])} for c in d["spec"]["template"]["spec"]["containers"]}
+fakes, plain = envs(sys.argv[1]), envs(sys.argv[2])
+e = fakes["daemon-0"]
+assert e["PATH"].startswith("/tmp/fake-bin:"), e
+assert e["GIT_CONFIG_KEY_0"] == "url.file:///tmp/fake-github/.insteadOf" and e["GIT_CONFIG_VALUE_0"] == "https://github.com/", e
+assert e["MICOLD_LOG_STDERR"] == "1", e
+assert "PATH" not in fakes["orchestrator"], fakes["orchestrator"]
+assert "PATH" not in plain["daemon-0"] and "GIT_CONFIG_COUNT" not in plain["daemon-0"], plain["daemon-0"]
+PY6
 doc "$tmp/local.yaml" ConfigMap micold-seed >"$tmp/seed"
 grep -q "seed-catalog.sh" "$tmp/seed" && pass "the seed script ships in a ConfigMap" || fail "seed configmap"
 doc "$tmp/local.yaml" Deployment micold-web >"$tmp/web"

@@ -2,7 +2,8 @@
 # The live check of the kind-mode local stack (#1732 M5, T052, SC-008, US5 scenarios 1, 2, 5), run
 # by CI's `local-stack-kind` job on a docker host (kind cannot run in a cloud session):
 #   1. `local-stack.sh` (the cluster is kept by default, #2071) in the background, with a fresh
-#      MICOLD_LOCAL_DATA_DIR; probe (120 s after helm returns)
+#      MICOLD_LOCAL_DATA_DIR; probe (120 s after helm returns); then the session probe (#2115): a
+#      project from a fake GitHub URL is cloned and a fake claude session runs in it
 #   2. write a marker row in Postgres; delete the orchestrator pod and TERM the stack (its forward
 #      points at the deleted pod and kubectl may not exit by itself); the cluster must be kept; delete
 #      the Postgres pod; the marker and the registered daemons must survive; probe through fresh
@@ -25,6 +26,7 @@ stack=""
 LOG="$(mktemp)"
 export MICOLD_LOCAL_DATA_DIR
 export MICOLD_LOCAL_DEMO=1 # the probe needs the seeded session (BUG-2093)
+export MICOLD_LOCAL_FAKES=1 # the session probe needs the fake GitHub and the fake claude (#2115)
 MICOLD_LOCAL_DATA_DIR="$(mktemp -d)/data"
 started=$SECONDS
 # shellcheck source=container-runtime.sh
@@ -55,6 +57,11 @@ trap 'down 2>/dev/null; kind delete cluster --name micold-local >/dev/null 2>&1 
 up
 fresh_s=$up_s
 probe first
+# Black box (#2115): a project created from a fake GitHub repository by URL is cloned by the daemon,
+# and a fake Claude CLI session runs in it, all over /api/ws.
+t=$SECONDS
+env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh"
+say "session probe in $((SECONDS - t)) s"
 
 # State in Postgres (SC-008, US5.5). The client API is read-only (no rename), so the probe of state
 # is SQL: a marker row, and the daemons the orchestrator registered, both read again after the
