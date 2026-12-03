@@ -17,29 +17,41 @@ export interface SessionHistory {
 
 export function useSessionHistory(): SessionHistory {
   const router = useRouter();
-  const { session } = useGlobalSearchParams<{ session?: string | string[] }>();
-  const raw = Array.isArray(session) ? session[0] : session;
+  const params = useGlobalSearchParams<Record<string, string | string[]>>();
+  const raw = Array.isArray(params.session) ? params.session[0] : params.session;
   const open = raw ? toSessionId(raw) : undefined;
-  // A URL change this hook asked for is by hand; any other (Back, Forward, a loaded URL) is history.
-  const asked = useRef<{ id: SessionId | undefined } | null>(null);
+  // URL changes this hook asked for, oldest first, not yet seen: each is by hand. Any other change
+  // (Back, Forward, a loaded URL) is history.
+  const asked = useRef<(SessionId | undefined)[]>([]);
   const seen = useRef<{ open: SessionId | undefined; fromHistory: boolean } | null>(null);
+  const others = useRef(params);
+  others.current = params;
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  if (!seen.current || seen.current.open !== open) {
-    seen.current = { open, fromHistory: !(asked.current && asked.current.id === open) };
-    asked.current = null;
+  const pending = asked.current;
+  // Settled: the URL is where the last request sent it, even if it came back to where it was.
+  const settled = pending.length > 0 && pending[pending.length - 1] === open;
+  if (!seen.current || seen.current.open !== open || settled) {
+    const at = pending.lastIndexOf(open);
+    seen.current = { open, fromHistory: at < 0 };
+    asked.current = at < 0 ? [] : pending.slice(at + 1);
   }
   const navigate = useCallback(
     (id: SessionId | undefined, how: "push" | "replace") => {
-      if (seen.current?.open === id) {
+      const pending = asked.current;
+      // Asked for already (a double click, a key held down): one entry, not two.
+      if (pending.length > 0 ? pending[pending.length - 1] === id : seen.current?.open === id) {
         // Opened again by hand: it takes the keyboard now.
-        if (seen.current?.fromHistory) {
+        if (pending.length === 0 && seen.current?.fromHistory) {
           seen.current = { open: id, fromHistory: false };
           rerender();
         }
         return;
       }
-      asked.current = { id };
-      router[how]({ pathname: "/", params: id ? { session: id } : {} } as never);
+      pending.push(id);
+      // The page's other query parameters stay.
+      const rest = { ...others.current };
+      delete rest.session;
+      router[how]({ pathname: "/", params: id ? { ...rest, session: id } : rest } as never);
     },
     [router],
   );

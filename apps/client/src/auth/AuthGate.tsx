@@ -9,7 +9,7 @@ import { useSession } from "./SessionProvider";
 export function AuthGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const signedIn = useSession((s) => s.session !== null);
-  const search = Platform.OS === "web" && typeof window !== "undefined" ? window.location.search : "";
+  const search = Platform.OS === "web" && typeof window !== "undefined" ? `${window.location.search}${window.location.hash}` : "";
   const target = guardRedirect(pathname, signedIn, search);
   if (target) return <Redirect href={target as never} />;
   return <>{children}</>;

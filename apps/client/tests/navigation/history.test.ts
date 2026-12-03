@@ -12,6 +12,9 @@ jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
 const a = sessionId("a");
 const b = sessionId("b");
 
+const roots: ReturnType<typeof createRoot>[] = [];
+afterEach(() => act(() => roots.splice(0).forEach((r) => r.unmount())));
+
 /** Renders the hook in react-dom; `result.current` is its latest value. */
 function renderHook() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,7 +23,9 @@ function renderHook() {
     result.current = useSessionHistory();
     return null;
   }
-  act(() => createRoot(document.createElement("div")).render(createElement(Probe)));
+  const root = createRoot(document.createElement("div"));
+  roots.push(root);
+  act(() => root.render(createElement(Probe)));
   return { result };
 }
 
@@ -68,5 +73,24 @@ describe("useSessionHistory", () => {
     expect(result.current).toMatchObject({ open: undefined, fromHistory: false });
     act(() => back());
     expect(result.current.open).toBeUndefined();
+  });
+
+  it("pushes once for a double request, and marks fast requests by hand, keeping other parameters", () => {
+    loadPage({ x: "1" });
+    const { result } = renderHook();
+    act(() => {
+      result.current.go(a);
+      result.current.go(a);
+    });
+    expect(routerCalls.push).toHaveBeenCalledTimes(1);
+    expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/", params: { x: "1", session: "a" } });
+    act(() => {
+      result.current.go(b);
+      result.current.go(a);
+    });
+    expect(entryCount()).toBe(4);
+    expect(result.current).toMatchObject({ open: a, fromHistory: false });
+    act(() => back());
+    expect(result.current).toMatchObject({ open: b, fromHistory: true });
   });
 });

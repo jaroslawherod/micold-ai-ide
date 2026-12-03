@@ -102,7 +102,6 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
   );
 }
 
-/** Calls `onOpen` on Ctrl+K / Cmd+K in a browser, unless something focused already took the key. */
 /** A document keydown listener on web, while mounted; `handle` returns true when it took the key. */
 function useWebKeydown(handle: (e: KeyboardEvent) => boolean) {
   useEffect(() => {
@@ -115,6 +114,7 @@ function useWebKeydown(handle: (e: KeyboardEvent) => boolean) {
   }, [handle]);
 }
 
+/** Calls `onOpen` on Ctrl+K / Cmd+K in a browser, unless something focused already took the key. */
 export function useSwitcherShortcut(onOpen: () => void) {
   useWebKeydown(
     useCallback(
@@ -130,7 +130,7 @@ export function useSwitcherShortcut(onOpen: () => void) {
 
 /** Whether the key goes to a text field (not the terminal's own) or an open dialog, which keep it. */
 function keptByTarget(e: KeyboardEvent): boolean {
-  if (document.querySelector('[aria-modal="true"]')) return true;
+  if (document.querySelector('[aria-modal="true"], [role="dialog"]')) return true;
   const el = e.target instanceof Element ? e.target : null;
   if (!el || el.closest(".xterm")) return false;
   return el.matches("input, textarea, select, [contenteditable='true'], [contenteditable='']");
