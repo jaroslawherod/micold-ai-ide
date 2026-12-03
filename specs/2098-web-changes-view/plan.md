@@ -26,7 +26,7 @@ schema, `scripts/api-types.sh`), tokio, `micold_core::review` (`changes.rs`, `di
 
 **Storage**: none. Reads only; nothing persisted, nothing cached on the orchestrator.
 
-**Testing**: `cargo test -p micold-core` (new mapping and ahead/behind units, fixture repos as the
+**Testing**: `cargo test -p micold-core` (new mapping tests for `mode_only` and `Untracked`, ahead/behind units, the no-commit fixture test, fixture repos as the
 `review` tests build them); `cargo test -p micold-daemon` (`tests/orchestrator/ws_changes.rs` over a
 real socket on a fixture repository, as `ws_github.rs` does); `packages/protocol` jest (mock + real
 API); `apps/client` jest + Testing Library; Playwright `e2e/stack/changes.spec.ts` in Chromium,
@@ -50,13 +50,13 @@ client screen with 3 parts; about 800 lines per milestone.
 
 | Principle | Status |
 |---|---|
-| I Test-first | PASS. Each task is preceded by its failing test (tasks unit orders them): mapping and ahead/behind units in core, socket tests for each refusal, jest for each view state. |
+| I Test-first | PASS. Each task is preceded by its failing test (tasks unit orders them): mapping (`mode_only`, `Untracked`) and ahead/behind units and the no-commit fixture test in core, socket tests for each refusal, jest for each view state. |
 | II Multi-session | PASS. Reads are stateless per request; nothing shared between tabs or locations; the header and list come from one handler call (FR-002); a diff reads the file's current state. |
 | III Worktree integration | PASS. Addressed by the project's catalog worktree (or root "Default"); the daemon resolves the directory itself, never from a client path; no manual git step. |
 | IV Local-first storage | PASS. Read-only, no new persistence, no remote service: local mode answers from the local daemon; the orchestrator relay exists only in the opt-in network deployment. |
 | V TS + RN client, Rust core | PASS. Client types generated from the Rust schema (`api-types`); parsing stays in `micold-core`; wire enums make binary/too-large/unknown-base unrepresentable as text. |
 | VI Linux daemons, web reach | PASS. Stack e2e in three browsers; keyboard selection; narrow-layout check. |
-| VII Documentation | PASS. `docs/user-guide/web-client.md` section and `docs/daemon.md` request note in M2. |
+| VII Documentation | PASS. `docs/user-guide/web-client.md` section in M2; `docs/daemon.md` request note in M1 with the requests. |
 | VIII Reusable UI | PASS. `DiffView` and `ChangedFileList` go in `src/components/` with typed props, themed, reused by #2061 M5; the badge reuses `ReviewBadges`. |
 
 No violations; Complexity Tracking empty. Re-checked after Phase 1: unchanged.

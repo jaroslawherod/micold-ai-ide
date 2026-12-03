@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-az58fd
 - **Started**: 2026-12-03
-- **Phase**: plan
-- **Next step**: plan review (fresh-context, rubrics/plan.md), then tasks unit
+- **Phase**: tasks
+- **Next step**: fresh-context tasks review (rubrics/tasks.md; this unit had no Agent tool), apply findings, scoped gate, open design PR
 
 ## Pull requests
 
@@ -22,6 +22,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T022 | full | Changes reads: core, daemon, relay, protocol package (list_changes, file_diff, protocol 91) | - | pending |
+| M2 | T023–T037 | full | Changes view in the web client, en+pl, jest, stack e2e, user guide | - | pending |
+
+Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviation: the `docs/daemon.md` request note moved from M2 to M1 (plan.md updated), with the requests it documents.
 
 ## Decisions
 
@@ -30,11 +34,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-plan round 1: CHANGES (F1-F3 MAJOR, F4-F6 MINOR), all fixed in plan artifacts; snapshot 0247df5001c0b21fc77b16ea5e18f941cba753ed:6b33344ddca672d18713223775b33d4788ddde55
-
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Spec A | 1 | spec | f5d369d8603c89ebc21ac52f80a0b5b1ea3f48e8 | 021ebb5670f2be1f1bfff2cad641c67ccfa866f4:f5d369d8603c89ebc21ac52f80a0b5b1ea3f48e8 | CHANGES: 3 MAJOR (M5 overlap, file cap, PR badge state) + 3 MINOR; all fixed |
+| Plan | 1 | plan | 6b33344ddca672d18713223775b33d4788ddde55 | 0247df5001c0b21fc77b16ea5e18f941cba753ed:6b33344ddca672d18713223775b33d4788ddde55 | CHANGES: 3 MAJOR + 3 MINOR; all fixed |
+| Plan | 2 | plan (scoped 43fd4ad0c..e7c1c17c2, sonnet) | e7c1c17c2903711f1609c4fdfddd0e11b67eec50 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (R2b file_diff/classify_all unborn HEAD; plan Testing and Principle I name the no-commit and mapping tests) |
 | Spec A | 2 | spec (scoped f5d369d86..9568122366, sonnet) | 9568122366 | - | CLEAN; round-1 F1-F6 fixed; 2 MINOR applied (FR-004a counts, FR-007 badge state) |
 
 ## Declined review findings
@@ -52,4 +56,4 @@ None.
 
 ## Follow-ups not done
 
-For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-parity spec.md:265, FR-040, plan) so M5 no longer lists the changed-file list and per-file diff; they ship in #2098. Scoped sonnet re-review of round 1 fixes pending. Cloud overrides: no mise (use scripts/gate.sh), gh via `gh api` REST, merge main in never rebase, web diff-coverage 80%, check latest dep versions.
+For the orchestrator: update the #2061 M5 inventory (specs/2061-web-desktop-parity spec.md:265, FR-040, plan) so M5 no longer lists the changed-file list and per-file diff; they ship in #2098. Cloud overrides: no mise (use scripts/gate.sh), gh via `gh api` REST, merge main in never rebase, web diff-coverage 80%, check latest dep versions.

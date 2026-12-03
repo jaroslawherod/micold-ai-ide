@@ -21,8 +21,10 @@ directly (they are not the wire contract and carry UI-only fields such as `Chang
 ## R2b. Repository with no commits (FR-002)
 Core `change_list` diffs against `HEAD`, which fails on an unborn HEAD. **Decision**: add to core a
 check (`git rev-parse --verify HEAD` via `run_read`); when unborn, the list is `untracked()` plus the
-index against the empty tree (`git diff --cached` with the empty-tree id), base `head`. Core unit test
-on a no-commit fixture and a `ws_changes.rs` case. **Rejected**: answering `git_failed` (violates FR-002).
+index against the empty tree (`git diff --cached` with the empty-tree id), base `head`. `file_diff` and
+the size lookup (`classify_all` against `HEAD`, `review/git.rs:331-339`) use the empty tree as the old side
+when HEAD is unborn. Core unit test on a no-commit fixture (covering `change_list` and a `file_diff` case)
+and a `ws_changes.rs` case. **Rejected**: answering `git_failed` (violates FR-002).
 
 ## R3. Addressing a location
 **Decision**: client API takes the daemon, project and location ids; the orchestrator splits the
