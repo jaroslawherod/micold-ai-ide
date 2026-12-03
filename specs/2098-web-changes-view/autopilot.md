@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
 | #2110 | M2 web Changes view | merged | 43e230fb5dc0c49767d0be0f72a548816f5118d9 |
 | #2116 | M3 Refresh, stale, failures | merged | 67b759531931a55dff19e0b0e2b0eae3bb4dad45 |
-| CLOSE_PR | close: TDD remediation, spec Closed | open | - |
+| #2119 | close: TDD remediation, spec Closed | open | - |
 
 ## Milestones
 
