@@ -35,3 +35,20 @@ were test-first where noted.
 | Stack e2e | T031 | n/a | never run locally; CI `client-e2e-stack` | |
 | Switcher (any route to a session) closes the Changes view (review A3) | fix | `closes the Changes view when the switcher opens a session` failed with the clearing effect removed (1 failed, 4 passed in `tests/navigation/home.test.tsx`) | passes with the effect | real red |
 | Listbox/option roles and one roving tab stop (review A2) | fix | not recorded: test added with the change | `has one tab stop and is a listbox of options` green | |
+
+## M3 (Refresh, stale and offline, per-reason failures)
+
+Cloud session, no mise. Jest via `pnpm exec jest` in `apps/client`. The first M3 commit (6039b54b7)
+wrote tests with the code; review-round fixes were test-first with red runs observed.
+
+| Behaviour | Tasks | Red | Green | Notes |
+|---|---|---|---|---|
+| Refresh re-reads list, header, open diff; dropped file deselected with a note | T033, T035 | not recorded: written with the code | `ChangesViewRefresh.test.tsx` green | |
+| Offline keeps last list stale; offline with no list; per-reason messages; standard refusal | T033, T035 | not recorded | same file green | |
+| en+pl keys | T034 | not recorded | Polish test green | |
+| Refresh keeps Show anyway (review A F1) | fix | failed: calls `[false, true, false]` | passes with the `forced` ref | real red |
+| Refresh re-reads the PR/CI badge (review A F2) | fix | failed: review reads unchanged | passes with `generation` | real red |
+| A timed-out Refresh keeps the last list beside the reason (review A F3) | fix | failed: list replaced by the failure | passes | real red |
+| Open diff marked stale while offline (review A F4) | fix | failed: no `changes-diff-stale` | passes | real red |
+| Stack writes `daemon.pid`; optional daemon keeps the stack up; default ends it (review B F2) | fix | against the pre-M3 script: `FAIL no daemon.pid` (both cases) | `scripts/tests/local-stack.test.sh` 0 FAIL | real red |
+| Stack e2e US3 | T036 | n/a | CI `client-e2e-stack` only | |

@@ -1,6 +1,7 @@
 // The Changes view of one worktree or project root (#2098, FR-007, FR-009): a header with the
 // branch, what it is compared with, ahead and behind and the PR/CI badge as the sidebar shows it,
-// then the changed files and the selected file's diff.
+// then the changed files and the selected file's diff. Refresh re-reads them; an offline daemon
+// leaves the last list on screen, marked stale (FR-008).
 import React from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
@@ -14,10 +15,10 @@ import { spacing } from "../../theme/tokens.generated";
 import { useReviewStatus } from "../review/useReviewStatus";
 import { useChanges } from "./useChanges";
 
-function Notice({ id, values, alert = false }: { id: MessageId; values?: Record<string, string>; alert?: boolean }) {
+function Notice({ id, values, alert = false, testID }: { id: MessageId; values?: Record<string, string>; alert?: boolean; testID?: string }) {
   const t = useT();
   return (
-    <View accessible accessibilityRole={alert ? "alert" : "text"} style={{ padding: spacing.md }}>
+    <View testID={testID} accessible accessibilityRole={alert ? "alert" : "text"} style={{ padding: spacing.md }}>
       <Text variant="bodyMedium">{t(id, values)}</Text>
     </View>
   );
@@ -34,10 +35,10 @@ function baseText(list: ChangeList, t: ReturnType<typeof useT>): string {
   }
 }
 
-function Header({ project, location, list }: { project: Project; location: Location; list?: ChangeList }) {
+function Header({ project, location, list, generation }: { project: Project; location: Location; list?: ChangeList; generation: number }) {
   const t = useT();
   const theme = useTheme();
-  const review = useReviewStatus(project, location.id, true);
+  const review = useReviewStatus(project, location.id, true, generation);
   const reading = review.kind === "ready" || review.kind === "failed" ? review.reading : undefined;
   const muted = { color: theme.colors.onSurfaceVariant };
   return (
@@ -91,10 +92,16 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
         <Text variant="titleMedium" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
           {t("changes.title", { name: location.name })}
         </Text>
+        <Button mode="outlined" compact testID="changes-refresh" onPress={changes.refresh} loading={changes.refreshing} disabled={changes.refreshing} accessibilityLabel={t("changes.refreshLabel")}>
+          {t("changes.refresh")}
+        </Button>
       </View>
-      <Header project={project} location={location} list={list.kind === "ready" ? list.list : undefined} />
+      <Header project={project} location={location} list={list.kind === "ready" ? list.list : undefined} generation={changes.generation} />
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
-      {list.kind === "failed" ? <Notice id="changes.failed" values={{ reason: t(list.reason) }} alert /> : null}
+      {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}
+      {list.kind === "ready" && list.stale ? <Notice testID="changes-stale" id="changes.stale" alert /> : null}
+      {list.kind === "ready" && list.error ? <Notice testID="changes-failed" id="changes.failed" values={{ reason: t(list.error) }} alert /> : null}
+      {changes.dropped ? <Notice testID="changes-dropped" id="changes.dropped" values={{ path: changes.dropped }} /> : null}
       {list.kind === "ready" && list.list.files.length === 0 ? <Notice id="changes.empty" /> : null}
       {list.kind === "ready" && list.list.files.length > 0 ? (
         <View style={{ gap: spacing.md }}>
@@ -103,6 +110,7 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
             {diff.kind === "loading" ? <Notice id="changes.diff.loading" /> : null}
             {diff.kind === "failed" ? <Notice id="changes.diff.failed" values={{ reason: t(diff.reason) }} alert /> : null}
+            {diff.kind === "ready" && list.stale ? <Notice testID="changes-diff-stale" id="changes.diff.stale" /> : null}
             {diff.kind === "ready" ? (
               <ScrollView horizontal={false}>
                 <DiffView diff={diff.diff} onShowAnyway={changes.showAnyway} />

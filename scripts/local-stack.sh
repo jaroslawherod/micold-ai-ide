@@ -16,6 +16,7 @@
 # For tests and for a prebuilt tree:
 #   MICOLD_LOCAL_DAEMON_BIN the micold-daemon binary (built with cargo when unset)
 #   MICOLD_LOCAL_WEB_DIR    an existing web export to serve (built with pnpm when unset)
+#   MICOLD_LOCAL_DAEMON_OPTIONAL 1 keeps the orchestrator and web server up when the daemon alone exits (tests)
 #
 # Both modes check the two ports first and exit, naming the port and its holder, if one is in use.
 # Only the host's loopback is used; nothing is reachable from another machine.
@@ -99,6 +100,8 @@ main() {
   "$daemon" --config "$dir/daemon.toml" &
   pids+=("$!")
   names+=("daemon")
+  # A test may stop the daemon alone to see the client's offline state (#2098 T036).
+  echo "$!" >"$dir/daemon.pid"
   node "$ROOT/apps/client/e2e/serve.mjs" "$web_dir" "$WEB_PORT" &
   pids+=("$!")
   names+=("web server")
@@ -109,6 +112,14 @@ main() {
   # `-p` names the process wait -n reaped; a kill -0 probe would see an unreaped zombie as alive.
   local gone="" i
   wait -n -p gone || true
+  # MICOLD_LOCAL_DAEMON_OPTIONAL=1 keeps the stack up when only the daemon exits (#2098 T036).
+  while [ "${MICOLD_LOCAL_DAEMON_OPTIONAL:-}" = 1 ] && [ "$gone" = "$(cat "$dir/daemon.pid")" ]; do
+    say "the daemon (pid $gone) exited; the orchestrator and web server stay up"
+    # Drop the reaped pid: the cleanup must not signal a pid the system may have reused.
+    for i in "${!pids[@]}"; do [ "${pids[$i]}" = "$gone" ] && unset 'pids[i]' 'names[i]'; done
+    gone=""
+    wait -n -p gone || true
+  done
   for i in "${!pids[@]}"; do
     [ "${pids[$i]}" = "$gone" ] && say "the ${names[$i]} (pid $gone) exited" >&2
   done

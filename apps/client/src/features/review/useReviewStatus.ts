@@ -19,7 +19,8 @@ const LASTING = new Set(["github_disabled", "no_github_remote", "gh_missing"]);
 export type ReviewState = { kind: "loading" } | { kind: "failed"; reason: MessageId; reading?: ReviewReading } | { kind: "ready"; reading: ReviewReading };
 
 /** `locations` is a key of the project's worktrees, so a new or removed one reads again. */
-export function useReviewStatus(project: Project, locations: string, enabled: boolean): ReviewState {
+/** `generation`: a change re-reads at once (the Changes view's Refresh, #2098). */
+export function useReviewStatus(project: Project, locations: string, enabled: boolean, generation = 0): ReviewState {
   const { orchestrator } = useApi();
   const [state, setState] = useState<ReviewState>({ kind: "loading" });
   useEffect(() => {
@@ -48,6 +49,6 @@ export function useReviewStatus(project: Project, locations: string, enabled: bo
       current = false;
       clearTimeout(timer);
     };
-  }, [orchestrator, project, locations, enabled]);
+  }, [orchestrator, project, locations, enabled, generation]);
   return state;
 }

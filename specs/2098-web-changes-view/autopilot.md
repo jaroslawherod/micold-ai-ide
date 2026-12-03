@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2098
 - **Worktree branch**: claude/project-thread-b6q2cz
 - **Started**: 2026-12-03
-- **Phase**: implement M2
-- **Next step**: wait on CI for the M2 PR, merge, then M3
+- **Phase**: review M3 (PR #2116)
+- **Next step**: review A and B round 2 on PR #2116 (fixes in 516d363899e0a66ce7ade8f01200f3321a01a2b3), CI, merge; then close
 
 ## Pull requests
 
@@ -20,7 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2099 | design (draft) | merged | 14c50d2ef746c6021ff8a1fbe9fc454da52fd0e9 |
 | #2103 | M1a daemon change reads | merged | 99163ec |
 | #2109 | M1b relay, client API, protocol package | merged | 82fe5b3 |
-| #2110 | M2 web Changes view | open (draft) | - |
+| #2110 | M2 web Changes view | merged | 43e230fb5dc0c49767d0be0f72a548816f5118d9 |
+| #2116 | M3 Refresh, stale, failures | open (draft) | - |
 
 ## Milestones
 
@@ -28,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1a | T001–T012 | full | Daemon answers ChangeList/ChangeDiff reads (core ahead_behind, wire types, change_reads, dispatch, protocol 91) | #2103 | merged |
 | M1b | T013–T019 | full | Orchestrator relay, client-API kinds, api-types, packages/protocol listChanges/fileDiff | #2109 | merged |
-| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | - | implemented, awaiting reviews A/B and PR |
-| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | - | pending |
+| M2 | T020–T032 | full | Changes view: header, list, diff, entry, en+pl, jest, stack e2e, user guide | #2110 | merged |
+| M3 | T033–T037 | full | Refresh, stale/offline and per-reason failure states, e2e and guide additions | #2116 | in review |
 
 Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as plan.md decided; M1 is the MVP backend. Plan deviations (tasks review round 1): M1 split into M1a/M1b (plan's own split, 22 tasks), US3 cut into M3; the `docs/daemon.md` note is in M1a.
 
@@ -56,6 +57,8 @@ Milestone note: US1 and US2 are both P1 and span M1 (data) and M2 (view), as pla
 | Review A (code) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (e2e ArrowDown, listbox focus, changesOf not cleared, e2e duplicate project) + 2 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
 | Review B (conformance) | 1 | M2 | bdfdbd44b393494790383e11882951e175713efb | - | CHANGES: 4 MAJOR (drift-M2, task names, SC timings, cycle-log) + 1 MINOR; all fixed in 134fc2bd10fb015285e70fa7965086c419dbe716 |
 | Review A+B (scoped, sonnet) | 2 | M2 | 134fc2bd10fb015285e70fa7965086c419dbe716 | 8fee1453c47b88b4db3574dca258878caa435529:0898d428930d9ccaf93d4e027b09d8f05f7ffc2c | CLEAN |
+| Review A (code) | 1 | M3 | 516d363899e0a66ce7ade8f01200f3321a01a2b3 | - | CHANGES: 3 MAJOR (Refresh drops Show anyway, badge not re-read, transient failure wipes list), 3 MINOR (stale diff, reaped pid, ledger row); all fixed test-first in 516d363899e0a66ce7ade8f01200f3321a01a2b3 |
+| Review B (conformance) | 1 | M3 | 516d363899e0a66ce7ade8f01200f3321a01a2b3 | - | CHANGES: 3 MAJOR (drift-M3.md, local-stack shell test, M3 cycle log), 1 MINOR (US3 e2e order: kept last, already adds the project itself when run alone); MAJORs fixed in 516d363899e0a66ce7ade8f01200f3321a01a2b3 |
 
 ## Declined review findings
 
@@ -75,6 +78,9 @@ None.
 - M1b: the `list_changes` answer is `type:"change_list"`, not `changes` (the feed's unsolicited batch already owns `changes`); `ServerBody::ChangeList`, contract updated. The relay reuses `Self::github` for its 30 s deadline and detail-as-reason mapping; no review round was run in this cloud thread (no orchestrator-dispatched reviewers yet), so Review A/B for M1b are pending.
 
 - M2 review fixes (A1-A6, B1-B3): `changes.spec.ts` was never executed locally; CI `client-e2e-stack` must show it green (it also asserts SC-001/SC-002 as real timings now). Web lint, typecheck, jest and `diff-coverage --lang web` (99%) green. Reviews re-run by the orchestrator.
+
+
+- M3 (T033-T037, base 43e230f): offline keys on `daemon_unreachable`; per-reason messages via `changesErrorKey` (changes.reason.*), unknown reasons fall back to `errorKeyOf` (no-access refusal = standard text). T036 stops the daemon alone: `scripts/local-stack.sh` writes `<dir>/daemon.pid` and, with `MICOLD_LOCAL_DAEMON_OPTIONAL=1`, keeps the stack up when only the daemon exits. changes.spec.ts US3 not run locally (CI only). Jest 582/582 green, lint and typecheck green; cargo untouched. Reviews A/B pending (orchestrator).
 
 
 ## Open escalation

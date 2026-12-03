@@ -51,6 +51,8 @@ async function stackUp(child: ChildProcess, log: () => string): Promise<void> {
 export interface StackOptions {
   /** A directory put first on the daemon's `PATH`, e.g. one holding a stand-in agent CLI. */
   pathFirst?: string;
+  /** Keeps the orchestrator and web server up when the daemon alone is stopped (its pid is in `<dir>/daemon.pid`). */
+  daemonOptional?: boolean;
 }
 
 /** Starts the stack on `dir` (a fresh directory when unset) and waits for the web server and the API. */
@@ -64,6 +66,7 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
       ...(options.pathFirst ? { PATH: `${options.pathFirst}${delimiter}${process.env.PATH ?? ""}` } : {}),
       MICOLD_LOCAL_MODE: "process",
       MICOLD_LOCAL_DEMO: "1",
+      ...(options.daemonOptional ? { MICOLD_LOCAL_DAEMON_OPTIONAL: "1" } : {}),
       MICOLD_LOCAL_DIR: dir,
       MICOLD_LOCAL_API_PORT: String(STACK_API_PORT),
       MICOLD_LOCAL_WEB_PORT: String(STACK_WEB_PORT),

@@ -72,11 +72,11 @@
 
 ## Phase 7: User Story 3 - Refresh and failures (P2, M3)
 
-- [ ] T033 [P] [US3] Test: Refresh re-reads list, header and open diff; a selected file no longer changed is deselected with a note; `daemon_unreachable` keeps the last list marked stale with an offline message; `not_found`, `not_a_repository`, `worktree_dir_gone`, `git_failed`, `timeout` each show their own message; a user without project access sees the standard refusal; in `apps/client/tests/changes/ChangesViewRefresh.test.tsx`
-- [ ] T034 [P] [US3] Add the Refresh, stale, offline and one-per-refusal-reason `changes.*` keys to `apps/client/src/i18n/en.json` and `pl.json`
-- [ ] T035 [US3] Implement Refresh, stale list and failure messages in `apps/client/src/features/changes/useChanges.ts` and `ChangesView.tsx`, keying offline on code `daemon_unreachable` as `features/session/errors.ts` does (makes T033 pass)
-- [ ] T036 [US3] Extend `apps/client/e2e/stack/changes.spec.ts`: edit a file and Refresh, stop the daemon for the offline and stale state
-- [ ] T037 [P] [US3] Add Refresh and offline behaviour to the user-guide section in `docs/user-guide/web-client.md`
+- [x] T033 [P] [US3] Test: Refresh re-reads list, header and open diff; a selected file no longer changed is deselected with a note; `daemon_unreachable` keeps the last list marked stale with an offline message; `not_found`, `not_a_repository`, `worktree_dir_gone`, `git_failed`, `timeout` each show their own message; a user without project access sees the standard refusal; in `apps/client/tests/changes/ChangesViewRefresh.test.tsx`
+- [x] T034 [P] [US3] Add the Refresh, stale, offline and one-per-refusal-reason `changes.*` keys to `apps/client/src/i18n/en.json` and `pl.json`
+- [x] T035 [US3] Implement Refresh, stale list and failure messages in `apps/client/src/features/changes/useChanges.ts` and `ChangesView.tsx`, keying offline on code `daemon_unreachable` as `features/session/errors.ts` does (makes T033 pass)
+- [x] T036 [US3] Extend `apps/client/e2e/stack/changes.spec.ts`: edit a file and Refresh, stop the daemon for the offline and stale state
+- [x] T037 [P] [US3] Add Refresh and offline behaviour to the user-guide section in `docs/user-guide/web-client.md`
 
 ---
 
