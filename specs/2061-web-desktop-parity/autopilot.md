@@ -74,7 +74,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
 | M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
 | M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
-| M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | — | in progress |
+| M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | open (draft); reviews A/B owed (no subagent tool) |
 | M5e5-M5g | (own passes) | full | web relay of PR files/diff and PR-scoped anchors/marks/send; review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
