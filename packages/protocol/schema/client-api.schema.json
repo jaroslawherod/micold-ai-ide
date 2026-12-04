@@ -1418,6 +1418,24 @@
           "type": "object"
         },
         {
+          "description": "The Claude plan usage a daemon holds, as of now; answered `plan_usage` (#2061 M6c2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_plan_usage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Change the named settings of a daemon, leaving the absent ones; answered `settings` with\nthe daemon's settings after the change (#2061 M5c).",
           "properties": {
             "daemon": {
@@ -1499,6 +1517,24 @@
                 "boolean",
                 "null"
               ]
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The daemon's start script as its configuration resolved it and how its last run went;\nanswered `startup` (#2061 M6a3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_startup",
+              "type": "string"
             }
           },
           "required": [
@@ -3181,6 +3217,76 @@
       "required": [
         "daemon",
         "path"
+      ],
+      "type": "object"
+    },
+    "PlanUsage": {
+      "description": "The Claude plan's usage a daemon holds, the windows still current (#2061 M6c2,\ncontracts/plan-usage-ws.md).",
+      "properties": {
+        "headline": {
+          "description": "Index into `windows` of the window the status bar shows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "obtained_at": {
+          "description": "When the daemon accepted the reading, in Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "warn_percent": {
+          "description": "The percentage at which a window warns (50 to 100), from the daemon's setting.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "windows": {
+          "description": "Non-empty, in the source's key order.",
+          "items": {
+            "$ref": "#/definitions/PlanWindow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "windows",
+        "headline",
+        "warn_percent",
+        "obtained_at"
+      ],
+      "type": "object"
+    },
+    "PlanWindow": {
+      "description": "One limit window of a [`PlanUsage`].",
+      "properties": {
+        "key": {
+          "description": "The source's key (`five_hour`, `seven_day`, ...).",
+          "type": "string"
+        },
+        "name": {
+          "description": "The window's name as the user reads it (`5-hour`, `Weekly`).",
+          "type": "string"
+        },
+        "resets_at": {
+          "description": "When the window resets, in Unix seconds; absent when the source gave no time.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "used_tenths": {
+          "description": "The used percentage times ten, rounded; above 1000 when the plan is over its limit.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "used_tenths"
       ],
       "type": "object"
     },
@@ -4999,6 +5105,52 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_plan_usage` (#2061 M6c2).",
+          "properties": {
+            "type": {
+              "const": "plan_usage",
+              "type": "string"
+            },
+            "usage": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PlanUsage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The usage the daemon holds, or absent while plan usage is off or nothing is read yet."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_startup` (#2061 M6a3).",
+          "properties": {
+            "startup": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StartupState"
+                }
+              ],
+              "description": "The daemon's start script and last run."
+            },
+            "type": {
+              "const": "startup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "startup"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).",
           "properties": {
             "saved": {
@@ -5429,6 +5581,163 @@
         "projects",
         "locations",
         "sessions"
+      ],
+      "type": "object"
+    },
+    "StartupRun": {
+      "description": "How a run of a daemon's start script ended (#2061 M6a3).",
+      "properties": {
+        "finished_at": {
+          "description": "Unix seconds when it ended.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StartupRunOutcome"
+            }
+          ],
+          "description": "How it ended."
+        },
+        "output": {
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StartupRunReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it counts as a failure; absent for `ok` and `skipped`."
+        }
+      },
+      "required": [
+        "outcome",
+        "finished_at"
+      ],
+      "type": "object"
+    },
+    "StartupRunOutcome": {
+      "description": "See [`StartupRun::outcome`].",
+      "oneOf": [
+        {
+          "const": "ok",
+          "description": "It exited 0.",
+          "type": "string"
+        },
+        {
+          "const": "skipped",
+          "description": "`run = once_per_container` and nothing it reads changed.",
+          "type": "string"
+        },
+        {
+          "const": "warned",
+          "description": "It failed and the daemon serves (`on_failure = warn`).",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It failed and the daemon refused to start (`on_failure = refuse`).",
+          "type": "string"
+        }
+      ]
+    },
+    "StartupRunReason": {
+      "description": "See [`StartupRun::reason`].",
+      "properties": {
+        "detail": {
+          "description": "The exit status, signal number, error text or path the kind has; absent for `timeout`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StartupRunReasonKind"
+            }
+          ],
+          "description": "What kind of failure."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "StartupRunReasonKind": {
+      "description": "See [`StartupRunReason::kind`].",
+      "oneOf": [
+        {
+          "const": "exit",
+          "description": "A non-zero exit status.",
+          "type": "string"
+        },
+        {
+          "const": "signal",
+          "description": "A signal ended it.",
+          "type": "string"
+        },
+        {
+          "const": "timeout",
+          "description": "`timeout_secs` ran out.",
+          "type": "string"
+        },
+        {
+          "const": "spawn",
+          "description": "The shell could not be started.",
+          "type": "string"
+        },
+        {
+          "const": "file_missing",
+          "description": "The script or its env file could not be read.",
+          "type": "string"
+        }
+      ]
+    },
+    "StartupState": {
+      "description": "A daemon's start script as its configuration file resolved it, and how the last run went\n(#2061 M6a3, contracts/settings-ws.md). Read-only: the script is a file on the daemon's machine.",
+      "properties": {
+        "configured": {
+          "description": "The daemon's configuration file has a `[startup]` table.",
+          "type": "boolean"
+        },
+        "last": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StartupRun"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How this start's run of the script went; absent when it ran none."
+        },
+        "policy": {
+          "description": "The daemon's own resolved line for it (script, shell, timeout, `on_failure`, `run`,\n`export_env`); never a secret. Absent when not `configured`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restart_needed": {
+          "description": "A restart-only key (this one included) changed since the daemon started.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "configured",
+        "restart_needed"
       ],
       "type": "object"
     },

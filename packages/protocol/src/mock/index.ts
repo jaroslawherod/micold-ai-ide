@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -22,8 +22,12 @@ export interface MockControl {
   restoreConnection(): void;
   /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
   finishClone(project: ProjectId, reason?: CloneReason): void;
+  /** Sets what `getStartup` reads for a daemon (default: no start script). */
+  setStartup(daemon: DaemonId, startup: DaemonStartup): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
+  setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
 }
@@ -129,6 +133,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   });
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
+  const planUsage = new Map<DaemonId, PlanUsage>();
+  const startups = new Map<DaemonId, DaemonStartup>();
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
@@ -475,6 +481,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async getSettings(daemon) {
         return { ...settingsOf(daemon) };
       },
+      async getPlanUsage(daemon) {
+        return planUsage.get(daemon) ?? null;
+      },
       async updateSettings(daemon, change) {
         // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).
         if (settingsFailure) throw new ApiError("refused", "io_failed");
@@ -483,6 +492,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         next.envIncludeTimeoutSecs = Math.min(Math.max(next.envIncludeTimeoutSecs, 1), 60);
         settings.set(daemon, next);
         return { ...next };
+      },
+      async getStartup(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
+        return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
       },
       async getJiraToken(_daemon, project) {
         if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
@@ -619,6 +632,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
     markReviewSent: (location) => sendDrafts(location),
+    setPlanUsage: (daemon, usage) => {
+      if (usage) planUsage.set(daemon, usage);
+      else planUsage.delete(daemon);
+    },
+    setStartup: (daemon, startup) => {
+      startups.set(daemon, startup);
+    },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },

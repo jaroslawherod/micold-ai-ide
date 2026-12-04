@@ -13,13 +13,16 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine, DiffLineKind,
     ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview,
-    LocationStatus, NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment,
-    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
-    SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
+    LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead, Project, PullRequest,
+    PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark, ServerBody,
+    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
+    StartupRun, StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState,
+    TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
+use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
@@ -312,6 +315,15 @@ pub trait LinkDirectory: Send + Sync {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
+    /// The plan usage `daemon` holds now, when plan usage is on and a reading is current (#2061
+    /// M6c2).
+    fn get_plan_usage<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
     /// Change the named settings of `daemon`; its settings after the change (#2061 M5c).
     fn update_settings<'a>(
         &'a self,
@@ -319,6 +331,12 @@ pub trait LinkDirectory: Send + Sync {
         change: &'a SettingsChange,
     ) -> BoxFuture<'a, Result<Settings, ApiError>> {
         let _ = (daemon, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s start script as its configuration resolved it and how its last run went (#2061
+    /// M6a3).
+    fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
+        let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
     /// Whether `project`'s Jira token is stored on its daemon's machine (#2061 M5c2). `token`:
@@ -1434,6 +1452,36 @@ impl InProcess {
         Ok(web_settings(&settings))
     }
 
+    /// The plan usage of online `daemon`, from a `Welcome` of its own: the windows still current,
+    /// none while plan usage is off (#2061 M6c2).
+    async fn plan_usage(&self, daemon: &str) -> Result<Option<PlanUsage>, ApiError> {
+        let id = self.online(daemon)?;
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let (reading, settings) = within(LIST_DEADLINE, conversation.welcome_plan_usage()).await?;
+        Ok(web_plan_usage(
+            reading.filter(|_| settings.plan_usage_enabled),
+            settings.plan_usage_warn_percent,
+            crate::state::unix_secs(),
+        ))
+    }
+
+    /// The start script of online `daemon`, from its `config` section (#2061 M6a3).
+    async fn startup(&self, daemon: &str) -> Result<StartupState, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        conversation
+            .send(&ClientMsg::ConfigRequest { req: REQ })
+            .map_err(missing)?;
+        let status = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::Config { req: REQ, status } => Some(status),
+                _ => None,
+            }),
+        )
+        .await?;
+        Ok(startup_state(status.as_ref()))
+    }
+
     /// One `SettingsSet` with the named changes, then the settings a fresh `Welcome` carries.
     async fn update(&self, daemon: &str, change: &SettingsChange) -> Result<Settings, ApiError> {
         if *change == SettingsChange::default() {
@@ -2401,12 +2449,23 @@ impl LinkDirectory for InProcess {
         self.settings(daemon).boxed()
     }
 
+    fn get_plan_usage<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
+        self.plan_usage(daemon).boxed()
+    }
+
     fn update_settings<'a>(
         &'a self,
         daemon: &'a str,
         change: &'a SettingsChange,
     ) -> BoxFuture<'a, Result<Settings, ApiError>> {
         self.update(daemon, change).boxed()
+    }
+
+    fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
+        self.startup(daemon).boxed()
     }
 
     fn jira_token<'a>(
@@ -2444,6 +2503,27 @@ impl LinkDirectory for InProcess {
     }
 }
 
+/// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
+/// desktop's indicator picks; `None` once none is (#2061 M6c2).
+fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
+    let current = reading?.current(now)?;
+    Some(PlanUsage {
+        headline: current.headline,
+        warn_percent,
+        obtained_at: current.obtained_at,
+        windows: current
+            .windows
+            .iter()
+            .map(|w| PlanWindow {
+                key: w.key.clone(),
+                name: w.name(),
+                used_tenths: w.used_tenths,
+                resets_at: w.resets_at,
+            })
+            .collect(),
+    })
+}
+
 /// A daemon's settings by the web's names (contracts/settings-ws.md).
 fn web_settings(settings: &DaemonSettings) -> Settings {
     Settings {
@@ -2458,6 +2538,67 @@ fn web_settings(settings: &DaemonSettings) -> Settings {
         env_include_enabled: settings.env_include_enabled,
         env_include_script_path: settings.env_include_script_path.clone(),
         env_include_timeout_secs: settings.env_include_timeout_secs,
+    }
+}
+
+/// The start script of a daemon's `config` section by the web's names (contracts/settings-ws.md
+/// *M6a3*): the daemon's own resolved `startup:` line, the last run, and the output of a run that
+/// went wrong only.
+fn startup_state(status: Option<&micold_core::protocol::messages::ConfigStatus>) -> StartupState {
+    use micold_core::protocol::messages::{StartupOutcome, StartupReason};
+    let Some(status) = status else {
+        return StartupState {
+            configured: false,
+            policy: None,
+            restart_needed: false,
+            last: None,
+        };
+    };
+    let policy = status
+        .resolved
+        .lines()
+        .find_map(|line| line.strip_prefix("startup: "))
+        .map(str::to_owned);
+    let last = status.startup.as_ref().map(|report| {
+        let wrong = matches!(
+            report.outcome,
+            StartupOutcome::Warned | StartupOutcome::Failed
+        );
+        let (kind, detail) = match &report.reason {
+            None => (None, None),
+            Some(StartupReason::Exit(code)) => {
+                (Some(StartupRunReasonKind::Exit), Some(code.to_string()))
+            }
+            Some(StartupReason::Signal(n)) => {
+                (Some(StartupRunReasonKind::Signal), Some(n.to_string()))
+            }
+            Some(StartupReason::Timeout) => (Some(StartupRunReasonKind::Timeout), None),
+            Some(StartupReason::Spawn(e)) => (Some(StartupRunReasonKind::Spawn), Some(e.clone())),
+            Some(StartupReason::FileMissing(f)) => {
+                (Some(StartupRunReasonKind::FileMissing), Some(f.clone()))
+            }
+        };
+        StartupRun {
+            outcome: match report.outcome {
+                StartupOutcome::Ok => StartupRunOutcome::Ok,
+                StartupOutcome::Skipped => StartupRunOutcome::Skipped,
+                StartupOutcome::Warned => StartupRunOutcome::Warned,
+                StartupOutcome::Failed => StartupRunOutcome::Failed,
+            },
+            reason: kind.map(|kind| StartupRunReason { kind, detail }),
+            finished_at: report.finished_at_secs,
+            output: if wrong {
+                report.tail.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    });
+    StartupState {
+        configured: policy.is_some() || last.is_some(),
+        policy,
+        restart_needed: status.restart_needed,
+        last,
     }
 }
 
@@ -2751,6 +2892,43 @@ fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::plan_usage::LimitWindow;
+
+    /// #2061 M6c2 (T255): a window past its reset is dropped before the headline is picked, so the
+    /// headline's index counts the windows that stay; a reading with none left is no usage.
+    #[test]
+    fn plan_usage_keeps_the_current_windows_and_remaps_the_headline() {
+        let window = |key: &str, used_tenths, resets_at| LimitWindow {
+            key: key.into(),
+            used_tenths,
+            resets_at,
+        };
+        let reading = UsageReading {
+            windows: vec![
+                window("five_hour", 990, Some(50)),
+                window("seven_day", 420, Some(500)),
+                window("seven_day_opus", 610, None),
+            ],
+            obtained_at: 10,
+        };
+        let usage = web_plan_usage(Some(reading.clone()), 80, 100).expect("windows remain");
+        let keys: Vec<_> = usage.windows.iter().map(|w| w.key.as_str()).collect();
+        assert_eq!(keys, ["seven_day", "seven_day_opus"]);
+        assert_eq!(usage.headline, 1, "the highest of those that stay");
+        assert_eq!((usage.warn_percent, usage.obtained_at), (80, 10));
+        assert_eq!(usage.windows[0].name, "Weekly");
+
+        assert_eq!(
+            web_plan_usage(Some(reading), 80, 600).map(|u| u.windows.len()),
+            Some(1)
+        );
+        let expired = UsageReading {
+            windows: vec![window("five_hour", 990, Some(50))],
+            obtained_at: 10,
+        };
+        assert_eq!(web_plan_usage(Some(expired), 80, 100), None);
+        assert_eq!(web_plan_usage(None, 80, 100), None);
+    }
 
     #[test]
     fn agent_runs_become_rows_with_their_type_and_whether_they_run() {

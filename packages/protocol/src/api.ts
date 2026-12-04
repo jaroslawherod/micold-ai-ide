@@ -79,8 +79,12 @@ export interface OrchestratorApi {
   sendReview(daemon: DaemonId, project: ProjectId, location: LocationId, pr?: number): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
+  /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
+  getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
+  /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
+  getStartup(daemon: DaemonId): Promise<DaemonStartup>;
   /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
   getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
   /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
@@ -159,6 +163,27 @@ export interface RegistryPatch {
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
 
+/** One limit window of the Claude plan (`five_hour`, `seven_day`, ...), with the name the daemon gives it. */
+export interface PlanWindow {
+  key: string;
+  name: string;
+  /** The used percentage times ten, rounded; above 1000 when the plan is over its limit. */
+  usedTenths: number;
+  /** When the window resets, in Unix seconds; absent when the source gave none. */
+  resetsAt?: number;
+}
+
+/** A daemon's Claude plan usage: its current windows, the one to show, and the percentage at which a window warns (#2061 M6c2). */
+export interface PlanUsage {
+  windows: PlanWindow[];
+  /** Index into `windows` of the window the status bar shows. */
+  headline: number;
+  /** The daemon's warning threshold, a whole percent from 50 to 100. */
+  warnPercent: number;
+  /** When the daemon accepted the reading, in Unix seconds. */
+  obtainedAt: number;
+}
+
 /** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */
 export interface DaemonSettings {
   pullRequests: boolean;
@@ -177,6 +202,33 @@ export interface DaemonSettings {
   envIncludeScriptPath: string;
   /** How long it may run, in seconds, as the daemon keeps it (the daemon clamps what is sent). */
   envIncludeTimeoutSecs: number;
+}
+
+/** How a run of a daemon's start script ended (#2061 M6a3). */
+export type StartupOutcome = "ok" | "skipped" | "warned" | "failed";
+
+/** Why a run counts as a failure: `detail` is the exit status, signal number, error text or path (none for `timeout`). */
+export interface StartupReason {
+  kind: "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+  detail?: string;
+}
+
+/** The last run of the start script. `output` holds the end of its output for `warned` and `failed` only. */
+export interface StartupRun {
+  outcome: StartupOutcome;
+  reason?: StartupReason;
+  /** Unix seconds. */
+  finishedAt: number;
+  output: string[];
+}
+
+/** A daemon's start script (#2061 M6a3). `policy` is the daemon's own resolved line (script, shell, timeout, on_failure, run); absent when `configured` is false. */
+export interface DaemonStartup {
+  configured: boolean;
+  policy?: string;
+  /** A restart-only key changed since the daemon started, so it may not run what its file now says. */
+  restartNeeded: boolean;
+  last?: StartupRun;
 }
 
 /** The settings `updateSettings` changes; an absent one is left as it is. */

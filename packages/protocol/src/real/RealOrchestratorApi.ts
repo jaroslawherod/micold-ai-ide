@@ -21,6 +21,9 @@ import {
   type ConnectionOptions,
   type DaemonDetail,
   type DaemonSettings,
+  type DaemonStartup,
+  type PlanUsage,
+  type StartupRun,
   type GithubTokensState,
   type GithubTokenEntry,
   type RegistryPatch,
@@ -466,6 +469,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return settingsFromWire(reply.settings);
   }
 
+  async getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null> {
+    const reply = await this.request({ type: "get_plan_usage", daemon });
+    if (reply.type !== "plan_usage") throw new ApiError("internal");
+    const usage = reply.usage;
+    if (!usage) return null;
+    return {
+      windows: usage.windows.map((w) => (w.resets_at == null ? { key: w.key, name: w.name, usedTenths: w.used_tenths } : { key: w.key, name: w.name, usedTenths: w.used_tenths, resetsAt: w.resets_at })),
+      headline: usage.headline,
+      warnPercent: usage.warn_percent,
+      obtainedAt: usage.obtained_at,
+    };
+  }
+
   async updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings> {
     const ask: Record<string, unknown> = { type: "update_settings", daemon };
     if (change.pullRequests !== undefined) ask.pull_requests = change.pullRequests;
@@ -481,6 +497,20 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request(ask);
     if (reply.type !== "settings") throw new ApiError("internal");
     return settingsFromWire(reply.settings);
+  }
+
+  async getStartup(daemon: DaemonId): Promise<DaemonStartup> {
+    const reply = await this.request({ type: "get_startup", daemon });
+    if (reply.type !== "startup") throw new ApiError("internal");
+    const s = reply.startup;
+    const startup: DaemonStartup = { configured: s.configured, restartNeeded: s.restart_needed };
+    if (s.policy != null) startup.policy = s.policy;
+    if (s.last != null) {
+      const last: StartupRun = { outcome: s.last.outcome, finishedAt: s.last.finished_at, output: s.last.output ?? [] };
+      if (s.last.reason != null) last.reason = s.last.reason.detail != null ? { kind: s.last.reason.kind, detail: s.last.reason.detail } : { kind: s.last.reason.kind };
+      startup.last = last;
+    }
+    return startup;
   }
 
   async getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean> {
