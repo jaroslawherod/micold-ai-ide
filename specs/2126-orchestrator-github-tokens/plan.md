@@ -128,7 +128,7 @@ crates/micold-daemon/src/
 ├── orchestrator/migrate_daemon.rs # new: import with ledger (FR-024)
 ├── orchestrator/{ws,directory,authz,hub}.rs  # route new requests; `may_write_settings`
 ├── orchestrator/link.rs         # verdict carries capabilities; range check replaces VersionMismatch on in-range peers
-├── orchestrator/db/{tokens,projects}.rs      # new SQL modules over migrations 0002/0003
+├── orchestrator/db/{tokens,projects}.rs      # new SQL modules over migrations 0002/0004
 ├── task_tokens.rs               # new: daemon in-memory holdings, lease, per-task socket, sweep
 ├── git_credential.rs, gh_shim.rs, credential_config.rs  # read the per-task socket, never a global token
 ├── project_clone.rs, repo_clone.rs, catalog.rs, settings.rs   # work-order execution; local mode keeps files

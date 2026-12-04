@@ -39,3 +39,22 @@ test("the section stays inside the dialog at 300 px", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+// #2126 T030 (SC-001): a second token stored and a project mapped to it, with no daemon involved.
+test("maps a project to a second token", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("settings-open").click();
+  const section = page.getByTestId("settings-orchestrator-tokens");
+  await section.scrollIntoViewIfNeeded();
+  for (const name of ["first", "second"]) {
+    await section.getByLabel("Token name", { exact: true }).fill(name);
+    await section.getByLabel("Token value", { exact: true }).fill(`github_pat_${name}`);
+    await section.getByRole("button", { name: "Add token" }).click();
+    await expect(section.getByTestId(`orchestrator-token-${name}`)).toBeVisible();
+  }
+  const project = page.getByTestId("orchestrator-project-remote:github.com/acme-org/app");
+  await project.scrollIntoViewIfNeeded();
+  await project.getByRole("button", { name: "Use token second for app" }).click();
+  await expect(project).toContainText("Token: second");
+  await expect(section.getByTestId("orchestrator-token-second")).toContainText("Used by: remote:github.com/acme-org/app");
+});

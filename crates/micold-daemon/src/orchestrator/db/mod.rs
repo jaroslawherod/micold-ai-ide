@@ -26,6 +26,7 @@ mod audit;
 mod auth;
 pub mod import;
 pub mod migrate;
+pub mod projects;
 mod registry;
 pub mod tokens;
 
