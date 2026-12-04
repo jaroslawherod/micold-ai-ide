@@ -28,7 +28,7 @@ marker only on a run that was just acted on, which an escalated run is not.
 | session id, branch | ledger runs table (Session cell), run-status `ledger`/worktree | pick the row, the *Interventions* rows |
 | `--me <ref>` | the supervisor's own worktree ref | refuse a row whose `parent` differs |
 | `--started`, `--grace` | runs table Started, header Grace | `dead-no-ledger` within Grace |
-| `--escalated yes|no` | Note starts with `escalated` | dedup of `escalate` |
+| `--escalated yes|no` | Note starts with `escalated` | only to print `recovered` and clear the Note |
 | `--now` | clock | every age, clamped at 0 |
 | limits | `AUTOPILOT_SUP_DWELL`, `AUTOPILOT_SUP_RESTART_CAP`, `AUTOPILOT_SUP_CONTEXT_CAP` | thresholds |
 
@@ -50,13 +50,13 @@ One line: `<action> <reason>`. Actions: `none`, `restart`, `nudge`, `interrupt-r
 | 4 | session list missing, unreadable or empty | `none sessions-unreadable` |
 | 5 | state `blocked` | `report blocked` |
 | 6 | session dead (research D5): restarts so far below the cap | `restart dead` |
-| 6b | session dead: restarts at or above the cap, not escalated | `escalate dead-cap` |
-| 6c | session dead: restarts at or above the cap, escalated | `none escalated` |
+| 6b | session dead: restarts at or above the cap, no `escalate` row after the newest `restart` row | `escalate dead-cap` |
+| 6c | session dead: restarts at or above the cap, an `escalate` row at or after the newest `restart` row | `none escalated` |
 | 7 | state `asking` | `route asking` |
 | 8 | `context_tokens` known and above the cap, no `clear-resume` row at or after `since` | `clear-resume over-cap` |
 | 8b | same, a row at or after `since` exists, run not stalled | `none over-cap-done` |
 | 9 | stalled (`stuck`, or `running` with `last_activity` older than the dwell limit), by ladder below | see ladder |
-| 10 | otherwise: flagged escalated | `none recovered` |
+| 10 | otherwise: Note marker `escalated` set (`--escalated yes`) | `none recovered` |
 | 11 | otherwise | `none healthy` |
 
 ## Stall ladder
@@ -72,11 +72,11 @@ US4.2). Age = `max(0, now - time)`.
 | N only, age(N) below the dwell limit | `none stalled-wait` |
 | N only, age(N) at or above it | `interrupt-resume stalled-nudged` |
 | I present, age(I) below the dwell limit | `none stalled-wait` |
-| I present, age(I) at or above it, not escalated | `escalate stalled-spent` |
-| I present, age(I) at or above it, escalated | `none escalated` |
+| I present, age(I) at or above it, no `escalate` row in the episode | `escalate stalled-spent` |
+| I present, age(I) at or above it, an `escalate` row in the episode | `none escalated` |
 
 Over cap and stalled (8 before 9) takes `clear-resume` at once, whatever rung the run is on; the row
-then is the I rung. A stalled run whose `since` is newer than all its rows starts again at `nudge`.
+then is the I rung. A stalled run whose `since` is newer than all its rows starts again at `nudge`. Escalation dedup is by row, per episode: an `escalate` row counts only at or after E (stall) or after the newest `restart` row (death), so a later stall or death escalates again. The Note marker is only a hint for `recovered`; the classifier never uses it to suppress an escalation.
 
 ## State transitions of a run's ladder
 

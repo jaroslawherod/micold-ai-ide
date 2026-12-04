@@ -44,11 +44,11 @@ again (equal or skip), `record`, effect, Note on failure. The effect for each ac
 
 | Action | Effect |
 |---|---|
-| `restart` | `create_session` in the run's worktree, prompt `/speckit-autopilot resume`; `ledger set <n> Session <id>`; `route drop <n>` |
+| `restart` | `create_session` in the run's worktree, prompt `/speckit-autopilot resume`; `ledger set <n> Session <id>`; `ledger set <n> Note ""` (a stale "not accepting input" would suppress the new session's report); `route drop <n>` |
 | `nudge` | `send_session_input` with the fixed text `Status check from the supervisor: continue, or write what blocks you into your ledger.` |
 | `interrupt-resume` | `interrupt_session`, then `send_session_input` `/speckit-autopilot resume` |
 | `clear-resume` | `send_session_input` `/clear`, then `send_session_input` `/speckit-autopilot resume` |
-| `escalate` | `record`, `ledger set <n> Note "escalated: <reason>"`, report `recover escalation` text |
+| `escalate` | `record` (the row is the dedup), `ledger set <n> Note "escalated: <reason>"`, report `recover escalation` text |
 | `route` | *Route questions* for the run |
 | `report` | *Report* for the run |
 | `none` with reason `recovered` | `ledger set <n> Note ""` |

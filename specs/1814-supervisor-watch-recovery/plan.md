@@ -14,7 +14,7 @@ classifier reads one run's `run-status.sh --json`, the `list_sessions` metadata,
 *Interventions* rows, the clock and the limits, and prints one of the eight actions with a reason.
 The ladder position is derived from the *Interventions* rows of the supervisor ledger plus the run's
 current `since`, so a restarted supervisor continues it (FR-010, FR-011); the only extra state is an
-`escalated` marker in the run row's Note, which the skill sets after reporting and clears when the
+`escalated` hint in the run row's Note, which the skill sets after reporting and clears when the
 classifier says `recovered`. `supervisor-watch.sh` is not changed; the skill runs the recovery pass on
 every wake, `CEILING` included (FR-012). The skill's *Restart* step 4 and *Report* sentence are
 replaced (FR-001a). No Rust, no new dependency beyond `jq`.
@@ -121,7 +121,7 @@ Each milestone is one PR, tests first. M2 depends on M1; M3 on M2.
 | FR-002 | classifier rule *dead*: session absent or stopped, state not `done`; an empty or unreadable list prints `none sessions-unreadable` (never `restart`) |
 | FR-003 | SKILL *Recover* `restart`: `create_session` in the run's worktree path, prompt `/speckit-autopilot resume`, `ledger set <n> Session <id>`; refused on `done` by the classifier and re-checked before the effect |
 | FR-004, FR-005 | classifier stall rule (`stuck`, or `running` idle past the limit with a known `last_activity`) and ladder rung table (data-model.md) |
-| FR-006 | `escalate` once, deduped by the `escalated` Note marker; `recover escalation` prints the text with rows and limits |
+| FR-006 | `escalate` once, deduped by the `escalate` row of the current episode (the Note marker only drives `recovered`); `recover escalation` prints the text with rows and limits |
 | FR-007 | classifier rule *over cap*: `context_tokens` known and above the cap; at most once per `since` (row time at or after `since`) |
 | FR-008, FR-009 | classifier order: `blocked` report and `asking` route before any recovery; red CI never read, so `none` |
 | FR-010 | `recover record` writes `| <branch> | <epoch> | <kind> |` before the effect; ladder read back by `sl_interventions` |
@@ -136,7 +136,7 @@ Each milestone is one PR, tests first. M2 depends on M1; M3 on M2.
 | Requirement | Layer |
 |---|---|
 | FR-001, FR-002, FR-004, FR-007, FR-008, FR-009, FR-014, FR-015 | `supervisor-recover.test.sh`: fixture run-status JSON, fixture `list_sessions` JSON, fixture ledger; classify output and exit code per rule, including the empty-list, missing-field and negative-age cases |
-| FR-005, FR-006, FR-010, FR-011 | same file: fixture *Interventions* rows with times; the ladder (`none`, `nudge`, wait, `interrupt-resume`, wait, `escalate`, `none`), progress reset by a newer `since`, restart count over a whole life, `record` then re-classify (US6.2), one row per `record` |
+| FR-005, FR-006, FR-010, FR-011 | same file: fixture *Interventions* rows with times; the ladder (`none`, `nudge`, wait, `interrupt-resume`, wait, `escalate`, `none`), a second episode (escalate, new `since`, nudge, interrupt-resume, `escalate` again) and a death after a further restart escalating again, progress reset by a newer `since`, restart count over a whole life, `record` then re-classify (US6.2), one row per `record` |
 | FR-001a, FR-003, FR-012, FR-013, FR-016, Edge Cases (failure Note, row before effect, `not_found`) | grep cases over SKILL.md: the *Recover* order (ownership check, re-read, record, effect), the replaced *Restart* step 4 and *Report* sentence, *Watcher* names `CEILING`, no `read_session_output`; quickstart A walks the effects with a fake MCP |
 | SC-001..SC-006 | quickstart A: a scripted multi-wake fixture (dead, stalled, over cap, healthy, foreign, escalated); counts of rows and sends asserted |
 | Geometry gates, quickstart §B visual pass | none: no GUI |

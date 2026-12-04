@@ -19,14 +19,14 @@
   `none` (a `none` writes nothing, FR-009).
 
 ## D3. Dedup of `escalate` and recovery from it
-- **Decision**: the classifier takes `--escalated yes|no`, read by the skill from the run row's Note
-  (the text starts `escalated`). The skill writes the `escalate` row, sets the Note, then reports. A
-  later classification of a run that is live, not stalled and flagged prints `none recovered`; the
-  skill then clears the Note. A flagged run still stalled or dead prints `none escalated`.
-- **Rationale**: US3 needs "once", and "starts again when the run leaves the state". A row alone
-  cannot say the run left the state, because a `none` is never recorded.
-- **Rejected**: a `Escalated` ledger field (column shift again); an `escalate` row compared with
-  later rows only (a second death after recovery would never escalate again).
+- **Decision**: dedup is by row and episode: `escalate` is suppressed only when an `escalate` row
+  exists at or after the stall episode start E (stall) or after the newest `restart` row (death). A
+  later stall (new `since`) or a death after a further restart therefore escalates again. The skill
+  also sets the run Note `escalated: <reason>` after reporting; `--escalated yes` on a live, healthy
+  run prints `none recovered` and the skill clears the Note. The marker never suppresses an escalation.
+- **Rationale**: US3 needs "once" per episode and "starts again when the run leaves the state"; a
+  sticky flag would hide a second episode (review round 1).
+- **Rejected**: a sticky flag as dedup; an `Escalated` ledger field (column shift, see #1815 D2).
 
 ## D4. Writing the row before or after the effect
 - **Decision**: row first, then the call; a failed call leaves the row and a Note
