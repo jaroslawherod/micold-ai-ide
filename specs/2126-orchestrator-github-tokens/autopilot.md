@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M2 reviews A and B (orchestrator), then part 2: fix findings, gate, open the PR
+- **Next step**: M2 scoped re-review of A on the fix diff (orchestrator), then CI and merge of the M2 PR
 
 ## Pull requests
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
-| M2 | T016–T021 | full | GitHub reads in orchestrator | | review |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | | pr |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
@@ -59,6 +59,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M1: T005's i18n check is a jest test in `apps/client/tests/i18n/catalog.test.ts` (the catalogs live in the client), not a Rust core test. T007's link-level check is covered by the existing `tests/orchestrator/version_mismatch.rs` (production range = PV only, so link behaviour is unchanged); the range is unit-tested on `Registry::claim_within`.
 - M1: red and green were written together per behaviour (no separate red run recorded); Playwright T014 written but not run locally: the cloud proxy blocks cdn.playwright.dev, CI runs it.
 - M2 (unit, 2026-12-04): the orchestrator sends the very `gh api` requests (same GraphQL documents, REST diff) over HTTP through `GhCli::over(HttpGh)` instead of hand-written REST (plan D3 drift, drift-M2.md): one set of queries and readers for both modes. M3's fake GitHub must serve `POST /graphql`. New refusal reasons `no_github_token`, `github_token_ambiguous`, `token_refused` (401); 403/404 `no_access`, 429 `rate_limited`; the message names the token. Settings (PR status, issues on) still come from the daemon's `Welcome` until M8. A JSON-registry orchestrator (no token store, tests only) still relays the reads to the daemon.
+- M2 part 2 (unit, 2026-12-04): review A F1: the daemon names each project's GitHub repository (`ProjectSnapshot.github_repo`, `choose_remote` + SSH alias resolution, cached with the identity); the orchestrator reads it and falls back to the identity's `remote:` form when absent (`serde(default)`). No protocol bump (additive JSON field; equal schema hashes are required at hello anyway). Review B F1: the test daemon's GitHub source is injected as none instead of emptying PATH (process-wide in a parallel test binary).
 
 ## Review rounds
 
@@ -85,6 +86,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | code-review-A | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), A F1-F3 MINOR resolved |
 | conformance-B | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), B F1-F3 resolved, F4 Playwright left to CI |
 | merge-resolution | 3 | 2136 | 2825409bfb33295a669bf3c54940f5ae32c1dd44 | 2825409bf^1..2825409bf | CLEAN: scoped (sonnet), conflict resolution in directory.rs; 1 MINOR pre-existing duplicate i18n keys |
+| A code-review | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CHANGES F1 MAJOR repo from identity only (override, SSH alias, origin off GitHub): fixed, ProjectSnapshot.github_repo; F2 MINOR 404 latch: fixed, last request's status; F3 MINOR base_url duplicate: fixed, ApiBase::as_str; scoped round 2 pending (orchestrator) |
+| B conformance | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CLEAN F1 MINOR no gh on PATH: test daemon's GitHub source injected None (PATH is process-wide) |
 
 ## Declined review findings
 
@@ -93,7 +96,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M2 part 1 (unit, 2026-12-04) on branch claude/project-thread-kz4b0s: T016-T021 implemented and ticked, code at 932b24e (base origin/main fb5877c1b, M1's merge). Verified locally: fmt, clippy -D warnings (core, workspace), `cargo test --workspace` (nextest is not installable here) green except environment-only failures that do not touch M2 (root reads chmod-000 files: settings_refuses_save_over_failed_read, settings_write_is_logged, settings_service_write_refuses_failed_read, worktree_leftovers x2, mutation_semantics unremovable path; session_extras signed commit), scripts tests green but container-runtime and local-stack-kind (no runtime here); client jest 740 passed, typecheck clean. Next: reviews A (high) and B (conformance) on origin/main...932b24e, run by the orchestrator; then part 2: fix findings, full gate, open the PR (pr.md). Drift recorded in drift-M2.md (GraphQL via `gh api` requests over HTTP, not hand-written REST; M3's fake GitHub must serve POST /graphql).
+None.
 
 ## Open escalation
 

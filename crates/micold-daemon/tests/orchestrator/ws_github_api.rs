@@ -150,16 +150,26 @@ fn pull_request() -> Value {
 /// An orchestrator with the token store reading `fake`, and daemon `d1` with no GitHub source,
 /// linked with a repository whose `origin` is `octo/repo` and pull request status on.
 async fn linked(dir: &std::path::Path, fake: &FakeGithub) -> (Api, crate::linked_daemon::Daemon) {
-    init_repo(dir);
-    git(
+    linked_with(
         dir,
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/octo/repo.git",
-        ],
-    );
+        fake,
+        &[("origin", "https://github.com/octo/repo.git")],
+        |_| {},
+    )
+    .await
+}
+
+/// [`linked`] with the repository's `remotes`, and `setup` run on the daemon.
+async fn linked_with(
+    dir: &std::path::Path,
+    fake: &FakeGithub,
+    remotes: &[(&str, &str)],
+    setup: impl FnOnce(&DaemonState),
+) -> (Api, crate::linked_daemon::Daemon) {
+    init_repo(dir);
+    for (remote, url) in remotes {
+        git(dir, &["remote", "add", remote, url]);
+    }
     let options = ApiOptions {
         github_api: fake.base.clone(),
         ..fast()
@@ -168,6 +178,9 @@ async fn linked(dir: &std::path::Path, fake: &FakeGithub) -> (Api, crate::linked
     let daemon = api
         .daemon_with("d1", catalog(dir, vec![]), |state: &DaemonState| {
             state.set_pr_status_enabled(true).unwrap();
+            // No `gh` on this daemon, whatever the host has: a read relayed to it is refused.
+            state.set_github_source(|_| None);
+            setup(state);
         })
         .await;
     (api, daemon)
@@ -288,4 +301,54 @@ async fn each_refusal_names_the_token_and_never_its_value() {
     add_token(&mut ws, 50, "work-2", GOOD, "OCTO").await;
     let ambiguous = ask(&mut ws, 51, "list_issues", &project, json!({})).await;
     assert_eq!(ambiguous["reason"], "github_token_ambiguous", "{ambiguous}");
+}
+
+/// A repository's remotes, its `micold.projectId` and an SSH alias of github.com the daemon knows.
+type Case<'a> = (&'a [(&'a str, &'a str)], Option<&'a str>, Option<&'a str>);
+
+/// #2126 review A F1: the orchestrator reads the repository the daemon would read, not one parsed
+/// from the project's identity: a `micold.projectId` override, an SSH alias of github.com, and an
+/// `origin` off GitHub beside a GitHub remote all read `octo/repo`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_repository_is_the_one_the_daemon_chose_not_the_identity() {
+    let cases: [Case; 3] = [
+        (
+            &[("origin", "https://github.com/octo/repo.git")],
+            Some("team-x"),
+            None,
+        ),
+        (
+            &[("origin", "git@gh-work:octo/repo.git")],
+            None,
+            Some("gh-work"),
+        ),
+        (
+            &[
+                ("origin", "https://gitlab.com/x/y.git"),
+                ("upstream", "https://github.com/octo/repo.git"),
+            ],
+            None,
+            None,
+        ),
+    ];
+    for (remotes, project_id, alias) in cases {
+        let fake = FakeGithub::start();
+        let dir = tempfile::tempdir().unwrap();
+        if let Some(id) = project_id {
+            init_repo(dir.path());
+            git(dir.path(), &["config", "--local", "micold.projectId", id]);
+        }
+        let (api, _daemon) = linked_with(dir.path(), &fake, remotes, |state| {
+            if let Some(alias) = alias {
+                state.remember_ssh_github_aliases(vec![alias.to_owned()]);
+            }
+        })
+        .await;
+        let mut ws = api.client().await;
+        add_token(&mut ws, 1, "work", GOOD, "octo").await;
+        let (project, _root) = project_and_root(&mut ws).await;
+        let listed = ask(&mut ws, 2, "list_issues", &project, json!({})).await;
+        assert_eq!(listed["type"], "issues", "{remotes:?}: {listed}");
+        assert_eq!(listed["total_open"], 2, "{remotes:?}: {listed}");
+    }
 }

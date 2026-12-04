@@ -15,6 +15,7 @@ use micold_core::process::RunOutcome;
 use micold_core::protocol::messages::{
     CatalogSnapshot, ClientMsg, DaemonSettings, OperationResult,
 };
+use micold_core::scoped_credential::pat::ApiBase;
 use micold_core::scoped_credential::SecretToken;
 
 use super::tokens::{ChosenToken, TokenService};
@@ -23,20 +24,16 @@ use crate::github_reads::{GithubRefusal, GithubSource, Reads};
 /// The environment variable that points the reads at another GitHub API (tests and kind only).
 pub const API_URL_ENV: &str = "MICOLD_GITHUB_API_URL";
 
-/// GitHub's API.
-pub const GITHUB_API: &str = "https://api.github.com";
-
-/// [`API_URL_ENV`] when set and not blank, else [`GITHUB_API`]; no trailing `/`.
+/// [`API_URL_ENV`] when set and not blank, else GitHub's API; no trailing `/`.
 pub fn base_url() -> String {
-    std::env::var(API_URL_ENV)
-        .ok()
-        .map(|url| url.trim().trim_end_matches('/').to_owned())
-        .filter(|url| !url.is_empty())
-        .unwrap_or_else(|| GITHUB_API.to_owned())
+    ApiBase::new(&std::env::var(API_URL_ENV).unwrap_or_default())
+        .as_str()
+        .to_owned()
 }
 
 /// `ask`, one of the five GitHub reads of the web client, answered by the orchestrator itself
-/// from GitHub at `base` (FR-018): the project's repository from its identity in `catalog`, its
+/// from GitHub at `base` (FR-018): the project's repository as its daemon chose it in `catalog`
+/// (from the identity's remote for a daemon that predates that), its
 /// token from `tokens` (FR-006), the daemon's `settings` for what is turned on. **Blocking.** A
 /// refusal after a token was chosen names the token, never its value.
 pub fn answer(
@@ -48,15 +45,19 @@ pub fn answer(
 ) -> Result<OperationResult, GithubRefusal> {
     let used: Mutex<Option<(String, Arc<HttpGh>)>> = Mutex::new(None);
     let source_of = |project: &Path| -> Result<(GithubRepo, Arc<dyn GithubSource>), GithubRefusal> {
-        let identity = catalog
+        let row = catalog
             .projects
             .iter()
             .find(|p| p.path == project)
-            .map(|p| p.identity.as_str().to_owned())
             .ok_or_else(|| GithubRefusal::new("github_failed", "not a known project"))?;
-        let repo = repo_of(&identity).ok_or_else(|| {
-            GithubRefusal::new("no_github_remote", "this repository has no GitHub remote")
-        })?;
+        let identity = row.identity.as_str().to_owned();
+        let repo = row
+            .github_repo
+            .clone()
+            .or_else(|| repo_of(&identity))
+            .ok_or_else(|| {
+                GithubRefusal::new("no_github_remote", "this repository has no GitHub remote")
+            })?;
         let (name, value) = token_of(tokens, &identity, &repo)?;
         let http = Arc::new(HttpGh::new(base, value));
         *lock(&used) = Some((name, Arc::clone(&http)));
@@ -84,7 +85,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The GitHub repository of project identity `identity` (`remote:github.com/<owner>/<repo>`).
+/// The GitHub repository of project identity `identity` (`remote:github.com/<owner>/<repo>`):
+/// the fallback for a project row from a daemon that does not name its repository.
 fn repo_of(identity: &str) -> Option<GithubRepo> {
     let remote = identity.strip_prefix("remote:")?;
     GithubRepo::from_remote_url(&format!("https://{remote}"))
@@ -128,12 +130,13 @@ fn token_of(
 }
 
 /// `gh api` requests sent over HTTP to `base` with one token, as `gh` would print and exit
-/// (`--include` answers with their status line and headers). It keeps the first status GitHub
-/// refused the token with, so a refusal names what GitHub said.
+/// (`--include` answers with their status line and headers). It keeps the status of the last
+/// answer, so a refusal names what GitHub said to the request that failed, not to an earlier one
+/// the read took in its stride (a 404 for a file a pull request added).
 pub struct HttpGh {
     base: String,
     token: SecretToken,
-    refused: Mutex<Option<u16>>,
+    last_status: Mutex<Option<u16>>,
 }
 
 impl std::fmt::Debug for HttpGh {
@@ -208,17 +211,17 @@ impl HttpGh {
     /// Requests to `base` with `token`.
     pub fn new(base: &str, token: SecretToken) -> Self {
         Self {
-            base: base.trim_end_matches('/').to_owned(),
+            base: ApiBase::new(base).as_str().to_owned(),
             token,
-            refused: Mutex::new(None),
+            last_status: Mutex::new(None),
         }
     }
 
-    /// `refusal` of a read made with token `name`: GitHub's own refusal of the token decides
-    /// the code (401 `token_refused`, 403 and 404 `no_access`, 429 `rate_limited`), and the
-    /// message names the token.
+    /// `refusal` of a read made with token `name`: GitHub's own refusal of the request that
+    /// failed decides the code (401 `token_refused`, 403 and 404 `no_access`, 429
+    /// `rate_limited`), and the message names the token.
     pub fn explain(&self, refusal: GithubRefusal, name: &str) -> GithubRefusal {
-        let code = match *lock(&self.refused) {
+        let code = match *lock(&self.last_status) {
             Some(401) => "token_refused",
             Some(403 | 404) if refusal.code != "rate_limited" => "no_access",
             Some(429) => "rate_limited",
@@ -328,12 +331,13 @@ impl GhRunner for HttpGh {
         };
         let mut response = match sent {
             Ok(response) => response,
-            Err(e) => return failed(e),
+            Err(e) => {
+                *lock(&self.last_status) = None;
+                return failed(e);
+            }
         };
         let status = response.status().as_u16();
-        if matches!(status, 401 | 403 | 404 | 429) {
-            lock(&self.refused).get_or_insert(status);
-        }
+        *lock(&self.last_status) = Some(status);
         let headers: Vec<(String, String)> = response
             .headers()
             .iter()
@@ -341,7 +345,10 @@ impl GhRunner for HttpGh {
             .collect();
         match response.body_mut().read_to_vec() {
             Ok(body) => Self::outcome(&request, status, &headers, body),
-            Err(e) => failed(e),
+            Err(e) => {
+                *lock(&self.last_status) = None;
+                failed(e)
+            }
         }
     }
 }
@@ -422,6 +429,46 @@ mod tests {
         };
         assert_eq!(code, 1);
         assert!(stdout.starts_with(b"HTTP/1.1 200 \r\nx-a: 1\r\n\r\n{"));
+    }
+
+    /// Review A F2: a 404 the read took in its stride (a file a pull request added) does not
+    /// relabel a later failure `no_access`; a refusal of the request that failed still does.
+    #[test]
+    fn only_the_failed_requests_status_decides_the_refusal() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                    head.push(byte[0]);
+                }
+                let status = if head.starts_with(b"GET /missing ") {
+                    404
+                } else {
+                    502
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                );
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        let http = HttpGh::new(&base, SecretToken::new("t"));
+        let failed = || GithubRefusal::new("github_failed", "GitHub failed");
+        http.run(args(&["api", "missing"]), Duration::from_secs(5));
+        assert_eq!(http.explain(failed(), "work").code, "no_access");
+        http.run(args(&["api", "broken"]), Duration::from_secs(5));
+        let refusal = http.explain(failed(), "work");
+        assert_eq!(refusal.code, "github_failed");
+        assert!(
+            refusal.message.contains("(token \"work\")"),
+            "{}",
+            refusal.message
+        );
     }
 
     #[test]

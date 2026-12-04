@@ -72,6 +72,7 @@ mod tests {
             worktrees: Vec::new(),
             sessions: Vec::new(),
             pane_layout: None,
+            github_repo: None,
             clone: None,
         }
     }

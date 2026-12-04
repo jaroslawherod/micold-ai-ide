@@ -93,3 +93,66 @@ fn a_repository_without_a_remote_is_its_own_project_per_daemon() {
     assert!(ia.as_str().starts_with("local:a:"), "{ia}");
     assert_ne!(ia, ib);
 }
+
+/// #2126 (FR-018): the row carries the GitHub repository the daemon itself would read, chosen as
+/// its local GitHub reads choose it (`origin` first, then any GitHub remote, SSH aliases of
+/// github.com resolved), whatever the identity says.
+#[test]
+fn the_project_row_carries_the_github_repository_the_daemon_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let repo_of = |catalog: &Catalog| {
+        only_project(catalog)
+            .github_repo
+            .map(|r| format!("{}/{}", r.owner(), r.name()))
+    };
+    let fresh = |name: &str, remotes: &[(&str, &str)]| {
+        let repo = root.path().join(name);
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        for (remote, url) in remotes {
+            git(&repo, &["remote", "add", remote, url]);
+        }
+        repo
+    };
+
+    // An override names the project, not the repository.
+    let repo = fresh(
+        "override",
+        &[("origin", "https://github.com/octo/repo.git")],
+    );
+    git(&repo, &["config", "--local", "micold.projectId", "team-x"]);
+    let catalog = catalog_of(&repo, &repo);
+    assert_eq!(only_project(&catalog).identity.as_str(), "override:team-x");
+    assert_eq!(repo_of(&catalog).as_deref(), Some("octo/repo"));
+
+    // An SSH alias of github.com the daemon was told about.
+    let repo = fresh("alias", &[("origin", "git@gh-work:octo/repo.git")]);
+    let catalog = catalog_of(&repo, &repo);
+    catalog
+        .github_aliases()
+        .lock()
+        .unwrap()
+        .insert("gh-work".into());
+    assert_eq!(
+        only_project(&catalog).identity.as_str(),
+        "remote:gh-work/octo/repo"
+    );
+    assert_eq!(repo_of(&catalog).as_deref(), Some("octo/repo"));
+
+    // `origin` elsewhere, another remote on GitHub.
+    let repo = fresh(
+        "elsewhere",
+        &[
+            ("origin", "https://gitlab.com/x/y.git"),
+            ("upstream", "https://github.com/octo/repo.git"),
+        ],
+    );
+    assert_eq!(
+        repo_of(&catalog_of(&repo, &repo)).as_deref(),
+        Some("octo/repo")
+    );
+
+    // No GitHub remote at all.
+    let repo = fresh("none", &[("origin", "https://gitlab.com/x/y.git")]);
+    assert_eq!(repo_of(&catalog_of(&repo, &repo)), None);
+}

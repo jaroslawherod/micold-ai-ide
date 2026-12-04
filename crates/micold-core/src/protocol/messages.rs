@@ -2568,6 +2568,12 @@ pub struct ProjectSnapshot {
     pub worktrees: Vec<WorktreeSnapshot>,
     /// Its sessions.
     pub sessions: Vec<SessionSummary>,
+    /// The GitHub repository the owning daemon reads for this project (#2126, FR-018): its
+    /// `origin`, else another remote, on github.com with SSH aliases resolved, as the daemon's own
+    /// GitHub reads choose it. `None` when it has none, and from a daemon that predates the field;
+    /// a reader then falls back to the identity's remote.
+    #[serde(default)]
+    pub github_repo: Option<crate::github::GithubRepo>,
     /// Its clone by URL while not ready (#2081). Before `pane_layout`, which postcard
     /// can only omit as the last field; `None` once ready or for any other project.
     #[serde(default)]

@@ -166,6 +166,9 @@ issue list, each worktree's pull request, checks and issue state, a pull request
 head and a file's diff. Neither the orchestrator nor the daemon runs `gh` for them, so a daemon (or an
 orchestrator image) without the GitHub CLI shows them all, and a daemon of any version is not asked.
 The daemon's own settings still decide whether pull request status and GitHub issues are shown.
+The repository read is the one the daemon names for the project, chosen as in local mode: `origin`
+when it is on GitHub, else another GitHub remote, with SSH host aliases of github.com resolved
+(`git@gh-work:owner/repo` reads `owner/repo`). A project's `micold.projectId` does not change it.
 
 When a read cannot be made, the client says why:
 

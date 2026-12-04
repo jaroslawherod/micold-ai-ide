@@ -88,3 +88,17 @@ implementation.
   (each of `no_github_token`, `github_token_ambiguous`, `token_refused` mapped to
   `refusal.unknown`; no en or pl text).
 - green: `pnpm --filter ./apps/client test -- tests/i18n` → 105 passed.
+
+### Review A round 1 fixes (part 2)
+
+- F1 red: `ws_github_api::the_repository_is_the_one_the_daemon_chose_not_the_identity` (override,
+  SSH alias, `origin` off GitHub) → failed `no_github_remote` on the override case;
+  `project_identity_row::the_project_row_carries_the_github_repository_the_daemon_reads` and
+  `protocol_roundtrip::a_project_row_without_a_github_repository_decodes_with_none` did not compile
+  (no `github_repo`). Green after `ProjectSnapshot.github_repo`: `cargo test -p micold-daemon --test
+  orchestrator github` 13 passed, `--test project_identity_row` 3 passed.
+- F2: `github_api::tests::only_the_failed_requests_status_decides_the_refusal` (404 then 502 →
+  `github_failed`); under the old first-refusal latch it reads `no_access`. Written with the fix.
+- Review B F1: the test daemon's GitHub source is injected as `None`, so a read relayed to it is
+  refused whatever `gh` the host has. PATH is left alone: it is process-wide in a test binary
+  whose other tests run `git` in parallel.
