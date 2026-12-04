@@ -350,10 +350,7 @@ impl TokenService {
 
 /// Whether a stored update moved the mapping to `new` (`UnknownToken` when the token vanished
 /// before the write transaction ran).
-pub(super) fn mapping_changed(
-    outcome: RowUpdate,
-    new: Option<&str>,
-) -> Result<bool, TokenFailure> {
+pub(super) fn mapping_changed(outcome: RowUpdate, new: Option<&str>) -> Result<bool, TokenFailure> {
     match outcome {
         RowUpdate::UnknownToken => Err(TokenFailure::UnknownToken),
         RowUpdate::Done { old_token } => Ok(old_token.as_deref() != new),
