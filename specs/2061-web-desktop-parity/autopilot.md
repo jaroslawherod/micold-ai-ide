@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sx9puv
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: merge #2135 (M5g2) on green CI; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126) in a fresh thread; then M5g4 SC-006 sign-off.
+- **Next step**: M5g3 daemon connections incl. add by enrollment (D12; re-read #2126's merged contracts first) with its own design pass, in a fresh thread with /speckit-autopilot resume; then M5g4 SC-006 sign-off.
 
 ## Pull requests
 
@@ -50,6 +50,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2132 | M5f2 | merged | ece789e |
 | #2133 | M5f3 | merged | da18aeb |
 | #2134 | M5g1 | merged | 20a366f |
+| #2135 | M5g2 | merged | ba9aa6c |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -243,6 +244,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5g2 merged #2135 ba9aa6c (CI green). Review A r1 1 MAJOR (pane focus after Back) + 2 MINOR, B r1 1 MAJOR (drift note) + 1 MINOR, all fixed in bdb3afb; r2 scoped A+B CLEAN. Next: M5g3 in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
 - 2026-12-04: M5g2 r1 fixes pushed on PR #2135 (bdb3afb): A F1-F3, B F1-F2 (see *Review rounds*). Next: scoped round 2 of A and B on the fix diff (snapshot in the unit's return), CI, merge.
 - 2026-12-04: M5g2 (T151–T154) built at 3f491f7: design pass (plan.md *M5g2 design*), `@xterm/addon-web-links` 0.12.0 (latest on npm, no peer deps) with `openLink` (`noopener,noreferrer`, http(s) only), two panes side by side (`TerminalPanes.tsx`, pair in a zustand store), en+pl, mock e2e `terminal.spec.ts`, user guide, bundle check allows the addon. Checks: jest 706 passed, eslint, tsc (client, protocol), mock e2e chromium 37 passed (Chrome channel; Firefox/WebKit not installable here, CI runs them), bundle check clean; no Rust changed, Rust gate left to CI. gh unauthenticated: PR not opened (body: the unit's return). Next: orchestrator opens the draft PR, dispatches reviews A and B on the snapshot above, CI, merge; then M5g3.
 - 2026-12-04: jaro answered Q-M5g-1..3 (D11 drop file drop, D12 add daemons by enrollment, D13 two-pane terminal). Next: M5g2 in a fresh thread with /speckit-autopilot resume.
