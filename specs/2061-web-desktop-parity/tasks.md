@@ -657,7 +657,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 ### M6b: large editor and commands fallback
 
 - [x] T230 [US3] Design pass for M6b: plan.md *M6b design* (each *Open for jaro* 3 item against the web client and the desktop at `f2deb55ff^`; cut M6b client-only, M6c next)
-- [x] T231 [US3] Red then green: `apps/client/src/features/transcript/commands.ts`: the fallback list, `paletteQuery`, `narrow`, `terminalOnlyReason` (`apps/client/tests/transcript/commands.test.ts`)
+- [x] T231 [US3] Red then green: `apps/client/src/features/transcript/commands.ts`: the fallback list, `paletteQuery`, `narrow`, `terminalOnlyOf` (`apps/client/tests/transcript/commands.test.ts`)
 - [x] T232 [US3] Red then green: the palette in the composer: open on `/name`, arrows, Enter/Tab/press accept, Escape closes, terminal-only row fills nothing, a terminal-only draft is refused, other drafts sent as written (`apps/client/src/features/transcript/CommandPalette.tsx`, `apps/client/src/features/transcript/Composer.tsx`; `apps/client/tests/transcript/commandPalette.test.tsx`)
 - [x] T233 [US3] Red then green: large editor dialog (`apps/client/src/features/transcript/LargeEditor.tsx`): Done and Ctrl/Cmd+Enter write back, Cancel and Escape drop, text only, pictures kept (`apps/client/tests/transcript/largeEditor.test.tsx`)
 - [x] T234 [US3] en + pl for every M6b string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`; palette note, rows' reasons, large editor); pseudo-locale and catalog tests stay green

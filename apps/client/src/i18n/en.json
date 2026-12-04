@@ -139,7 +139,7 @@
   "composer.failed": "The prompt was not sent.",
   "commands.label": "Slash commands",
   "commands.note": "Claude Code's own commands. Enter or Tab picks one, Escape closes the list.",
-  "commands.none": "No command matches. Enter sends the text as typed.",
+  "commands.none": "No command matches. Ctrl+Enter or Cmd+Enter sends the text as typed.",
   "commands.terminalOnly": "needs the terminal",
   "commands.refused": "/{name} needs Claude Code's terminal and was not sent. {why}",
   "commands.why.config": "Its settings screen is interactive and needs the terminal.",

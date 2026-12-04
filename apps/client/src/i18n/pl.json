@@ -139,7 +139,7 @@
   "composer.failed": "Polecenie nie zostało wysłane.",
   "commands.label": "Polecenia ze slashem",
   "commands.note": "Polecenia samego Claude Code. Enter lub Tab wybiera polecenie, Escape zamyka listę.",
-  "commands.none": "Żadne polecenie nie pasuje. Enter wyśle tekst bez zmian.",
+  "commands.none": "Żadne polecenie nie pasuje. Ctrl+Enter lub Cmd+Enter wyśle tekst bez zmian.",
   "commands.terminalOnly": "wymaga terminala",
   "commands.refused": "/{name} wymaga terminala Claude Code i nie został wysłany. {why}",
   "commands.why.config": "Jego ekran ustawień jest interaktywny i wymaga terminala.",

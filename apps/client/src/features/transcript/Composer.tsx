@@ -80,7 +80,10 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
     setTerminalRefused(null);
   };
   const pick = (c: SlashCommand) => {
-    if (c.terminalOnly) return;
+    if (c.terminalOnly) {
+      setTerminalRefused({ name: c.name, why: c.terminalOnly });
+      return;
+    }
     edit(`/${c.name} `);
   };
 
