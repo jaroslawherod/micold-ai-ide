@@ -282,6 +282,11 @@ pub struct Orchestrator {
     pub cert_file: Option<SecretPath>,
     pub key_file: Option<SecretPath>,
     pub enrollment_token_file: Option<SecretPath>,
+    /// #1729 (FR-018): the SHA-256 of the orchestrator's CA certificate, lower-case hex: pins the
+    /// CA when no `ca_file` is given yet.
+    pub ca_sha256: Option<String>,
+    /// #1729: where `micold-daemon enroll` enrolls, the create reply's `enroll_url`.
+    pub enroll_url: Option<String>,
 }
 
 /// `[database]` (#1948): the orchestrator's PostgreSQL server. `url_file` names a file holding the

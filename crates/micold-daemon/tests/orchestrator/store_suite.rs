@@ -8,7 +8,8 @@ use std::sync::Arc;
 use micold_core::daemon_config::Kind;
 use micold_core::orchestrator::{
     Bootstrap, CertSerial, DaemonRecord, Health, Identity, NewAuditEntry, NewEnrollment, NewInvite,
-    NewUser, OwnerId, Provider, RefreshToken, Role, StoreError, TenantId, TokenHash, UserId,
+    NewUser, OwnerId, Provider, RedeemError, RedeemRefusal, Redemption, RefreshToken, Role,
+    StoreError, TenantId, TokenHash, UserId,
 };
 use micold_core::protocol::routing::WireDaemonId;
 
@@ -675,12 +676,25 @@ pub(super) fn a_revocation_keeps_its_first_time_and_reason_across_reopen(
     assert_eq!(listed, vec![("0b", T + 1, "stolen"), ("0a", T + 2, "lost")]);
 }
 
-fn enrollment(token: &str, expires_at: u64) -> NewEnrollment {
+pub(super) fn enrollment(token: &str, expires_at: u64) -> NewEnrollment {
     NewEnrollment {
         token_hash: hash(token),
+        token_id: format!("id-{token}"),
+        label: None,
+        bound_daemon_id: None,
         created_by: None,
         created_at: T,
         expires_at,
+    }
+}
+
+/// A redemption of `daemon` with certificate serial `serial`, issued at `T`.
+pub(super) fn redemption(daemon: &str, serial: &str) -> Redemption {
+    Redemption {
+        daemon: wire(daemon),
+        serial: CertSerial::new(serial).unwrap(),
+        issued_at: T,
+        expires_at: T + 1_000,
     }
 }
 
@@ -695,22 +709,32 @@ pub(super) fn an_unknown_or_expired_enrollment_is_refused(backend: &mut impl Ful
     let t = tenant("default");
     let auth = backend.auth(&t);
     auth.create_enrollment(&enrollment("e2", T + 5)).unwrap();
-    refused(auth.redeem_enrollment(&hash("unknown"), &wire("box"), T + 1));
-    refused(auth.redeem_enrollment(&hash("e2"), &wire("box"), T + 5));
+    let attempt = |token: &str, at: u64| {
+        auth.redeem_enrollment_issuing(&hash(token), &redemption("box", "0a"), at)
+    };
+    assert_eq!(
+        attempt("unknown", T + 1),
+        Err(RedeemError::Refused(RedeemRefusal::Unknown))
+    );
+    assert_eq!(
+        attempt("e2", T + 5),
+        Err(RedeemError::Refused(RedeemRefusal::Expired))
+    );
 }
 
 pub(super) fn an_enrollment_is_redeemed_once_across_reopen(backend: &mut impl FullBackend) {
     let t = tenant("default");
     let auth = backend.auth(&t);
     auth.create_enrollment(&enrollment("e1", T + 50)).unwrap();
-    auth.redeem_enrollment(&hash("e1"), &wire("box"), T + 6)
+    auth.redeem_enrollment_issuing(&hash("e1"), &redemption("box", "0a"), T + 6)
         .unwrap();
     drop(auth);
     backend.reopen();
-    refused(
+    assert_eq!(
         backend
             .auth(&t)
-            .redeem_enrollment(&hash("e1"), &wire("box"), T + 7),
+            .redeem_enrollment_issuing(&hash("e1"), &redemption("box2", "0b"), T + 7),
+        Err(RedeemError::Refused(RedeemRefusal::Spent))
     );
 }
 

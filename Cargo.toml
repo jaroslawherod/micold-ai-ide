@@ -45,6 +45,17 @@ sha1 = "0.10"
 # #1948: the SHA-256 of a token (`orchestrator::auth::hash_of`), same RustCrypto family as sha1.
 sha2 = "0.10"
 directories = "6.0.0"
+# #1729 (research R1, R6): the built-in CA. `rcgen` signs CSRs and builds certificates on the `ring`
+# backend the workspace already uses (no OpenSSL, no C TLS); `x509-parser` reads presented
+# certificates; `rustls` + `tokio-rustls` serve and dial the enrollment endpoint; `getrandom`
+# draws token and serial bytes (already in `Cargo.lock` through `uuid`).
+rcgen = { version = "0.14.11", default-features = false, features = ["pem", "x509-parser", "ring"] }
+x509-parser = { version = "0.18.1", features = ["verify"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+getrandom = "0.4"
+# #1729: the CA's validity times (`rcgen` takes `time::OffsetDateTime`); already in `Cargo.lock`.
+time = { version = "0.3", default-features = false }
 # Wire encoding for the client<->daemon protocol (plan W1): compact grid frames.
 postcard = { version = "1.1", features = ["use-std"] }
 # `kill(2)`/`process_group` for the environment-include script timeout (feature 011) and
