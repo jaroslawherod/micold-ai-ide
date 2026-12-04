@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
-- **Phase**: spec
-- **Next step**: clarify unit: no open markers; then plan (buy-vs-build verdict first)
+- **Phase**: plan
+- **Next step**: plan review round 1 (opus, run by orchestrator: unit had no Agent tool) with rubrics/plan.md over plan.md, research.md, data-model.md, contracts/, quickstart.md; then tasks unit
 
 ## Pull requests
 
@@ -29,6 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | D1 | spec | Build or buy the CA | Plan step evaluates step-ca, Teleport, headscale, NetBird, Nebula; spec fixes interface behaviour only | agent-resolved | spec.md#Clarifications |
 | D2 | spec | Where enrollment runs | One server-TLS request outside the link (no cert yet); renewal over the link | agent-resolved | spec.md#Clarifications |
+| D4 | plan | Buy or build the CA | Build on rcgen behind CertificateAuthority; step-ca/Teleport/headscale/NetBird/Nebula rejected as default (extra service or non-X.509, Principle IV); step-ca adapter possible later | agent-resolved | research.md#R1 |
+| D5 | plan | Short cert lifetimes in tests | CertLifetime::unchecked_for_tests under feature test-support (dev-dependency only); config keeps 1h-7d | agent-resolved | research.md#R5 |
 | D3 | spec | Token lifetime | Default 1 h, range 5 min to 24 h (covers #2142's 30 min) | agent-resolved | spec.md#Clarifications |
 
 ## Review rounds
@@ -36,6 +38,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | Review spec | 1 | spec.md | 35f343d129dec4f7a292fdc5f6df37931876132f | f91aaaaadd10a21dd3111a5e2e7a5d89ef9ec9f8:35f343d129dec4f7a292fdc5f6df37931876132f | CHANGES: 2 MAJOR, 3 MINOR (opus, via coordinator); all fixed in spec.md |
+| Review spec | 2 | spec.md | | | CLEAN |
+| Clarify | 1 | spec.md | | | CLEAN: no NEEDS CLARIFICATION markers |
 
 ## Declined review findings
 
