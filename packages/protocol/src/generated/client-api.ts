@@ -664,6 +664,20 @@ export type ClientRequest1 =
       type: "map_project_token";
     }
   | {
+      type: "list_project_registry";
+    }
+  | {
+      /**
+       * What changes; an absent field is kept.
+       */
+      patch: ProjectPatch;
+      /**
+       * The project's identity (`project`: `id` is the request's).
+       */
+      project: string;
+      type: "update_project";
+    }
+  | {
       /**
        * The daemon's id.
        */
@@ -1113,6 +1127,21 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Bytes lost.
+       */
+      bytes?: number | null;
+      /**
+       * Frames lost.
+       */
+      frames?: number | null;
+      /**
+       * The stream: the session whose output it is.
+       */
+      stream: string;
+      type: "stream_gap";
+    }
+  | {
+      /**
        * The new epoch.
        */
       epoch: number;
@@ -1363,6 +1392,13 @@ export type ServerMessage1 =
        */
       tokens: GithubTokenRow[];
       type: "github_token_list";
+    }
+  | {
+      /**
+       * The projects.
+       */
+      projects: RegistryProject[];
+      type: "project_registry";
     }
   | {
       /**
@@ -1814,6 +1850,58 @@ export interface ReviewPrAnchor {
    * The pull request's number, above 0.
    */
   number: number;
+}
+/**
+ * A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`
+ * and `git_identity`.
+ */
+export interface ProjectPatch {
+  /**
+   * The default branch.
+   */
+  default_branch?: string | null;
+  /**
+   * The git author; `null` clears it.
+   */
+  git_identity?: GitIdentity | null;
+  /**
+   * Every placement, replacing the old ones.
+   */
+  placements?: Placement[] | null;
+  /**
+   * The repository URL.
+   */
+  repository_url?: string | null;
+  /**
+   * The token id to map it to; `null` clears the mapping.
+   */
+  token?: string | null;
+}
+/**
+ * A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
+ */
+export interface GitIdentity {
+  /**
+   * The author email.
+   */
+  email: string;
+  /**
+   * The author name.
+   */
+  name: string;
+}
+/**
+ * A daemon that may run a project's work, and the project's path there (data-model.md).
+ */
+export interface Placement {
+  /**
+   * The daemon's id.
+   */
+  daemon: string;
+  /**
+   * The project's path on that daemon (empty: the daemon chooses).
+   */
+  path: string;
 }
 /**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
@@ -2539,6 +2627,43 @@ export interface GithubTokenRow {
    * Its value is stored (false: the row lost its file and is never handed over).
    */
   saved: boolean;
+}
+/**
+ * One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).
+ */
+export interface RegistryProject {
+  /**
+   * The default branch.
+   */
+  default_branch?: string | null;
+  /**
+   * The git author for its commits.
+   */
+  git_identity?: GitIdentity | null;
+  /**
+   * Its identity, the registry's key.
+   */
+  identity: string;
+  /**
+   * Its display name.
+   */
+  name: string;
+  /**
+   * The daemons that may run it, in daemon order.
+   */
+  placements: Placement[];
+  /**
+   * The repository URL to clone.
+   */
+  repository_url?: string | null;
+  /**
+   * The id of the token it is mapped to (FR-005).
+   */
+  token?: string | null;
+  /**
+   * Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
+   */
+  token_choice: string;
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).

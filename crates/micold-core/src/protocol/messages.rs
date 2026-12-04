@@ -28,7 +28,9 @@ use crate::mcp::policy::CrossSessionAccess;
 use crate::naming::WorktreeNaming;
 use crate::plan_usage::UsageReading;
 use crate::protocol::grid::{LineId, WireLine, WireStyle};
-use crate::protocol::routing::{ListKind, MissingDaemon, StreamEndReason};
+use crate::protocol::routing::{
+    ConnResume, ConnectionId, ListKind, MissingDaemon, StreamEndReason,
+};
 use crate::pull_request::BranchPrState;
 use crate::review::comment::{CommentId, Move, Outcome, PrAnchor, ReviewComment, Scope};
 use crate::review::marks::{ChangeId, ReviewMark};
@@ -1240,6 +1242,14 @@ pub enum ClientMsg {
         /// Echo of the [`DaemonMsg::LinkPing`] nonce.
         nonce: u64,
     },
+    /// A daemon's acknowledgement on its orchestrator link (#1730 FR-007): it has every
+    /// orchestrator-to-daemon frame of `conn` up to `seq`, so the orchestrator trims its backlog.
+    LinkAck {
+        /// The routed conn.
+        conn: ConnectionId,
+        /// The last seq received on it.
+        seq: u64,
+    },
     /// Ask the orchestrator (a routed frame with no `target`) for every linked daemon's projects,
     /// worktrees or sessions (#1726 FR-001). Answered [`DaemonMsg::OrchListed`].
     OrchList {
@@ -1545,6 +1555,29 @@ pub enum DaemonMsg {
     LinkPing {
         /// Opaque echo value.
         nonce: u64,
+    },
+    /// The orchestrator's acknowledgement on a daemon link (#1730 FR-007): it has every
+    /// daemon-to-orchestrator frame of `conn` up to `seq`, so the daemon trims its backlog.
+    LinkAck {
+        /// The routed conn.
+        conn: ConnectionId,
+        /// The last seq received on it.
+        seq: u64,
+    },
+    /// The orchestrator's answer to a relinking daemon's parked conns (#1730, contracts/resume.md),
+    /// the first frame after `Welcome`: per conn it still holds, the last seq it received. The
+    /// daemon replays what follows and closes every conn not named.
+    LinkResume {
+        /// The conns the orchestrator holds.
+        conns: Vec<ConnResume>,
+    },
+    /// Frames of this routed conversation were lost while its daemon's link was down and its
+    /// backlog overflowed (#1730 FR-008); the stream goes on after it. `None` counts are unknown.
+    StreamGap {
+        /// Frames lost.
+        frames: Option<u64>,
+        /// Bytes lost.
+        bytes: Option<u64>,
     },
     /// The answer to [`ClientMsg::OrchList`]: every reachable daemon's rows, and every daemon
     /// whose rows are missing with the reason (#1726 FR-001, FR-002). Rows keep their

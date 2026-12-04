@@ -6,11 +6,14 @@ pub mod announce;
 pub mod audit;
 pub mod auth;
 pub mod backend;
+pub mod ca;
 pub mod dial;
+pub mod enroll;
 pub mod list_merge;
 pub mod liveness;
 pub mod record;
 pub mod registry;
+pub mod resume;
 pub mod route;
 pub mod store;
 
@@ -20,8 +23,10 @@ pub use announce::{
 };
 pub use audit::{AuditEntry, AuditStore, MemoryAuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 pub use auth::{
-    AuthStore, Bootstrap, CertSerial, Identity, Invite, MemoryAuthStore, NewEnrollment, NewInvite,
-    NewUser, Provider, RefreshToken, Revocation, Role, TokenHash, User, UserId,
+    AuthStore, Bootstrap, CertSerial, EnrolledDaemon, EnrollmentRow, EnrollmentState, Identity,
+    Invite, MemoryAuthStore, NewEnrollment, NewInvite, NewUser, Provider, RedeemError,
+    RedeemRefusal, Redemption, RefreshToken, Revocation, RevokedCert, Role, TokenHash, User,
+    UserId,
 };
 pub use backend::{choose_store, BindScope, MissingDatabase, StoreChoice};
 pub use dial::{jittered, LinkStatus, RetryPolicy};
@@ -30,6 +35,10 @@ pub use record::{DaemonRecord, Health, OwnerId, TenantId, UNOWNED};
 pub use registry::{
     Claim, ClaimFailure, ConfirmRefused, Confirmed, Forgotten, LinkAction, LinkToken, Registry,
     Snapshot,
+};
+pub use resume::{
+    Accept, Backlog, BacklogBound, ConnPosition, ConnResume, Gap, Receiver, Replay, ACK_EVERY,
+    ACK_INTERVAL, RESUME_WINDOW,
 };
 pub use store::{
     JsonRegistryStore, MemoryRegistryStore, RegistrySaver, RegistryStore, SchemaError, StoreError,

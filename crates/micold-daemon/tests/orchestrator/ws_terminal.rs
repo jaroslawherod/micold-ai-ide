@@ -9,6 +9,7 @@
 
 use base64::Engine;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 use crate::history::catalog;
 use crate::ws_session_control::project_and_root;
@@ -294,13 +295,19 @@ async fn a_terminal_is_found_by_its_session_id_in_any_spelling() {
     stream.until(&mut ws, "upper2").await;
 }
 
-/// #2061 T062 (M1b review A F1): when the daemon's link goes, the open terminal counts as ended
-/// and input to it is refused `session_ended`.
+/// #2061 T062 (M1b review A F1): when the daemon's link goes for good, the open terminal counts as
+/// ended and input to it is refused `session_ended`. Since #1730 a lost link parks the relay's
+/// conn; it ends when the daemon (here crashed, its conns gone) links again without it.
 #[tokio::test(flavor = "multi_thread")]
 async fn input_after_the_daemon_link_went_is_refused_as_ended() {
-    let (_api, daemon, _dir, mut ws, session) = terminal_session().await;
+    let (api, daemon, _dir, mut ws, session) = terminal_session().await;
     ws.ask(open(2, &session, None)).await;
     daemon.drop_link();
+    let _relinked = crate::linked_daemon::Daemon::link_state(
+        &api.orchestrator,
+        "d1",
+        Arc::clone(&daemon.state),
+    );
     for n in 3.. {
         input(&mut ws, n, &session, "echo hi\r").await;
         let reply = tokio::time::timeout(std::time::Duration::from_millis(200), ws.reply(n)).await;

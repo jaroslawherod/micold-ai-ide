@@ -9,30 +9,30 @@ on an unfinished task.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add workspace deps `tokio-rustls`, `tokio-tungstenite` (rustls feature, ring), `x509-parser`, and dev-dep `rcgen` in `Cargo.toml`; wire them into `crates/micold-core/Cargo.toml` (x509-parser; rcgen dev) and `crates/micold-daemon/Cargo.toml` (research R1-R3)
+- [x] T001 Add workspace deps `tokio-rustls`, `tokio-tungstenite` (rustls feature, ring), `x509-parser`, and dev-dep `rcgen` in `Cargo.toml`; wire them into `crates/micold-core/Cargo.toml` (x509-parser; rcgen dev) and `crates/micold-daemon/Cargo.toml` (research R1-R3)
 
 ## Phase 2: Foundational (wire 98, resume rules)
 
-- [ ] T002 [P] Unit tests for `Backlog` (dense seq per direction, `LinkAck` trim, bounded eviction counting frames and bytes by seq range, `replay_from`, `Gap` when `oldest_seq > last_seq + 1`) and `Receiver` (duplicate drop, last received seq) in `crates/micold-core/src/orchestrator/resume.rs` `#[cfg(test)]`
-- [ ] T003 Implement `Backlog`, `Receiver`, `ConnPosition`, `ConnResume`, `Gap`, `RESUME_WINDOW` (15 min), injectable bound, per data-model.md, in `crates/micold-core/src/orchestrator/resume.rs`; export from `orchestrator/mod.rs`
-- [ ] T004 [P] Round-trip/serde tests for `LinkResume`, `LinkAck` (both directions), `StreamGap` control, preamble `streams` in `LinkAnnouncement`, and `/api/ws` `stream_gap` body, in `crates/micold-core/src/protocol/messages.rs`, `orchestrator/announce.rs`, `client_api/messages.rs` test modules
-- [ ] T005 Add those messages and fields (contracts/resume.md) in `crates/micold-core/src/protocol/messages.rs`, `crates/micold-core/src/orchestrator/announce.rs`, `crates/micold-core/src/client_api/messages.rs`; document dense per-direction `seq` in `crates/micold-core/src/protocol/routing.rs`
-- [ ] T006 Bump `PROTOCOL_VERSION` 97 -> 98 with changelog line and update the schema hash test in `crates/micold-core/src/protocol/version.rs`; first add a test that a v97 peer gets `VersionMismatch` (or cite the existing one) (FR-012)
+- [x] T002 [P] Unit tests for `Backlog` (dense seq per direction, `LinkAck` trim, bounded eviction counting frames and bytes by seq range, `replay_from`, `Gap` when `oldest_seq > last_seq + 1`) and `Receiver` (duplicate drop, last received seq) in `crates/micold-core/src/orchestrator/resume.rs` `#[cfg(test)]`
+- [x] T003 Implement `Backlog`, `Receiver`, `ConnPosition`, `ConnResume`, `Gap`, `RESUME_WINDOW` (15 min), injectable bound, per data-model.md, in `crates/micold-core/src/orchestrator/resume.rs`; export from `orchestrator/mod.rs`
+- [x] T004 [P] Round-trip/serde tests for `LinkResume`, `LinkAck` (both directions), `StreamGap` control, preamble `streams` in `LinkAnnouncement`, and `/api/ws` `stream_gap` body, in `crates/micold-core/src/protocol/messages.rs`, `orchestrator/announce.rs`, `client_api/messages.rs` test modules
+- [x] T005 Add those messages and fields (contracts/resume.md) in `crates/micold-core/src/protocol/messages.rs`, `crates/micold-core/src/orchestrator/announce.rs`, `crates/micold-core/src/client_api/messages.rs`; document dense per-direction `seq` in `crates/micold-core/src/protocol/routing.rs`
+- [x] T006 Bump `PROTOCOL_VERSION` 97 -> 98 with changelog line and update the schema hash test in `crates/micold-core/src/protocol/version.rs`; first add a test that a v97 peer gets `VersionMismatch` (or cite the existing one) (FR-012)
 
 ## Phase 3: User Story 3 on the Unix carrier — a drop loses and duplicates nothing (P1) 🎯 MVP
 
 **Goal**: routed conns survive a carrier loss on #1725's Unix carrier; replay only what follows; explicit gap.
 **Independent test**: `tests/orchestrator_resume/` with a Unix cut-proxy.
 
-- [ ] T007 [US3] Cut-proxy helper (stalls without close, resumes on command) and harness in `crates/micold-daemon/tests/orchestrator_resume/main.rs` + `support.rs`
-- [ ] T008 [US3] Integration test: subscribed client, 60 s-equivalent cut while a session emits at ≥50 lines/s and ≥10 events/s, every frame once and in order (US3.1) in `tests/orchestrator_resume/main.rs`
-- [ ] T009 [US3] Integration tests: overflow with a tiny injected bound yields exactly one `StreamGap` with counts then live output (US3.2); stream that ended during the drop delivers its tail then end (US3.3); subscribe/unsubscribe while down; orchestrator restart gives gap `None`; two clients each resume (Edge Cases) in `tests/orchestrator_resume/main.rs`
-- [ ] T010 [US3] Daemon outbound `Backlog` and inbound `Receiver` per conn; send `LinkAck` on receive in `crates/micold-daemon/src/orchestrator_link/virtual_conn.rs`
-- [ ] T011 [US3] `steady` returns `ParkedConns` instead of dropping conns; `attempt` puts positions in the preamble; handle `LinkResume`, replay, emit `StreamGap`; expire at `RESUME_WINDOW` in `crates/micold-daemon/src/orchestrator_link/dial.rs` and `orchestrator_link/mod.rs`
-- [ ] T012 [US3] Orchestrator `Hub` parks routes per daemon id (queues, client keys, receivers/backlogs) with a `RESUME_WINDOW` timer calling today's ending code; relink of a parked id is not `AlreadyLinked` in `crates/micold-daemon/src/orchestrator/hub.rs`
-- [ ] T013 [US3] Orchestrator link answers preamble `streams` with `LinkResume`, sends/consumes `LinkAck`, replays inbound backlog in `crates/micold-daemon/src/orchestrator/link.rs`
-- [ ] T014 [US3] Forward `StreamGap` to socket clients as routed control and to `/api/ws` clients as `stream_gap` in `crates/micold-daemon/src/orchestrator/terminal.rs` and `orchestrator/ws.rs`
-- [ ] T015 [US3] User guide: resume window and gap notice in `docs/user-guide/orchestrator-mode.md`; protocol 98 and resume in `docs/daemon.md`
+- [x] T007 [US3] Cut-proxy helper (stalls without close, resumes on command) and harness in `crates/micold-daemon/tests/orchestrator_resume/main.rs` + `support.rs`
+- [x] T008 [US3] Integration test: subscribed client, 60 s-equivalent cut while a session emits at ≥50 lines/s and ≥10 events/s, every frame once and in order (US3.1) in `tests/orchestrator_resume/main.rs`
+- [x] T009 [US3] Integration tests: overflow with a tiny injected bound yields exactly one `StreamGap` with counts then live output (US3.2); stream that ended during the drop delivers its tail then end (US3.3); subscribe/unsubscribe while down; orchestrator restart closes the parked conns (Decision 4: no conn survives it to carry a gap `None`); two clients each resume (Edge Cases) in `tests/orchestrator_resume/main.rs`
+- [x] T010 [US3] Daemon outbound `Backlog` and inbound `Receiver` per conn; send `LinkAck` on receive in `crates/micold-daemon/src/orchestrator_link/virtual_conn.rs`
+- [x] T011 [US3] `steady` returns `ParkedConns` instead of dropping conns; `attempt` puts positions in the preamble; handle `LinkResume`, replay, emit `StreamGap`; expire at `RESUME_WINDOW` in `crates/micold-daemon/src/orchestrator_link/dial.rs` and `orchestrator_link/mod.rs`
+- [x] T012 [US3] Orchestrator `Hub` parks routes per daemon id (queues, client keys, receivers/backlogs) with a `RESUME_WINDOW` timer calling today's ending code; relink of a parked id is not `AlreadyLinked` in `crates/micold-daemon/src/orchestrator/hub.rs`
+- [x] T013 [US3] Orchestrator link answers preamble `streams` with `LinkResume`, sends/consumes `LinkAck`, replays inbound backlog in `crates/micold-daemon/src/orchestrator/link.rs`
+- [x] T014 [US3] Forward `StreamGap` to socket clients as routed control and to `/api/ws` clients as `stream_gap` in `crates/micold-daemon/src/orchestrator/terminal.rs` and `orchestrator/ws.rs`
+- [x] T015 [US3] User guide: resume window and gap notice in `docs/user-guide/orchestrator-mode.md`; protocol 98 and resume in `docs/daemon.md`
 
 ## Phase 4: User Stories 1, 2, 4 — TLS WebSocket carrier with mTLS (P1)
 

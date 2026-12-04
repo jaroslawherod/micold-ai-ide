@@ -1,9 +1,11 @@
-//! The orchestrator's project registry (#2126, FR-005, FR-006, FR-023): which token a project
-//! uses. Pure rules only; the SQL rows and the service live in the daemon crate.
+//! The orchestrator's project registry (#2126, FR-005, FR-006, FR-023): a project's entry (identity,
+//! repository, git identity, token mapping, placements), which token it uses and which daemon runs
+//! its work. Pure rules only; the SQL rows and the service live in the daemon crate.
 //!
 //! `ProjectTokenChoice`, not `TokenChoice`, which is `scoped_credential::token_choice`'s.
 
 use crate::github_token_store::{TokenId, TokenOwner};
+use crate::project_identity::ProjectIdentity;
 
 /// The token a project would use (FR-006). Only [`Mapped`](Self::Mapped) and
 /// [`ByOwner`](Self::ByOwner) name a token that may be handed over; `Ambiguous` and `None` cannot
@@ -57,6 +59,316 @@ pub fn choose_project_token(
             owners.sort();
             ProjectTokenChoice::Ambiguous(owners)
         }
+    }
+}
+
+/// A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct GitIdentity {
+    /// The author name.
+    pub name: String,
+    /// The author email.
+    pub email: String,
+}
+
+/// Why a [`GitIdentity`] is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitIdentityError {
+    /// The name is blank or holds a control character.
+    Name,
+    /// The email is not one token with an `@` inside.
+    Email,
+}
+
+impl GitIdentity {
+    /// The identity `name` <`email`>, trimmed, or why it is refused.
+    pub fn new(name: &str, email: &str) -> Result<Self, GitIdentityError> {
+        let (name, email) = (name.trim(), email.trim());
+        if name.is_empty() || name.chars().any(char::is_control) {
+            return Err(GitIdentityError::Name);
+        }
+        let at = email.find('@');
+        if !at.is_some_and(|i| i > 0 && i + 1 < email.len())
+            || email.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(GitIdentityError::Email);
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            email: email.to_owned(),
+        })
+    }
+}
+
+/// A daemon that may run a project's work, and the project's path there (data-model.md).
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+pub struct Placement {
+    /// The daemon's id.
+    pub daemon: String,
+    /// The project's path on that daemon (empty: the daemon chooses).
+    pub path: String,
+}
+
+/// One project in the orchestrator's registry (FR-023), keyed by its identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectEntry {
+    /// Its identity, the registry's key.
+    pub identity: ProjectIdentity,
+    /// Its display name.
+    pub name: String,
+    /// The forge host of a `remote:` identity.
+    pub forge: Option<String>,
+    /// The repository owner of a `remote:` identity.
+    pub repo_owner: Option<String>,
+    /// The repository name of a `remote:` identity.
+    pub repo_name: Option<String>,
+    /// The repository URL to clone.
+    pub repository_url: Option<String>,
+    /// The default branch.
+    pub default_branch: Option<String>,
+    /// The git author for its commits.
+    pub git_identity: Option<GitIdentity>,
+    /// Its explicit token mapping (FR-005).
+    pub token: Option<TokenId>,
+    /// The daemons that may run it, in daemon order.
+    pub placements: Vec<Placement>,
+}
+
+impl ProjectEntry {
+    /// A fresh entry for `identity`: forge, owner and repository derived from a `remote:` identity,
+    /// named after the repository (or the last path part of the identity's value); nothing else set.
+    pub fn new(identity: ProjectIdentity) -> Self {
+        let text = identity.as_str();
+        let (forge, repo_owner, repo_name) = match text.strip_prefix("remote:") {
+            Some(rest) => {
+                let parts: Vec<&str> = rest.split('/').collect();
+                match parts.as_slice() {
+                    [forge, owner @ .., repo] if !owner.is_empty() => (
+                        Some((*forge).to_owned()),
+                        Some(owner.join("/")),
+                        Some((*repo).to_owned()),
+                    ),
+                    _ => (None, None, None),
+                }
+            }
+            None => (None, None, None),
+        };
+        let value = text.split_once(':').map_or(text, |(_, v)| v);
+        let name = repo_name.clone().unwrap_or_else(|| {
+            value
+                .trim_end_matches('/')
+                .rsplit(['/', ':'])
+                .find(|p| !p.is_empty())
+                .unwrap_or(value)
+                .to_owned()
+        });
+        Self {
+            identity,
+            name,
+            forge,
+            repo_owner,
+            repo_name,
+            repository_url: None,
+            default_branch: None,
+            git_identity: None,
+            token: None,
+            placements: Vec::new(),
+        }
+    }
+
+    /// The registry key: the identity's text.
+    pub fn key(&self) -> &str {
+        self.identity.as_str()
+    }
+}
+
+/// A daemon as [`pick_daemon`] sees it.
+#[derive(Debug, Clone, Copy)]
+pub struct DaemonLoad<'a> {
+    /// Its id.
+    pub id: &'a str,
+    /// It is linked now.
+    pub online: bool,
+    /// Its running sessions.
+    pub sessions: usize,
+}
+
+/// No placement of the project is online: refused `no_daemon_online`, naming the project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoDaemonOnline {
+    /// The project's name.
+    pub project: String,
+}
+
+impl NoDaemonOnline {
+    /// The wire error code.
+    pub fn code(&self) -> &'static str {
+        "no_daemon_online"
+    }
+}
+
+/// The daemon to run work for `entry` (plan D9): `requested` when it is an online placement; else
+/// the online placement with the fewest running sessions, ties by daemon id.
+pub fn pick_daemon(
+    entry: &ProjectEntry,
+    requested: Option<&str>,
+    daemons: &[DaemonLoad<'_>],
+) -> Result<String, NoDaemonOnline> {
+    let online = |id: &str| daemons.iter().find(|d| d.id == id && d.online);
+    let placed = |id: &str| entry.placements.iter().any(|p| p.daemon == id);
+    if let Some(id) = requested.filter(|id| placed(id) && online(id).is_some()) {
+        return Ok(id.to_owned());
+    }
+    entry
+        .placements
+        .iter()
+        .filter_map(|p| online(&p.daemon))
+        .min_by(|a, b| a.sessions.cmp(&b.sessions).then_with(|| a.id.cmp(b.id)))
+        .map(|d| d.id.to_owned())
+        .ok_or_else(|| NoDaemonOnline {
+            project: entry.name.clone(),
+        })
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_identity_derives_forge_owner_repository_and_name() {
+        let entry =
+            ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme-org/app").unwrap());
+        assert_eq!(entry.forge.as_deref(), Some("github.com"));
+        assert_eq!(entry.repo_owner.as_deref(), Some("acme-org"));
+        assert_eq!(entry.repo_name.as_deref(), Some("app"));
+        assert_eq!(entry.name, "app");
+        assert_eq!(entry.key(), "remote:github.com/acme-org/app");
+        assert!(
+            entry.placements.is_empty() && entry.token.is_none() && entry.git_identity.is_none()
+        );
+    }
+
+    #[test]
+    fn a_local_or_override_identity_has_no_forge_and_is_named_by_its_value() {
+        let local = ProjectEntry::new(ProjectIdentity::new("local:d1:/srv/proj").unwrap());
+        assert_eq!(
+            (local.forge, local.repo_owner, local.repo_name),
+            (None, None, None)
+        );
+        assert_eq!(local.name, "proj");
+        let over = ProjectEntry::new(ProjectIdentity::new("override:team-x").unwrap());
+        assert_eq!(over.name, "team-x");
+        assert_eq!(over.repo_owner, None);
+    }
+
+    #[test]
+    fn a_git_identity_needs_a_name_and_an_email() {
+        let ok = GitIdentity::new(" Ada ", "ada@example.org").unwrap();
+        assert_eq!(
+            (ok.name.as_str(), ok.email.as_str()),
+            ("Ada", "ada@example.org")
+        );
+        assert_eq!(GitIdentity::new("", "a@b"), Err(GitIdentityError::Name));
+        assert_eq!(GitIdentity::new("A\nB", "a@b"), Err(GitIdentityError::Name));
+        assert_eq!(
+            GitIdentity::new("Ada", "nobody"),
+            Err(GitIdentityError::Email)
+        );
+        assert_eq!(
+            GitIdentity::new("Ada", "a b@c"),
+            Err(GitIdentityError::Email)
+        );
+    }
+
+    fn placed(daemons: &[&str]) -> ProjectEntry {
+        let mut entry =
+            ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+        entry.placements = daemons
+            .iter()
+            .map(|d| Placement {
+                daemon: (*d).to_owned(),
+                path: format!("/srv/{d}"),
+            })
+            .collect();
+        entry
+    }
+
+    fn load(id: &str, online: bool, sessions: usize) -> DaemonLoad<'_> {
+        DaemonLoad {
+            id,
+            online,
+            sessions,
+        }
+    }
+
+    #[test]
+    fn an_explicit_daemon_that_is_a_placement_wins() {
+        let entry = placed(&["d1", "d2"]);
+        let daemons = [load("d1", true, 0), load("d2", true, 9)];
+        assert_eq!(
+            pick_daemon(&entry, Some("d2"), &daemons),
+            Ok("d2".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_explicit_daemon_that_is_not_a_placement_is_ignored() {
+        let entry = placed(&["d1"]);
+        let daemons = [load("d1", true, 3), load("d9", true, 0)];
+        assert_eq!(
+            pick_daemon(&entry, Some("d9"), &daemons),
+            Ok("d1".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_online_placement_with_the_fewest_sessions_is_picked_and_ties_go_by_id() {
+        let entry = placed(&["d3", "d1", "d2"]);
+        let daemons = [
+            load("d1", true, 2),
+            load("d2", false, 0),
+            load("d3", true, 1),
+        ];
+        assert_eq!(pick_daemon(&entry, None, &daemons), Ok("d3".to_owned()));
+        let tied = [
+            load("d3", true, 1),
+            load("d1", true, 1),
+            load("d2", true, 4),
+        ];
+        assert_eq!(pick_daemon(&entry, None, &tied), Ok("d1".to_owned()));
+    }
+
+    #[test]
+    fn no_placement_online_refuses_naming_the_project() {
+        let entry = placed(&["d1"]);
+        let refused = Err(NoDaemonOnline {
+            project: "app".to_owned(),
+        });
+        assert_eq!(pick_daemon(&entry, None, &[load("d1", false, 0)]), refused);
+        assert_eq!(pick_daemon(&entry, Some("d1"), &[]), refused);
+        assert_eq!(
+            pick_daemon(&placed(&[]), None, &[load("d1", true, 0)]),
+            refused
+        );
+        assert_eq!(
+            NoDaemonOnline {
+                project: String::new()
+            }
+            .code(),
+            "no_daemon_online"
+        );
     }
 }
 

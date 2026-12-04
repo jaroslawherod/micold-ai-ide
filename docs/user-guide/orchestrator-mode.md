@@ -71,6 +71,25 @@ The orchestrator checks each link every 3 seconds. A daemon that has not answere
 `offline`, and `last_seen` stays at its last answer. It stays listed, and shows `online` again as soon
 as it answers. One silent daemon does not change the others.
 
+## A dropped link loses nothing for 15 minutes
+
+When a daemon's link drops (a network cut, the orchestrator's host asleep, the daemon's own
+connection lost), the clients connected through the orchestrator keep their conversations with that
+daemon. Nothing is ended and nobody has to reconnect or subscribe again: the daemon goes on recording
+each conversation's output (terminal output, events, answers), and the orchestrator holds what the
+clients send meanwhile, a subscribe or unsubscribe included. When the daemon links again, each side
+sends the other what it missed, in order and exactly once, and the conversation goes on.
+
+This holds for 15 minutes. A daemon that has not linked again by then has its conversations ended
+as before: requests still waiting are reported with an unknown outcome, then the stream ends with
+`daemon-offline`. An orchestrator that restarted holds no conversation, so the daemon closes its own
+when it links again; clients reconnect and subscribe again.
+
+Each conversation keeps at most 64 MiB or 65,536 messages of output the orchestrator has not
+confirmed. A long, busy outage can exceed that: the oldest output is then dropped, and on resume the
+client first gets one gap notice saying how many messages and bytes were lost (`StreamGap` on a
+routed connection, `stream_gap` on `/api/ws`), then the output that follows.
+
 ## A daemon that needs an update
 
 A daemon on a different protocol version cannot join. The orchestrator refuses it with a message that
@@ -159,6 +178,23 @@ access it needs.
 
 The per-daemon *GitHub token* in each daemon's settings still works as before.
 
+### Projects and their tokens
+
+Below the tokens, *Projects* lists the orchestrator's project registry: each project by name and
+identity (`remote:github.com/<owner>/<repository>`, `override:<value>` or `local:<daemon>:<path>`)
+with the token it uses: *Token: <name>* for a mapping, *Token of the repository's owner* when the
+owner rule picks one, *Several tokens match its owner; choose one*, or *No token*. No daemon needs
+to be connected: the registry, the mappings and the tokens are the orchestrator's.
+
+- **Map**: press a token's name under the project; *None* clears the mapping, and the owner rule
+  applies again. The token's *Used by* line names the project.
+- **Add a project**: type its identity under *Project identity* and press *Add project*.
+- **Placements**: the daemons that may run the project's work, each with the project's path on it.
+  Type a daemon's id and the path, press *Add placement*; *Remove* drops one.
+
+The registry, its mappings and placements are kept in the orchestrator's database and survive a
+restart. A mapping made before this version is in the registry after the upgrade.
+
 ### GitHub reads need no `gh`
 
 The web client's GitHub reads are done by the orchestrator itself, with the project's token: the
@@ -192,3 +228,26 @@ It never dials a daemon: each daemon dials it, so a firewall or network setting 
 connections from the orchestrator's host changes nothing.
 
 Technical detail: [the daemon page](../daemon.md#orchestrator-mode-1724).
+
+## Enroll daemons with certificates (`--enroll-listen`)
+
+The orchestrator has its own certificate authority (CA). With `--enroll-listen` it serves an HTTPS
+endpoint where a daemon trades a one-time token and a certificate signing request for a short-lived
+certificate. The CA key and certificate are created on the first start under `<data dir>/ca/` (the
+directory is `0700` and `ca.key` `0600`) and loaded on every later start, so the fingerprint daemons
+pin stays the same. Back that directory up separately from the database: it is deliberately not in
+it. See [Enrolling a daemon with a token](remote-daemons.md#enrolling-a-daemon-with-a-token) for the
+daemon side.
+
+```sh
+micold-daemon orchestrator --enroll-listen 0.0.0.0:8443 --public-url https://orch.example:8443
+```
+
+| Flag | Variable | Meaning |
+|---|---|---|
+| `--enroll-listen <address:port>` | `MICOLD_ORCHESTRATOR_ENROLL_LISTEN` | Where the enrollment endpoint listens. Without it, nothing listens and no CA is created. It is TLS, so any address is accepted. |
+| `--public-url <https-url>` | `MICOLD_ORCHESTRATOR_PUBLIC_URL` | The orchestrator's public `https://` address. Its host is the name the endpoint's certificate carries, so a daemon that connects to that name verifies it. Required when `--enroll-listen` is `0.0.0.0` or `[::]`; otherwise the listen address is the name. |
+| `--cert-lifetime <duration>` | `MICOLD_ORCHESTRATOR_CERT_LIFETIME` | How long an issued certificate is valid: `1h` to `7d`, as `90m`, `24h` or `3d`. The default is `24h`. |
+
+The endpoint refuses a request body over 16 KiB and answers `429` to an address that has failed ten
+times in a minute. A token, once used, expired or revoked, is refused and issues nothing.

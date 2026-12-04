@@ -165,3 +165,42 @@ or shows why it did not; the window never waits for it.
 Several computers or windows can connect to the same remote daemon. Each sees the same sessions,
 what you type in one goes only to the session you typed it in, and closing one leaves the others
 connected.
+
+## Enrolling a daemon with a token
+
+A daemon that reaches an orchestrator over the network proves who it is with a certificate that
+orchestrator's own certificate authority (CA) issued. Enrolling is how it gets the first one: you
+give it a one-time token, it makes its own key, and it sends only a signing request and the token.
+The private key never leaves the daemon's machine.
+
+You need, from the orchestrator, the **enrollment URL** (`https://host:port/v1/enroll`, the host the
+orchestrator was started with `--public-url`, see [Orchestrator mode](orchestrator-mode.md)), a
+**token** (`mce_…`, shown once, valid 1 hour by default and between 5 minutes and 24 hours) and the
+**CA fingerprint** (`ca_sha256`, 64 hexadecimal characters) or the CA certificate file. Creating
+tokens in Settings arrives with the web token screen of the same feature; until then the
+orchestrator's operator creates them.
+
+On the daemon's machine, put the token in a file only you can read, then run:
+
+```sh
+micold-daemon enroll --token-file ~/enroll.token \
+  --enroll-url https://orch.example:8443/v1/enroll --ca-sha256 <the fingerprint>
+```
+
+Use `--ca-file <path>` instead of `--ca-sha256` when you have the CA certificate. Either way the
+daemon checks the server against that CA **before** it sends the token, so a server from another CA,
+or a wrong fingerprint, is refused and the token stays unspent. With only a fingerprint, the daemon
+also checks that the CA certificate in the reply hashes to it before storing it.
+
+It writes `daemon.key` (mode `0600`), `daemon.crt` and, when you gave a fingerprint, `ca.crt`, into
+`enrollment/` in the daemon's data directory (change that with `--out-dir`, or `--key-file`,
+`--cert-file` and `--ca-out`), then prints the `[orchestrator]` table to put in `daemon.toml` (see
+[the `[orchestrator]` keys](daemon-configuration.md)). Delete the token file afterwards.
+
+| Message | Meaning |
+|---|---|
+| `unknown_token`, `token_spent`, `token_expired`, `token_revoked` | The token was never issued, was already used, ran out, or was revoked. Ask for a new one. |
+| `malformed_csr`, `bad_csr_signature`, `unsupported_key` | The signing request is damaged or its key is not ECDSA P-256, P-384 or Ed25519. The token is unspent: run the command again. |
+| `id_mismatch` | The token was made for another daemon id. |
+| `the server was not verified against the pinned CA` | The server is not the orchestrator you pinned. Nothing was sent. |
+| `rate_limited` | Too many failed attempts from this address; wait a minute. |

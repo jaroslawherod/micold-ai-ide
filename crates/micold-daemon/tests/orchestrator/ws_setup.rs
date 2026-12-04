@@ -212,6 +212,14 @@ async fn a_followed_setup_is_reset_when_its_daemon_is_lost() {
     assert_eq!(opened["type"], "setup_opened", "{opened}");
 
     daemon.drop_link();
+    // Since #1730 a lost link parks the relay's conn; it ends when the daemon (here crashed, its
+    // conns gone) links again without it, once the orchestrator has seen the old link go.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let _relinked = crate::linked_daemon::Daemon::link_state(
+        &api.orchestrator,
+        "d1",
+        std::sync::Arc::clone(&daemon.state),
+    );
     let mut lines = Vec::new();
     let reset = tokio::time::timeout(
         std::time::Duration::from_secs(15),

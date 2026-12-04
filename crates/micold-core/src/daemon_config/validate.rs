@@ -1047,6 +1047,31 @@ impl Checker<'_, '_> {
                 }
             }
         }
+        if let Some(url) = &o.enroll_url {
+            if let Err(why) = check_https_url(url) {
+                let shown = if url.contains('@') { "<redacted>" } else { url };
+                self.at(
+                    "O2",
+                    "orchestrator.enroll_url",
+                    format!("`orchestrator.enroll_url` \"{shown}\" {why}"),
+                );
+            }
+        }
+        if let Some(pin) = &o.ca_sha256 {
+            let valid = pin.len() == 64
+                && pin
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            if !valid {
+                self.at(
+                    "O6",
+                    "orchestrator.ca_sha256",
+                    "`orchestrator.ca_sha256` is the SHA-256 of the CA certificate: 64 lower-case \
+                     hex characters"
+                        .to_string(),
+                );
+            }
+        }
         let (cert, key) = (o.cert_file.is_some(), o.key_file.is_some());
         if cert != key {
             let (present, missing) = if cert {
