@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xmjcg1
 - **Started**: 2026-12-04
 - **Phase**: tasks review clean; design PR next
-- **Next step**: open design PR
+- **Next step**: Milestone M1 (T001–T008)
 
 ## Pull requests
 
@@ -52,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+Design PR #2148 squash-merged as dff2f011c (2026-12-04), CI green. Branch merged with main; diff vs main is empty. Next: Milestone M1 (T001–T008), then M2, M3, close. jaro approved merging each PR on green CI (decision card, 2026-12-04). Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only, never rebase or force-push, squash-merge, orchestrator dispatches reviewers (units have no Agent tool).
 
 ## Open escalation
 
