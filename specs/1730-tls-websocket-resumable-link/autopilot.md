@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1730
 - **Worktree branch**: claude/project-thread-jjgqxi
 - **Started**: 2026-12-04
-- **Phase**: plan
-- **Next step**: tasks unit (revisit FR-013 / rule L2 if the user's answer to Q1 differs)
+- **Phase**: tasks
+- **Next step**: tasks review (rubrics/tasks.md), then specs-only gate and design PR
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -24,11 +24,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | — | planned |
+| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | — | planned |
+| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
 ## Decisions
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 3 | tasks | RevocationSource serial format? | lowercase hex string; #1729 EnrollmentService implements it (research R7) | coordinator | agreed with #1729 |
 | 2 | plan | Milestones? | M1 resume on Unix carrier, M2 TLS WS carrier, M3 both-carrier proof + docs | agent | plan.md Milestones |
 | 1 | clarify | Both `[orchestrator]` and `[orchestrator_link]` set? | config check rejects (FR-013) | PROVISIONAL, pending user | 1725 spec Clarifications; 1724 AlreadyLinked |
 
@@ -52,6 +56,8 @@ None.
 ## Open escalation
 
 None. (Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
+
+Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational+US3 with one deliverable, M2's stories share one carrier that cannot ship half-built.
 
 ## Follow-ups not done
 

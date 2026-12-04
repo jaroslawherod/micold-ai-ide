@@ -118,7 +118,8 @@ Rejected: TCP-level session resumption (does not survive a new TCP connection); 
 `trait RevocationSource: Send + Sync { fn is_revoked(&self, daemon: &WireDaemonId, serial: &str)
 -> bool; }` in `micold_core::orchestrator::revocation`, default `NoRevocations`. Checked in
 `link::serve_connection` between the announcement and `Welcome`; a hit refuses with the new
-`RefuseReason::Revoked`. #1729 implements it over its store.
+`RefuseReason::Revoked`. `serial` is the certificate serial as a lowercase hex string (agreed with
+#1729). #1729's `EnrollmentService` implements the trait.
 
 ## R8 Reading files at each dial / handshake (FR-010)
 
