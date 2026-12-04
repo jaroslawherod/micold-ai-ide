@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sx9puv
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g2 PR #2135 (draft): r1 A/B findings fixed at bdb3afb; orchestrator runs scoped round-2 reviews A and B on the fix diff, CI, merge; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126); then M5g4 SC-006 sign-off.
+- **Next step**: merge #2135 (M5g2) on green CI; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126) in a fresh thread; then M5g4 SC-006 sign-off.
 
 ## Pull requests
 
@@ -186,6 +186,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A+B (scoped) | 2 | 2134 | 58fc33fdf28487804d305852859fff904790678e | dcf4097f7bb9c8e1d8514075c3b0065815dc17b2:58fc33fdf28487804d305852859fff904790678e | CLEAN (2 minor: set_relay_view duplicates set_view body; structured.spec.ts drift line added) |
 | A | 1 | M5g2 | bdb3afbb1adec0f454159120f4c9acc1fb556645 | 84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218 | CHANGES: F1 MAJOR, F2 F3 MINOR, all fixed |
 | B | 1 | M5g2 | bdb3afbb1adec0f454159120f4c9acc1fb556645 | 84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218 | CHANGES: F1 MAJOR fixed, F2 MINOR fixed |
+| A | 2 | M5g2 | cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | 7122590293167eaffc927a1c329b7ccfae318dbd:cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | CLEAN (scoped, sonnet; F1-F3 fixed) |
+| B | 2 | M5g2 | cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | 7122590293167eaffc927a1c329b7ccfae318dbd:cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | CLEAN (scoped, sonnet; drift note and real-popup e2e) |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
