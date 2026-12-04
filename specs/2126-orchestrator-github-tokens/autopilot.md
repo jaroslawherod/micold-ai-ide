@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
 - **Phase**: spec
-- **Next step**: answer escalation (FR-006, FR-009, FR-012), then clarify unit
+- **Next step**: answer Q5, run round 2 spec re-review (sonnet, diff from 9951c67d:5e761038), then clarify unit
 
 ## Pull requests
 
@@ -26,10 +26,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Decisions
 
+- Q1 (FR-006): explicit mapping wins, then repo-owner match, else no token; no default (jaro 2026-12-04 06:28).
+- Q2 (FR-009): daemon holds a token per session/task, deletes at end, sweeps on restart (06:29).
+- Q3 (FR-012): auto-import the per-daemon token and map it to that daemon's projects, remove the daemon file (06:29). Widened by 06:30 into FR-024 (migrate projects plus token into the registry).
+- Q4: daemon image ships `gh` for sessions only; the gh shim gives the session's per-task token; the daemon never runs `gh` (06:29). FR-018 narrowed to web-client reads done by the orchestrator.
+- Widening (06:28): reads move to the orchestrator; worktree creation by request; e2e on kind with fake GitHub; image smoke test of every external binary (US6, US7, FR-018 to FR-022).
+- Widening (06:30): orchestrator owns the project registry and config; daemon receives work orders (FR-023, FR-024); scope Q5 escalated.
+- `KubeSettings.github_tokens` is dead (desktop app removed #2048, only its serde round trip remains): out of scope, deletion a separate chore.
+
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 
 ## Review rounds
+
+- Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). Round 2 re-review (sonnet, fix diff) not run: this unit has no Agent tool; the orchestrator must run it.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
@@ -45,39 +55,16 @@ None.
 
 ## Open escalation
 
-Review of spec.md not run: this unit has no Agent tool (cloud thread); the orchestrator must dispatch the round 1 spec review (opus) before clarify.
-
-### Q1
+### Q5
 - **Category**: 1 Product or scope decision
-- **Question**: When a project has no explicit token mapping, how is its token chosen (FR-006)?
+- **Question**: How much project configuration does the orchestrator own in this feature (FR-023)? jaro: the orchestrator owns projects, tokens and their configuration, and the daemon is a worker.
 - **Options**:
-  1. Explicit mapping wins, then repo-owner match, then no token (Recommended) — predictable, owner match is a convenience default
-  2. Owner match wins over explicit mapping — less to configure but surprising overrides
-  3. Explicit mapping only, plus an optional default token — simplest, but the default may reach unrelated projects
-- **Recommended**: 1 — explicit choice is never silently overridden; no default avoids sending a token to an unrelated project.
-- **Evidence**: spec.md FR-006, FR-008.
-
-### Q2
-- **Category**: 1 Product or scope decision
-- **Question**: How long does a daemon hold a project's token (FR-009)?
-- **Options**:
-  1. Per session/task, in memory or a 0600 file removed at end, and swept on daemon restart (Recommended) — never reusable for another project
-  2. Per daemon connection, revoked on change — fewer hand-overs, but a daemon holds tokens across tasks
-- **Recommended**: 1 — matches "must not keep or reuse one project's token for another".
-- **Evidence**: spec.md FR-009, SC-004; today's file is crates/micold-core github_tokens (<data_dir>/github/token).
-
-### Q3
-- **Category**: 1 Product or scope decision
-- **Question**: What happens to an existing per-daemon token (FR-012)?
-- **Options**:
-  1. Offer import into the orchestrator as a named, unmapped token, then delete the daemon file after the user confirms (Recommended) — nothing lost, one store, no silent reuse
-  2. Auto-import and map to that daemon's projects — convenient but may widen reach
-  3. Keep as legacy fallback for unmapped projects — two systems, token may reach unrelated projects
-  4. Ignore and remove — loses working setups
-- **Recommended**: 1 — the daemon must not hold a standing token (the daemon never sends its value back today, so import needs the daemon to upload it once over the authenticated link).
-- **Evidence**: spec.md FR-012, US4; plan.md M5d2 design.
+  1. Registry-light now: the orchestrator stores repo URL, default branch, git identity, token mapping and daemon placement, sends a work order per task, migrates the daemon's projects (FR-024); the daemon keeps `projects.json` for local mode and other settings, and the fully stateless daemon is a follow-up epic (Recommended)
+  2. Everything at once: Jira, review settings and all project configuration move to the registry in this feature (one epic of 6+ milestones, high regression risk)
+  3. Tokens and reads only: no registry, as the spec before 06:30 (conflicts with jaro's statement)
+- **Recommended**: 1 — delivers the ownership model for what tasks need while splitting the stateless-daemon rewrite (catalog.rs, per-project Jira/review settings) into its own epic.
+- **Evidence**: spec.md FR-023, FR-024, *Where projects live today*; catalog.rs `Catalog` is `projects.json`'s single writer; orchestrator `projects` table is only a projection.
 - **Banner**: not sent
-
 
 ## Follow-ups not done
 

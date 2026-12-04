@@ -28,8 +28,29 @@ that token. The daemon holds no standing token of its own.
 
 ## Clarifications
 
-Three design choices are open and are escalated to the product owner with a recommendation. They are
-marked in the requirements and become clarify questions.
+Decided by the product owner (jaro, 2026-12-04) after the spec's first draft:
+
+- **Q1 (FR-006), token choice**: an explicit project mapping wins; else a token whose declared owner
+  matches the repository owner; else no token. There is no default token.
+- **Q2 (FR-009), lifetime**: a daemon holds a project's token per session or task, deletes it when
+  that ends, and sweeps leftovers when it restarts.
+- **Q3 (FR-012), migration**: the existing per-daemon token is imported into the orchestrator
+  automatically and mapped to the projects that daemon served; the daemon's file is then removed,
+  because a daemon holds no standing token.
+- **Q4, `gh`**: the daemon image ships `gh` for sessions only. The `gh` shim gives a session its
+  project's per-task token. The daemon itself never runs `gh`.
+- **Scope widening**: GitHub reads for the web client (issue list, per-worktree review status, pull
+  request changes, head and file diff) move from the daemon to the orchestrator, which uses its own
+  tokens. The daemon receives a request to create a worktree (branch and issue details in the
+  request) and does git work with a per-task token. This also fixes the kind stack's
+  `could not read GitHub issues: Other("gh: command not found")`.
+- **Ownership model (jaro, 06:30)**: the orchestrator owns the projects, the tokens and the
+  configuration for them. It gives a daemon what it needs to create a worktree and perform a task in
+  it; the daemon is a worker that keeps no project registry of its own. How far this goes in this
+  feature is open: **[NEEDS CLARIFICATION: Q5, see FR-023]**.
+- **`KubeSettings.github_tokens`**: the desktop client that wrote it was removed (#2048); nothing in
+  the workspace writes or reads it beyond its own serde round trip. It is out of scope; deleting the
+  dead field is a separate chore.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -51,6 +72,12 @@ token value.
    shows "acme" as saved, and the value is in no reply, log line or error.
 2. **Given** a token "acme", **When** the user adds another named "acme", **Then** it is refused as a
    duplicate name and the first is unchanged.
+6. **Given** the user adds or replaces a token with an optional owner (for example `acme-org`), **When**
+   the list is shown, **Then** the owner is shown beside the name; with no owner the token never
+   matches by owner.
+7. **Given** a user without the settings-write permission, **When** they add, replace, remove or map a
+   token, **Then** the request is refused `forbidden` and the store and mappings are unchanged; a
+   reader still sees the names list.
 3. **Given** a token mapped to a project, **When** the user removes it, **Then** the client says which
    projects lose their token and asks to confirm; after confirming, those projects have no token.
 4. **Given** a value that is blank or has whitespace, **When** it is saved, **Then** it is refused
@@ -75,7 +102,7 @@ for P2 on the same daemon; the git credential the daemon gives in P1's session i
 **Acceptance Scenarios**:
 
 1. **Given** project P1 mapped to token "a", **When** a session starts on daemon D, **Then** D's git
-   and `gh` for that session authenticate with "a".
+   for that work and the session's `gh` (through the shim) authenticate with "a".
 2. **Given** D works on P1 then P2 (mapped to "b"), **When** P2's session runs, **Then** it uses "b" and
    no process of P2's work can read "a".
 3. **Given** project P3 has no token, **When** work starts for it, **Then** the daemon gets no token,
@@ -90,7 +117,7 @@ for P2 on the same daemon; the git credential the daemon gives in P1's session i
 ### User Story 3 - Choose which token a project uses (Priority: P2)
 
 A user sees each project with its token, picks a named token for it, or clears it. The choice may also
-come from the repository's owner (rule open: FR-006).
+come from the repository's owner (FR-006).
 
 **Why this priority**: Without the mapping the orchestrator cannot choose; it can ship after US1 and
 US2 if a default rule exists.
@@ -102,7 +129,7 @@ US2 if a default rule exists.
 1. **Given** P1 with no mapping, **When** the user selects "acme" for it, **Then** the project shows
    "acme" and the next work for P1 uses it.
 2. **Given** a project whose repository owner matches a token's declared owner and has no explicit
-   mapping, **When** work starts, **Then** the rule of FR-006 decides which token applies.
+   mapping, **When** work starts, **Then** the owner-matching token applies; with an explicit mapping, the mapping wins.
 3. **Given** a project known to several daemons, **When** its token changes, **Then** every daemon gets
    the new token on its next work for it, and none keeps the old.
 
@@ -115,36 +142,91 @@ working outside the new model unnoticed.
 
 **Why this priority**: Without it, upgrading breaks working setups or leaves two token systems.
 
-**Independent Test**: A daemon with a stored token and the opt-in on connects to an upgraded
-orchestrator; the outcome matches the migration rule of FR-012.
+**Independent Test**: A daemon with a stored token connects to an upgraded orchestrator; the token is
+imported, mapped to that daemon's projects, and the daemon's file is gone.
 
 **Acceptance Scenarios**:
 
-1. **Given** a daemon with a stored token, **When** the upgraded pair connects, **Then** the outcome of
-   FR-012 holds and the user is told what happened, once.
+1. **Given** a daemon with a stored token, **When** the upgraded pair connects, **Then** the token is
+   imported, mapped and removed from the daemon per FR-012, and the user is told once.
 2. **Given** an upgraded orchestrator and an older daemon (or the reverse), **When** they connect,
    **Then** neither fails: the older side keeps the behaviour of its version, and the web client says
    per-project tokens need the newer daemon.
+3. **Given** an old client sends `get_github_tokens` or `set_github_tokens` (the per-daemon requests),
+   **When** the upgraded orchestrator receives it, **Then** it replies `unsupported` with a translated
+   message that points to the orchestrator's GitHub tokens section, and changes nothing.
 
 ---
 
-### User Story 5 - See which tokens a daemon holds or may use (Priority: P2)
+### User Story 5 - See which tokens a daemon holds (Priority: P2)
 
-A user opens a daemon's details and sees the GitHub tokens it currently holds or may use: each token's
-name or id and its scope (which projects or owner it is mapped to, and for which work it is held), never a value.
+A user opens a daemon's details and sees the GitHub tokens it currently holds: each token's name, the
+project and the task it is held for, never a value.
 
 **Why this priority**: Without it the user cannot check that a daemon holds only what it should.
 
-**Independent Test**: With work for P1 running on D, D reports "a" (P1, held for session S) and no
-token of any other project; after the work ends the held list is empty.
+**Independent Test**: With work for P1 running on D, D reports "a" (P1, session S) and no token of any
+other project; after the work ends the list is empty.
 
 **Acceptance Scenarios**:
 
-1. **Given** D holds the token for P1's running session, **When** the client asks D for its tokens,
-   **Then** the reply names that token, its project and work, and contains no value.
+1. **Given** D holds the token for P1's running session, **When** the client asks for D's tokens,
+   **Then** the reply names that token, its project and task, and contains no value.
 2. **Given** D holds none, **When** asked, **Then** the reply is an empty list, not an error.
-3. **Given** D may use tokens of projects it is mapped to but holds none now, **When** asked, **Then**
-   they appear as "may use" and not as "held".
+3. **Given** D is mapped to tokens it does not currently hold, **When** asked, **Then** those do not
+   appear: the list holds only tokens D holds now.
+
+---
+
+### User Story 6 - GitHub reads are done by the orchestrator (Priority: P1)
+
+Issue lists, per-worktree review status (pull request and checks), pull request changes, pull request
+head and a file's diff are read by the orchestrator with the project's token. The daemon never calls
+GitHub's API for them and needs no `gh` for them.
+
+**Why this priority**: It removes the daemon's need for `gh` and for a standing token, and it fixes the
+kind stack, where the daemon's image has no `gh`.
+
+**Independent Test**: On a stack whose daemon image has no `gh`, list a project's issues and open a
+pull request's changes through the client API; both return data and the daemon log has no `gh` error.
+
+**Acceptance Scenarios**:
+
+1. **Given** project P1 mapped to token "a", **When** the client lists issues, **Then** the
+   orchestrator reads them with "a" and no daemon runs `gh`.
+2. **Given** a worktree with a pull request, **When** the client asks for review status, pull request
+   changes, head or a file diff, **Then** the orchestrator answers from GitHub with the project's
+   token.
+3. **Given** a project with no token and a private repository, **When** the client lists issues,
+   **Then** the reply is a typed error naming the missing token, not `gh: command not found`.
+4. **Given** the user picks an issue to work on, **When** the orchestrator asks a daemon to create the
+   worktree, **Then** the request carries the branch and issue details, and the daemon does git work
+   only, with a per-task token.
+5. **Given** a daemon older than this feature, **When** a read is needed, **Then** the orchestrator
+   still answers it itself and the daemon is not asked.
+
+---
+
+### User Story 7 - A missing binary is caught before release (Priority: P1)
+
+A contributor who breaks a daemon or orchestrator dependency on an external binary (for example `gh`
+absent from the image) sees a failing check in CI, not a user's log.
+
+**Why this priority**: Product owner: "issues like missing gh in docker image should be already
+detected".
+
+**Independent Test**: Remove `gh` from the daemon image; the image smoke test fails naming `gh`.
+
+**Acceptance Scenarios**:
+
+1. **Given** the real kind images, **When** the smoke test runs, **Then** every external binary the
+   daemon and orchestrator shell out to runs (`--version` or an equivalent) inside the image that
+   needs it, and a missing or non-executable one fails the test naming the binary and image.
+2. **Given** the kind end-to-end run with the fake GitHub, **When** it exercises the API, **Then** it
+   covers a token per project, issue and pull request reads through the orchestrator, worktree
+   creation from an issue, and a daemon never receiving another project's token.
+3. **Given** a new `Command::new("<tool>")` in the daemon or orchestrator, **When** it is not in the
+   smoke test's list, **Then** a test fails asking for it to be added.
 
 ---
 
@@ -163,8 +245,8 @@ token of any other project; after the work ends the held list is empty.
 - **Revoked or expired token**: a GitHub 401 is reported against the token's name, never its value.
 - **Browser differences (Principle VI)**: the value is entered in a password-type field, is not kept by
   browser autofill or history, and is cleared from the page after saving, in every supported browser.
-- **Daemon restart or crash** during work: a token the daemon held for that work is not left readable
-  on disk after the daemon recovers.
+- **Daemon restart or crash** during work: the daemon sweeps any token file left from that work on
+  start, so none is left readable on disk after it recovers.
 - **Orchestrator restart**: stored tokens survive; mappings survive.
 
 ## Requirements *(mandatory)*
@@ -172,61 +254,91 @@ token of any other project; after the work ends the held list is empty.
 ### Functional Requirements
 
 - **FR-001**: The orchestrator MUST store any number of GitHub tokens, each with a unique,
-  user-chosen name, and list, add, replace and remove them through the client API.
+  user-chosen name and an optional owner, and list (name, owner, saved), add, replace and remove them
+  through the client API.
 - **FR-002**: A token's value MUST never be returned to a client, written to a log, put in an error
   text, or passed in a command-line argument or an environment variable visible to other processes.
 - **FR-003**: Tokens MUST be kept at rest so that only the orchestrator's own user can read them, and
   the web client MUST say so, and who else can read the orchestrator's data, in a security note.
-- **FR-004**: Every state-changing token request MUST be authorised like other settings writes (D1
-  `may_drive` for per-daemon writes; a user-level permission for the store itself) and an unauthorised
-  request MUST change nothing.
+- **FR-004**: Only users with the settings-write permission MAY change the token store or a mapping;
+  every other user's add, replace, remove or map request MUST be refused `forbidden` and change
+  nothing. Listing names and mappings is open to every signed-in user.
 - **FR-005**: A project MUST be mappable to at most one token, or to none, and the client MUST show
   and change the mapping.
-- **FR-006**: When a project has no explicit mapping, the orchestrator MUST decide its token by the
-  precedence rule between an explicit mapping and a match on the repository's owner. **[NEEDS
-  CLARIFICATION: precedence of explicit mapping versus owner matching, and whether an unmapped,
-  unmatched project falls back to nothing or to a default token]**
+- **FR-006**: The orchestrator MUST choose a project's token in this order: the explicit mapping;
+  else the token whose declared owner equals the repository's owner (case-insensitive); else none.
+  There is no default token. Two tokens with the same owner and no mapping: none is chosen and the
+  client shows the ambiguity.
 - **FR-007**: For work on a project (session start, add by URL, other git work for it) the
   orchestrator MUST give the daemon that project's token with that work, and no other token.
 - **FR-008**: The orchestrator MUST NOT send a token to a daemon that has no work for the project the
   token is mapped to, and a daemon MUST NOT use a token for any project other than the one it was
   handed for.
-- **FR-009**: A daemon MUST hold a project's token only as long as that work needs it, and MUST NOT
-  keep or reuse it for another project's work. **[NEEDS CLARIFICATION: token lifetime on the daemon:
-  per session (dropped at session end), per task, or per daemon connection with revocation on change]**
+- **FR-009**: A daemon MUST hold a project's token only for the session or task it was handed for,
+  delete it when that session or task ends, and sweep any leftover token on start. It MUST NOT keep
+  or reuse it for another project's work.
 - **FR-010**: A changed or removed token MUST take effect for the next git command of running work
   within the same bounded delay as the per-daemon token had (the very next command, SC-004 of #2061),
   or the work MUST fail with a message naming the token, not use a stale value.
-- **FR-011**: The daemon's git credential helper, `gh` shim, session git environment and add-by-URL
-  clone MUST use the handed token for the project in hand, and MUST NOT fall back to a token file of
-  another project.
-- **FR-012**: A token already stored on a daemon by M5d2 MUST be handled by the migration rule.
-  **[NEEDS CLARIFICATION: migration: import it into the orchestrator as a named token and map it to
-  nothing, import and map to the projects of that daemon, keep it as a legacy fallback for projects
-  with no token, or ignore and remove it]**
+- **FR-011**: The daemon's git credential helper, a session's git environment and add-by-URL
+  clone MUST use the handed token for the project in hand (git with a per-task token, never `gh`),
+  and MUST NOT fall back to another project's token. A session's `gh` is a real `gh` shipped in the
+  daemon image for sessions only; the `gh` shim MUST give it the session's project token, per task.
+  The daemon process itself MUST NOT run `gh`.
+- **FR-012**: On the first connection of an upgraded pair, a token stored on a daemon by M5d2 MUST be
+  uploaded once over the authenticated link, imported into the orchestrator as a named token, mapped
+  to the projects that daemon served, and then removed from the daemon. The user MUST be told once.
+  If import fails, the daemon's file stays and the failure is reported.
 - **FR-013**: The per-daemon "GitHub token" block of the web client MUST be replaced by the
-  orchestrator-level section and the per-project choice, and the old per-daemon requests MUST be
-  retired with a defined behaviour for older clients.
+  orchestrator-level section and the per-project choice. The old per-daemon requests
+  (`get_github_tokens`, `set_github_tokens`) MUST be refused `unsupported` with a translated message
+  pointing to the orchestrator's GitHub tokens section, and change nothing.
 - **FR-014**: All new texts, including errors and the security note, MUST exist in English and Polish.
 - **FR-015**: An orchestrator and a daemon of different versions MUST keep working: the side that
   lacks the feature behaves as it did.
 - **FR-016**: A token request, hand-over and removal MUST leave an audit record naming the token and
   project, never the value.
 
-- **FR-017**: A daemon MUST be able to report the GitHub tokens it currently holds or may use, as
-  name or id, scope (project or owner) and state (held, may use), never a value; the client MUST
-  show them per daemon. The report MUST list only tokens of projects that daemon has work for.
-
-- **FR-018**: The orchestrator MUST use a project's token itself for GitHub API reads such as issues,
-  and the daemon MUST receive only a request (for example to create a worktree), so it needs the token
-  only for git operations inside a task (clone, fetch, push in the worktree), never for API reads. The
-  move of issue fetching to the orchestrator is another thread's work and a dependency of this feature.
+- **FR-017**: A daemon MUST be able to report the GitHub tokens it currently holds, as name,
+  project and task, never a value; the client MUST show them per daemon. The report lists only tokens
+  held now, and only for projects that daemon has work for.
+- **FR-018**: The orchestrator MUST do the GitHub reads for the web client itself with the project's
+  token: issue list, per-worktree review status (pull request and checks), pull request changes,
+  pull request head and a file's diff. The daemon MUST NOT run `gh` or call GitHub's API for them.
+- **FR-019**: To create a worktree from an issue, the orchestrator MUST send the daemon a request that
+  carries the branch and issue details; the daemon does only git work, with the per-task token.
+- **FR-020**: An image smoke test MUST run every external binary the daemon and orchestrator shell out
+  to (at least `git` and `gh`, plus any other found by the list test of US7) on the real kind images,
+  and fail naming the binary and image when one is missing. A test MUST fail when the code gains a
+  `Command::new` of a binary absent from that list.
+- **FR-021**: A kind end-to-end test, through the client API with the fake GitHub
+  (`MICOLD_LOCAL_FAKES`), MUST cover: a token per project, issue and pull request reads through the
+  orchestrator, worktree creation from an issue, and a daemon never receiving another project's
+  token. The `scripts/local-stack-kind-live.sh` probe MUST also check that the issue list works on
+  the kind stack.
+- **FR-023**: The orchestrator MUST own a project registry: for each project its identity (forge,
+  owner, repository), repository URL, default branch, token mapping (FR-005) and git identity (author
+  name and email). For a task on a project the orchestrator MUST send the daemon a work order with
+  everything needed to create the worktree and run the task in it (repository URL, base branch,
+  branch name, issue details, git identity, the per-task token), and the daemon MUST NOT need a
+  project registry of its own to act on it. **[NEEDS CLARIFICATION: Q5, scope of the registry in this
+  feature: (1) this feature stores only the fields a work order needs and the daemon keeps its
+  `projects.json` for local mode and other settings; (2) the registry takes over all project
+  configuration (Jira, review settings, ...) at once; (3) as (1), and the fully stateless daemon is a
+  follow-up epic]**
+- **FR-024**: Projects a daemon holds today (`projects.json`: path, name, repository from its git
+  remote) MUST be migrated into the orchestrator's registry on the first connection of an upgraded
+  pair, together with the token of FR-012 mapped to them, without losing a project or its sessions.
+- **FR-022**: The change MUST record why the existing tests missed the missing `gh` (see
+  *Why existing tests missed it*).
 
 ### Key Entities
 
-- **Token**: name, value (write-only), optional declared owner (for matching), created time.
-- **Project mapping**: project identity (forge, owner, repository) to a token name or none.
-- **Hand-over**: a token delivered to one daemon for one project's work, with a lifetime.
+- **Token**: name, value (write-only), optional owner (for matching), created time.
+- **Project (registry entry)**: identity, repository URL, default branch, git identity, token name or none, daemon placement (which daemons may run it).
+- **Work order**: what the orchestrator sends a daemon for one task: repository URL, base branch, branch, issue details, git identity and the per-task token.
+- **Project mapping** (part of the registry entry): project identity (forge, owner, repository) to a token name or none.
+- **Hand-over**: a token delivered to one daemon for one session or task of a project; it ends with it.
 
 ## Success Criteria *(mandatory)*
 
@@ -239,19 +351,21 @@ token of any other project; after the work ends the held list is empty.
 - **SC-003**: A search of every client reply, daemon and orchestrator log and process argument list in
   the end-to-end tests finds 0 occurrences of a token value.
 - **SC-004**: A daemon that has finished work for a project exposes 0 readable copies of its token.
-- **SC-005**: After upgrade, 100% of pre-existing per-daemon tokens end in the outcome chosen for
-  FR-012, with the user told.
+- **SC-005**: After upgrade, 100% of pre-existing per-daemon tokens are imported, mapped and removed
+  from the daemon (FR-012), with the user told.
 - **SC-006**: Every new string has an English and a Polish text; a missing one fails a test.
 - **SC-007**: The report of FR-017 matches the daemon's real holdings in 100% of tests and contains 0 values.
+- **SC-008**: On the kind stack the issue list, review status and pull request reads succeed with no
+  `gh` in the daemon image's path for them, and the daemon log has 0 `gh: command not found`.
+- **SC-009**: The image smoke test fails in CI when any listed binary is removed from its image.
 
 ## Out of Scope
 
-- Moving issue fetching to the orchestrator (a dependency, specified elsewhere).
 - Tokens for forges other than GitHub, and the Jira token (stays per daemon).
 - GitHub App or OAuth flows, token creation or scope checking on GitHub, token rotation.
 - Hardware-backed or external secret stores (a vault).
-- The desktop-stored tokens of `KubeSettings.github_tokens` (a deployment delivery; its relation is
-  decided in clarify).
+- `KubeSettings.github_tokens`: dead since the desktop app's removal (#2048); deleting the field is a
+  separate chore.
 - Per-user tokens (each person's own token); tokens are shared by the orchestrator's users.
 
 ## Assumptions
@@ -262,3 +376,31 @@ token of any other project; after the work ends the held list is empty.
   orchestrator keeps the existing local token behaviour.
 - The orchestrator's store is on its own machine, so putting tokens there is a choice of who holds
   them, not a new off-device transmission; the daemon link is already authenticated.
+
+## Why existing tests missed it
+
+To be confirmed against the test layout while planning, then recorded here and in the plan. Likely
+causes: unit and integration tests run on the host, where `gh` is installed, so a missing `gh` in the
+image never shows; the fake GitHub (`MICOLD_LOCAL_FAKES`) replaces the `gh` call path, so the shell-out
+is never executed; the kind e2e of #2120 did not call the issue-list API. The smoke test (US7) and the
+e2e (FR-021) close each gap.
+
+## Where projects live today, and fit
+
+Today the daemon owns projects: `projects.json` (single writer `Catalog`, `crates/micold-daemon/src/catalog.rs`)
+keyed by a filesystem path, with per-project Jira and review settings in `settings.json`. The
+orchestrator keeps only a projection (`projects` table in `orchestrator/db/registry.rs`: id, daemon,
+name, clone state) fed by the daemon's lists. The widened model reverses the direction of ownership:
+the registry becomes authoritative in the orchestrator and the daemon receives work orders.
+Decisions Q1, Q2 and Q4 hold unchanged. Q3 changes: "map to the projects that daemon served"
+becomes FR-024 (migrate the daemon's projects and their token into the registry). Local mode without
+an orchestrator keeps the daemon's own `projects.json` (Constitution IV).
+
+## Milestone sizing
+
+With the registry this is five milestones, more than one epic. Proposed split: **epic A (this issue)**:
+M1 token store, mapping and web section (US1, US3, FR-004); M2 registry-light (FR-023 option 3,
+FR-024) and per-task hand-over, git and `gh` shim, daemon token list, old-request handling (US2, US4,
+US5); M3 reads and worktree creation by work order (US6). **Epic B (new issue)**: the stateless
+daemon: all project configuration moves to the registry, `projects.json` retired outside local mode.
+**Epic C (can run beside A)**: kind e2e and image smoke test (US7), which also guards A.
