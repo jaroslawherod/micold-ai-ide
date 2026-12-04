@@ -5,6 +5,7 @@
 #
 #   sl_auto_remove <file>                 prints yes when the line `- **Auto-remove**: yes` is there, else no
 #   sl_interventions <file> <branch>      the *Interventions* rows of the run, one per line
+#   sl_intervention_add <file> <branch> <epoch> <kind>   appends one *Interventions* row, prints it
 #   sl_followup_row <file> <branch>       `<count> <hash> <check>` of the run's *Follow-ups* row, or `0 - -`
 #   sl_followup_set <file> <branch> <count> <hash> <check>   writes (adds or replaces) that row
 #   sl_escalation_exists <file> <branch>  exit 0 when the run has a block in *Escalations*
@@ -24,6 +25,16 @@ sl_section() {
 sl_interventions() {
   sl_section "$1" Interventions | awk -F'|' -v b="$2" '
     { r = $2; gsub(/^ +| +$/, "", r) } r == b { print }'
+}
+
+# sl_intervention_add <file> <branch> <epoch> <kind>: appends `| <branch> | <epoch> | <kind> |` to
+# *Interventions* (the section and its header are created when missing); validates, prints the row.
+sl_intervention_add() {
+  [ $# -eq 4 ] || return 2
+  case "$2" in ''|*'|'*|*[[:cntrl:]]*) echo "a branch must be non-empty and contain no | or control character" >&2; return 2 ;; esac
+  case "$3" in ''|*[!0-9]*) echo "the epoch must be whole seconds, got '$3'" >&2; return 2 ;; esac
+  case "$4" in restart|nudge|interrupt-resume|clear-resume|escalate) ;; *) echo "unknown kind '$4'" >&2; return 2 ;; esac
+  sl_put "$1" Interventions $'| Run | When | What |\n|---|---|---|' "" "| $2 | $3 | $4 |" && echo "| $2 | $3 | $4 |"
 }
 
 sl_followup_row() {
