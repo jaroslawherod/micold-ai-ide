@@ -6,7 +6,7 @@
 //! Every type holds hashes, serials and public fields only (FR-006): there is no field for a raw
 //! token or a private key. A [`TokenHash`] is made from a token once, by [`TokenHash::hash_of`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -287,12 +287,157 @@ pub struct Revocation {
 pub struct NewEnrollment {
     /// The hash of the enrollment token.
     pub token_hash: TokenHash,
+    /// The public id that names the token in lists, revokes and audit rows (research R9); unique
+    /// within the tenant. It reveals nothing of the secret.
+    pub token_id: String,
+    /// An optional note shown beside the token (FR-008).
+    pub label: Option<String>,
+    /// The daemon id the token is for, when the Owner fixed one.
+    pub bound_daemon_id: Option<WireDaemonId>,
     /// Who created it; none when no user exists yet.
     pub created_by: Option<UserId>,
     /// Unix seconds.
     pub created_at: u64,
     /// Unix seconds after which it cannot be redeemed.
     pub expires_at: u64,
+}
+
+/// Where an enrollment token stands. Derived from the row, never stored (data-model).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnrollmentState {
+    /// Can still be redeemed.
+    Pending,
+    /// Redeemed by a daemon.
+    Redeemed,
+    /// Revoked before it was redeemed.
+    Revoked,
+    /// Past its expiry without being redeemed.
+    Expired,
+}
+
+impl EnrollmentState {
+    /// The name the API uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Redeemed => "redeemed",
+            Self::Revoked => "revoked",
+            Self::Expired => "expired",
+        }
+    }
+}
+
+/// An enrollment as listed. It carries no secret and not even the token's hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnrollmentRow {
+    /// The public token id.
+    pub token_id: String,
+    /// The note, if any.
+    pub label: Option<String>,
+    /// The daemon id the token is for, if fixed.
+    pub bound_daemon_id: Option<WireDaemonId>,
+    /// Who created it.
+    pub created_by: Option<UserId>,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// The daemon that redeemed it (`used_by_daemon` in the API).
+    pub used_by_daemon: Option<WireDaemonId>,
+    /// Unix seconds it was redeemed.
+    pub redeemed_at: Option<u64>,
+    /// Unix seconds it was revoked.
+    pub revoked_at: Option<u64>,
+}
+
+impl EnrollmentRow {
+    /// The state at `now`: revoked, then redeemed, then expired, else pending.
+    pub fn state(&self, now: u64) -> EnrollmentState {
+        if self.revoked_at.is_some() {
+            EnrollmentState::Revoked
+        } else if self.redeemed_at.is_some() {
+            EnrollmentState::Redeemed
+        } else if now >= self.expires_at {
+            EnrollmentState::Expired
+        } else {
+            EnrollmentState::Pending
+        }
+    }
+}
+
+/// What a redeem records: the certificate issued to the daemon the token enrolls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redemption {
+    /// The daemon's id.
+    pub daemon: WireDaemonId,
+    /// The serial of its first certificate.
+    pub serial: CertSerial,
+    /// Unix seconds the certificate was issued.
+    pub issued_at: u64,
+    /// Unix seconds the certificate expires.
+    pub expires_at: u64,
+}
+
+/// Why a redeem was refused. The token stays as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedeemRefusal {
+    /// No such token.
+    Unknown,
+    /// Already redeemed.
+    Spent,
+    /// Past its expiry.
+    Expired,
+    /// Revoked.
+    Revoked,
+    /// The token binds another daemon id.
+    IdMismatch,
+    /// The daemon id is already enrolled.
+    DaemonExists,
+}
+
+/// Why a redeem did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RedeemError {
+    /// The token cannot be redeemed.
+    Refused(RedeemRefusal),
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl From<StoreError> for RedeemError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// A daemon that enrolled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnrolledDaemon {
+    /// Its id: never reused.
+    pub daemon_id: WireDaemonId,
+    /// Unix seconds.
+    pub enrolled_at: u64,
+    /// The token that enrolled it.
+    pub token_id: String,
+    /// Its newest certificate's serial.
+    pub current_serial: CertSerial,
+    /// When that certificate expires, Unix seconds.
+    pub current_expires_at: u64,
+    /// Unix seconds it was revoked; permanent once set.
+    pub revoked_at: Option<u64>,
+    /// Why.
+    pub revoke_reason: Option<String>,
+}
+
+/// A revoked certificate with the daemon it was issued to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevokedCert {
+    /// The serial.
+    pub serial: CertSerial,
+    /// The daemon, when the store knows the serial.
+    pub daemon_id: Option<WireDaemonId>,
+    /// Unix seconds.
+    pub revoked_at: u64,
 }
 
 /// Where users, invites, tokens, certificates and enrollments are kept. A value acts within the
@@ -358,19 +503,82 @@ pub trait AuthStore: Send + Sync {
     fn revocations(&self) -> Result<Vec<Revocation>, StoreError>;
     /// Create an enrollment; refused when its hash exists.
     fn create_enrollment(&self, enrollment: &NewEnrollment) -> Result<(), StoreError>;
-    /// Redeem an enrollment once, atomically; refused when unknown, redeemed or expired.
-    fn redeem_enrollment(
+    /// The enrollment whose token hashes to `hash`.
+    fn enrollment_by_hash(&self, hash: &TokenHash) -> Result<Option<EnrollmentRow>, StoreError>;
+    /// Every enrollment, newest first.
+    fn enrollments(&self) -> Result<Vec<EnrollmentRow>, StoreError>;
+    /// Revoke a pending enrollment by its public id. Revoking a revoked one changes nothing;
+    /// refused for an unknown id or a redeemed token.
+    fn revoke_enrollment(&self, token_id: &str, at: u64) -> Result<(), StoreError>;
+    /// Redeem an enrollment once, atomically (FR-007): spend the token, record the daemon as
+    /// enrolled and the certificate's serial, all or nothing. A refused redeem leaves the token
+    /// as it was.
+    fn redeem_enrollment_issuing(
         &self,
         hash: &TokenHash,
-        daemon: &WireDaemonId,
+        redemption: &Redemption,
         at: u64,
+    ) -> Result<(), RedeemError>;
+    /// The enrolled daemon `id`.
+    fn enrolled_daemon(&self, id: &WireDaemonId) -> Result<Option<EnrolledDaemon>, StoreError>;
+    /// Every enrolled daemon, ordered by id.
+    fn enrolled_daemons(&self) -> Result<Vec<EnrolledDaemon>, StoreError>;
+    /// Revoke a daemon for good and every certificate of it that has not expired at `at`, in one
+    /// step. The serials newly revoked; none when the daemon was revoked before. Refused for a
+    /// daemon that never enrolled.
+    fn revoke_daemon(
+        &self,
+        id: &WireDaemonId,
+        at: u64,
+        reason: &str,
+    ) -> Result<Vec<CertSerial>, StoreError>;
+    /// The certificates revoked at or after `since`, oldest first: the cross-replica poll.
+    fn revoked_since(&self, since: u64) -> Result<Vec<RevokedCert>, StoreError>;
+    /// Record a renewed certificate as the daemon's newest; refused for an unknown or revoked
+    /// daemon or an existing serial.
+    fn record_renewal(
+        &self,
+        id: &WireDaemonId,
+        serial: &CertSerial,
+        issued: u64,
+        expires: u64,
     ) -> Result<(), StoreError>;
 }
 
 #[derive(Debug, Clone)]
 struct Enrollment {
+    token_id: String,
+    label: Option<String>,
+    bound_daemon_id: Option<WireDaemonId>,
+    created_by: Option<UserId>,
+    created_at: u64,
     expires_at: u64,
+    used_by_daemon: Option<WireDaemonId>,
     redeemed_at: Option<u64>,
+    revoked_at: Option<u64>,
+}
+
+impl Enrollment {
+    fn row(&self) -> EnrollmentRow {
+        EnrollmentRow {
+            token_id: self.token_id.clone(),
+            label: self.label.clone(),
+            bound_daemon_id: self.bound_daemon_id.clone(),
+            created_by: self.created_by.clone(),
+            created_at: self.created_at,
+            expires_at: self.expires_at,
+            used_by_daemon: self.used_by_daemon.clone(),
+            redeemed_at: self.redeemed_at,
+            revoked_at: self.revoked_at,
+        }
+    }
+}
+
+/// An issued certificate as the memory store keeps it.
+#[derive(Debug, Clone)]
+struct IssuedSerial {
+    daemon: WireDaemonId,
+    expires_at: u64,
 }
 
 /// One tenant's rows.
@@ -381,7 +589,8 @@ struct TenantRows {
     invites: Vec<Invite>,
     bootstrap: Option<Bootstrap>,
     refresh: BTreeMap<TokenHash, RefreshToken>,
-    serials: BTreeSet<CertSerial>,
+    serials: BTreeMap<CertSerial, IssuedSerial>,
+    daemons: BTreeMap<WireDaemonId, EnrolledDaemon>,
     revocations: BTreeMap<CertSerial, Revocation>,
     enrollments: BTreeMap<TokenHash, Enrollment>,
 }
@@ -670,16 +879,22 @@ impl AuthStore for MemoryAuthStore {
     fn record_serial(
         &self,
         serial: &CertSerial,
-        _daemon: &WireDaemonId,
+        daemon: &WireDaemonId,
         _issued: u64,
-        _expires: u64,
+        expires: u64,
     ) -> Result<(), StoreError> {
         self.with(|rows| {
-            if rows.serials.insert(serial.clone()) {
-                Ok(())
-            } else {
-                refused("the certificate serial exists")
+            if rows.serials.contains_key(serial) {
+                return refused("the certificate serial exists");
             }
+            rows.serials.insert(
+                serial.clone(),
+                IssuedSerial {
+                    daemon: daemon.clone(),
+                    expires_at: expires,
+                },
+            );
+            Ok(())
         })
     }
 
@@ -713,34 +928,210 @@ impl AuthStore for MemoryAuthStore {
             if rows.enrollments.contains_key(&enrollment.token_hash) {
                 return refused("the enrollment exists");
             }
+            if rows
+                .enrollments
+                .values()
+                .any(|existing| existing.token_id == enrollment.token_id)
+            {
+                return refused("the enrollment token id exists");
+            }
             rows.enrollments.insert(
                 enrollment.token_hash.clone(),
                 Enrollment {
+                    token_id: enrollment.token_id.clone(),
+                    label: enrollment.label.clone(),
+                    bound_daemon_id: enrollment.bound_daemon_id.clone(),
+                    created_by: enrollment.created_by.clone(),
+                    created_at: enrollment.created_at,
                     expires_at: enrollment.expires_at,
+                    used_by_daemon: None,
                     redeemed_at: None,
+                    revoked_at: None,
                 },
             );
             Ok(())
         })
     }
 
-    fn redeem_enrollment(
-        &self,
-        hash: &TokenHash,
-        _daemon: &WireDaemonId,
-        at: u64,
-    ) -> Result<(), StoreError> {
+    fn enrollment_by_hash(&self, hash: &TokenHash) -> Result<Option<EnrollmentRow>, StoreError> {
+        self.with(|rows| Ok(rows.enrollments.get(hash).map(Enrollment::row)))
+    }
+
+    fn enrollments(&self) -> Result<Vec<EnrollmentRow>, StoreError> {
         self.with(|rows| {
-            let Some(enrollment) = rows.enrollments.get_mut(hash) else {
+            let mut all: Vec<EnrollmentRow> =
+                rows.enrollments.values().map(Enrollment::row).collect();
+            all.sort_by(|a, b| (b.created_at, &b.token_id).cmp(&(a.created_at, &a.token_id)));
+            Ok(all)
+        })
+    }
+
+    fn revoke_enrollment(&self, token_id: &str, at: u64) -> Result<(), StoreError> {
+        self.with(|rows| {
+            let Some(enrollment) = rows
+                .enrollments
+                .values_mut()
+                .find(|enrollment| enrollment.token_id == token_id)
+            else {
                 return refused("the enrollment is unknown");
             };
             if enrollment.redeemed_at.is_some() {
                 return refused("the enrollment was already redeemed");
             }
-            if at >= enrollment.expires_at {
-                return refused("the enrollment has expired");
+            enrollment.revoked_at.get_or_insert(at);
+            Ok(())
+        })
+    }
+
+    fn redeem_enrollment_issuing(
+        &self,
+        hash: &TokenHash,
+        redemption: &Redemption,
+        at: u64,
+    ) -> Result<(), RedeemError> {
+        self.with(|rows| {
+            let Some(enrollment) = rows.enrollments.get(hash) else {
+                return Ok(Err(RedeemRefusal::Unknown));
+            };
+            let refusal = if enrollment.revoked_at.is_some() {
+                Some(RedeemRefusal::Revoked)
+            } else if enrollment.redeemed_at.is_some() {
+                Some(RedeemRefusal::Spent)
+            } else if at >= enrollment.expires_at {
+                Some(RedeemRefusal::Expired)
+            } else if enrollment
+                .bound_daemon_id
+                .as_ref()
+                .is_some_and(|bound| bound != &redemption.daemon)
+            {
+                Some(RedeemRefusal::IdMismatch)
+            } else if rows.daemons.contains_key(&redemption.daemon) {
+                Some(RedeemRefusal::DaemonExists)
+            } else if rows.serials.contains_key(&redemption.serial) {
+                return refused("the certificate serial exists");
+            } else {
+                None
+            };
+            if let Some(refusal) = refusal {
+                return Ok(Err(refusal));
             }
+            let token_id = enrollment.token_id.clone();
+            let enrollment = rows.enrollments.get_mut(hash).expect("read above");
             enrollment.redeemed_at = Some(at);
+            enrollment.used_by_daemon = Some(redemption.daemon.clone());
+            rows.serials.insert(
+                redemption.serial.clone(),
+                IssuedSerial {
+                    daemon: redemption.daemon.clone(),
+                    expires_at: redemption.expires_at,
+                },
+            );
+            rows.daemons.insert(
+                redemption.daemon.clone(),
+                EnrolledDaemon {
+                    daemon_id: redemption.daemon.clone(),
+                    enrolled_at: at,
+                    token_id,
+                    current_serial: redemption.serial.clone(),
+                    current_expires_at: redemption.expires_at,
+                    revoked_at: None,
+                    revoke_reason: None,
+                },
+            );
+            Ok(Ok(()))
+        })
+        .map_err(RedeemError::Store)?
+        .map_err(RedeemError::Refused)
+    }
+
+    fn enrolled_daemon(&self, id: &WireDaemonId) -> Result<Option<EnrolledDaemon>, StoreError> {
+        self.with(|rows| Ok(rows.daemons.get(id).cloned()))
+    }
+
+    fn enrolled_daemons(&self) -> Result<Vec<EnrolledDaemon>, StoreError> {
+        self.with(|rows| Ok(rows.daemons.values().cloned().collect()))
+    }
+
+    fn revoke_daemon(
+        &self,
+        id: &WireDaemonId,
+        at: u64,
+        reason: &str,
+    ) -> Result<Vec<CertSerial>, StoreError> {
+        self.with(|rows| {
+            let Some(daemon) = rows.daemons.get_mut(id) else {
+                return refused("the daemon never enrolled");
+            };
+            if daemon.revoked_at.is_some() {
+                return Ok(Vec::new());
+            }
+            daemon.revoked_at = Some(at);
+            daemon.revoke_reason = Some(reason.to_owned());
+            let live: Vec<CertSerial> = rows
+                .serials
+                .iter()
+                .filter(|(_, issued)| &issued.daemon == id && issued.expires_at > at)
+                .map(|(serial, _)| serial.clone())
+                .collect();
+            for serial in &live {
+                rows.revocations
+                    .entry(serial.clone())
+                    .or_insert_with(|| Revocation {
+                        serial: serial.clone(),
+                        revoked_at: at,
+                        reason: reason.to_owned(),
+                    });
+            }
+            Ok(live)
+        })
+    }
+
+    fn revoked_since(&self, since: u64) -> Result<Vec<RevokedCert>, StoreError> {
+        self.with(|rows| {
+            let mut found: Vec<RevokedCert> = rows
+                .revocations
+                .values()
+                .filter(|revocation| revocation.revoked_at >= since)
+                .map(|revocation| RevokedCert {
+                    serial: revocation.serial.clone(),
+                    daemon_id: rows
+                        .serials
+                        .get(&revocation.serial)
+                        .map(|issued| issued.daemon.clone()),
+                    revoked_at: revocation.revoked_at,
+                })
+                .collect();
+            found.sort_by(|a, b| (a.revoked_at, &a.serial).cmp(&(b.revoked_at, &b.serial)));
+            Ok(found)
+        })
+    }
+
+    fn record_renewal(
+        &self,
+        id: &WireDaemonId,
+        serial: &CertSerial,
+        _issued: u64,
+        expires: u64,
+    ) -> Result<(), StoreError> {
+        self.with(|rows| {
+            let Some(daemon) = rows.daemons.get_mut(id) else {
+                return refused("the daemon never enrolled");
+            };
+            if daemon.revoked_at.is_some() {
+                return refused("the daemon is revoked");
+            }
+            if rows.serials.contains_key(serial) {
+                return refused("the certificate serial exists");
+            }
+            daemon.current_serial = serial.clone();
+            daemon.current_expires_at = expires;
+            rows.serials.insert(
+                serial.clone(),
+                IssuedSerial {
+                    daemon: id.clone(),
+                    expires_at: expires,
+                },
+            );
             Ok(())
         })
     }
@@ -839,5 +1230,206 @@ mod tests {
         ));
         // The first 64 bytes of the PEM: the right length for a hash, but not hex.
         assert!(TokenHash::from_hex(&PEM[..64]).is_err());
+    }
+
+    // ---- #1729: enrollments that issue ----
+
+    fn new_enrollment(token: &str, id: &str, expires_at: u64) -> NewEnrollment {
+        NewEnrollment {
+            token_hash: TokenHash::hash_of(token),
+            token_id: id.to_owned(),
+            label: Some(format!("label {id}")),
+            bound_daemon_id: None,
+            created_by: None,
+            created_at: 100,
+            expires_at,
+        }
+    }
+
+    fn redemption(daemon: &str, serial: &str) -> Redemption {
+        Redemption {
+            daemon: WireDaemonId::new(daemon).unwrap(),
+            serial: CertSerial::new(serial).unwrap(),
+            issued_at: 200,
+            expires_at: 900,
+        }
+    }
+
+    fn memory() -> MemoryAuthStore {
+        MemoryAuthStore::new(TenantId::new(None))
+    }
+
+    #[test]
+    fn a_redeem_spends_the_token_and_records_the_daemon_and_its_serial() {
+        let store = memory();
+        store
+            .create_enrollment(&new_enrollment("t1", "id1", 1_000))
+            .unwrap();
+        let hash = TokenHash::hash_of("t1");
+        store
+            .redeem_enrollment_issuing(&hash, &redemption("box", "0a"), 300)
+            .unwrap();
+        let row = store.enrollment_by_hash(&hash).unwrap().unwrap();
+        assert_eq!(row.used_by_daemon, Some(WireDaemonId::new("box").unwrap()));
+        assert_eq!(row.state(300), EnrollmentState::Redeemed);
+        let daemon = store
+            .enrolled_daemon(&WireDaemonId::new("box").unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                daemon.token_id.as_str(),
+                daemon.current_serial.as_str(),
+                daemon.enrolled_at
+            ),
+            ("id1", "0a", 300)
+        );
+        assert_eq!(
+            store.redeem_enrollment_issuing(&hash, &redemption("box2", "0b"), 301),
+            Err(RedeemError::Refused(RedeemRefusal::Spent))
+        );
+        assert!(store
+            .enrolled_daemon(&WireDaemonId::new("box2").unwrap())
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn unknown_expired_and_revoked_tokens_are_refused_distinctly() {
+        let store = memory();
+        store
+            .create_enrollment(&new_enrollment("old", "id-old", 300))
+            .unwrap();
+        store
+            .create_enrollment(&new_enrollment("rev", "id-rev", 1_000))
+            .unwrap();
+        store.revoke_enrollment("id-rev", 250).unwrap();
+        let attempt = |token: &str| {
+            store.redeem_enrollment_issuing(
+                &TokenHash::hash_of(token),
+                &redemption("box", "0a"),
+                300,
+            )
+        };
+        assert_eq!(
+            attempt("nope"),
+            Err(RedeemError::Refused(RedeemRefusal::Unknown))
+        );
+        assert_eq!(
+            attempt("old"),
+            Err(RedeemError::Refused(RedeemRefusal::Expired))
+        );
+        assert_eq!(
+            attempt("rev"),
+            Err(RedeemError::Refused(RedeemRefusal::Revoked))
+        );
+        assert!(store.enrolled_daemons().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_bound_token_refuses_another_id_and_stays_unspent() {
+        let store = memory();
+        let mut bound = new_enrollment("b", "id-b", 1_000);
+        bound.bound_daemon_id = Some(WireDaemonId::new("want").unwrap());
+        store.create_enrollment(&bound).unwrap();
+        let hash = TokenHash::hash_of("b");
+        assert_eq!(
+            store.redeem_enrollment_issuing(&hash, &redemption("other", "0a"), 300),
+            Err(RedeemError::Refused(RedeemRefusal::IdMismatch))
+        );
+        assert_eq!(
+            store.enrollment_by_hash(&hash).unwrap().unwrap().state(300),
+            EnrollmentState::Pending
+        );
+        store
+            .redeem_enrollment_issuing(&hash, &redemption("want", "0b"), 301)
+            .unwrap();
+    }
+
+    #[test]
+    fn revoking_a_redeemed_token_is_refused_and_a_second_revoke_is_a_no_op() {
+        let store = memory();
+        store
+            .create_enrollment(&new_enrollment("t", "id", 1_000))
+            .unwrap();
+        store.revoke_enrollment("id", 150).unwrap();
+        store.revoke_enrollment("id", 160).unwrap();
+        let listed = store.enrollments().unwrap();
+        assert_eq!(listed[0].revoked_at, Some(150));
+        assert!(store.revoke_enrollment("missing", 1).is_err());
+        store
+            .create_enrollment(&new_enrollment("u", "id2", 1_000))
+            .unwrap();
+        store
+            .redeem_enrollment_issuing(&TokenHash::hash_of("u"), &redemption("box", "0a"), 300)
+            .unwrap();
+        assert!(store.revoke_enrollment("id2", 301).is_err());
+    }
+
+    #[test]
+    fn revoking_a_daemon_revokes_its_unexpired_serials_only_and_is_polled_by_time() {
+        let store = memory();
+        store
+            .create_enrollment(&new_enrollment("t", "id", 1_000))
+            .unwrap();
+        let box_id = WireDaemonId::new("box").unwrap();
+        store
+            .redeem_enrollment_issuing(&TokenHash::hash_of("t"), &redemption("box", "0a"), 300)
+            .unwrap();
+        store
+            .record_serial(&CertSerial::new("0b").unwrap(), &box_id, 250, 400)
+            .unwrap();
+        store
+            .record_renewal(&box_id, &CertSerial::new("0c").unwrap(), 500, 1_400)
+            .unwrap();
+        let revoked = store.revoke_daemon(&box_id, 600, "lost").unwrap();
+        // 0b expired at 400, so only the two live serials are revoked.
+        assert_eq!(
+            revoked.iter().map(CertSerial::as_str).collect::<Vec<_>>(),
+            vec!["0a", "0c"]
+        );
+        assert!(store
+            .revoke_daemon(&box_id, 700, "again")
+            .unwrap()
+            .is_empty());
+        let daemon = store.enrolled_daemon(&box_id).unwrap().unwrap();
+        assert_eq!(
+            (daemon.revoked_at, daemon.revoke_reason.as_deref()),
+            (Some(600), Some("lost"))
+        );
+        assert!(store.is_revoked(&CertSerial::new("0c").unwrap()).unwrap());
+        assert!(!store.is_revoked(&CertSerial::new("0b").unwrap()).unwrap());
+        assert_eq!(store.revoked_since(600).unwrap().len(), 2);
+        assert!(store.revoked_since(601).unwrap().is_empty());
+        assert_eq!(
+            store.revoked_since(0).unwrap()[0].daemon_id,
+            Some(box_id.clone())
+        );
+        assert!(store
+            .record_renewal(&box_id, &CertSerial::new("0d").unwrap(), 700, 800)
+            .is_err());
+        assert!(store
+            .revoke_daemon(&WireDaemonId::new("ghost").unwrap(), 1, "x")
+            .is_err());
+    }
+
+    #[test]
+    fn a_renewal_replaces_the_current_serial() {
+        let store = memory();
+        store
+            .create_enrollment(&new_enrollment("t", "id", 1_000))
+            .unwrap();
+        let box_id = WireDaemonId::new("box").unwrap();
+        store
+            .redeem_enrollment_issuing(&TokenHash::hash_of("t"), &redemption("box", "0a"), 300)
+            .unwrap();
+        store
+            .record_renewal(&box_id, &CertSerial::new("0c").unwrap(), 500, 1_400)
+            .unwrap();
+        let daemon = store.enrolled_daemon(&box_id).unwrap().unwrap();
+        assert_eq!(
+            (daemon.current_serial.as_str(), daemon.current_expires_at),
+            ("0c", 1_400)
+        );
     }
 }

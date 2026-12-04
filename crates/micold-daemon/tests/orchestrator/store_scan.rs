@@ -174,13 +174,20 @@ mod key_scan {
         auth.revoke_serial(&serial, suite::T + 4, "lost").unwrap();
         auth.create_enrollment(&NewEnrollment {
             token_hash: suite::hash("e1"),
+            token_id: "tid-e1".to_owned(),
+            label: None,
+            bound_daemon_id: None,
             created_by: Some(suite::uid("owner")),
             created_at: suite::T,
             expires_at: suite::T + 50,
         })
         .unwrap();
-        auth.redeem_enrollment(&suite::hash("e1"), &suite::wire("box3"), suite::T + 5)
-            .unwrap();
+        auth.redeem_enrollment_issuing(
+            &suite::hash("e1"),
+            &suite::redemption("box3", "0c"),
+            suite::T + 5,
+        )
+        .unwrap();
         auth.remove_user(&suite::uid("u1"), suite::T + 6).unwrap();
 
         backend

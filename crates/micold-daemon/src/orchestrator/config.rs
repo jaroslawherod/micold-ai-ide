@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use micold_core::client_api::origin::OriginAllowList;
 use micold_core::endpoint::Endpoint;
+use micold_core::orchestrator::ca::CertLifetime;
 
 /// The variable that sets the data directory when `--data-dir` is absent.
 pub const DATA_DIR_ENV: &str = "MICOLD_ORCHESTRATOR_DATA_DIR";
@@ -24,6 +25,14 @@ pub const API_ADDR_ENV: &str = "MICOLD_ORCHESTRATOR_API_ADDR";
 /// The variable that sets the allowed web origins, comma separated, when no `--allow-origin` is
 /// given (#1732).
 pub const ALLOW_ORIGINS_ENV: &str = "MICOLD_ORCHESTRATOR_ALLOW_ORIGINS";
+
+/// The variable that sets the enrollment listener's address when `--enroll-listen` is absent
+/// (#1729).
+pub const ENROLL_LISTEN_ENV: &str = "MICOLD_ORCHESTRATOR_ENROLL_LISTEN";
+/// The variable that sets the public URL when `--public-url` is absent (#1729).
+pub const PUBLIC_URL_ENV: &str = "MICOLD_ORCHESTRATOR_PUBLIC_URL";
+/// The variable that sets the certificate lifetime when `--cert-lifetime` is absent (#1729).
+pub const CERT_LIFETIME_ENV: &str = "MICOLD_ORCHESTRATOR_CERT_LIFETIME";
 
 /// Where the orchestrator runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +48,13 @@ pub struct OrchestratorConfig {
     pub api_addr: Option<std::net::SocketAddr>,
     /// The web origins allowed to open `/api/ws` (FR-004).
     pub allow_origins: OriginAllowList,
+    /// Where the HTTPS enrollment endpoint listens (#1729); off by default.
+    pub enroll_listen: Option<std::net::SocketAddr>,
+    /// The orchestrator's public `https://` base URL (#1729): its host is the name the enrollment
+    /// server certificate carries.
+    pub public_url: Option<String>,
+    /// How long issued certificates are valid: 1 h to 7 d, default 24 h (FR-002).
+    pub cert_lifetime: CertLifetime,
 }
 
 /// The values used when neither a flag nor a variable gives one.
@@ -99,6 +115,12 @@ pub struct OrchestratorArgs {
     pub api_addr: Option<OsString>,
     /// Every `--allow-origin`, in order.
     pub allow_origins: Vec<String>,
+    /// `--enroll-listen`, unparsed.
+    pub enroll_listen: Option<OsString>,
+    /// `--public-url`.
+    pub public_url: Option<OsString>,
+    /// `--cert-lifetime`, unparsed.
+    pub cert_lifetime: Option<OsString>,
 }
 
 impl OrchestratorArgs {
@@ -126,9 +148,12 @@ impl OrchestratorArgs {
                     | "--ops-addr"
                     | "--api-addr"
                     | "--allow-origin"
+                    | "--enroll-listen"
+                    | "--public-url"
+                    | "--cert-lifetime"
             ) {
                 return Err(invalid(format!(
-                    "unknown orchestrator argument {name:?} (expected --data-dir, --socket, --config, --ops-addr, --api-addr or --allow-origin)"
+                    "unknown orchestrator argument {name:?} (expected --data-dir, --socket, --config, --ops-addr, --api-addr, --allow-origin, --enroll-listen, --public-url or --cert-lifetime)"
                 )));
             }
             let value = match inline {
@@ -149,6 +174,9 @@ impl OrchestratorArgs {
                 "--config" => out.config = Some(PathBuf::from(value)),
                 "--api-addr" => out.api_addr = Some(value),
                 "--allow-origin" => out.allow_origins.push(value.to_string_lossy().into_owned()),
+                "--enroll-listen" => out.enroll_listen = Some(value),
+                "--public-url" => out.public_url = Some(value),
+                "--cert-lifetime" => out.cert_lifetime = Some(value),
                 _ => out.ops_addr = Some(value),
             }
         }
@@ -194,6 +222,49 @@ impl OrchestratorConfig {
                 "the client API address {addr} is not loopback: it is served without TLS until #1733, so only a loopback address is accepted"
             )));
         }
+        let enroll_listen = addr_of(
+            args.enroll_listen,
+            "--enroll-listen",
+            env,
+            ENROLL_LISTEN_ENV,
+        )?;
+        let public_url = args
+            .public_url
+            .or_else(|| env(PUBLIC_URL_ENV).filter(|value| !value.is_empty()))
+            .map(|value| {
+                let text = value.to_string_lossy().into_owned();
+                match url_host(&text) {
+                    Some(_) => Ok(text.trim_end_matches('/').to_owned()),
+                    None => Err(invalid(format!(
+                        "--public-url {text:?} is not an https:// URL with a host"
+                    ))),
+                }
+            })
+            .transpose()?;
+        if let Some(addr) = enroll_listen.filter(|addr| addr.ip().is_unspecified()) {
+            if public_url.is_none() {
+                return Err(invalid(format!(
+                    "--enroll-listen {addr} names no host for the enrollment certificate: \
+                     pass --public-url (or listen on a specific address)"
+                )));
+            }
+        }
+        let cert_lifetime = match args
+            .cert_lifetime
+            .or_else(|| env(CERT_LIFETIME_ENV).filter(|value| !value.is_empty()))
+        {
+            None => CertLifetime::default(),
+            Some(value) => {
+                let text = value.to_string_lossy().into_owned();
+                parse_duration(&text)
+                    .and_then(|duration| CertLifetime::new(duration).ok())
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "--cert-lifetime {text:?} is not a duration from 1h to 7d (like 24h or 3d)"
+                        ))
+                    })?
+            }
+        };
         let origins = if args.allow_origins.is_empty() {
             env(ALLOW_ORIGINS_ENV)
                 .map(|value| {
@@ -216,8 +287,50 @@ impl OrchestratorConfig {
             ops_addr,
             api_addr,
             allow_origins,
+            enroll_listen,
+            public_url,
+            cert_lifetime,
         })
     }
+
+    /// The host the enrollment server certificate names: the public URL's, else the listen
+    /// address's.
+    pub fn enroll_host(&self) -> Option<String> {
+        self.public_url
+            .as_deref()
+            .and_then(url_host)
+            .or_else(|| self.enroll_listen.map(|addr| addr.ip().to_string()))
+    }
+}
+
+/// The host of an `https://` URL, without port, path or IPv6 brackets.
+pub fn url_host(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = authority.rsplit('@').next()?;
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next()?,
+        None => authority.split(':').next()?,
+    };
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
+/// `30s`, `90m`, `24h`, `7d` or plain seconds.
+pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
+    let text = text.trim();
+    let (digits, unit) = match text.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
+        Some((at, _)) => text.split_at(at),
+        None => (text, "s"),
+    };
+    let count: u64 = digits.parse().ok()?;
+    let per = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3_600,
+        "d" => 86_400,
+        _ => return None,
+    };
+    count.checked_mul(per).map(std::time::Duration::from_secs)
 }
 
 /// The address the flag gives, else the variable `name`, else none.
@@ -576,5 +689,96 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(bad_env.contains(OPS_ADDR_ENV), "{bad_env}");
+    }
+
+    // ---- #1729: the enrollment endpoint's settings ----
+
+    #[test]
+    fn the_enrollment_settings_default_to_off_and_a_day() {
+        let config = resolve(&[], &[]).unwrap();
+        assert_eq!(config.enroll_listen, None);
+        assert_eq!(config.public_url, None);
+        assert_eq!(config.cert_lifetime, CertLifetime::default());
+        assert_eq!(config.enroll_host(), None);
+    }
+
+    #[test]
+    fn the_enrollment_flags_beat_their_variables() {
+        let config = resolve(
+            &[
+                "--enroll-listen",
+                "10.0.0.5:8443",
+                "--public-url=https://orch.example:8443/",
+                "--cert-lifetime",
+                "48h",
+            ],
+            &[
+                (ENROLL_LISTEN_ENV, "10.0.0.9:1"),
+                (PUBLIC_URL_ENV, "https://other.example"),
+                (CERT_LIFETIME_ENV, "2h"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(config.enroll_listen, Some("10.0.0.5:8443".parse().unwrap()));
+        assert_eq!(
+            config.public_url.as_deref(),
+            Some("https://orch.example:8443")
+        );
+        assert_eq!(config.cert_lifetime.as_secs(), 48 * 3600);
+        assert_eq!(config.enroll_host().as_deref(), Some("orch.example"));
+        let env = resolve(
+            &[],
+            &[(CERT_LIFETIME_ENV, "2h"), (ENROLL_LISTEN_ENV, "10.0.0.9:1")],
+        )
+        .unwrap();
+        assert_eq!(env.cert_lifetime.as_secs(), 7200);
+        assert_eq!(env.enroll_host().as_deref(), Some("10.0.0.9"));
+    }
+
+    #[test]
+    fn a_lifetime_outside_one_hour_to_seven_days_or_unparsable_is_refused() {
+        for bad in ["30m", "8d", "soon", "0", "-1h"] {
+            let error = resolve(&["--cert-lifetime", bad], &[]).unwrap_err();
+            assert!(
+                error.to_string().contains("--cert-lifetime"),
+                "{bad}: {error}"
+            );
+        }
+        assert_eq!(
+            resolve(&["--cert-lifetime", "3600"], &[])
+                .unwrap()
+                .cert_lifetime
+                .as_secs(),
+            3600
+        );
+        assert_eq!(
+            resolve(&["--cert-lifetime", "7d"], &[])
+                .unwrap()
+                .cert_lifetime
+                .as_secs(),
+            7 * 86_400
+        );
+    }
+
+    #[test]
+    fn a_public_url_must_be_https_and_an_unspecified_listen_address_needs_one() {
+        assert!(resolve(&["--public-url", "http://orch.example"], &[]).is_err());
+        assert!(resolve(&["--public-url", "orch.example"], &[]).is_err());
+        let error = resolve(&["--enroll-listen", "0.0.0.0:8443"], &[]).unwrap_err();
+        assert!(error.to_string().contains("--public-url"), "{error}");
+        assert!(resolve(
+            &[
+                "--enroll-listen",
+                "0.0.0.0:8443",
+                "--public-url",
+                "https://[2001:db8::1]:8443"
+            ],
+            &[]
+        )
+        .is_ok());
+        assert_eq!(
+            url_host("https://[2001:db8::1]:8443/x").as_deref(),
+            Some("2001:db8::1")
+        );
     }
 }
