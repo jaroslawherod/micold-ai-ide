@@ -126,3 +126,25 @@ daemon's `/tmp/fake-github` and a stand-in `claude` in `/tmp/fake-bin` leads the
 probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
 terminal session's output. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
+
+### Web client API coverage (#2120)
+
+The web client talks to the orchestrator only over `/api/ws`; its HTTP side is the ops port
+(`/healthz`, `/readyz`, covered by the `ops` suite). The same black-box run
+(`scripts/local-stack-session-probe.sh`) drives these requests on the real stack, after the
+project is cloned and the fake `claude` session runs:
+
+- covered: `list_daemons`, `list_providers`, `add_project` (by URL), `subscribe`, `create_session`,
+  `open_terminal` (and its `terminal_output`), `end_session`, `list_sessions`, a refused `read_session` (a terminal
+  session has no structured content), `rename_session` (refused at the project root, accepted in a worktree), `list_branches`, `create_worktree`, `get_settings`, `update_settings`,
+  `list_changes`, `file_diff`, `edit_review` (`add`), `set_reviewed`, `get_review`, and a refused
+  `list_changes` of an unknown location.
+- not covered, because each needs something the stack does not fake yet: `ping`, `list_issues`,
+  `review_status`, `list_pr_changes` and `set_reviewed` with `pr` (a fake `gh`/GitHub API);
+  `list_tickets`, `get_jira_token`, `set_jira_token` (a fake Jira); `get_github_tokens`,
+  `set_github_tokens`, `set_github_token`, `get_label_mapping`, `set_label_mapping` (settings
+  writes that need their own persistence check); `forget_project` (it would drop the probe's
+  project from later restart checks); the structured-session requests `open_transcript`,
+  `close_transcript`, `send_prompt`, `answer_permission`, `set_effort` (a fake `claude` speaking
+  stream-json); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
+  operations, `send_review` and `file_diff` with `force_large`.
