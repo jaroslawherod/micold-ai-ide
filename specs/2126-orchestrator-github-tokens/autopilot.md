@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2136 | M1 | merged | fb5877c1b |
 | #2138 | M2 | merged | c6c21ad95 |
 | #2139 | M3 | merged | 4a4ed19e8 |
+| #2144 | M4 | open | |
 
 ## Milestones
 
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
-| M4 | T028–T034 | full | project registry, mapping control | | implemented, part 1 pushed (reviews and PR pending) |
+| M4 | T028–T034 | full | project registry, mapping control | #2144 | PR open |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
