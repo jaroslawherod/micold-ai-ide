@@ -9,8 +9,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 use micold_core::orchestrator::{
-    AuthStore, Bootstrap, CertSerial, Identity, Invite, NewEnrollment, NewInvite, NewUser,
-    Provider, RefreshToken, Revocation, Role, StoreError, TenantId, TokenHash, User, UserId,
+    AuthStore, Bootstrap, CertSerial, EnrolledDaemon, EnrollmentRow, Identity, Invite,
+    NewEnrollment, NewInvite, NewUser, Provider, RedeemError, RedeemRefusal, Redemption,
+    RefreshToken, Revocation, RevokedCert, Role, StoreError, TenantId, TokenHash, User, UserId,
 };
 use micold_core::protocol::routing::WireDaemonId;
 use sqlx::any::AnyRow;
@@ -39,6 +40,10 @@ fn corrupt(error: impl ToString) -> Fail {
 const USER: &str = "id, display_name, role, created_at, removed_at";
 const INVITE: &str = "id, token_hash, role, email, created_by, created_at, expires_at, \
     redeemed_by, redeemed_at";
+const ENROLLMENT: &str = "token_id, label, bound_daemon_id, created_by, created_at, expires_at, \
+    redeemed_daemon_id, redeemed_at, revoked_at";
+const ENROLLED: &str = "daemon_id, enrolled_at, token_id, current_serial, current_expires_at, \
+    revoked_at, revoke_reason";
 const REFRESH: &str = "token_hash, user_id, family, issued_at, expires_at, revoked_at";
 
 /// The auth state of one tenant.
@@ -131,6 +136,42 @@ fn refresh_of(row: &AnyRow) -> Result<RefreshToken, Fail> {
         issued_at: time(row, "issued_at")?,
         expires_at: time(row, "expires_at")?,
         revoked_at: opt_time(row, "revoked_at")?,
+    })
+}
+
+fn wire_id(value: &str) -> Result<WireDaemonId, Fail> {
+    WireDaemonId::new(value).map_err(corrupt)
+}
+
+fn enrollment_of(row: &AnyRow) -> Result<EnrollmentRow, Fail> {
+    Ok(EnrollmentRow {
+        token_id: text(row, "token_id")?,
+        label: opt_text(row, "label")?,
+        bound_daemon_id: opt_text(row, "bound_daemon_id")?
+            .map(|id| wire_id(&id))
+            .transpose()?,
+        created_by: opt_text(row, "created_by")?
+            .map(|id| user_id(&id))
+            .transpose()?,
+        created_at: time(row, "created_at")?,
+        expires_at: time(row, "expires_at")?,
+        used_by_daemon: opt_text(row, "redeemed_daemon_id")?
+            .map(|id| wire_id(&id))
+            .transpose()?,
+        redeemed_at: opt_time(row, "redeemed_at")?,
+        revoked_at: opt_time(row, "revoked_at")?,
+    })
+}
+
+fn enrolled_of(row: &AnyRow) -> Result<EnrolledDaemon, Fail> {
+    Ok(EnrolledDaemon {
+        daemon_id: wire_id(&text(row, "daemon_id")?)?,
+        enrolled_at: time(row, "enrolled_at")?,
+        token_id: text(row, "token_id")?,
+        current_serial: CertSerial::new(&text(row, "current_serial")?).map_err(corrupt)?,
+        current_expires_at: time(row, "current_expires_at")?,
+        revoked_at: opt_time(row, "revoked_at")?,
+        revoke_reason: opt_text(row, "revoke_reason")?,
     })
 }
 
@@ -620,11 +661,19 @@ impl AuthStore for SqlAuthStore {
     fn create_enrollment(&self, enrollment: &NewEnrollment) -> Result<(), StoreError> {
         self.run(async {
             sqlx::query(
-                "INSERT INTO enrollments (tenant_id, token_hash, created_by, created_at, expires_at) \
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO enrollments (tenant_id, token_hash, token_id, label, bound_daemon_id, \
+                 created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(self.t())
             .bind(enrollment.token_hash.as_str().to_owned())
+            .bind(enrollment.token_id.clone())
+            .bind(enrollment.label.clone())
+            .bind(
+                enrollment
+                    .bound_daemon_id
+                    .as_ref()
+                    .map(|id| id.as_str().to_owned()),
+            )
             .bind(enrollment.created_by.as_ref().map(|user| user.as_str().to_owned()))
             .bind(to_i64(enrollment.created_at))
             .bind(to_i64(enrollment.expires_at))
@@ -634,40 +683,329 @@ impl AuthStore for SqlAuthStore {
         })
     }
 
-    fn redeem_enrollment(
-        &self,
-        hash: &TokenHash,
-        daemon: &WireDaemonId,
-        at: u64,
-    ) -> Result<(), StoreError> {
+    fn enrollment_by_hash(&self, hash: &TokenHash) -> Result<Option<EnrollmentRow>, StoreError> {
+        self.run(async {
+            let row = sqlx::query(&format!(
+                "SELECT {ENROLLMENT} FROM enrollments WHERE tenant_id = $1 AND token_hash = $2"
+            ))
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .fetch_optional(self.db.pool())
+            .await?;
+            Ok(row.as_ref().map(enrollment_of).transpose())
+        })
+    }
+
+    fn enrollments(&self) -> Result<Vec<EnrollmentRow>, StoreError> {
+        self.run(async {
+            let rows = sqlx::query(&format!(
+                "SELECT {ENROLLMENT} FROM enrollments WHERE tenant_id = $1 \
+                 ORDER BY created_at DESC, token_id DESC"
+            ))
+            .bind(self.t())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows.iter().map(enrollment_of).collect())
+        })
+    }
+
+    fn revoke_enrollment(&self, token_id: &str, at: u64) -> Result<(), StoreError> {
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             let done = sqlx::query(
+                "UPDATE enrollments SET revoked_at = $1 WHERE tenant_id = $2 AND token_id = $3 \
+                 AND redeemed_at IS NULL AND revoked_at IS NULL",
+            )
+            .bind(to_i64(at))
+            .bind(self.t())
+            .bind(token_id.to_owned())
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 0 {
+                let row = sqlx::query(
+                    "SELECT redeemed_at FROM enrollments WHERE tenant_id = $1 AND token_id = $2",
+                )
+                .bind(self.t())
+                .bind(token_id.to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+                return match row {
+                    None => refuse(refusal::token_unknown("enrollment")),
+                    Some(row) => match opt_time(&row, "redeemed_at") {
+                        Ok(Some(_)) => refuse(refusal::token_redeemed("enrollment")),
+                        // Revoked before: the first revocation stays.
+                        Ok(None) => Ok(Ok(())),
+                        Err(fail) => Ok(Err(fail)),
+                    },
+                };
+            }
+            tx.commit().await?;
+            Ok(Ok(()))
+        })
+    }
+
+    fn redeem_enrollment_issuing(
+        &self,
+        hash: &TokenHash,
+        redemption: &Redemption,
+        at: u64,
+    ) -> Result<(), RedeemError> {
+        let outcome = self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let daemon = redemption.daemon.as_str().to_owned();
+            let done = sqlx::query(
                 "UPDATE enrollments SET redeemed_daemon_id = $1, redeemed_at = $2 \
                  WHERE tenant_id = $3 AND token_hash = $4 AND redeemed_at IS NULL \
-                 AND expires_at > $2",
+                 AND revoked_at IS NULL AND expires_at > $2 \
+                 AND (bound_daemon_id IS NULL OR bound_daemon_id = $1)",
             )
-            .bind(daemon.as_str().to_owned())
+            .bind(daemon.clone())
             .bind(to_i64(at))
             .bind(self.t())
             .bind(hash.as_str().to_owned())
             .execute(&mut *tx)
             .await?;
             if done.rows_affected() == 0 {
-                return why_not_redeemable(
-                    &mut tx,
-                    "enrollments",
-                    "token_hash",
-                    self.t(),
-                    hash,
-                    "enrollment",
-                )
-                .await;
+                let row = sqlx::query(&format!(
+                    "SELECT {ENROLLMENT} FROM enrollments WHERE tenant_id = $1 AND token_hash = $2"
+                ))
+                .bind(self.t())
+                .bind(hash.as_str().to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+                let refusal = match row.as_ref().map(enrollment_of).transpose() {
+                    Err(fail) => return Ok(Err(fail)),
+                    Ok(None) => RedeemRefusal::Unknown,
+                    Ok(Some(row)) if row.revoked_at.is_some() => RedeemRefusal::Revoked,
+                    Ok(Some(row)) if row.redeemed_at.is_some() => RedeemRefusal::Spent,
+                    Ok(Some(row)) if at >= row.expires_at => RedeemRefusal::Expired,
+                    Ok(Some(_)) => RedeemRefusal::IdMismatch,
+                };
+                return Ok(Ok(Err(refusal)));
             }
+            let token = sqlx::query(
+                "SELECT token_id FROM enrollments WHERE tenant_id = $1 AND token_hash = $2",
+            )
+            .bind(self.t())
+            .bind(hash.as_str().to_owned())
+            .fetch_one(&mut *tx)
+            .await?;
+            let token_id = match text(&token, "token_id") {
+                Ok(id) => id,
+                Err(fail) => return Ok(Err(fail)),
+            };
+            let exists = sqlx::query(
+                "SELECT 1 FROM enrolled_daemons WHERE tenant_id = $1 AND daemon_id = $2",
+            )
+            .bind(self.t())
+            .bind(daemon.clone())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if exists.is_some() {
+                // The transaction drops without committing: the token stays unspent.
+                return Ok(Ok(Err(RedeemRefusal::DaemonExists)));
+            }
+            sqlx::query(
+                "INSERT INTO enrolled_daemons (tenant_id, daemon_id, enrolled_at, token_id, \
+                 current_serial, current_expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(self.t())
+            .bind(daemon.clone())
+            .bind(to_i64(at))
+            .bind(token_id)
+            .bind(redemption.serial.as_str().to_owned())
+            .bind(to_i64(redemption.expires_at))
+            .execute(&mut *tx)
+            .await?;
+            insert_serial(
+                &mut tx,
+                self.t(),
+                &daemon,
+                redemption.serial.as_str(),
+                redemption.issued_at,
+                redemption.expires_at,
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(Ok(Ok(())))
+        })?;
+        outcome.map_err(RedeemError::Refused)
+    }
+
+    fn enrolled_daemon(&self, id: &WireDaemonId) -> Result<Option<EnrolledDaemon>, StoreError> {
+        self.run(async {
+            let row = sqlx::query(&format!(
+                "SELECT {ENROLLED} FROM enrolled_daemons WHERE tenant_id = $1 AND daemon_id = $2"
+            ))
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .fetch_optional(self.db.pool())
+            .await?;
+            Ok(row.as_ref().map(enrolled_of).transpose())
+        })
+    }
+
+    fn enrolled_daemons(&self) -> Result<Vec<EnrolledDaemon>, StoreError> {
+        self.run(async {
+            let rows = sqlx::query(&format!(
+                "SELECT {ENROLLED} FROM enrolled_daemons WHERE tenant_id = $1 ORDER BY daemon_id"
+            ))
+            .bind(self.t())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows.iter().map(enrolled_of).collect())
+        })
+    }
+
+    fn revoke_daemon(
+        &self,
+        id: &WireDaemonId,
+        at: u64,
+        reason: &str,
+    ) -> Result<Vec<CertSerial>, StoreError> {
+        self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let done = sqlx::query(
+                "UPDATE enrolled_daemons SET revoked_at = $1, revoke_reason = $2 \
+                 WHERE tenant_id = $3 AND daemon_id = $4 AND revoked_at IS NULL",
+            )
+            .bind(to_i64(at))
+            .bind(reason.to_owned())
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 0 {
+                let known = sqlx::query(
+                    "SELECT 1 FROM enrolled_daemons WHERE tenant_id = $1 AND daemon_id = $2",
+                )
+                .bind(self.t())
+                .bind(id.as_str().to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+                return if known.is_some() {
+                    Ok(Ok(Vec::new()))
+                } else {
+                    refuse("the daemon never enrolled")
+                };
+            }
+            let live = sqlx::query(
+                "SELECT serial FROM cert_serials WHERE tenant_id = $1 AND daemon_id = $2 \
+                 AND expires_at > $3 ORDER BY serial",
+            )
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .bind(to_i64(at))
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut revoked = Vec::new();
+            for row in &live {
+                let serial =
+                    match text(row, "serial").and_then(|s| CertSerial::new(&s).map_err(corrupt)) {
+                        Ok(serial) => serial,
+                        Err(fail) => return Ok(Err(fail)),
+                    };
+                sqlx::query(
+                    "INSERT INTO cert_revocations (tenant_id, serial, revoked_at, reason) \
+                     VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, serial) DO NOTHING",
+                )
+                .bind(self.t())
+                .bind(serial.as_str().to_owned())
+                .bind(to_i64(at))
+                .bind(reason.to_owned())
+                .execute(&mut *tx)
+                .await?;
+                revoked.push(serial);
+            }
+            tx.commit().await?;
+            Ok(Ok(revoked))
+        })
+    }
+
+    fn revoked_since(&self, since: u64) -> Result<Vec<RevokedCert>, StoreError> {
+        self.run(async {
+            let rows = sqlx::query(
+                "SELECT r.serial AS serial, r.revoked_at AS revoked_at, s.daemon_id AS daemon_id \
+                 FROM cert_revocations r LEFT JOIN cert_serials s \
+                 ON s.tenant_id = r.tenant_id AND s.serial = r.serial \
+                 WHERE r.tenant_id = $1 AND r.revoked_at >= $2 ORDER BY r.revoked_at, r.serial",
+            )
+            .bind(self.t())
+            .bind(to_i64(since))
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows
+                .iter()
+                .map(|row| {
+                    Ok(RevokedCert {
+                        serial: CertSerial::new(&text(row, "serial")?).map_err(corrupt)?,
+                        daemon_id: opt_text(row, "daemon_id")?
+                            .map(|id| wire_id(&id))
+                            .transpose()?,
+                        revoked_at: time(row, "revoked_at")?,
+                    })
+                })
+                .collect())
+        })
+    }
+
+    fn record_renewal(
+        &self,
+        id: &WireDaemonId,
+        serial: &CertSerial,
+        issued: u64,
+        expires: u64,
+    ) -> Result<(), StoreError> {
+        self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let done = sqlx::query(
+                "UPDATE enrolled_daemons SET current_serial = $1, current_expires_at = $2 \
+                 WHERE tenant_id = $3 AND daemon_id = $4 AND revoked_at IS NULL",
+            )
+            .bind(serial.as_str().to_owned())
+            .bind(to_i64(expires))
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 0 {
+                return refuse("the daemon never enrolled or is revoked");
+            }
+            insert_serial(
+                &mut tx,
+                self.t(),
+                id.as_str(),
+                serial.as_str(),
+                issued,
+                expires,
+            )
+            .await?;
             tx.commit().await?;
             Ok(Ok(()))
         })
     }
+}
+
+async fn insert_serial(
+    conn: &mut AnyConnection,
+    tenant: String,
+    daemon: &str,
+    serial: &str,
+    issued: u64,
+    expires: u64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO cert_serials (tenant_id, serial, daemon_id, issued_at, expires_at) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(tenant)
+    .bind(serial.to_owned())
+    .bind(daemon.to_owned())
+    .bind(to_i64(issued))
+    .bind(to_i64(expires))
+    .execute(conn)
+    .await
+    .map(drop)
 }
 
 async fn insert_refresh(
