@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-kymhvk
 - **Started**: 2026-12-04
-- **Phase**: M3 in review, PR open
-- **Next step**: reviews A and B of M3, open the M3 PR, merge; then close
+- **Phase**: M3 merged, close next
+- **Next step**: close unit (close-out PR, tdd-verify, quickstart C hand walk-through)
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2148 | design (spec, plan, tasks) | merged | dff2f011c |
 | #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
 | #2151 | M2 ladder, record, escalation (T009–T016) | merged | c8b24703f |
+| #2154 | M3 skill and docs, recovery on every wake (T017–T023) | merged | 3c4c1e4dd |
 
 ## Milestones
 
@@ -65,6 +66,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Handover
 
 None. (M2 merged as c8b24703f via #2151; M3 unit continued from the earlier handover on branch claude/project-thread-kymhvk.)
+
+M3 (PR #2154) squash-merged as 3c4c1e4dd (2026-12-04), reviews A (round 1 MAJOR fixed, round 2 clean) and B clean, CI green. Next: Close unit (close.md: finish ledger, tdd-verify, quickstart C hand walk-through). Same cloud rules. Branch claude/project-thread-kymhvk.
 
 ## Open escalation
 
