@@ -1,0 +1,102 @@
+// #2061 M5f2 T141: the review tools of the Changes view on a pull request, over the mock API: the
+// marks, comments and drafts shown are the pull request's own, a comment is anchored on the head
+// commit its diff was read at, and marks, send and Clear sent name the pull request.
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import type { Location, Project } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { ChangesView } from "../../src/features/changes/ChangesView";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.setTimeout(20_000);
+
+type Mock = ReturnType<typeof createMockApi>;
+const project = { id: "d1-p1", daemonId: "d1", name: "app" } as unknown as Project;
+const worktree = { id: "d1-p1-l2", projectId: "d1-p1", name: "feat", branch: "feature/2", isDefault: false } as unknown as Location;
+const HEAD = "ab".repeat(20);
+
+async function settle() {
+  await act(async () => {});
+  await act(async () => {});
+}
+async function press(target: string | ReturnType<typeof screen.getByTestId>) {
+  await fireEvent.press(typeof target === "string" ? screen.getByTestId(target) : target);
+  await settle();
+}
+const row = (path: string) => screen.getAllByTestId("changed-file").find((r) => String(r.props.accessibilityLabel).startsWith(path))!;
+
+/** Opens the worktree's Changes view on its pull request (#101) with `src/app.ts` selected. */
+async function openPr(mock: Mock = createMockApi()) {
+  const { view } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} />, mock);
+  await view;
+  await settle();
+  await press("changes-source-pr");
+  await press(row("src/app.ts"));
+  return mock;
+}
+
+describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("comments on a line anchored on the head the diff was read at", async () => {
+    const mock = createMockApi();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    await openPr(mock);
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    fireEvent.changeText(screen.getByTestId("comment-input"), "Why 2?");
+    await press("comment-save");
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", {
+      kind: "add",
+      path: "src/app.ts",
+      side: "new",
+      start: 2,
+      end: 2,
+      quote: ["run(2);"],
+      text: "Why 2?",
+      pr: { number: 101, headBranch: "feature/2", headCommit: HEAD },
+    });
+    expect(screen.getByTestId("review-comment")).toHaveTextContent(/Why 2\?/);
+    expect(screen.getByTestId("review-drafts")).toHaveTextContent("1 draft comment");
+
+    // The working tree shows none of the pull request's comments.
+    await press("changes-source-worktree");
+    expect(screen.getByTestId("review-drafts")).toHaveTextContent("No draft comments");
+  });
+
+  it("shows only the pull request's comments and drafts", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.editReview("d1", "d1-p1", "d1-p1-l2", { kind: "add", path: "src/app.ts", side: "new", start: 2, end: 2, quote: ["run(2);"], text: "on the tree" });
+    await openPr(mock);
+    expect(screen.queryByTestId("review-comment")).toBeNull();
+    expect(screen.getByTestId("review-drafts")).toHaveTextContent("No draft comments");
+  });
+
+  it("marks a file of the pull request reviewed, apart from the working tree's mark", async () => {
+    const mock = createMockApi();
+    const setReviewed = jest.spyOn(mock.api.orchestrator, "setReviewed");
+    await openPr(mock);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("0 of 5 files reviewed");
+    await press("review-mark");
+    expect(setReviewed).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", "src/app.ts", true, 101);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("1 of 5 files reviewed");
+    await press("changes-source-worktree");
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("0 of 6 files reviewed");
+  });
+
+  it("sends the pull request's drafts, then clears its sent comments", async () => {
+    const mock = createMockApi();
+    const sendReview = jest.spyOn(mock.api.orchestrator, "sendReview");
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    await openPr(mock);
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    fireEvent.changeText(screen.getByTestId("comment-input"), "Why 2?");
+    await press("comment-save");
+    await press("review-send");
+    expect(sendReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", 101);
+    expect(screen.getByTestId("review-comment")).toHaveTextContent(/Sent/);
+    await press("review-clear-sent");
+    expect(editReview).toHaveBeenLastCalledWith("d1", "d1-p1", "d1-p1-l2", { kind: "clear_sent", pr: 101 });
+    expect(screen.queryByTestId("review-comment")).toBeNull();
+  });
+});
