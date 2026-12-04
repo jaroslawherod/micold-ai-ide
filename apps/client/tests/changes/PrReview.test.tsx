@@ -194,6 +194,10 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     await act(async () => finish!());
     await settle();
     expect(screen.getByTestId("comment-input")).toBeTruthy();
+    // The save itself went through: the pull request shows its draft.
+    await press("changes-source-pr");
+    await press(row("src/app.ts"));
+    expect(screen.getByTestId("review-comment")).toHaveTextContent(/on the PR/);
   });
 
   it("does not carry a comment editor to another location's same file", async () => {
@@ -210,4 +214,3 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     expect(screen.queryByTestId("comment-input")).toBeNull();
   });
 });
-
