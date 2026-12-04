@@ -2,7 +2,7 @@
 // for a daemon that is not linked (refused while it is online).
 import React from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
-import { createMockApi } from "@micold/protocol/mock";
+import { createMockApi, MOCK_PROTOCOL_VERSION } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
 import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
@@ -32,7 +32,7 @@ describe("daemon connections (#2061 M5g3a)", () => {
     await openSettings();
     expect(within(row("d1")).getByText("workstation")).toBeTruthy();
     expect(screen.getByTestId("daemon-status-d1")).toHaveTextContent("Online");
-    expect(within(row("d1")).getByText(/host · protocol 97/)).toBeTruthy();
+    expect(within(row("d1")).getByText(`host · protocol ${MOCK_PROTOCOL_VERSION}`, { exact: false })).toBeTruthy();
     expect(within(row("d2")).getByText("build-box")).toBeTruthy();
   });
 

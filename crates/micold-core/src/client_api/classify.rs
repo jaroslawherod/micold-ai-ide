@@ -62,6 +62,7 @@ pub const KINDS: &[&str] = &[
     "send_review",
     "list_tickets",
     "get_settings",
+    "get_plan_usage",
     "get_startup",
     "update_settings",
     "get_jira_token",
@@ -100,6 +101,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetReview { .. }
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
+        | RequestBody::GetPlanUsage { .. }
         | RequestBody::GetStartup { .. }
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
@@ -193,8 +195,8 @@ mod tests {
             }
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
             "report_view" => r#","daemon":"d","session":"s""#,
-            "list_providers" | "get_settings" | "get_startup" | "update_settings"
-            | "get_label_mapping" | "get_github_tokens" => r#","daemon":"d""#,
+            "list_providers" | "get_settings" | "get_plan_usage" | "get_startup"
+            | "update_settings" | "get_label_mapping" | "get_github_tokens" => r#","daemon":"d""#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
             "set_github_tokens" => r#","daemon":"d","enabled":true"#,
             "set_github_token" => r#","daemon":"d","token":null"#,
@@ -267,6 +269,7 @@ mod tests {
             "list_tickets",
             "get_project_setup",
             "get_settings",
+            "get_plan_usage",
             "get_startup",
             "get_jira_token",
             "get_label_mapping",

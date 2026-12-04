@@ -6,6 +6,7 @@ import { Text, useTheme } from "react-native-paper";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { PlanUsageStatus } from "./PlanUsageStatus";
 
 export function StatusBar() {
   const t = useT();
@@ -14,6 +15,8 @@ export function StatusBar() {
   const snapshot = useSnapshot((s) => s.snapshot);
   const daemons = snapshot?.daemons ?? [];
   const sessions = snapshot?.sessions ?? [];
+  // The plan usage of each online daemon, only while connected: a stale reading would look current.
+  const online = connected && snapshot ? daemons.filter((d) => d.status === "online") : [];
   // Connected but no snapshot yet, there is nothing to count. Not connected, the counts would be the last snapshot's: say only that (FR-013 marks it stale).
   const parts = !connected
     ? [t("status.disconnected")]
@@ -36,6 +39,9 @@ export function StatusBar() {
         <Text key={i} testID={`status-bar-${i}`} variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
           {p}
         </Text>
+      ))}
+      {online.map((d) => (
+        <PlanUsageStatus key={d.id} daemon={d} showDaemon={online.length > 1} />
       ))}
     </View>
   );

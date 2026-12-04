@@ -14,6 +14,7 @@ pub mod liveness;
 pub mod record;
 pub mod registry;
 pub mod resume;
+pub mod revocation;
 pub mod route;
 pub mod store;
 

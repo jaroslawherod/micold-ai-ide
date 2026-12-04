@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dial;
+pub mod renew;
 pub mod resend;
 pub mod virtual_conn;
 
@@ -108,7 +109,34 @@ pub fn spawn_with(
     announcement: LinkAnnouncement,
     served: Option<Arc<crate::state::DaemonState>>,
 ) -> Option<LinkHandle> {
-    spawn_bounded(config, announcement, served, BacklogBound::default())
+    let cert = match renew::LinkCert::from_config(config) {
+        Ok(cert) => cert.map(Arc::new),
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                "the enrolled certificate cannot be read; an enrolled daemon's link is refused until it can"
+            );
+            None
+        }
+    };
+    spawn_certified(config, announcement, served, cert)
+}
+
+/// [`spawn_with`], presenting `cert` at connect and renewing it over the link (#1729 M2); the
+/// announcement gains the `cert-renew` capability.
+#[doc(hidden)]
+pub fn spawn_certified(
+    config: &Arc<DaemonConfig>,
+    mut announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    cert: Option<Arc<renew::LinkCert>>,
+) -> Option<LinkHandle> {
+    if cert.is_some() {
+        announcement
+            .capabilities
+            .insert(micold_core::orchestrator::announce::CERT_RENEW_CAPABILITY.to_owned());
+    }
+    spawn_link(config, announcement, served, BacklogBound::default(), cert)
 }
 
 /// [`spawn_with`], keeping at most `bound` of each conn's unacknowledged output (#1730): a test
@@ -119,6 +147,16 @@ pub fn spawn_bounded(
     announcement: LinkAnnouncement,
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
+) -> Option<LinkHandle> {
+    spawn_link(config, announcement, served, bound, None)
+}
+
+fn spawn_link(
+    config: &Arc<DaemonConfig>,
+    announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    bound: BacklogBound,
+    cert: Option<Arc<renew::LinkCert>>,
 ) -> Option<LinkHandle> {
     let link = config.orchestrator_link.as_ref().filter(|l| l.enabled)?;
     // An empty socket is refused by `config check` (L1); a daemon started with one does not dial.
@@ -142,6 +180,7 @@ pub fn spawn_bounded(
         reporter,
         served,
         bound,
+        cert,
     ));
     Some(LinkHandle { state, task })
 }
@@ -250,6 +289,7 @@ async fn run(
     mut report: Reporter,
     state: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
+    cert: Option<Arc<renew::LinkCert>>,
 ) {
     let mut policy = RetryPolicy::new();
     // The conns of the last link, parked for the next one to resume (#1730), and since when.
@@ -268,12 +308,19 @@ async fn run(
                     streams: conns.iter().map(|(id, c)| c.position(*id)).collect(),
                     ..announcement.clone()
                 };
-                match dial::attempt(stream, &announced).await {
+                match dial::attempt_with(stream, &announced, cert.as_deref()).await {
                     Ok(Handshake::Linked(framed)) => {
                         policy.on_linked();
                         report.set(LinkStatus::Linked, "");
                         parked_since = None;
-                        let ended = dial::steady(framed, state.clone(), &mut conns, bound).await;
+                        let ended = dial::steady_link(
+                            framed,
+                            state.clone(),
+                            &mut conns,
+                            bound,
+                            cert.clone(),
+                        )
+                        .await;
                         if let Err(e) = &ended {
                             tracing::debug!(error = %e, "orchestrator link ended");
                         }

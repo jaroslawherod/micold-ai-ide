@@ -511,6 +511,13 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_plan_usage";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * See [`Settings::default_prompt_template`] (#2061 M6c).
        */
@@ -1374,6 +1381,13 @@ export type ServerMessage1 =
        */
       settings: Settings;
       type: "settings";
+    }
+  | {
+      type: "plan_usage";
+      /**
+       * The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
+       */
+      usage?: PlanUsage | null;
     }
   | {
       /**
@@ -2623,6 +2637,49 @@ export interface Settings {
    * New sessions are guarded to their own worktree.
    */
   worktree_guard: boolean;
+}
+/**
+ * The Claude plan's usage a daemon holds, the windows still current (#2061 M6c2,
+ * contracts/plan-usage-ws.md).
+ */
+export interface PlanUsage {
+  /**
+   * Index into `windows` of the window the status bar shows.
+   */
+  headline: number;
+  /**
+   * When the daemon accepted the reading, in Unix seconds.
+   */
+  obtained_at: number;
+  /**
+   * The percentage at which a window warns (50 to 100), from the daemon's setting.
+   */
+  warn_percent: number;
+  /**
+   * Non-empty, in the source's key order.
+   */
+  windows: PlanWindow[];
+}
+/**
+ * One limit window of a [`PlanUsage`].
+ */
+export interface PlanWindow {
+  /**
+   * The source's key (`five_hour`, `seven_day`, ...).
+   */
+  key: string;
+  /**
+   * The window's name as the user reads it (`5-hour`, `Weekly`).
+   */
+  name: string;
+  /**
+   * When the window resets, in Unix seconds; absent when the source gave no time.
+   */
+  resets_at?: number | null;
+  /**
+   * The used percentage times ten, rounded; above 1000 when the plan is over its limit.
+   */
+  used_tenths: number;
 }
 /**
  * A daemon's start script as its configuration file resolved it, and how the last run went
