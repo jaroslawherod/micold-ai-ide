@@ -119,7 +119,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D12 | M5g | Q-M5g-2: how does the web manage daemon connections? | Also add by enrollment: list, forget, reconnect, plus orchestrator-side enrollment tokens so a new daemon is added from the web; M5g3 design must fit #2126 (orchestrator-owned registry, stateless daemon) | user | decision card 2026-12-04 11:04Z |
 | D13 | M5g | Q-M5g-3: keep terminal split panes? | Two-pane layout, client only, no backend change | user | decision card 2026-12-04 11:05Z |
 | D14 | M5g3 | Does M5g3 (daemon connections, enrollment) clash with #2126 (orchestrator-owned registry, stateless daemon)? | No. M5g3a adds nothing a daemon holds and no orchestrator project or token table; forget drops the registry record and its link (projects and sessions are listed from live links only, so none are left), and must also drop the daemon's placements in #2126's `ProjectEntry` registry write once it exists (`InProcess::forget_daemon` is the one place); reconnect only ends the link, the daemon's own dial loop relinks; enrollment (M5g3b) is checked before a link is accepted and leaves #2126's `migration/1` upload on the first link untouched; #2126's Owner-only `forbidden` replaces this feature's D1 in `authz.rs` only when its roles land; #2126's spec has no enrollment text, so M5g3b owns the token flow | unit | plan.md *M5g3 design*; specs/2126-orchestrator-github-tokens (spec Q5, plan, contracts/client-api.md, work-order.md, migration.md) |
-| D15 | milestones | How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design? | 1. Local-socket tokens now (option 2): M5g3b1 then M5g3b2 2. Deferred: jaro asked to ask it again at the last moment, i.e. when M5g3b2 needs it | user | answered 2026-12-04 |
 
 ## Review rounds
 
@@ -288,7 +287,25 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 1 Product or scope decision the repo does not settle (and 6, the plan proved false: M5g3's sketch assumed a link a new machine could use)
+- **Banner**: in the unit's return 2026-12-04; the orchestrator asks
+
+### Q-M5g3b-1
+- **Question**: How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design?
+- **Options**:
+  1. Hand it to #1729 (Recommended) — no code here; a comment on #1729 adds the web part (create, list, revoke tokens in the Daemons settings, en + pl); M5g4 records it as moved for the SC-006 sign-off.
+  2. Local-socket tokens now — M5g3b1 client API and store (create/list/revoke, Owner only, audit), M5g3b2 token in the link announcement plus the dialog and stack e2e; only daemons that already reach the socket can use it, and #1729 replaces the check with certificate binding.
+  3. Build #1729 and #1730 inside #2061 — CA, CSR, TLS WebSocket link, renewal, chart LoadBalancer; its own design pass and several milestones (orchestrator spec: 4-6 weeks).
+- **Recommended**: Hand it to #1729 — option 2 guards only the local socket the filesystem already guards, lets no new machine join and is thrown away by #1729 (id from the certificate, not the announcement); option 3 is an epic of its own.
+- **Evidence**: `crates/micold-daemon/src/orchestrator_link/mod.rs` dials `DialAddress::Local` only; `crates/micold-core/src/endpoint.rs` "authenticated by filesystem permission"; `deploy/helm/micold/templates/deployment.yaml` sidecars on `/run/micold/orchestrator.sock`; `[orchestrator]` url/enrollment_token_file parsed but unused (`crates/micold-core/src/daemon_config/mod.rs`); `specs/orchestrator/spec.md` FR-012 to FR-016 (mTLS, token binds first CSR, id from certificate); #1729 and #1730 open (gh api); #2126 has no enrollment text.
+
+### Q-M5g3b-2 (only if Q-M5g3b-1 is option 2)
+- **Question**: Must a daemon id the orchestrator does not know present an enrollment token to link over the local socket?
+- **Options**:
+  1. No, the token is optional (Recommended) — a token is redeemed and audited when given; the host daemon and the chart's sidecars keep linking as today.
+  2. Yes, known ids grandfathered — an unknown id without a token is refused `not_enrolled`; local mode and the chart seed a token, or a `--allow-unenrolled` switch keeps today's behaviour.
+- **Recommended**: No, optional — the socket is already authenticated by filesystem permission, and refusing would break the chart sidecars and every host daemon at upgrade for no gain until #1730.
+- **Evidence**: as Q-M5g3b-1; `deploy/helm/micold/files/seed-catalog.sh` writes `[orchestrator_link]` with no secret.
 
 ## Follow-ups not done
 
