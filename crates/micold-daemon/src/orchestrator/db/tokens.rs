@@ -86,20 +86,11 @@ impl SqlTokenStore {
     /// Insert `row` made `at`; `false` (and nothing changed) when its name is taken.
     pub fn insert(&self, row: &TokenRow, at: u64) -> Result<bool, StoreError> {
         self.db.run(async {
-            let mut tx = self.db.begin_write().await?;
-            let taken: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM github_tokens WHERE tenant_id = $1 AND name = $2",
-            )
-            .bind(self.tenant())
-            .bind(row.name.clone())
-            .fetch_one(&mut *tx)
-            .await?;
-            if taken > 0 {
-                return Ok(false);
-            }
-            sqlx::query(
+            // One statement, so two concurrent adds of one name cannot both pass a separate
+            // check: the loser inserts nothing and is told `Duplicate`, not an internal error.
+            let done = sqlx::query(
                 "INSERT INTO github_tokens (tenant_id, id, name, owner, created_at, owner_user_id) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (tenant_id, name) DO NOTHING",
             )
             .bind(self.tenant())
             .bind(row.id.clone())
@@ -107,10 +98,9 @@ impl SqlTokenStore {
             .bind(row.owner.clone())
             .bind(to_i64(at))
             .bind(UNOWNED.to_owned())
-            .execute(&mut *tx)
+            .execute(self.db.pool())
             .await?;
-            tx.commit().await?;
-            Ok(true)
+            Ok(done.rows_affected() > 0)
         })
     }
 

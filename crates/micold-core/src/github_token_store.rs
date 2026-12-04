@@ -178,6 +178,30 @@ impl ValueFiles {
         }
     }
 
+    /// Delete the `.<id>.tmp` files a save interrupted between create and rename left behind:
+    /// each may hold a value no row lists (start-up repair, data-model.md).
+    pub fn remove_temporaries(&self) -> io::Result<()> {
+        let entries = match std::fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let temporary = name
+                .to_str()
+                .is_some_and(|n| n.starts_with('.') && n.ends_with(".tmp"));
+            if temporary {
+                match std::fs::remove_file(entry.path()) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The ids that have a value file, for the start-up repair (data-model.md): a file without its
     /// row is deleted.
     pub fn ids(&self) -> io::Result<Vec<TokenId>> {

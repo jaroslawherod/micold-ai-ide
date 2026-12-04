@@ -109,6 +109,10 @@ impl TokenService {
             audit: SqlAuditStore::new(db, tenant),
             clock,
         };
+        service
+            .files
+            .remove_temporaries()
+            .map_err(|e| io_failure(&e))?;
         let known: Vec<String> = service.rows.list()?.into_iter().map(|r| r.id).collect();
         for id in service.files.ids().map_err(|e| io_failure(&e))? {
             if !known.iter().any(|k| k == id.as_str()) {
@@ -193,6 +197,8 @@ impl TokenService {
             .rows
             .set_owner(id.as_str(), owner.as_ref().map(TokenOwner::as_str))?
         {
+            // A remove raced this replace: its row is gone, so the value just written must go.
+            let _ = self.files.remove(&id);
             return Err(TokenFailure::UnknownToken);
         }
         self.audit(actor, REPLACED, &name, "");
@@ -211,8 +217,12 @@ impl TokenService {
             Removal::Unknown => return Err(TokenFailure::UnknownToken),
             Removal::NeedsConfirm(projects) => return Err(TokenFailure::ConfirmRequired(projects)),
             Removal::Removed(projects) => {
-                self.files.remove(&id).map_err(|e| io_failure(&e))?;
+                // The row and mappings are gone: audit that first (FR-016). A value file that
+                // cannot be deleted now is an orphan the start-up repair deletes.
                 self.audit(actor, REMOVED, &name, &projects.join(" "));
+                if let Err(error) = self.files.remove(&id) {
+                    tracing::warn!(token = %name, error = %error, "token value file not deleted");
+                }
             }
         }
         self.list()
@@ -348,5 +358,36 @@ mod tests {
         let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
         TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
         assert!(!files.is_saved(&stray));
+    }
+
+    #[test]
+    fn a_removal_is_audited_even_when_its_value_file_cannot_be_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let rows = service
+            .add("t", "a", &SecretText::new("github_pat_A"), None)
+            .unwrap();
+        // A directory where the value file was: deleting it as a file fails.
+        let path = github_token_store::dir_in(tmp.path()).join(&rows[0].id);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(service.remove("t", &rows[0].id, true).unwrap().is_empty());
+        let trail = SqlAuditStore::new(db, TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        assert!(trail.iter().any(|e| e.action == REMOVED && e.target == "a"));
+    }
+
+    #[test]
+    fn a_temporary_left_by_an_interrupted_save_is_deleted_at_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = github_token_store::dir_in(tmp.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        let temporary = dir.join(format!(".{}.tmp", TokenId::generate()));
+        std::fs::write(&temporary, "github_pat_HALF").unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
+        assert!(!temporary.exists());
     }
 }
