@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-j1tsii
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g4 SC-006 sign-off (docs) in a fresh thread with /speckit-autopilot resume; it records "add by enrollment" as moved to #1729 (D15) and carries the M5g3b design commits to main.
+- **Next step**: orchestrator waits on CI and merges the M5g4 PR; jaro answers the five *Open escalation* items (SC-006 sign-off); then close-out.
 
 ## Pull requests
 
@@ -98,7 +98,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
 | M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
 | M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | moved to #1729 (D15; comment issuecomment-7419949161) |
-| M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
+| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | PR-M5g4 | PR open; 5 sign-off items open for jaro |
 
 ## Decisions
 
@@ -252,6 +252,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+
+- 2026-12-04: M5g4 (T162–T164) written: plan.md *M5g4: SC-006 sign-off*, tasks.md, spec.md SC-006 pointer, user guide pointer to #1729; carries the M5g3b design commits. Docs only; gate: specs-only check. No review subagent (the unit had no Agent tool): the orchestrator may run one on the PR diff. Next: merge, jaro's five sign-off items, close-out.
 - 2026-12-04: M5g3b closed without code: jaro chose to hand enrollment to #1729 (D15); web part added to #1729 by comment https://github.com/jaroslawherod/micold-ai-ide/issues/1729#issuecomment-7419949161. Design commits are on this branch, unmerged. Next: M5g4 in a fresh thread with /speckit-autopilot resume (continue on this branch; set Worktree branch).
 - 2026-12-04: M5g3b design pass (plan.md *M5g3b design*) stopped on Q-M5g3b-1/2 (*Open escalation*): no network daemon link exists (#1730) and enrollment is #1729's mTLS design. No code, no PR. Previous PR #2137 merged f6c3a99. Next: orchestrator asks jaro; then continue per the answer in a fresh unit.
 - 2026-12-04: M5g3a merged #2137 f6c3a99 (CI green; mutants advisory cancelled). Review A r1 CLEAN + 3 MINOR, B r1 2 MAJOR + 1 MINOR, all fixed in 65cc6b3e; B r2 scoped CLEAN. Next: M5g3b in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
@@ -289,7 +291,12 @@ None.
 
 ## Open escalation
 
-None.
+SC-006 sign-off (plan.md *M5g4: SC-006 sign-off*, *Open for jaro*), category: dropping a desktop item needs jaro's sign-off (D2). Not blocking the M5g4 PR. Recommended for each: deliver what the desktop had unless noted.
+1. Sidebar details (groups, stable order, copy name, tooltips): spot check against the desktop. (Recommended: accept as delivered.)
+2. Start and env-include scripts, sandbox project setup: no task names them. (Recommended: add a milestone.)
+3. Transcript selection and raw events, composer default template and large editor, commands fallback, spawn tree and plan usage: no task names them. (Recommended: add a milestone after checking each.)
+4. File tree: Changes view lists changed files only. (Recommended: drop, a repository tree is not a review need.)
+5. Orchestrator config, GitHub API base, container name stay daemon or deployment configuration. (Recommended: drop from the web.)
 
 ## Follow-ups not done
 

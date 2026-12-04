@@ -720,6 +720,63 @@ The shape under each answer to Q-M5g3b-1 (ledger *Open escalation*):
    without is refused). Whether an unknown id without a token is refused is Q-M5g3b-2.
 3. **Build #1729 and #1730 here.** Their own design pass and several milestones; #2061 waits.
 
+## M5g4: SC-006 sign-off (2026-12-04)
+
+Each inventory line of spec.md, against the ledger's merged milestones. "Delivered" cites the
+milestone and PR. Lines that no task or ledger row names are not claimed delivered: they are listed
+under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
+
+| Inventory line | Result | Evidence |
+|---|---|---|
+| M1-M2 create session (providers, terminal) | delivered | M1a-M1c #2063-#2065 |
+| M1-M2 live terminal (stream, keys, paste, resize, scrollback on attach) | delivered | M1a-M1c, M2 #2066 |
+| M1-M2 send prompt / text input; end with confirmation | delivered | M1c #2065, M3a-M3b #2067-#2068 |
+| M1-M2 several sessions and switching | delivered | M2 #2066, M3e #2073 |
+| M1-M2 names, untitled labels, rename | delivered | M2 #2066 |
+| M1-M2 errors and lost connection, i18n | delivered | M2 #2066 (en + pl, pseudo-locale) |
+| M4 add / list / forget projects | delivered | M4a-M4b #2076, #2078 |
+| M4 create worktree (new branch, branch typeahead, worktree parent) | delivered | M4a-M4b |
+| M4 create worktree from a GitHub issue / a Jira ticket | delivered | M4c1-M4c3b #2084, #2085, #2087, #2092 |
+| M4 sidebar (state icons, groups, filter, stable order, refresh, copy name, tooltips) | delivered, per-detail trace open | M4b #2078, M5a-M5b; see *Open for jaro* 1 |
+| M4 hide agent worktrees | delivered | plan.md M4 (feature 040 FR-030 switch) |
+| M4 start / env-include scripts, sandbox project setup | not traced | *Open for jaro* 2 |
+| M4 PR / CI status, issue references, Jira status | delivered | M4c1-M4c3b |
+| M4 overview of worktrees and cards | delivered | M4b #2078, M5b #2101 (Overview entry) |
+| M3 structured transcript (rich rendering) | delivered | M3a-M3b #2067, #2068 |
+| M3 transcript selection, raw events | not traced | *Open for jaro* 3 |
+| M3 prompt composer (editor, attachments / drop) | delivered | M3b #2068, M3d #2070 (pictures) |
+| M3 composer default template, large editor | not traced | *Open for jaro* 3 |
+| M3 permission prompts, effort switch | delivered | M3c #2069 |
+| M3 commands fallback | not traced | *Open for jaro* 3 |
+| M3 usage, subagents | delivered | M3d #2070 |
+| M3 spawn tree, plan usage | not traced | *Open for jaro* 3 |
+| M3 attention, notifications, attention list | delivered | M3d #2070, M5g1 #2134 (view report) |
+| M5 diff / changes review, file tree, reviewed marks | delivered | M5e-M5f3 #2111-#2133 (file tree: Changes view list, *Open for jaro* 4) |
+| M5 PR review comments and replies, review tab, drawer | delivered | M5e5-M5f3 #2118-#2133 |
+| M5 navigation (keyboard, quick switcher, back/forward, breadcrumb, status bar, session header) | delivered | M5a #2095, M5b #2101 |
+| M5 settings: daemon, providers | delivered | M5c-M5d2 #2104-#2108 |
+| M5 settings: orchestrator config, GitHub API base, container name | dropped from the web (daemon or deployment configuration, user guide *Settings*) | needs jaro's sign-off, *Open for jaro* 5 |
+| M5 daemon connections: list, remove (forget), reconnect | delivered | M5g3a #2137 |
+| M5 daemon connections: add | moved to #1729 (D15) | M5g3b design pass; comment https://github.com/jaroslawherod/micold-ai-ide/issues/1729#issuecomment-7419949161 |
+| M5 terminal: clickable links | delivered | M5g2 #2135 |
+| M5 terminal: split panes | delivered (two panes side by side, D13) | M5g2 #2135 |
+| M5 terminal: drop files, paste paths | dropped, signed off (D11): browsers give no file path; pasting text works | M5g2 #2135, user guide *Starting, typing in and ending sessions* |
+
+**Signed off by jaro already:** D11 (file drop), D13 (two panes), D15 (add by enrollment moved to
+#1729).
+
+**Open for jaro** (not signed off; SC-006 is not closed until each is answered, ledger *Open
+escalation*):
+
+1. Sidebar details (groups, stable order, copy name, tooltips): delivered lines are claimed only
+   at the level the M4b and M5 rows name; a spot check against the desktop is wanted.
+2. Start and env-include scripts, sandbox project setup: no task names them. Deliver, or drop?
+3. Transcript selection and raw events, the composer's default template and large editor, the
+   commands fallback, the spawn tree and plan usage: no task names them. Deliver, or drop?
+4. File tree: the Changes view lists changed files; a full repository tree is not built. Drop?
+5. Orchestrator config, GitHub API base, container name: left to daemon and deployment
+   configuration. Drop from the web?
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client
