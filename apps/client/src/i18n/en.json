@@ -347,6 +347,7 @@
   "settings.envInclude.enabled": "Source the script",
   "settings.envInclude.path": "Script path",
   "settings.envInclude.timeout": "Timeout (seconds)",
+  "settings.envInclude.timeoutHint": "1–60 seconds",
   "settings.envInclude.timeoutInvalid": "Enter the timeout as a whole number of seconds.",
   "settings.envInclude.save": "Save environment include",
   "settings.labels.title": "Branch type from issue label",

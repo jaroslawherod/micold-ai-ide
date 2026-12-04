@@ -23,10 +23,13 @@ export function EnvIncludeSettings({ daemon, settings, onSaved }: { daemon: Daem
     setPath(settings.envIncludeScriptPath);
     setTimeoutText(String(settings.envIncludeTimeoutSecs));
   }, [settings.envIncludeEnabled, settings.envIncludeScriptPath, settings.envIncludeTimeoutSecs]);
-  const seconds = /^\d+$/.test(timeout.trim()) ? Number(timeout.trim()) : undefined;
+  const typed = /^\d+$/.test(timeout.trim()) ? Number(timeout.trim()) : undefined;
+  // A disabled include never uses the timeout, so a bad one must not block turning it off.
+  const invalid = enabled && typed === undefined;
+  const seconds = typed ?? settings.envIncludeTimeoutSecs;
   const unchanged = enabled === settings.envIncludeEnabled && path === settings.envIncludeScriptPath && seconds === settings.envIncludeTimeoutSecs;
   const save = () => {
-    if (seconds === undefined) return;
+    if (invalid) return;
     run(() => orchestrator.updateSettings(daemon, { envIncludeEnabled: enabled, envIncludeScriptPath: path, envIncludeTimeoutSecs: seconds }), onSaved);
   };
   return (
@@ -54,16 +57,18 @@ export function EnvIncludeSettings({ daemon, settings, onSaved }: { daemon: Daem
         value={timeout}
         onChangeText={setTimeoutText}
         keyboardType="number-pad"
-        error={seconds === undefined}
+        error={invalid}
         disabled={busy || !enabled}
       />
-      {seconds === undefined ? (
+      {invalid ? (
         <Text accessibilityRole="alert" variant="bodySmall">
           {t("settings.envInclude.timeoutInvalid")}
         </Text>
-      ) : null}
+      ) : (
+        <Text variant="bodySmall">{t("settings.envInclude.timeoutHint")}</Text>
+      )}
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact disabled={busy || unchanged || seconds === undefined} onPress={save} accessibilityLabel={t("settings.envInclude.save")}>
+        <Button compact disabled={busy || unchanged || invalid} onPress={save} accessibilityLabel={t("settings.envInclude.save")}>
           {t("settings.save")}
         </Button>
       </View>

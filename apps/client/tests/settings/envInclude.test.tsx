@@ -53,6 +53,14 @@ describe("environment include settings (#2061 M6a1)", () => {
     expect((await mock.api.orchestrator.getSettings(daemonId("d1"))).envIncludeTimeoutSecs).toBe(10);
   });
 
+  it("lets a disabled include be saved with an invalid timeout, sending the last valid one", async () => {
+    const mock = await openSettings();
+    await type(screen.getAllByLabelText("Timeout (seconds)")[0]!, "ten");
+    await act(async () => fireEvent(screen.getAllByLabelText("Source the script")[0]!, "valueChange", false));
+    await press(screen.getAllByLabelText("Save environment include")[0]!);
+    expect(await mock.api.orchestrator.getSettings(daemonId("d1"))).toMatchObject({ envIncludeEnabled: false, envIncludeTimeoutSecs: 10 });
+  });
+
   it("says why a save was refused and keeps the daemon's values", async () => {
     const mock = createMockApi();
     await openSettings(mock);

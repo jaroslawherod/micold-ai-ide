@@ -296,8 +296,8 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T200 [US4] Design pass for M6a: plan.md *M6a design* (cut M6a1 environment-include settings, M6a2 project setup command, M6a3 start script; the sandbox bring-up needs nothing in the web)
 - [x] T201 [US4] Red then green: `Settings` and `SettingsChange` carry `env_include_enabled`, `env_include_script_path`, `env_include_timeout_secs` (`crates/micold-core/src/client_api/messages.rs`; schema and TypeScript regenerated); `InProcess` reads them from the `Welcome` and sends them in the one `SettingsSet` (`crates/micold-daemon/src/orchestrator/directory.rs`); `crates/micold-daemon/tests/orchestrator/ws_settings.rs` (changed, clamped timeout read back, a second client sees it)
 - [x] T202 [P] [US4] Red then green: the three fields on `DaemonSettings`/`SettingsChange` (`packages/protocol/src/api.ts`), real and mock (`RealOrchestratorApi.ts`, `mock/index.ts`); `packages/protocol/tests/real/settings.test.ts`
-- [x] T203 [US4] Red then green: **Environment include** group in `DaemonSettingsSection` (`apps/client/src/features/settings/EnvIncludeSettings.tsx`: switch, script path, timeout seconds, **Save**); `apps/client/tests/settings/envInclude.test.tsx`
-- [x] T204 [US4] en + pl for every M6a1 string; user guide `docs/user-guide/web-client.md` *Settings*; `contracts/settings-ws.md` *M6a1*
+- [x] T203 [US4] Red then green: **Environment include** group in `DaemonSettingsSection` (`apps/client/src/features/settings/DaemonSettingsSection.tsx`, `apps/client/src/features/settings/EnvIncludeSettings.tsx`: switch, script path, timeout seconds, **Save**); `apps/client/tests/settings/envInclude.test.tsx`
+- [x] T204 [US4] en + pl for every M6a1 string; user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a1*
 
 ### M6a2: project setup command (provisional)
 

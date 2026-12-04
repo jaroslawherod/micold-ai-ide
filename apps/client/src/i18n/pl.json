@@ -347,6 +347,7 @@
   "settings.envInclude.enabled": "Wczytuj skrypt",
   "settings.envInclude.path": "Ścieżka skryptu",
   "settings.envInclude.timeout": "Limit czasu (sekundy)",
+  "settings.envInclude.timeoutHint": "1–60 sekund",
   "settings.envInclude.timeoutInvalid": "Podaj limit czasu jako całkowitą liczbę sekund.",
   "settings.envInclude.save": "Zapisz dołączanie środowiska",
   "settings.labels.title": "Typ gałęzi z etykiety zgłoszenia",
