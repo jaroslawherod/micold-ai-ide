@@ -387,7 +387,7 @@ export type TranscriptEvent =
   | { type: "refused"; code: ApiErrorCode; reason?: string }
   /** The session left the feed or its daemon went away: the transcript is over. */
   | { type: "closed" }
-  /** The socket was lost: open again once connected. */
+  /** The socket or the daemon's relay was lost: open again once connected. */
   | { type: "disconnected" };
 
 /** One open transcript. `close` stops it; no event follows. */
@@ -423,7 +423,7 @@ export type SetupEvent =
   | { type: "output"; run: number; firstLine: number; lines: string[]; dropped: number }
   /** The open was refused. */
   | { type: "refused"; code: ApiErrorCode; reason?: string }
-  /** The socket was lost: open again once connected. */
+  /** The socket or the daemon's relay was lost: open again once connected. */
   | { type: "disconnected" };
 
 /** One open setup follow. `close` stops it; no event follows. */

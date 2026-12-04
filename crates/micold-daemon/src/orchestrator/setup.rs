@@ -3,7 +3,8 @@
 //! (`SetupOutputWatch`). The daemon answers a watch with the run's state (`SetupChanged`) and its
 //! backlog (`SetupOutput`), then pushes every change and batch of that location; the open reply
 //! carries the first two, the relay forwards the rest as `setup_changed` and `setup_output`. A
-//! lost daemon ends the relay; the client opens the run again.
+//! lost daemon (or a socket too slow to read) ends the relay with one `setup_reset`; the client
+//! opens the run again.
 
 use std::path::{Path, PathBuf};
 
@@ -183,14 +184,22 @@ impl Relay {
                     }
                 }
                 Ok(_) => continue,
-                Err(_) => return,
+                Err(_) => break,
             };
             let message = ServerMessage { id: None, body };
             match self.sink.send_timeout(message, SEND_PATIENCE).await {
                 Ok(()) => {}
-                Err(SendTimeoutError::Timeout(_) | SendTimeoutError::Closed(_)) => return,
+                Err(SendTimeoutError::Timeout(_)) => break,
+                Err(SendTimeoutError::Closed(_)) => return,
             }
         }
+        let reset = ServerMessage {
+            id: None,
+            body: ServerBody::SetupReset {
+                location: self.name,
+            },
+        };
+        let _ = self.sink.send(reset).await;
     }
 }
 

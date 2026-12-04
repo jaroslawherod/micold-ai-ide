@@ -5175,6 +5175,24 @@
           "type": "object"
         },
         {
+          "description": "A followed location's setup relay ended (the daemon was lost, or this socket stopped\nreading), unsolicited: drop what is held and open it again (#2061 M6a2).",
+          "properties": {
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "setup_reset",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `create_worktree`: the new location's id (#2061 M4a).",
           "properties": {
             "location": {

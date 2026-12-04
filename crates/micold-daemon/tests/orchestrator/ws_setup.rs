@@ -148,3 +148,71 @@ async fn a_running_setup_is_stopped_and_a_second_run_is_refused() {
     let elsewhere = ws.ask(at(7, "open_setup", &project, "other#x")).await;
     assert_eq!(elsewhere["code"], "not_found", "{elsewhere}");
 }
+
+/// A command the daemon already holds (set elsewhere, or kept across an orchestrator restart) is
+/// never wiped by a web run or a new worktree: the orchestrator holds nothing and sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start().await;
+    let held = dir.path().to_path_buf();
+    let _daemon = api
+        .daemon_with("d1", catalog(dir.path(), vec![]), |state| {
+            let command = micold_core::setup::SetupCommand::parse("echo kept").expect("a command");
+            state.set_setup_command(&held, Some(command));
+        })
+        .await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    ws.ask(at(1, "open_setup", &project, &root)).await;
+    let started = ws.ask(at(2, "run_setup", &project, &root)).await;
+    assert_eq!(started["type"], "ok", "the daemon's command runs: {started}");
+    let mut lines = Vec::new();
+    let ended = until(&mut ws, &mut lines, |m| {
+        m["type"] == "setup_changed" && m["run"]["state"] == "succeeded"
+    })
+    .await;
+    assert_eq!(ended["run"]["command"], "echo kept", "{ended}");
+
+    let created = ws
+        .ask(json!({"id":3,"type":"create_worktree","daemon":"d1","project":project,
+            "branch":"alpha","from":"new"}))
+        .await;
+    let location = created["location"].as_str().expect("a location").to_owned();
+    let opened = ws.ask(at(4, "open_setup", &project, &location)).await;
+    let run = if opened["run"].is_null() {
+        until(&mut ws, &mut lines, |m| {
+            m["type"] == "setup_changed" && m["run"]["state"] == "succeeded"
+        })
+        .await["run"]
+            .clone()
+    } else {
+        opened["run"].clone()
+    };
+    assert_eq!(run["command"], "echo kept", "the worktree ran setup: {run}");
+}
+
+/// The relay ends with the daemon: the client is told once, so it opens the run again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_followed_setup_is_reset_when_its_daemon_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start().await;
+    let daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let opened = ws.ask(at(1, "open_setup", &project, &root)).await;
+    assert_eq!(opened["type"], "setup_opened", "{opened}");
+
+    daemon.drop_link();
+    let mut lines = Vec::new();
+    let reset = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        until(&mut ws, &mut lines, |m| m["type"] == "setup_reset"),
+    )
+    .await
+    .expect("a reset once the daemon was lost");
+    assert_eq!(reset["location"], root.as_str(), "{reset}");
+}

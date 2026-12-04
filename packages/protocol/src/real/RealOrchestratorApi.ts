@@ -760,6 +760,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "setup_changed":
         this.toSetup(message.location, { type: "changed", run: setupRun(message.run) });
         return;
+      case "setup_reset":
+        // The relay ended (daemon lost): the stream is over; the follower opens it again.
+        this.toSetup(message.location, { type: "disconnected" });
+        return;
       case "setup_output":
         this.toSetup(message.location, { type: "output", run: message.run, firstLine: message.first_line, lines: message.lines, dropped: message.dropped });
         return;

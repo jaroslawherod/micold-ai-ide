@@ -198,6 +198,14 @@ describe("RealOrchestratorApi setup (#2061 M6a2)", () => {
     expect(events).toHaveLength(4);
   });
 
+  it("maps the relay's reset to disconnected so the follower opens again", async () => {
+    const { api, transport } = await connected();
+    const events: SetupEvent[] = [];
+    api.openSetup(where).onEvent((e) => events.push(e));
+    transport.deliver({ type: "setup_reset", location: "d1:p1#wt" });
+    expect(events).toEqual([{ type: "disconnected" }]);
+  });
+
   it("reports a refused open", async () => {
     const { api, transport, lastId } = await connected();
     const refused: SetupEvent[] = [];

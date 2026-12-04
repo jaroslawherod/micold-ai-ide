@@ -1528,6 +1528,12 @@ pub enum ServerBody {
         /// How many of the run's earliest lines the daemon no longer keeps.
         dropped: u64,
     },
+    /// A followed location's setup relay ended (the daemon was lost, or this socket stopped
+    /// reading), unsolicited: drop what is held and open it again (#2061 M6a2).
+    SetupReset {
+        /// The location's id.
+        location: String,
+    },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
         /// The location.
@@ -2198,6 +2204,7 @@ mod tests {
         round_trips_server(json!({"type":"transcript_entries","session":"s9",
             "entries":[{"seq":2,"role":"assistant","kind":"text","text":"hello","truncated":false}]}));
         round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
+        round_trips_server(json!({"type":"setup_reset","location":"d:p#x"}));
     }
 
     /// #2061 T055/T056: the permission and effort examples of contracts/structured-ws.md.

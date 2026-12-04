@@ -23,7 +23,16 @@ export function useSetupRun(where: LocationRef): SetupView {
       const h = orchestrator.openSetup({ daemon, project, location });
       handle = h;
       off = h.onEvent((event) => {
-        if (handle === h) apply(onSetupEvent(current, event));
+        if (handle !== h) return;
+        apply(onSetupEvent(current, event));
+        // The daemon's relay ended while the socket stayed up (no connection change follows).
+        if (
+          event.type === "disconnected" &&
+          orchestrator.connection.get().kind === "connected"
+        )
+          queueMicrotask(() => {
+            if (handle === h) open();
+          });
       });
     };
     apply(initialSetup());

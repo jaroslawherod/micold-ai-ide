@@ -1440,6 +1440,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The location's id.
+       */
+      location: string;
+      type: "setup_reset";
+    }
+  | {
+      /**
        * The location.
        */
       location: string;

@@ -2056,7 +2056,9 @@ impl InProcess {
     }
 
     /// Give the daemon the command held for `project`, so a run or a new worktree finds it after
-    /// the daemon restarted.
+    /// the daemon restarted. Holding none sends nothing: the daemon's own command stands (it may
+    /// have been set elsewhere, or before this orchestrator restarted); only an explicit
+    /// `set_project_setup` clears it.
     async fn send_setup(
         &self,
         conversation: &mut Conversation,
@@ -2064,13 +2066,16 @@ impl InProcess {
         project: &str,
         path: &std::path::Path,
     ) -> Result<(), ApiError> {
-        let command = self
+        let Some(command) = self
             .held_setup(daemon, project)
-            .and_then(|text| micold_core::setup::SetupCommand::parse(&text));
+            .and_then(|text| micold_core::setup::SetupCommand::parse(&text))
+        else {
+            return Ok(());
+        };
         let set = ClientMsg::ProjectSetupSet {
             req: REQ,
             project: path.to_path_buf(),
-            command,
+            command: Some(command),
         };
         Self::operation(conversation, &set, LIST_DEADLINE).await?;
         Ok(())
