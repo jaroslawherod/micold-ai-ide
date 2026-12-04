@@ -243,17 +243,20 @@ the issue list. M3 records this in `docs/development/kube-e2e.md` and closes it.
 Builds on #1729 (CA, enrollment tokens, CSR, renewal, revocation, Daemons-section token UI) and #1730
 (daemon link over TLS WebSocket); M11 starts after both merge. Work orders (M5a) carry the limits.
 
-- **Pairing (D15)**: `orchestrator/pairing.rs` (new) wraps a #1729 enrollment token in a
-  `PairingLink { id, url, ca_sha256, token, expires_at, used_at?, revoked_at? }`; the link is
+- **Pairing (D15)**: no new entity. #1729's enrollment token gains a rendering: its create reply
+  and its row in #1729's dialog show a link and command built from the orchestrator URL, the CA's
+  `ca_sha256` and the token; #1729's table gains `used_by_daemon`; revoking is #1729's revoke.
+  The link is
   `https://<public-url>/pair#<base64url(json)>` (fragment, never logged by proxies) and the command is
   `curl -fsSL https://<public-url>/install.sh | sh -s -- '<link>'`. `install.sh` is served by the
   orchestrator from `scripts/install-daemon.sh` (new): detects arch, downloads the daemon release asset
   of the orchestrator's `PROTOCOL_VERSION` range (D13), checks its SHA-256 from the orchestrator's
   `/releases/manifest.json`, runs `micold-daemon pair '<link>'` (new subcommand: pins the CA, enrols,
-  writes cert and key), writes `micold-daemon.service` with `Delegate=cpu memory pids io` and starts
-  it. The daemon image accepts `MICOLD_PAIRING_LINK` for the same `pair` step at first start.
-- **Daemon choice (D9 reused)**: `pick_daemon` already takes `request_daemon`; M12 adds the `daemon`
-  field to `create_session`/`create_worktree` requests and the picker in
+  writes cert and key), writes `micold-daemon.service` with `Delegate=cpu memory pids` (system unit as root,
+  `systemd --user` unit with `loginctl enable-linger` otherwise) and starts it. The daemon image accepts `MICOLD_PAIRING_LINK` for the same `pair` step at first start.
+- **Daemon choice (D9 reused)**: `pick_daemon` and its `request_daemon` argument come from M4 (T028,
+  T031) and the session-from-work-order path from M5a; M12 depends on both and adds only the
+  refusals below and the picker in
   `apps/client/src/features/session/` (new-session form) and the placement editor in
   `features/projects/`. Explicit choice offline: `daemon_offline {daemon}`; not a placement:
   `not_a_placement`.
@@ -268,8 +271,14 @@ Builds on #1729 (CA, enrollment tokens, CSR, renewal, revocation, Daemons-sectio
   processes" rule); per session it creates `<own>/s-<task_id>`, writes `cpu.max`, `memory.max`,
   `memory.swap.max=0`, `pids.max`, and spawns the agent, terminals and tool processes with
   `CLONE_INTO_CGROUP` (fallback: write the pid to `cgroup.procs` before `exec`). A probe at start
-  (`probe_session_limits`) decides the announced list: missing delegation or a read-only
-  `/sys/fs/cgroup` announces none. Same code for host, VM, container and kube daemons; the sandbox
+  (`probe_session_limits`) decides the announced list: it creates a test group and announces only
+  the controllers actually enabled in `cgroup.subtree_control` (`cpu` may be missing under a
+  `systemd --user` unit) and only if `memory.swap.max` and `cgroup.freeze` exist and are writable;
+  a read-only `/sys/fs/cgroup` announces none. `storage` is announced only when the worktree root is
+  walkable by the daemon and `cgroup.freeze` is writable (the pause needs it). Per runtime: Docker
+  `--cgroupns=private` with a read-write cgroup (or `--privileged`); Podman `--systemd=always`; kube
+  only with chart value `daemon.sessionLimits.enabled` (off by default), which sets a securityContext
+  allowing a read-write cgroupfs. Same code for host, VM, container and kube daemons; the sandbox
   runtime's per-daemon limits (`sandbox/argv.rs`, `kube/manifest.rs`) remain the outer bound.
 - **Storage and reporting (D18)**: a 30 s ticker sums the session's worktree and scratch directories
   (`du`-like walk, `st_blocks`), and on passing `storage_mib` freezes the group (`cgroup.freeze=1`)

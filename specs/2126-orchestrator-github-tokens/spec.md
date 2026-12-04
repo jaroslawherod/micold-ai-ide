@@ -294,7 +294,8 @@ online in the list in under 2 minutes; run the command a second time and it is r
    gains nothing yet.
 2. **Given** a bare Linux host with `curl` and systemd, **When** the command runs, **Then** it installs
    the daemon binary of the orchestrator's compatible version, enrols with the bundled one-time token
-   (pinning the bundled CA fingerprint), starts a service, and the daemon appears online.
+   (pinning the bundled CA fingerprint), starts a service (a system unit as root, a `systemd --user` unit otherwise), and the
+   daemon appears online.
 3. **Given** a used, expired or revoked link, **When** the command runs, **Then** it stops with a
    message naming the reason and installs nothing that keeps running.
 4. **Given** a paired remote daemon, **When** its disk is inspected, **Then** no GitHub token and no
@@ -505,7 +506,8 @@ stops at 64 processes; another session on the same daemon is unaffected.
   client shows the link, a one-line install command and the expiry, and lists open links with revoke.
 - **FR-028**: The install command MUST, on a Linux host or VM with systemd (x86_64 and aarch64), fetch
   the daemon binary of a version the orchestrator accepts, verify its checksum, enrol with the bundled
-  token against the pinned CA, install and start a service, and fail without a running service on any
+  token against the pinned CA, install and start a service (as root a system unit; as a non-root
+  user a `systemd --user` unit with lingering enabled), and fail without a running service on any
   error, naming it. A container daemon MUST be pairable by passing the same link to its image.
 - **FR-029**: A paired remote daemon MUST link over TLS WebSocket (#1730), hold no GitHub token or user
   credential at rest, and receive work only as work orders (FR-007, FR-009).
@@ -518,8 +520,8 @@ stops at 64 processes; another session on the same daemon is unaffected.
   (MiB) and processes (count). Each unset field takes the project's default, else the daemon's
   default, else none. Projects and daemons MUST store these defaults in the registry.
 - **FR-033**: A daemon MUST enforce a session's CPU, memory and process limits with a cgroup v2 group
-  per session (host and VM daemons: a delegated subtree; container and kube daemons: a delegated
-  subtree inside the daemon's own cgroup), holding every process of the session. Writable storage MUST
+  per session (a delegated subtree; container and kube daemons only where the runtime gives a
+  read-write cgroupfs, see Assumptions), holding every process of the session. Writable storage MUST
   be measured over the session's worktree and scratch directories and the session paused when over.
 - **FR-034**: A daemon MUST announce which session limits it can enforce (capability
   `session-limits/1` with a per-limit list); the orchestrator MUST refuse before dispatch a session
@@ -568,7 +570,8 @@ stops at 64 processes; another session on the same daemon is unaffected.
 - **SC-014**: A session with a memory limit of L cannot hold more than L resident (the e2e's
   allocation test is killed at L) and its hit is shown; a neighbouring session is not killed.
 - **SC-015**: A session with a process limit of N cannot exceed N tasks; the limit hit is shown.
-- **SC-016**: A session started with an unenforceable limit never starts any process; the refusal names
+- **SC-016**: A session started with an unenforceable limit (e.g. memory on a daemon whose cgroupfs
+  is read-only) never starts any process; the refusal names
   the limit and the daemon.
 - **SC-017**: The e2e on kind plus a second "remote" daemon passes: pairing, a session on the chosen
   remote daemon with a token-handed clone (FR-008), memory and process hits, and refusal.
@@ -599,9 +602,14 @@ stops at 64 processes; another session on the same daemon is unaffected.
   (`crates/micold-core/src/daemon_resources.rs`, `docs/user-guide/sandboxed-daemon.md`). Enrollment
   tokens, CA and certificate renewal come from #1729, the TLS WebSocket link from #1730; D builds on
   both and does not re-plan them.
-- Sub-epic D: a host or VM daemon is started under systemd with `Delegate=yes`, so it owns a cgroup v2
-  subtree; container daemons get a writable, namespaced cgroup v2 mount (the default on Docker and
-  Podman with cgroup v2 and on Kubernetes nodes with cgroup v2).
+- Sub-epic D: a host or VM daemon runs under a systemd unit with `Delegate=cpu memory pids` (system
+  unit as root; `systemd --user` unit otherwise, where the user manager may delegate only `memory
+  pids`, so `cpu` can be missing). Container runtimes do NOT give a writable cgroup by default:
+  Docker needs `--cgroupns=private` plus a read-write cgroup mount (or `--privileged`); Podman gives
+  one only in systemd mode (`--systemd=always`); Kubernetes mounts `/sys/fs/cgroup` read-only and the
+  kubelet delegates nothing, so per-session limits on kube daemons are off by default and need the
+  opt-in chart value `daemon.sessionLimits.enabled` (a securityContext allowing a read-write
+  cgroupfs). Wherever cgroupfs is read-only the probe announces no cgroup limit.
 
 ## Why existing tests missed it
 

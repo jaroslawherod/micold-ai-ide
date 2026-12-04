@@ -75,12 +75,10 @@ placement.
 
 ## Sub-epic D
 
-### PairingLink (FR-027, FR-030)
+### Pairing (FR-027, FR-030)
 
-`pairing_links(tenant_id, id, enrollment_token_id, expires_at, created_by, used_at?, used_by_daemon?,
-revoked_at?)`. The enrollment token itself lives in #1729's table; the link payload
-`{url, ca_sha256, token}` is built on creation, shown once, and never stored as such.
-States: open -> used | expired | revoked.
+No entity of its own: #1729's enrollment-token row gains `used_by_daemon?`. The link payload
+`{url, ca_sha256, token}` is rendered from that row on creation, shown once, never stored.
 
 ### SessionLimits (FR-032)
 

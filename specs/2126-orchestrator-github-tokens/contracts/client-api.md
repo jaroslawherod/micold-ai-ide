@@ -28,16 +28,15 @@ task, daemon}`, `token.revoked`, in `db/audit.rs`; fields are names and ids, nev
 
 | Request | Access | Reply | Notes |
 |---|---|---|---|
-| `create_pairing_link {expires_in_secs?}` | write (Owner) | `pairing_link {id, link, command, expires_at}` | the only reply carrying the link; default 1800, max 86400 |
-| `list_pairing_links` | read | `pairing_links {links: [{id, expires_at, state, daemon?}]}` | never the token |
-| `revoke_pairing_link {id}` | write (Owner) | `pairing_links` | revokes the #1729 enrollment token too |
+| #1729's create enrollment token | write (Owner) | its reply adds `link`, `command`, `ca_sha256` | the only reply carrying them; expiry default 30 min, max 24 h |
+| #1729's list enrollment tokens | read | rows add `used_by_daemon?` | never the token; revoke is #1729's |
 | `create_session {.., daemon?, limits?}` / `create_worktree {.., daemon?}` | write | unchanged | `daemon` explicit choice (FR-031); `limits` a `SessionLimits` |
 | `update_project {id, patch}` | write | `project` | patch adds `default_limits` |
 | `update_daemon_defaults {daemon, default_limits}` | write (Owner) | `daemon` | |
 | `get_session_usage {session}` | read | `session_usage {usage, limits, hits: [..]}` | also pushed as an event |
 | `resume_session {session}` | write | `session` | unfreezes a `paused_storage` session after a re-check |
 
-**Error codes**: `pairing_used`, `pairing_expired`, `pairing_revoked`, `daemon_offline {daemon}`,
+**Error codes** (pairing reuses #1729's used, expired and revoked refusals): `daemon_offline {daemon}`,
 `not_a_placement {daemon}`, `limit_unsupported {limit, daemon}`, `limit_exceeds_daemon {limit,
 value, daemon_value}`, `storage_still_over`. Each has `en` and `pl` texts (FR-036).
-Audit: `pairing.created`, `pairing.used`, `pairing.revoked`, `session.limit_hit`.
+Audit: #1729's enrollment events, plus `session.limit_hit`.
