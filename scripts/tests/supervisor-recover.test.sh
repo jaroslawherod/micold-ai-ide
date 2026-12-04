@@ -161,5 +161,92 @@ check "healthy running: none healthy" 0 '^none healthy$' cls run.json live.json
 check "healthy waiting-ci: none healthy" 0 '^none healthy$' cls ci.json live.json
 check "unknown run-status state exits 2" 2 'state' cls "$(rs odd.json sideways; echo odd.json)" live.json
 
+# --- M2: Interventions rows, ladder, deaths, escalation (#1814) --------------------------------
+# cb <branch> <run.json> <sessions.json> [more args]: classify session s-1 of <branch>.
+cb() { local b="$1"; shift; cls "$@" --branch "$b"; }
+rss() { jq -nc --arg s "$2" --argjson t "$3" '{state: $s, since: $t, ledger: "specs/x/autopilot.md"}' > "$1"; }
+
+# T009: record (FR-010)
+L2="$tmp/sup2.md"
+"$SUP" ledger init --ledger "$L2" --owner s-0 --cap 2 --grace 600 --source issues 12 >/dev/null
+check "record: prints the row" 0 '^\| wt \| 1000 \| nudge \|$' "$SUP" recover record --ledger "$L2" wt 1000 nudge
+check "record: the section and header were created" 0 'Interventions' grep -n '^## Interventions$' "$L2"
+check "record: header row" 0 'Run \| When \| What' grep -n '| Run | When | What |' "$L2"
+"$SUP" recover record --ledger "$L2" wt 1100 restart >/dev/null
+check "record: one row per call, appended" 0 '^2$' bash -c 'grep -cE "^\| wt \| [0-9]+ \| (nudge|restart) \|$" "$0"' "$L2"
+check "record: one section only" 0 '^1$' bash -c 'grep -c "^## Interventions$" "$0"' "$L2"
+sum="$(cksum < "$L2")"
+check "record: a | in the branch exits 2" 2 'branch' "$SUP" recover record --ledger "$L2" 'a|b' 1 nudge
+check "record: a non-numeric epoch exits 2" 2 'epoch' "$SUP" recover record --ledger "$L2" wt soon nudge
+check "record: an unknown kind exits 2" 2 'kind' "$SUP" recover record --ledger "$L2" wt 1 frob
+check "record: missing arguments exit 2" 2 'usage' "$SUP" recover record --ledger "$L2" wt 1
+check "record: a rejected call writes nothing" 0 "^$sum\$" bash -c 'cksum < "$0"' "$L2"
+for k in restart nudge interrupt-resume clear-resume escalate; do
+  check "record: kind $k accepted" 0 "\\| $k \\|\$" "$SUP" recover record --ledger "$L2" wt 5 "$k"
+done
+check "record: run-row parsing ignores the section" 0 '^ok$' bash -c '"$0" ledger table --ledger "$1" | { grep -c nudge || true; } | grep -qx 0 && echo ok' "$SUP" "$L2"
+
+# T010: the stall ladder (FR-005..007, FR-011)
+S=$((NOW - 10000))
+rss st.json stuck "$S"
+check "ladder: no rows nudge" 0 '^nudge stalled-first$' cb l1 st.json live.json
+iv l2 $((NOW - 100)) nudge
+check "ladder: young nudge waits" 0 '^none stalled-wait$' cb l2 st.json live.json
+iv l3 $((NOW - 1800)) nudge
+check "ladder: old nudge interrupts" 0 '^interrupt-resume stalled-nudged$' cb l3 st.json live.json
+iv l4 $((NOW - 3000)) nudge; iv l4 $((NOW - 100)) interrupt-resume
+check "ladder: young interrupt waits" 0 '^none stalled-wait$' cb l4 st.json live.json
+iv l5 $((NOW - 3600)) nudge; iv l5 $((NOW - 1800)) interrupt-resume
+check "ladder: old interrupt escalates" 0 '^escalate stalled-spent$' cb l5 st.json live.json
+iv l5 $((NOW - 1700)) escalate
+check "ladder: escalated once, then none" 0 '^none escalated$' cb l5 st.json live.json
+rss st2.json stuck $((NOW - 50))
+check "ladder: a newer since restarts at nudge" 0 '^nudge stalled-first$' cb l5 st2.json live.json
+iv l6 $((NOW - 50000)) nudge; iv l6 $((NOW - 49000)) interrupt-resume; iv l6 $((NOW - 40000)) escalate
+check "ladder: rows before the episode do not count" 0 '^nudge stalled-first$' cb l6 st.json live.json
+iv l6 $((NOW - 9000)) nudge; iv l6 $((NOW - 7000)) interrupt-resume
+check "ladder: a second episode escalates again" 0 '^escalate stalled-spent$' cb l6 st.json live.json
+iv l7 $((NOW - 3000)) nudge
+list idle3.json "$(sess s-1 running waiting sup-a $((NOW - 2970)))"
+check "ladder: idle answer within 60 s of our row stays in the episode" 0 '^interrupt-resume stalled-nudged$' cb l7 run.json idle3.json
+list idle4.json "$(sess s-1 running waiting sup-a $((NOW - 1900)))"
+check "ladder: later activity resets the episode" 0 '^nudge stalled-first$' cb l7 run.json idle4.json
+check "ladder: over the cap while stalled takes clear-resume at once" 0 '^clear-resume over-cap$' cb l8 st.json over.json
+rss ov.json running $((NOW - 100))
+iv l9 $((NOW - 50)) clear-resume
+check "over-cap-done: a row at or after since" 0 '^none over-cap-done$' cb l9 ov.json over.json
+iv l10 $((NOW - 500)) clear-resume
+check "over-cap: a row before since does not count" 0 '^clear-resume over-cap$' cb l10 ov.json over.json
+
+# T011: deaths (FR-006, FR-011)
+check "death: no restarts yet restarts" 0 '^restart dead$' cb d1 run.json dead.json
+iv d2 $((NOW - 9000)) restart
+check "death: below the cap restarts" 0 '^restart dead$' cb d2 run.json dead.json
+iv d3 $((NOW - 9000)) restart; iv d3 $((NOW - 5000)) restart
+check "death: at the cap escalates dead-cap" 0 '^escalate dead-cap$' cb d3 run.json dead.json
+iv d3 $((NOW - 100)) escalate
+check "death: escalate row after the newest restart is none escalated" 0 '^none escalated$' cb d3 run.json dead.json
+iv d3 $((NOW - 50)) restart
+check "death: a hand restart after the cap escalates again" 0 '^escalate dead-cap$' cb d3 run.json dead.json
+iv d4 $((NOW - 30000)) restart; iv d4 $((NOW - 20000)) nudge; iv d4 $((NOW - 10000)) restart
+check "death: restarts span the whole life" 0 '^escalate dead-cap$' cb d4 run.json dead.json
+
+# T012: recovered marker, record then classify, escalation text (FR-006, FR-010, FR-015)
+check "escalated yes on a healthy run: recovered" 0 '^none recovered$' cb h1 run.json live.json --escalated yes
+check "escalated no on a healthy run: healthy" 0 '^none healthy$' cb h1 run.json live.json --escalated no
+check "escalated absent on a healthy run: healthy" 0 '^none healthy$' cb h1 run.json live.json
+check "marker never suppresses a stall escalation" 0 '^escalate stalled-spent$' cb l11 st.json live.json --escalated yes \
+  --now "$NOW" --ledger "$(iv l11 $((NOW - 3600)) nudge; iv l11 $((NOW - 1800)) interrupt-resume; echo "$L")"
+check "marker never suppresses a death escalation" 0 '^escalate dead-cap$' cb d3b run.json dead.json --escalated yes \
+  --ledger "$(iv d3b 1 restart; iv d3b 2 restart; echo "$L")"
+"$SUP" recover record --ledger "$L" r1 $((NOW - 1800)) nudge >/dev/null
+check "record then classify gives the next rung" 0 '^interrupt-resume stalled-nudged$' cb r1 st.json live.json
+iv e1 $((NOW - 7000)) nudge; iv e1 5 restart; iv e2 1 nudge
+check "escalation: first line" 0 '^#12 e1: no convergence \(dead-cap\)$' bash -c '"$0" recover escalation --ledger "$1" 12 e1 dead-cap | head -1' "$SUP" "$L"
+check "escalation: limits line" 0 '^limits: dwell 1800s, restart cap 2, context cap 150000$' bash -c '"$0" recover escalation --ledger "$1" 12 e1 dead-cap | sed -n 2p' "$SUP" "$L"
+check "escalation: rows oldest first, only that branch" 0 '^5 restart\|'"$((NOW - 7000))"' nudge$' \
+  bash -c '"$0" recover escalation --ledger "$1" 12 e1 dead-cap | tail -n +3 | paste -sd"|" -' "$SUP" "$L"
+check "escalation: missing arguments exit 2" 2 'usage' "$SUP" recover escalation --ledger "$L" 12 e1
+
 echo "supervisor-recover: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

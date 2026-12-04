@@ -22,6 +22,8 @@ rc_limits() {
   l="$(rc_limit AUTOPILOT_SUP_RESTART_CAP 2)" || exit 2; RESTART_CAP="${l% *}"; RESTART_CAP_SRC="${l#* }"
   l="$(rc_limit AUTOPILOT_SUP_CONTEXT_CAP 150000)" || exit 2; CONTEXT_CAP="${l% *}"; CONTEXT_CAP_SRC="${l#* }"
 }
+# shellcheck source=supervisor-ledger.sh
+. "$(dirname "${BASH_SOURCE[0]}")/supervisor-ledger.sh"
 rc_age() { local a=$(($1 - $2)); [ "$a" -lt 0 ] && a=0; echo "$a"; } # now, then -> max(0, now - then)
 
 # rc_dead <lifecycle> <activity>: success when the session has no running process (research D5).
@@ -31,8 +33,38 @@ rc_dead() {
   return 1
 }
 
+# rc_rows <branch>: the branch's *Interventions* rows as `<epoch> <kind>` lines, oldest first.
+rc_rows() {
+  sl_interventions "$LEDGER" "$1" | awk -F'|' '{ for (i = 3; i <= 4; i++) gsub(/^ +| +$/, "", $i)
+    if ($3 ~ /^[0-9]+$/) print $3, $4 }' | sort -n -s -k1,1
+}
+# rc_newest <rows> <min> <kind>...: the newest epoch among the rows of those kinds at or after <min>,
+# or empty.
+rc_newest() {
+  local rows="$1" min="$2"; shift 2
+  printf '%s\n' "$rows" | awk -v min="$min" -v kinds=" $* " '
+    $1 >= min && index(kinds, " " $2 " ") { if ($1 > m || m == "") m = $1 } END { if (m != "") print m }'
+}
+# rc_count <rows> <kind>: how many rows of that kind.
+rc_count() { printf '%s\n' "$1" | awk -v k="$2" '$2 == k { n++ } END { print n + 0 }'; }
+
+# rc_ladder <rows> <episode-start> <now>: prints `<action> <reason>` for a stalled run.
+rc_ladder() {
+  local rows="$1" e="$2" now="$3" n i esc
+  n="$(rc_newest "$rows" "$e" nudge)"
+  i="$(rc_newest "$rows" "$e" interrupt-resume clear-resume)"
+  esc="$(rc_newest "$rows" "$e" escalate)"
+  if [ -n "$i" ]; then
+    if [ "$(rc_age "$now" "$i")" -lt "$DWELL" ]; then echo "none stalled-wait"
+    elif [ -n "$esc" ]; then echo "none escalated"
+    else echo "escalate stalled-spent"; fi
+  elif [ -n "$n" ]; then
+    if [ "$(rc_age "$now" "$n")" -lt "$DWELL" ]; then echo "none stalled-wait"; else echo "interrupt-resume stalled-nudged"; fi
+  else echo "nudge stalled-first"; fi
+}
+
 recover_classify() {
-  local run="" sessions="" session="" have_sessions=0 branch="" now="" me="" started="" grace=""
+  local run="" sessions="" session="" have_sessions=0 branch="" now="" me="" started="" grace="" escalated=no
   while [ $# -gt 0 ]; do
     case "$1" in
       --run|--sessions|--session|--branch|--now|--me|--started|--grace|--escalated)
@@ -41,7 +73,7 @@ recover_classify() {
     case "$1" in
       --run) run="$2" ;; --sessions) sessions="$2"; have_sessions=1 ;; --session) session="$2" ;;
       --branch) branch="$2" ;; --now) now="$2" ;; --me) me="$2" ;; --started) started="$2" ;;
-      --grace) grace="$2" ;; --escalated) case "$2" in yes|no) ;; *) die "--escalated takes yes or no" ;; esac ;;
+      --grace) grace="$2" ;; --escalated) escalated="$2"; case "$2" in yes|no) ;; *) die "--escalated takes yes or no" ;; esac ;;
       *) die "unknown classify option $1" ;;
     esac
     shift 2
@@ -52,10 +84,12 @@ recover_classify() {
   case "$now" in ''|*[!0-9]*) die "recover classify needs --now <epoch seconds>" ;; esac
   [ "$run" = - ] && [ "$sessions" = - ] && die "--run and --sessions cannot both read stdin"
 
-  local rjson state
+  local rjson state since
   if [ "$run" = - ]; then rjson="$(cat)"; else [ -f "$run" ] || die "no run-status file $run"; rjson="$(cat "$run")"; fi
   state="$(printf '%s' "$rjson" | jq -r '.state // empty' 2>/dev/null)" || true
   [ -n "$state" ] || die "unreadable run-status: no state"
+  since="$(printf '%s' "$rjson" | jq -r '.since // empty | tostring' 2>/dev/null)" || true
+  case "$since" in ''|*[!0-9]*) since=0 ;; esac
   case "$state" in done|dead-no-ledger|asking|stuck|blocked|waiting-ci|running) ;; *) die "unknown run-status state $state" ;; esac
 
   # The session list: an array or {sessions: [...]}; missing, invalid or empty is unreadable.
@@ -89,18 +123,51 @@ recover_classify() {
   fi
   [ "$readable" = 1 ] || { echo "none sessions-unreadable"; return 0; }
   [ "$state" = blocked ] && { echo "report blocked"; return 0; }
-  # 6: dead (absent, no Session cell, or no running process).
-  if [ "$found" = 0 ] || rc_dead "$lc" "$ac"; then echo "restart dead"; return 0; fi
+  local rows nrest newest_restart esc
+  rows="$(rc_rows "$branch")"
+  # 6: dead (absent, no Session cell, or no running process): restart under the cap, then escalate once.
+  if [ "$found" = 0 ] || rc_dead "$lc" "$ac"; then
+    nrest="$(rc_count "$rows" restart)"
+    [ "$nrest" -lt "$RESTART_CAP" ] && { echo "restart dead"; return 0; }
+    newest_restart="$(rc_newest "$rows" 0 restart)"
+    esc="$(rc_newest "$rows" "${newest_restart:-0}" escalate)"
+    if [ -n "$esc" ]; then echo "none escalated"; else echo "escalate dead-cap"; fi
+    return 0
+  fi
   # 7: asking; 8: over the context cap; 9: stalled.
   [ "$state" = asking ] && { echo "route asking"; return 0; }
-  case "$ctx" in -|*[!0-9]*) ;; *) [ "$ctx" -gt "$CONTEXT_CAP" ] && { echo "clear-resume over-cap"; return 0; } ;; esac
-  local stalled=0
+  local stalled=0 overcap=0 e="$since"
   [ "$state" = stuck ] && stalled=1
   if [ "$state" = running ]; then
-    case "$last" in -|*[!0-9]*) ;; *) [ "$(rc_age "$now" "$last")" -gt "$DWELL" ] && stalled=1 ;; esac
+    case "$last" in -|*[!0-9]*) ;; *)
+      if [ "$(rc_age "$now" "$last")" -gt "$DWELL" ]; then
+        stalled=1; e=$((last - 60)); [ "$e" -lt 0 ] && e=0
+      fi ;;
+    esac
   fi
-  [ "$stalled" = 1 ] && { echo "nudge stalled-first"; return 0; }
+  case "$ctx" in -|*[!0-9]*) ;; *) [ "$ctx" -gt "$CONTEXT_CAP" ] && overcap=1 ;; esac
+  if [ "$overcap" = 1 ]; then
+    if [ -z "$(rc_newest "$rows" "$since" clear-resume)" ]; then echo "clear-resume over-cap"; return 0; fi
+    [ "$stalled" = 0 ] && { echo "none over-cap-done"; return 0; }
+  fi
+  [ "$stalled" = 1 ] && { rc_ladder "$rows" "$e" "$now"; return 0; }
+  [ "$escalated" = yes ] && { echo "none recovered"; return 0; }
   echo "none healthy"
+}
+
+# recover_record <branch> <epoch> <kind>: appends one *Interventions* row and prints it.
+recover_record() {
+  [ $# -eq 3 ] || die "usage: recover record <branch> <epoch seconds> <kind>"
+  sl_intervention_add "$LEDGER" "$1" "$2" "$3" || exit 2
+}
+
+# recover_escalation <issue> <branch> <reason>: the report text for the person.
+recover_escalation() {
+  [ $# -eq 3 ] || die "usage: recover escalation <issue> <branch> <reason>"
+  rc_limits
+  printf '#%s %s: no convergence (%s)\n' "$1" "$2" "$3"
+  printf 'limits: dwell %ss, restart cap %s, context cap %s\n' "$DWELL" "$RESTART_CAP" "$CONTEXT_CAP"
+  rc_rows "$2"
 }
 
 recover_cmd() {
@@ -112,7 +179,8 @@ recover_cmd() {
       echo "dwell $DWELL $DWELL_SRC"; echo "restart-cap $RESTART_CAP $RESTART_CAP_SRC"
       echo "context-cap $CONTEXT_CAP $CONTEXT_CAP_SRC" ;;
     classify) recover_classify "$@" ;;
-    record|escalation) die "recover $sub: not implemented yet" ;;
+    record) recover_record "$@" ;;
+    escalation) recover_escalation "$@" ;;
     *) die "usage: recover limits|classify|record|escalation" ;;
   esac
 }
