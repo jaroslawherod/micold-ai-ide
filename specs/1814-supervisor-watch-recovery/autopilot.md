@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-xmjcg1
 - **Started**: 2026-12-04
-- **Phase**: clarify done
-- **Next step**: plan
+- **Phase**: plan written, review pending
+- **Next step**: plan review (round 1), then tasks unit
 
 ## Pull requests
 
@@ -22,6 +22,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | tbd | tbd | Pure classifier (`recover limits`, `recover classify`, stateless rules) | - | planned |
+| M2 | tbd | tbd | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | - | planned |
+| M3 | tbd | tbd | Skill and docs, Watcher on every wake, quickstart fixture run | - | planned |
 
 ## Decisions
 
