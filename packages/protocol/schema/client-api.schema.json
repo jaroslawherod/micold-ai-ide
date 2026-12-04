@@ -1424,6 +1424,13 @@
               "description": "The daemon's id.",
               "type": "string"
             },
+            "default_prompt_template": {
+              "description": "See [`Settings::default_prompt_template`] (#2061 M6c).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "env_include_enabled": {
               "description": "See [`Settings::env_include_enabled`].",
               "type": [
@@ -5065,6 +5072,10 @@
     "Settings": {
       "description": "A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).",
       "properties": {
+        "default_prompt_template": {
+          "description": "The text a new worktree's first prompt starts from (`default_prompt_template`), with the\nplaceholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for\nnone (#2061 M6c).",
+          "type": "string"
+        },
         "default_provider": {
           "description": "The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`\nnames it.",
           "type": "string"
@@ -5116,6 +5127,7 @@
         "notifications",
         "save_terminal_history",
         "default_provider",
+        "default_prompt_template",
         "env_include_enabled",
         "env_include_script_path",
         "env_include_timeout_secs"

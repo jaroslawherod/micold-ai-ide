@@ -14,8 +14,9 @@ import { EnvIncludeSettings } from "./EnvIncludeSettings";
 import { GithubTokens } from "./GithubTokens";
 import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
+import { PromptTemplateField } from "./PromptTemplateField";
 
-type Switches = Exclude<keyof SettingsChange, "envIncludeEnabled" | "envIncludeScriptPath" | "envIncludeTimeoutSecs">;
+type Switches = Exclude<keyof SettingsChange, "defaultPromptTemplate" | "envIncludeEnabled" | "envIncludeScriptPath" | "envIncludeTimeoutSecs">;
 const SWITCHES: readonly (readonly [Switches, MessageId])[] = [
   ["pullRequests", "settings.pullRequests"],
   ["githubIssues", "settings.githubIssues"],
@@ -78,6 +79,7 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
           ) : null}
         </>
       ) : null}
+      {settings ? <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={setSettings} /> : null}
       {settings ? <EnvIncludeSettings daemon={daemon.id} settings={settings} onSaved={setSettings} /> : null}
       <GithubTokens daemon={daemon.id} />
       <LabelMappingEditor daemon={daemon.id} />

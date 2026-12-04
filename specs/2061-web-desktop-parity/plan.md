@@ -853,6 +853,23 @@ tall multiline field. **Done** or Ctrl/Cmd+Enter writes the text back to the com
 **Cancel** or Escape drops the copy. Text only: pictures are untouched. Disabled while the composer
 is disabled or sending. en + pl.
 
+## M6c design (2026-12-04)
+
+The four M6c items each need a daemon or wire change, and two have a hard part, so M6c is cut:
+
+| Item | Finding | Cut |
+|---|---|---|
+| Composer default template | The daemon already stores `default_prompt_template` and takes it in `SettingsSet`; the web `Settings` relay omits it | **M6c1** (this pass): `Settings.default_prompt_template`, `SettingsChange`, a field in Settings with the placeholder help, en + pl. The orchestrator `/api/ws` schema is not the daemon wire, so `PROTOCOL_VERSION` stays |
+| Template prefill in the new-worktree dialog | `PromptTemplate::render` is Rust and needs the issue, branch, type and name facts | M6c2 T252: a daemon render request |
+| Raw events | The daemon keeps no raw event lines for the web | M6c2 T251 |
+| Spawn tree | `SubagentStart` and `SubagentStop` hooks carry no parent id; the desktop nested runs by the parent tool call in the transcript | M6c2 T253, design first |
+| Plan usage | The daemon holds `UsageReading` and pushes `PlanUsageChanged` on its own wire; the orchestrator relays none of it | M6c2 T254 |
+
+**Settings field behaviour.** A multiline field per daemon section, labelled "Default first prompt",
+with the six placeholders named under it and a **Save prompt template** button. Save sends the text
+as written (`update_settings` with `default_prompt_template`) and the field shows what the daemon
+answered; a refused save says why and leaves the daemon's text. An empty text means no template.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

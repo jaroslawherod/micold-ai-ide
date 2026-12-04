@@ -300,3 +300,6 @@ request wording; the one that passed is "offers no switch where the location has
 | M6b A r1 F3 | Enter on an open palette is consumed and picks; after Escape Enter is not consumed so it adds a line break (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
 
 Note: the M6b red runs (T231-T233) were not committed separately; the evidence for them is the failure messages logged above.
+| M6c1/T238 | the default prompt template is read and saved over the settings relay (`ws_settings.rs` `the_default_prompt_template_is_read_and_saved`) | written with the code, not run red separately; passed | passed |
+| M6c1/T238 | `sends the default prompt template` on the real API (`packages/protocol/tests/real/settings.test.ts`) | written with the code, not run red separately; passed | passed |
+| M6c1/T238 | Settings field for the default prompt template, 5 cases (`apps/client/tests/settings/promptTemplate.test.tsx`) | written with the code, not run red separately; passed | passed |

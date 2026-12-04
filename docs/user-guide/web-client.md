@@ -392,6 +392,10 @@ open the picked session; **Esc** closes it.
 that daemon as soon as you flip it, and shows what the daemon answered: when the daemon cannot write
 its settings file, the switch stays where it was and the dialog says it did not save.
 
+- **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
+  starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
+  and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
+  The new-worktree dialog does not fill it in yet.
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session
   and gives the session the variables the script sets (for example your version manager's `PATH`).

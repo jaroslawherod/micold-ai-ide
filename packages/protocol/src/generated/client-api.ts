@@ -512,6 +512,10 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * See [`Settings::default_prompt_template`] (#2061 M6c).
+       */
+      default_prompt_template?: string | null;
+      /**
        * See [`Settings::env_include_enabled`].
        */
       env_include_enabled?: boolean | null;
@@ -2308,6 +2312,12 @@ export interface ReviewMark {
  * A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).
  */
 export interface Settings {
+  /**
+   * The text a new worktree's first prompt starts from (`default_prompt_template`), with the
+   * placeholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for
+   * none (#2061 M6c).
+   */
+  default_prompt_template: string;
   /**
    * The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
    * names it.
