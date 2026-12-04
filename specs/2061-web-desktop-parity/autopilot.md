@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sx9puv
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g2 (T151–T154) built on the branch: orchestrator opens the draft PR (body in the M5g2 handover), runs reviews A and B on snapshot `84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218`, CI, merge; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126); then M5g4 SC-006 sign-off.
+- **Next step**: M5g2 PR #2135 (draft): r1 A/B findings fixed at bdb3afb; orchestrator runs scoped round-2 reviews A and B on the fix diff, CI, merge; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126); then M5g4 SC-006 sign-off.
 
 ## Pull requests
 
@@ -92,7 +92,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | merged da18aeb (review A/B r2 CLEAN) |
 | M5g | T147 | full | design pass done (plan.md *M5g design*); split M5g1-M5g4 | — | done |
 | M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | merged 20a366f (review A/B r2 CLEAN) |
-| M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | — | built, PR and reviews A/B owed |
+| M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | #2135 | r1 fixed, r2 owed |
 | M5g3 | (own pass) | full | daemon connections: list details, forget an offline daemon, reconnect, connect instructions (waits on Q-M5g-2 and #2131's merged contracts) | — | pending |
 | M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
 
@@ -184,6 +184,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 2 | 2133 | 6879367ba46328526ebdf019032e3dd77b2fbdb5 | - | CLEAN |
 | B | 2 | 2133 | 6879367ba46328526ebdf019032e3dd77b2fbdb5 | - | CLEAN |
 | A+B (scoped) | 2 | 2134 | 58fc33fdf28487804d305852859fff904790678e | dcf4097f7bb9c8e1d8514075c3b0065815dc17b2:58fc33fdf28487804d305852859fff904790678e | CLEAN (2 minor: set_relay_view duplicates set_view body; structured.spec.ts drift line added) |
+| A | 1 | M5g2 | bdb3afbb1adec0f454159120f4c9acc1fb556645 | 84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218 | CHANGES: F1 MAJOR, F2 F3 MINOR, all fixed |
+| B | 1 | M5g2 | bdb3afbb1adec0f454159120f4c9acc1fb556645 | 84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218 | CHANGES: F1 MAJOR fixed, F2 MINOR fixed |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -203,7 +205,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f2 round 2 (A code-review high, scoped to the fix diff, at ec492798f501588d19018013537d9fa6ec620e56:489b4c26c6e8ce73b043e04adcc89fa12fb9110f): 1 important (a write's refusal set after the source switch), 3 nits (stale editor update after leaving, reopened editor kept the old head, untested no-head path), 1 pre-existing (editor not keyed by location); all fixed, tests for F1, F3, F4.
 - M5f2 round 3 (A code-review high, scoped, at f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038): nits only (clean). Fixed: source ref set at commit, noHead wording, probe fixture reused, trailing newlines. Not fixed (Follow-ups): an editor-open counter against a slow save closing a reopened editor on the same line; tests for the stale-update guard and the location key.
 - Review B M5f2 round 1 (conformance, forked code-review run with the rubric: this unit has no Agent tool) on 6d79dc45d501a7f73b34f2a0f8a284e2c5881340:857338fafeb0efcbe8f1f7f3755697b7c55b4faf: CHANGES (F1 MAJOR stale-update guard and location key untested; F2 MINOR renumbered PR untested; F3 MINOR guide wording on PR status off); all fixed, F1 with tests seen red. Verify: 116 passed, tsc clean; plan-drift: none.
-- M5g2 round 1 (A code-review high and B conformance): owed, snapshot `84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218` (this unit has no Agent tool).
+- M5g2 round 1 (A code-review high, B conformance, run by the orchestrator on snapshot `84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218`): CHANGES both. A F1 MAJOR fixed (the other pane opens its session on `pointerdown` on `term.element` or `keydown` in its textarea, not on textarea focus, so a window refocus opens nothing; `focus` true->false calls `terminal.blur()`, so Back from a pressed companion leaves it unfocused; Switching tests + e2e check after Back). A F2 MINOR fixed (no companion unless its daemon resolves). A F3 MINOR fixed (`wide` prop: no Side by side and no split in the narrow layout; test). B F1 MAJOR fixed (`drift-M5g2.md`). B F2 MINOR fixed (link e2e observes a real popup, served by `context.route`, with `window.opener` null). Checks at bdb3afb: jest session+terminal 74 passed, eslint, tsc, mock e2e terminal.spec.ts + navigation.spec.ts chromium (Chrome channel) 5 passed. Round 2 (scoped, sonnet) on the fix diff: owed, run by the orchestrator.
 
 ## Declined review findings
 
@@ -239,6 +241,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5g2 r1 fixes pushed on PR #2135 (bdb3afb): A F1-F3, B F1-F2 (see *Review rounds*). Next: scoped round 2 of A and B on the fix diff (snapshot in the unit's return), CI, merge.
 - 2026-12-04: M5g2 (T151–T154) built at 3f491f7: design pass (plan.md *M5g2 design*), `@xterm/addon-web-links` 0.12.0 (latest on npm, no peer deps) with `openLink` (`noopener,noreferrer`, http(s) only), two panes side by side (`TerminalPanes.tsx`, pair in a zustand store), en+pl, mock e2e `terminal.spec.ts`, user guide, bundle check allows the addon. Checks: jest 706 passed, eslint, tsc (client, protocol), mock e2e chromium 37 passed (Chrome channel; Firefox/WebKit not installable here, CI runs them), bundle check clean; no Rust changed, Rust gate left to CI. gh unauthenticated: PR not opened (body: the unit's return). Next: orchestrator opens the draft PR, dispatches reviews A and B on the snapshot above, CI, merge; then M5g3.
 - 2026-12-04: jaro answered Q-M5g-1..3 (D11 drop file drop, D12 add daemons by enrollment, D13 two-pane terminal). Next: M5g2 in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5g1 merged #2134 20a366f (CI green; mutants advisory cancelled). Review A r1 1 MAJOR (relay stole desktop notices) + B r1 2 MAJOR fixed; stack e2e US3-3 race fixed in the test; r2 scoped CLEAN. Q-M5g-1..3 asked as decision cards (recommended: drop file drop, list/forget/reconnect daemons only, two-pane terminal). Next: M5g2/M5g3 in a fresh thread with /speckit-autopilot resume once answered.
