@@ -389,8 +389,8 @@ its settings file, the switch stays where it was and the dialog says it did not 
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
   and a daemon that is still running links again by itself. A linked daemon cannot be forgotten.
-  Adding a new daemon from here is not available yet; a daemon is added in its `daemon.toml`
-  (see [daemon configuration](../daemon.md)).
+  Adding a new daemon from here is not available yet (enrollment is tracked in #1729); a daemon
+  is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
 - **Switches.** Pull request status, GitHub issues, Jira, worktree guard, notifications and saving
   terminal history. While pull request status is off, the section says **PR status off** (and the
   sidebar says so under each project): nothing is wrong, the daemon just does not read pull requests.

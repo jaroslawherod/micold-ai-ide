@@ -207,6 +207,16 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T160 [US4] en + pl for every M5g3a string and the `daemon_online` refusal; mock e2e `apps/client/e2e/daemons.spec.ts`
 - [x] T161 [US4] User guide `docs/user-guide/web-client.md` *Daemons*; ledger D14 (overlap with #2126)
 
+### M5g3b: add a daemon by enrollment (moved to #1729)
+
+No tasks: the design pass (plan.md *M5g3b design*) found the work is #1729's and #1730's; ledger D15.
+
+### M5g4: SC-006 sign-off
+
+- [x] T162 [US4] Audit every inventory line of spec.md against the delivered milestones; write plan.md *M5g4: SC-006 sign-off* (delivered with milestone and PR, dropped or moved with the sign-off, and lines not traceable to a task)
+- [x] T163 [US4] Record "add a daemon by enrollment" as moved to #1729 (D15, issuecomment-7419949161) in the sign-off, spec.md SC-006 and the user guide's *Settings* (Daemons)
+- [x] T164 [US4] Ledger: sign-off items open for jaro, M5 closed, close-out next
+
 ### M3a: structured backend (create, follow transcript, send prompt)
 
 - [x] T046 [US3] Red: test `crates/micold-daemon/tests/orchestrator/read_structured_events.rs` (`a_follow_read_pushes_later_events_live`): `ReadStructuredEvents { follow: true }` serves the history then each later event live on that connection, without attaching; `follow: false` stays one-shot
@@ -610,11 +620,19 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M5g2
 - **Tier**: full
 
-### M5g3b: add a daemon by enrollment
+### M5g3b: add a daemon by enrollment (moved to #1729)
 
-- **Tasks**: (own design pass; tasks added when it starts)
-- **Deliverable**: a daemon is added from the web client by an orchestrator-issued enrollment token redeemed on its first link (D12)
-- **Satisfies**: FR-040 (daemon connections); ledger D12, D14
-- **Verify**: set by M5g3b's design pass
+- **Tasks**: none (design pass only; plan.md *M5g3b design*)
+- **Deliverable**: none in #2061. No daemon can link over the network yet (#1730) and enrollment is #1729's mTLS design; jaro handed it over (ledger D15, comment https://github.com/jaroslawherod/micold-ai-ide/issues/1729#issuecomment-7419949161), which now carries the web part (create, list, revoke tokens in the Daemons section, en + pl)
+- **Satisfies**: FR-040 (daemon connections) except add by enrollment, recorded as moved in the SC-006 sign-off
 - **Depends on**: M5g3a
 - **Tier**: full
+
+### M5g4: SC-006 sign-off
+
+- **Tasks**: T162–T164
+- **Deliverable**: every #2061 inventory line is delivered (milestone, PR) or dropped or moved with jaro's sign-off, written in plan.md *M5g4: SC-006 sign-off*; spec.md SC-006 points to it; the ledger records the open sign-off items; no code
+- **Satisfies**: SC-006; ledger D2, D11, D15
+- **Verify**: `scripts/check-criteria-observables.sh specs/2061-web-desktop-parity/spec.md`; every inventory line of spec.md appears in the plan's table
+- **Depends on**: M5g3a
+- **Tier**: docs

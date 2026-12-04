@@ -244,7 +244,8 @@ M3 to M5 (provisional until each milestone's own spec pass; detailed in each mil
   check also fails when a key is missing from any shipped locale.
 - **SC-006**: After M5, every item in the #2061 inventory (the Inventory by milestone section) is
   either delivered in the web client or listed as dropped with jaro's sign-off (assumed
-  permitted: dropping a desktop item needs that sign-off, recorded in the ledger).
+  permitted: dropping a desktop item needs that sign-off, recorded in the ledger). The line by
+  line result is plan.md *M5g4: SC-006 sign-off*; add a daemon by enrollment moved to #1729 (D15).
 
 ## Inventory by milestone (from #2061; US2-US4 are provisional)
 
