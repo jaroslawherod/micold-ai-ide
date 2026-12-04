@@ -165,9 +165,11 @@ mapped to those projects, and the daemon's token file, `projects.json` and setti
    tokens need a newer daemon" on that daemon. Nothing is migrated or removed on it (FR-025).
 2a. **Given** an upgraded daemon and an older orchestrator, **When** they connect, **Then** the daemon
    behaves as its previous version: it keeps its own files, uploads no migration and removes nothing.
-3. **Given** an old client sends `get_github_tokens` or `set_github_tokens` (the per-daemon requests),
-   **When** the upgraded orchestrator receives it, **Then** it replies `unsupported` with a translated
-   message that points to the orchestrator's GitHub tokens section, and changes nothing.
+3. **Given** a request `get_github_tokens` or `set_github_tokens` (the per-daemon requests) for a
+   daemon that announces work-order capability, **When** the upgraded orchestrator receives it,
+   **Then** it replies `unsupported` with a translated message that points to the orchestrator's
+   GitHub tokens section, and changes nothing. For an older daemon (US4-2) the requests keep
+   working per daemon, as before.
 
 ---
 
@@ -337,10 +339,12 @@ per-project settings file.
   orchestrator as a named token, mapped to the projects that daemon served, and then removed from the
   daemon. The user MUST be told once. If import fails, the daemon's file stays and the failure is
   reported.
-- **FR-013**: The per-daemon "GitHub token" block of the web client MUST be replaced by the
-  orchestrator-level section and the per-project choice. The old per-daemon requests
-  (`get_github_tokens`, `set_github_tokens`) MUST be refused `unsupported` with a translated message
-  pointing to the orchestrator's GitHub tokens section, and change nothing.
+- **FR-013**: For a daemon that announces work-order capability (FR-025), the per-daemon "GitHub
+  token" block of the web client MUST be replaced by the orchestrator-level section and the
+  per-project choice, and the old per-daemon requests (`get_github_tokens`, `set_github_tokens`) MUST
+  be refused `unsupported` with a translated message pointing to the orchestrator's GitHub tokens
+  section, and change nothing. For a daemon that does not announce it, the block and the two
+  requests stay and keep working per daemon (FR-025).
 - **FR-014**: All new texts, including errors and the security note, MUST exist in English and Polish.
 - **FR-015**: An orchestrator and a daemon of different versions MUST keep working: the side that
   lacks the feature behaves as it did. Lockstep upgrade is not assumed: the chart's sidecar daemons
@@ -396,13 +400,13 @@ per-project settings file.
   continue on the old files until the confirmation; the daemon then adopts the registry's data
   without ending them.
 - **FR-025**: The daemon MUST announce in its hello whether it supports work orders and per-task
-  tokens, and the orchestrator MUST announce whether it supports migration (the protocol version
-  already exchanged in the hello decides; a new capability field is added only if the version cannot
-  tell). Older daemon with an upgraded orchestrator: the orchestrator keeps projecting that
+  tokens, and the orchestrator MUST announce whether it supports migration; the orchestrator MUST
+  know each daemon's capability from its hello (the mechanism is left to the plan). Older daemon with an upgraded orchestrator: the orchestrator keeps projecting that
   daemon's projects, starts its work the old way with no token handed over and no migration, answers
   reads itself, and the client shows that per-project tokens need a newer daemon. Upgraded daemon
   with an older orchestrator: the daemon keeps its own files and per-daemon behaviour and uploads
-  nothing. The per-daemon token block (FR-013) stays for a daemon that cannot take a hand-over.
+  nothing. The per-daemon token block and the two per-daemon requests (FR-013) stay, and work, for a daemon
+  that cannot take a hand-over; they are retired only for a daemon that announces the capability.
 - **FR-026**: The client MUST let a user view and edit, per project in the orchestrator, the
   repository URL, default branch, git identity, token mapping, daemon placement, and the Jira and
   review settings; edits are subject to FR-004 and reach a daemon in its next work order (FR-023).
@@ -494,7 +498,7 @@ order is fixed (A, then B, then C); each sub-epic ships working software.
 **Sub-epic B, registry and work orders (4 milestones)**
 - M4 orchestrator project registry (identity, URL, branch, git identity, mapping, placement); the mapping of M1 moves into it (FR-023, part).
 - M5 work orders and per-task hand-over: worktree creation from an issue, git credential helper, session git environment, `gh` shim, sweep on start (US2, FR-007 to FR-011, FR-019); the capability announcement of FR-025 and the old-daemon path (work started the old way).
-- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), then retirement of the per-daemon token block and requests (`unsupported` message, FR-013), daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
+- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), then retirement of the per-daemon token block and requests, only for a daemon that announces work-order capability (`unsupported` message, FR-013); an older daemon keeps both, daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
 - M7 e2e of B on kind: token per project, worktree from an issue, a daemon never receiving another project's token, migration (including two daemons on one repository, interruption and retry, sessions in flight), old and new version pairs both ways (FR-015, FR-025, SC-012).
 
 **Sub-epic C, stateless daemon (3 milestones)**
