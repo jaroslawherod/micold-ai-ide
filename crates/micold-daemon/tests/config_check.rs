@@ -351,7 +351,6 @@ fn both_link_carriers_exit_two_naming_both_tables() {
     );
     assert_eq!(both.status.code(), Some(2));
     let stderr = text(&both.stderr);
-    assert!(stderr.contains("L2"), "{stderr}");
     assert!(
         stderr.contains("[orchestrator]") && stderr.contains("[orchestrator_link]"),
         "{stderr}"

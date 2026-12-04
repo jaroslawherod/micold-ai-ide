@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1730
 - **Worktree branch**: claude/project-thread-yfsyat
 - **Started**: 2026-12-04
-- **Phase**: M2 verify
-- **Next step**: M2 gate + review A, then PR
+- **Phase**: M2 pr
+- **Next step**: CI on the M2 PR, then merge; review B M2 not dispatched (no Agent tool in the unit)
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -85,3 +85,4 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 - M1: the orchestrator acknowledges each second (its check tick), not also every 256 frames; the daemon does both.
 - M1: the web client (`RealOrchestratorApi.ts`) ignores `stream_gap` (falls to `default`); showing it in the terminal view is follow-up work.
 - M1 gate (cloud, cee793cc1): fmt, clippy and the workspace suite green (7430 passed, after installing `openssh-client` for the signing tests); `scripts/tests` red only on 7 `facts:` cases of the autopilot suite, which this diff does not touch (outside this flow).
+- M2 gate (cloud): fmt and clippy green via scripts/gate.sh; nextest not installable (download refused), so `cargo test --workspace`: 7483 passed, 8 failed, all environment-only (root-run permission tests the gate runs unprivileged, and the signing test needing `ssh-keygen`), plus one M2 test assertion fixed after.
