@@ -199,3 +199,34 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 | T133 | real and mock `prFileDiff`, `editReview` anchor, `sendReview` with `pr`; en and pl refusal text | red run after the fact: with `RealOrchestratorApi.ts` reverted to the M5e6a version, `jest packages/protocol/tests/real/review.test.ts` fails: `TypeError: api.prFileDiff is not a function` (1 failed, 162 passed); restored, 163 passed | client jest 599 passed, lint and typecheck clean |
 
 M5e6b red-run waiver (review round 1): T131 and T132 were written with their code. T131 is a round-trip over new message variants: without the types the test does not compile (E0599), so no assertion can fail. T132 was run against `directory.rs`, `ws.rs` and `review_relay.rs` reverted to M5e6a: the daemon crate fails to build (E0027 on `ReviewEdit::Add` missing `pr`, because the core types stay), so the contract tests cannot run red on behaviour; the new refusal reasons (`pr_not_found`, `not_in_pr`, `pr_moved`, `invalid_input`) have no code path before the change. T133 has a real red run (above) for `prFileDiff`; the mock and i18n tests were not seen red and are waived on the same ground as M5e3's.
+
+### M5f1
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T135 | `useReview`: read on open, writes replace the entry, a refused write keeps it with its reason, one write at a time, a left location's answer dropped, Refresh re-reads | `jest tests/review/useReview`: suite failed, `Cannot find module '../../src/features/review/useReview'` | 9 passed |
+| T136 | rows say "reviewed" / "changed since review"; "n of m files reviewed"; mark, mark again, unmark; a pull request's mark ignored; `not_changed` in words; pl | `jest tests/changes/Review* tests/changes/LineComments`: 19 of 20 failed, `Unable to find an element with testID: review-progress` / `review-mark` (the pull request's-mark test passed vacuously) | 5 passed |
+| T137 | comment button per line, `add` on the new or old side with its quote, blank not saved, Cancel, edit and delete a draft, a sent comment's status and reply, off-diff comments listed, other files and pull requests left out; pl | same red run: `Unable to find an element with testID: diff-comment-line` (by label "Comment on new line 2") | 7 passed |
+| T138 | send bar: no drafts off, count, send, clear sent, a pull request's drafts not counted, sending state, refused send and failed read in words, Refresh re-reads; pl; mock e2e (comment, mark, send) | same red run: `review-drafts` / `review-send` not found | 8 passed; Playwright chromium `changes.spec.ts` "review a worktree" passed |
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| A r1 F2 | saving one line's comment closes only that line's editor | with `apps/client/src` stashed to 3fe2361: failed (the line-1 editor closed) | passed |
+| A r1 F3 | a Refresh keeps the open diff, and the editor under it, until the re-read answers | same stash: failed (`comment-input` gone while the re-read ran) | passed |
+| A r1 F4 | a Refresh during a write reads once the write answers | same stash: failed (1 read, not 2) | passed |
+| A r1 F5 | the entry is read again every 2 s while `sending` | same stash: failed | passed |
+| A r1 F6 | a location change forgets the running write | same stash: failed (`busy` stayed true) | passed |
+| A r1 F7 | a mark the file changed since can be removed | same stash: failed (no `review-unmark`) | passed |
+| A r1 F8 | the count uses the list's `total`, and is hidden until the list is read | same stash: failed | passed |
+| A r1 F9 | a comment whose line no longer reads as quoted is listed off the diff | same stash: failed | passed |
+| A r1 F1 | the comment card's screen-reader label wraps the text only, not Edit and Delete (native) | not testable in jest's host tree (no screen reader): not seen red | — |
+| A r2 F1 | a new comment's editor keeps its text when a Refresh moves its line (listed off the diff) and saves on the line it was opened on | with `apps/client/src` stashed to 8784725: failed | passed |
+| A r2 F2 | a slow read is not replaced by each sending-poll tick | same stash: failed (`sending` stayed true) | passed |
+| A r2 F3 | a draft's edit keeps its text when a re-read moves the comment off the diff | same stash: failed | passed |
+| A r2 F4 | a CRLF quote matches its line (`\r` stripped, as `anchor::bare`) | same stash: failed | passed |
+| A r2 F6 | the count includes current marks on files past the listed ones, up to `total` | same stash: failed | passed |
+| A r2 F7 | Show anyway shows the diff loading again (only a Refresh keeps the open diff) | same stash: failed | passed |
+| A r2 F5 | the location reset runs on a location change only, not on a new `orchestrator` | not testable (the provider's api is fixed for its life): not seen red | — |
+| A r3 F3, F4 | the open comment editor lives in `ChangesView` per file, so Show anyway (or the same row pressed again) keeps its text | with `apps/client/src` stashed to 169373a: failed | passed |
+| A r3 F6 | a draft's editor closes once a re-read shows the comment sent | same stash: failed | passed |
+| A r3 F5 | the editor is read-only while a write runs, so no text typed after Save is lost | covered by "closes only the editor whose comment was saved" (typing waits for the save) | passed |

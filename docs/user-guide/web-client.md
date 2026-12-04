@@ -292,6 +292,29 @@ last list stays beside the message. A read that fails says why in its own words:
 not a git repository, the worktree's directory was removed, a git command failed, or the daemon took
 too long to answer. Without access to the project, the read is refused as the other project reads are.
 
+### Reviewing the changes
+
+The Changes view is also where you review a location's working tree and hand your comments to its
+agent. A bar under the header says how many of the listed files you have reviewed and how many draft
+comments are waiting.
+
+- **Reviewed marks.** **Mark reviewed**, above the selected file's diff, marks the file reviewed on the
+  change it has now; its row then says "reviewed". When the file changes again, the row says "changed
+  since review" and the button becomes **Mark reviewed again**. **Unmark reviewed** removes the mark.
+- **Line comments.** Each line of a diff has a **+** button ("Comment on new line 12", or "old line"
+  for a removed line). It opens a box under the line; **Save comment** adds a draft on that line. A
+  file's comments show under the line they are on, with their state (Draft, Sent, Applied, Answered)
+  and the agent's reply once it reported one. A draft can be edited or deleted; a sent comment can
+  not. A comment whose line is no longer in the diff is listed above it under "Comments on lines not
+  in this diff", so none is hidden.
+- **Send to session** types the working tree's drafts into the location's session as one review
+  prompt; they then show as Sent. It is off when there are no drafts or while a send is running
+  ("Sending the review to the session…"). **Clear sent** removes the comments already sent.
+
+**Refresh** reads the comments and marks again with the list. When the daemon refuses a change (the
+file has no change to mark, the daemon is busy, ...), the bar says why and nothing changes. Comments
+and marks on a pull request's diff are not shown here yet.
+
 ## Going to a session quickly
 
 Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It

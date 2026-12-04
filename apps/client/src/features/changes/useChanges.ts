@@ -73,10 +73,12 @@ export function useChanges(project: Project, location: Location): Changes {
   selectedRef.current = selected;
 
   const read = useCallback(
-    (file: ChangedFile, forceLarge: boolean) => {
+    (file: ChangedFile, forceLarge: boolean, keep = false) => {
       const mine = ++diffToken.current;
+      // A Refresh keeps the open file's diff on screen until the answer, so a review comment being
+      // written under one of its lines is not thrown away (#2061 M5f1).
       setSelected(file);
-      setDiff({ kind: "loading" });
+      setDiff((was) => (keep && was.kind === "ready" ? was : { kind: "loading" }));
       orchestrator.fileDiff(project.daemonId, project.id, location.id, file.from ? { path: file.path, from: file.from } : { path: file.path }, forceLarge ? { forceLarge } : undefined).then(
         (value) => {
           if (diffToken.current === mine) setDiff({ kind: "ready", diff: value });
@@ -102,7 +104,7 @@ export function useChanges(project: Project, location: Location): Changes {
         if (!open) return;
         const still = value.files.find((f) => f.path === open.path);
         if (still) {
-          read(still, forced.current === still.path);
+          read(still, forced.current === still.path, true);
         } else {
           diffToken.current++;
           setSelected(undefined);

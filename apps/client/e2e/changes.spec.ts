@@ -62,3 +62,24 @@ test("Polish at a narrow viewport: the header and the close button are translate
   await page.getByTestId("changes-close").click();
   await expect(page.getByTestId("changes-view")).toHaveCount(0);
 });
+
+test("review a worktree (#2061 M5f1): comment a line, mark the file reviewed, send the draft", async ({ page }) => {
+  await openChanges(page, false);
+  await expect(page.getByTestId("review-progress")).toHaveText("0 of 6 files reviewed");
+  await rows(page).filter({ hasText: "src/app.ts" }).click();
+  await page.getByRole("button", { name: "Comment on new line 2" }).click();
+  await page.getByRole("textbox", { name: "Comment" }).fill("Why 2?");
+  await page.getByTestId("comment-save").click();
+  await expect(page.getByTestId("review-comment")).toContainText("Why 2?");
+  await expect(page.getByTestId("review-comment")).toContainText("Draft");
+  await expect(page.getByTestId("review-drafts")).toHaveText("1 draft comment");
+
+  await page.getByTestId("review-mark").click();
+  await expect(rows(page).filter({ hasText: "src/app.ts" }).getByTestId("changed-file-review")).toHaveText("reviewed");
+  await expect(page.getByTestId("review-progress")).toHaveText("1 of 6 files reviewed");
+
+  await page.getByTestId("review-send").click();
+  await expect(page.getByTestId("review-comment")).toContainText("Sent");
+  await expect(page.getByTestId("review-drafts")).toHaveText("No draft comments");
+  await expect(page.getByTestId("review-send")).toBeDisabled();
+});
