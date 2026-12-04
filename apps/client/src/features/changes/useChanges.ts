@@ -2,8 +2,10 @@
 // token: an answer for a location or file the user has since left, or for a read a Refresh replaced,
 // is dropped. Refresh re-reads the list (header included) and the open diff; an offline daemon
 // (code `daemon_unreachable`, as `features/session/errors.ts` keys it) keeps the last list, marked stale.
+// With `pr` the source is that pull request (#2061 M5f2): its files from `listPrChanges` and a file's
+// diff from `prFileDiff`, with the head the diff was read at; a source change starts afresh.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type ChangedFile, type ChangeList, type FileDiff, type Location, type Project } from "@micold/protocol";
+import { ApiError, type ChangedFile, type ChangeList, type FileDiff, type Location, type PrChangeList, type PrHead, type Project } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
@@ -13,8 +15,11 @@ export type ListState =
   | { kind: "failed"; reason: MessageId; offline: boolean }
   /** `stale`: the last list read, kept while the daemon is offline. `error`: a Refresh failed for
    *  another reason (a timeout, say); the last list stays beside its message. */
-  | { kind: "ready"; list: ChangeList; stale: boolean; error?: MessageId };
-export type DiffState = { kind: "idle" } | { kind: "loading" } | { kind: "failed"; reason: MessageId } | { kind: "ready"; diff: FileDiff };
+  | { kind: "ready"; list: Listing; stale: boolean; error?: MessageId };
+/** A location's changes, or a pull request's files (no branch or base: `"base" in list` tells them apart). */
+export type Listing = ChangeList | PrChangeList;
+/** `pr`: the pull request as the diff was read from it, whose head a comment is anchored on. */
+export type DiffState = { kind: "idle" } | { kind: "loading" } | { kind: "failed"; reason: MessageId } | { kind: "ready"; diff: FileDiff; pr?: PrHead };
 
 export interface Changes {
   list: ListState;
@@ -23,8 +28,6 @@ export interface Changes {
   /** Set when a Refresh deselected a file that no longer changed: its path. */
   dropped?: string;
   refreshing: boolean;
-  /** Counts Refreshes: the header's PR and CI badge re-reads when it changes. */
-  generation: number;
   select: (file: ChangedFile) => void;
   /** Asks again for the selected file's diff, over the size limits. */
   showAnyway: () => void;
@@ -39,15 +42,20 @@ const REASONS: Readonly<Record<string, MessageId>> = {
   git_failed: "changes.reason.gitFailed",
   invalid_path: "changes.reason.invalidPath",
 };
+// A pull request read's refusals that mean something else than for the working tree.
+const PR_REASONS: Readonly<Record<string, MessageId>> = {
+  github_disabled: "changes.reason.prOff",
+};
 const CODES: Readonly<Record<string, MessageId>> = {
   not_found: "changes.reason.notFound",
   timeout: "changes.reason.timeout",
   daemon_unreachable: "changes.reason.offline",
 };
 
-/** The Changes view's message for whatever a change read threw. */
-export function changesErrorKey(err: unknown): MessageId {
+/** The Changes view's message for whatever a change read threw; `pr`: a pull request's read. */
+export function changesErrorKey(err: unknown, pr = false): MessageId {
   if (err instanceof ApiError) {
+    if (pr && err.code === "refused" && err.reason !== undefined && Object.hasOwn(PR_REASONS, err.reason)) return PR_REASONS[err.reason]!;
     if (err.code === "refused" && err.reason !== undefined && Object.hasOwn(REASONS, err.reason)) return REASONS[err.reason]!;
     if (Object.hasOwn(CODES, err.code)) return CODES[err.code]!;
   }
@@ -56,19 +64,18 @@ export function changesErrorKey(err: unknown): MessageId {
 
 const isOffline = (err: unknown) => err instanceof ApiError && err.code === "daemon_unreachable";
 
-export function useChanges(project: Project, location: Location): Changes {
+export function useChanges(project: Project, location: Location, pr?: number): Changes {
   const { orchestrator } = useApi();
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [selected, setSelected] = useState<ChangedFile | undefined>(undefined);
   const [diff, setDiff] = useState<DiffState>({ kind: "idle" });
   const [dropped, setDropped] = useState<string | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
-  const [generation, setGeneration] = useState(0);
   // The open file the user asked to see over the size limits: a Refresh asks for it the same way.
   const forced = useRef<string | undefined>(undefined);
   const listToken = useRef(0);
   const diffToken = useRef(0);
-  const last = useRef<ChangeList | undefined>(undefined);
+  const last = useRef<Listing | undefined>(undefined);
   const selectedRef = useRef<ChangedFile | undefined>(undefined);
   selectedRef.current = selected;
 
@@ -79,22 +86,28 @@ export function useChanges(project: Project, location: Location): Changes {
       // written under one of its lines is not thrown away (#2061 M5f1).
       setSelected(file);
       setDiff((was) => (keep && was.kind === "ready" ? was : { kind: "loading" }));
-      orchestrator.fileDiff(project.daemonId, project.id, location.id, file.from ? { path: file.path, from: file.from } : { path: file.path }, forceLarge ? { forceLarge } : undefined).then(
+      const options = forceLarge ? { forceLarge } : undefined;
+      const answer: Promise<{ diff: FileDiff; pr?: PrHead }> =
+        pr === undefined
+          ? orchestrator.fileDiff(project.daemonId, project.id, location.id, file.from ? { path: file.path, from: file.from } : { path: file.path }, options).then((diff) => ({ diff }))
+          : orchestrator.prFileDiff(project.daemonId, project.id, location.id, pr, file.path, options);
+      answer.then(
         (value) => {
-          if (diffToken.current === mine) setDiff({ kind: "ready", diff: value });
+          if (diffToken.current === mine) setDiff({ kind: "ready", ...value });
         },
         (err: unknown) => {
-          if (diffToken.current === mine) setDiff({ kind: "failed", reason: changesErrorKey(err) });
+          if (diffToken.current === mine) setDiff({ kind: "failed", reason: changesErrorKey(err, pr !== undefined) });
         },
       );
     },
-    [orchestrator, project.daemonId, project.id, location.id],
+    [orchestrator, project.daemonId, project.id, location.id, pr],
   );
 
   const load = useCallback(() => {
     const mine = ++listToken.current;
     setRefreshing(true);
-    orchestrator.listChanges(project.daemonId, project.id, location.id).then(
+    const answer: Promise<Listing> = pr === undefined ? orchestrator.listChanges(project.daemonId, project.id, location.id) : orchestrator.listPrChanges(project.daemonId, project.id, pr);
+    answer.then(
       (value) => {
         if (listToken.current !== mine) return;
         last.current = value;
@@ -116,12 +129,13 @@ export function useChanges(project: Project, location: Location): Changes {
         if (listToken.current !== mine) return;
         setRefreshing(false);
         const offline = isOffline(err);
-        if (!last.current) setList({ kind: "failed", reason: changesErrorKey(err), offline });
+        const reason = changesErrorKey(err, pr !== undefined);
+        if (!last.current) setList({ kind: "failed", reason, offline });
         else if (offline) setList({ kind: "ready", list: last.current, stale: true });
-        else setList({ kind: "ready", list: last.current, stale: false, error: changesErrorKey(err) });
+        else setList({ kind: "ready", list: last.current, stale: false, error: reason });
       },
     );
-  }, [orchestrator, project.daemonId, project.id, location.id, read]);
+  }, [orchestrator, project.daemonId, project.id, location.id, pr, read]);
 
   useEffect(() => {
     last.current = undefined;
@@ -153,8 +167,7 @@ export function useChanges(project: Project, location: Location): Changes {
   }, [read, selected]);
   const refresh = useCallback(() => {
     setDropped(undefined);
-    setGeneration((g) => g + 1);
     load();
   }, [load]);
-  return { list, selected, diff, dropped, refreshing, generation, select, showAnyway, refresh };
+  return { list, selected, diff, dropped, refreshing, select, showAnyway, refresh };
 }

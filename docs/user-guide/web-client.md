@@ -312,8 +312,20 @@ comments are waiting.
   ("Sending the review to the session…"). **Clear sent** removes the comments already sent.
 
 **Refresh** reads the comments and marks again with the list. When the daemon refuses a change (the
-file has no change to mark, the daemon is busy, ...), the bar says why and nothing changes. Comments
-and marks on a pull request's diff are not shown here yet.
+file has no change to mark, the daemon is busy, ...), the bar says why and nothing changes.
+
+#### Reviewing a pull request
+
+When the worktree's branch has a pull request (its PR badge shows in the header), a switch above the
+header picks **Working tree** or **Pull request #n**. On the pull request the list is the pull
+request's changed files, read from GitHub by the daemon, and the header names the pull request and,
+once a file is open, the commit its diff was read at ("Diff read at commit 1a2b3c4"). Marks, line
+comments, **Send to session** and **Clear sent** work as above, on the pull request's own comments
+and marks: each source keeps its own, and a comment is tied to the commit its line was read at.
+
+If the pull request was pushed to while a diff was loading, the view asks you to read it again
+(**Refresh**). With pull request status turned off on the daemon, the list says so. When the branch no
+longer has the pull request, the view goes back to the working tree.
 
 ## Going to a session quickly
 

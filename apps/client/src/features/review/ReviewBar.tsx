@@ -1,6 +1,7 @@
 // The review tools of the Changes view (#2061 M5f1, plan.md *M5f design*): how many changed files
-// are reviewed, the working tree's draft count with Send to session and Clear sent, the daemon's
-// sending state, and why the last write was refused; plus the toggle that marks the selected file.
+// are reviewed, the source's draft count with Send to session and Clear sent, the daemon's sending
+// state, and why the last write was refused; plus the toggle that marks the selected file. The
+// source is the working tree, or the pull request `review.pr` (#2061 M5f2).
 import React from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
@@ -9,12 +10,12 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import type { Review } from "./useReview";
 
-/** The working tree's comments of an entry: M5f1 leaves a pull request's to M5f2. */
-export const workingTreeComments = (entry: ReviewEntry): ReviewComment[] => entry.comments.filter((c) => c.pr === undefined);
+/** An entry's comments of one source: pull request `pr`, or the working tree when absent. */
+export const commentsOf = (entry: ReviewEntry, pr: number | undefined): ReviewComment[] => entry.comments.filter((c) => c.pr === pr);
 
-/** The working tree's reviewed files by path: true while the mark is current (or not known), false once the file changed since. */
-export function workingTreeMarks(entry: ReviewEntry): Map<string, boolean> {
-  return new Map(entry.marks.filter((m) => m.pr === undefined).map((m) => [m.path, m.current !== false]));
+/** One source's reviewed files by path: true while the mark is current (or not known), false once the file changed since. */
+export function marksOf(entry: ReviewEntry, pr: number | undefined): Map<string, boolean> {
+  return new Map(entry.marks.filter((m) => m.pr === pr).map((m) => [m.path, m.current !== false]));
 }
 
 /** `files`: the listed changed files, and `total` every changed file; absent while the list is not read. */
@@ -31,10 +32,10 @@ export function ReviewBar({ review, files, total }: { review: Review; files?: re
       </Text>
     );
   }
-  const comments = workingTreeComments(state.entry);
+  const comments = commentsOf(state.entry, review.pr);
   const drafts = comments.filter((c) => c.status === "draft").length;
   const sent = comments.some((c) => c.status !== "draft");
-  const marks = workingTreeMarks(state.entry);
+  const marks = marksOf(state.entry, review.pr);
   // Files past the listed ones can be marked too (by another client): count every current mark, up to
   // the number of changed files.
   const listed = files?.filter((f) => marks.get(f.path) === true).length ?? 0;
@@ -84,7 +85,7 @@ export function ReviewBar({ review, files, total }: { review: Review; files?: re
 export function MarkToggle({ review, path }: { review: Review; path: string }) {
   const t = useT();
   if (review.state.kind !== "ready") return null;
-  const mark = workingTreeMarks(review.state.entry).get(path);
+  const mark = marksOf(review.state.entry, review.pr).get(path);
   const unmark = (
     <Button mode="outlined" compact testID="review-unmark" disabled={review.busy} onPress={() => void review.setReviewed(path, false)} accessibilityLabel={t("review.marks.unmarkLabel", { path })}>
       {t("review.marks.unmark")}

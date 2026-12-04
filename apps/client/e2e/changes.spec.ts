@@ -83,3 +83,29 @@ test("review a worktree (#2061 M5f1): comment a line, mark the file reviewed, se
   await expect(page.getByTestId("review-drafts")).toHaveText("No draft comments");
   await expect(page.getByTestId("review-send")).toBeDisabled();
 });
+
+test("review a pull request (#2061 M5f2): switch to it, comment a line, mark the file, send", async ({ page }) => {
+  await openChanges(page, false);
+  await page.getByTestId("changes-source-pr").click();
+  await expect(page.getByTestId("changes-pr-title")).toContainText(/^Pull request #\d+: /);
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page.getByTestId("review-progress")).toHaveText("0 of 5 files reviewed");
+  await rows(page).filter({ hasText: "src/app.ts" }).click();
+  await expect(page.getByTestId("changes-pr-head")).toHaveText("Diff read at commit abababa");
+  await page.getByRole("button", { name: "Comment on new line 2" }).click();
+  await page.getByRole("textbox", { name: "Comment" }).fill("Why 2 on the PR?");
+  await page.getByTestId("comment-save").click();
+  await expect(page.getByTestId("review-comment")).toContainText("Why 2 on the PR?");
+  await expect(page.getByTestId("review-drafts")).toHaveText("1 draft comment");
+
+  await page.getByTestId("review-mark").click();
+  await expect(page.getByTestId("review-progress")).toHaveText("1 of 5 files reviewed");
+  await page.getByTestId("review-send").click();
+  await expect(page.getByTestId("review-comment")).toContainText("Sent");
+
+  // The working tree keeps its own comments and marks.
+  await page.getByTestId("changes-source-worktree").click();
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.getByTestId("review-progress")).toHaveText("0 of 6 files reviewed");
+  await expect(page.getByTestId("review-drafts")).toHaveText("No draft comments");
+});

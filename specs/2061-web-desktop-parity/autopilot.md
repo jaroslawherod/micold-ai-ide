@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ycfqul
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f2 implement (T139–T142 written).
+- **Next step**: M5f2 gate and reviews (T139–T142 done).
 
 ## Pull requests
 
@@ -101,6 +101,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D6 | M4 | How is M4 split, and where do issues, tickets and PR/CI status go? | M4a backend, M4b client, M4c issue/ticket/PR-CI with its own design pass (the desktop ran `gh`/Jira on the user's machine) | unit | plan.md *M4 plan* |
 | D6b | M4c | Where do issue, ticket and PR/CI calls run? | On the owning daemon, relayed by the orchestrator; M4c split M4c1/M4c2/M4c3 | unit | plan.md *M4c design* |
 | D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
+| D8 | M5f2 | Which pull request does the Changes view offer, and does #2126 (GitHub reads to the orchestrator) change the client? | The one on the location's review row (`reviewStatus`); the client only calls `listPrChanges`, `prFileDiff`, `setReviewed`/`sendReview`/`editReview` with `pr` through `OrchestratorApi`, so moving the GitHub reads behind the orchestrator (PR #2131) changes no client code | unit | plan.md *M5f design*; issue #2126 |
 
 ## Review rounds
 

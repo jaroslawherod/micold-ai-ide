@@ -1,12 +1,13 @@
 // The Changes view of one worktree or project root (#2098, FR-007, FR-009): a header with the
 // branch, what it is compared with, ahead and behind and the PR/CI badge as the sidebar shows it,
 // then the changed files and the selected file's diff. Refresh re-reads them; an offline daemon
-// leaves the last list on screen, marked stale (FR-008). The working tree's review (#2061 M5f1):
-// reviewed marks on the rows and above the diff, line comments in the diff, and the send bar.
+// leaves the last list on screen, marked stale (FR-008). The review (#2061 M5f1): reviewed marks on
+// the rows and above the diff, line comments in the diff, and the send bar. A location whose review
+// row has a pull request can switch the source to it (#2061 M5f2): its files, diffs, marks and comments.
 import React, { useCallback, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
-import type { ChangeList, Location, Project } from "@micold/protocol";
+import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
+import type { ChangeList, Location, PrHead, Project, PullRequestBadge } from "@micold/protocol";
 import { ChangedFileList } from "../../components/ChangedFileList";
 import { DiffView } from "../../components/DiffView";
 import { ReviewBadges } from "../../components/ReviewBadges";
@@ -14,10 +15,10 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import type { CommentTools, Editing, EditorControl } from "../../components/LineComments";
-import { MarkToggle, ReviewBar, workingTreeComments, workingTreeMarks } from "../review/ReviewBar";
+import { MarkToggle, ReviewBar, commentsOf, marksOf } from "../review/ReviewBar";
 import { useReview } from "../review/useReview";
-import { useReviewStatus } from "../review/useReviewStatus";
-import { useChanges } from "./useChanges";
+import { useReviewStatus, type ReviewState } from "../review/useReviewStatus";
+import { useChanges, type Listing } from "./useChanges";
 
 function Notice({ id, values, alert = false, testID }: { id: MessageId; values?: Record<string, string>; alert?: boolean; testID?: string }) {
   const t = useT();
@@ -39,15 +40,29 @@ function baseText(list: ChangeList, t: ReturnType<typeof useT>): string {
   }
 }
 
-function Header({ project, location, list, generation }: { project: Project; location: Location; list?: ChangeList; generation: number }) {
+const readingOf = (review: ReviewState) => (review.kind === "ready" || review.kind === "failed" ? review.reading : undefined);
+
+/** `pr`: the pull request shown, with the head its open diff was read at once one is. */
+function Header({ location, list, review, pr }: { location: Location; list?: Listing; review: ReviewState; pr?: { badge: PullRequestBadge; head?: PrHead } }) {
   const t = useT();
   const theme = useTheme();
-  const review = useReviewStatus(project, location.id, true, generation);
-  const reading = review.kind === "ready" || review.kind === "failed" ? review.reading : undefined;
+  const reading = readingOf(review);
   const muted = { color: theme.colors.onSurfaceVariant };
   return (
     <View testID="changes-header" style={{ gap: spacing.xs }}>
-      {list ? (
+      {pr ? (
+        <>
+          <Text testID="changes-pr-title" variant="bodyMedium">
+            {t("changes.pr.title", { number: pr.badge.number, title: pr.head?.title ?? pr.badge.title })}
+          </Text>
+          {pr.head ? (
+            <Text testID="changes-pr-head" variant="bodySmall" style={muted}>
+              {t("changes.pr.head", { commit: pr.head.headCommit.slice(0, 7) })}
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+      {list && "base" in list ? (
         <>
           <Text testID="changes-branch" variant="bodyMedium">
             {list.branch ? t("changes.branch", { branch: list.branch }) : t("changes.noBranch")}
@@ -83,19 +98,51 @@ export interface ChangesViewProps {
   onClose: () => void;
 }
 
+/** Working tree or Pull request #n: shown while the location's review row has a pull request. */
+function SourceSwitch({ number, pr, onChange }: { number: number; pr: boolean; onChange: (pr: boolean) => void }) {
+  const t = useT();
+  const worktree = t("changes.source.workingTree");
+  const request = t("changes.source.pr", { number });
+  return (
+    <View testID="changes-source" accessibilityLabel={t("changes.source.label")}>
+      <SegmentedButtons
+        density="small"
+        value={pr ? "pr" : "worktree"}
+        onValueChange={(v) => onChange(v === "pr")}
+        buttons={[
+          { value: "worktree", label: worktree, testID: "changes-source-worktree", accessibilityLabel: worktree },
+          { value: "pr", label: request, testID: "changes-source-pr", accessibilityLabel: request },
+        ]}
+      />
+    </View>
+  );
+}
+
 export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   const t = useT();
-  const changes = useChanges(project, location);
-  const review = useReview(project, location);
+  // The header's PR and CI badge, and the pull request the source switch offers; a Refresh
+  // (`generation`) reads it again with the list.
+  const [generation, setGeneration] = useState(0);
+  const status = useReviewStatus(project, location.id, true, generation);
+  const badge = readingOf(status)?.rows.get(location.id)?.pullRequest;
+  // The pull request picked, by location and number: another location, or the row no longer having
+  // that pull request, falls back to the working tree.
+  const [picked, setPicked] = useState<{ location: string; number: number } | undefined>(undefined);
+  const pr = badge && picked?.location === location.id && picked.number === badge.number ? badge.number : undefined;
+  const changes = useChanges(project, location, pr);
+  const review = useReview(project, location, pr);
   const { list, selected, diff } = changes;
   const { refresh: refreshChanges } = changes;
   const { refresh: refreshReview } = review;
   const refresh = useCallback(() => {
+    setGeneration((g) => g + 1);
     refreshChanges();
     refreshReview();
   }, [refreshChanges, refreshReview]);
   const entry = review.state.kind === "ready" ? review.state.entry : undefined;
-  const marks = useMemo(() => (entry ? workingTreeMarks(entry) : undefined), [entry]);
+  const marks = useMemo(() => (entry ? marksOf(entry, pr) : undefined), [entry, pr]);
+  // A pull request's comment is anchored on the head its diff was read at.
+  const head = diff.kind === "ready" ? diff.pr : undefined;
   const path = selected?.path;
   // The open comment editor of the selected file, kept here so that the diff being read again (a
   // Refresh, Show anyway, the same row pressed again) does not throw its text away.
@@ -110,13 +157,13 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   const tools = useMemo((): CommentTools | undefined => {
     if (!entry || path === undefined) return undefined;
     return {
-      comments: workingTreeComments(entry).filter((c) => c.path === path),
+      comments: commentsOf(entry, pr).filter((c) => c.path === path),
       busy: review.busy,
-      onAdd: (at, text) => review.add(path, at, text),
+      onAdd: (at, text) => review.add(path, at, text, head && { number: head.number, headBranch: head.headBranch, headCommit: head.headCommit }),
       onEdit: review.setText,
       onDelete: review.remove,
     };
-  }, [entry, path, review]);
+  }, [entry, path, review, pr, head]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
@@ -130,7 +177,8 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
           {t("changes.refresh")}
         </Button>
       </View>
-      <Header project={project} location={location} list={list.kind === "ready" ? list.list : undefined} generation={changes.generation} />
+      {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => setPicked(on ? { location: location.id, number: badge.number } : undefined)} /> : null}
+      <Header location={location} list={list.kind === "ready" ? list.list : undefined} review={status} pr={pr !== undefined && badge ? { badge, head } : undefined} />
       <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
       {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}

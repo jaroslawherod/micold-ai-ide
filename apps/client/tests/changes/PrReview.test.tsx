@@ -44,7 +44,7 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
     await openPr(mock);
     await press(screen.getByRole("button", { name: "Comment on new line 2" }));
-    fireEvent.changeText(screen.getByTestId("comment-input"), "Why 2?");
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "Why 2?");
     await press("comment-save");
     expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", {
       kind: "add",
@@ -66,7 +66,7 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
 
   it("shows only the pull request's comments and drafts", async () => {
     const mock = createMockApi();
-    await mock.api.orchestrator.editReview("d1", "d1-p1", "d1-p1-l2", { kind: "add", path: "src/app.ts", side: "new", start: 2, end: 2, quote: ["run(2);"], text: "on the tree" });
+    await mock.api.orchestrator.editReview(project.daemonId, project.id, worktree.id, { kind: "add", path: "src/app.ts", side: "new", start: 2, end: 2, quote: ["run(2);"], text: "on the tree" });
     await openPr(mock);
     expect(screen.queryByTestId("review-comment")).toBeNull();
     expect(screen.getByTestId("review-drafts")).toHaveTextContent("No draft comments");
@@ -90,7 +90,7 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
     await openPr(mock);
     await press(screen.getByRole("button", { name: "Comment on new line 2" }));
-    fireEvent.changeText(screen.getByTestId("comment-input"), "Why 2?");
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "Why 2?");
     await press("comment-save");
     await press("review-send");
     expect(sendReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", 101);

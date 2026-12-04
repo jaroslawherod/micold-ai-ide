@@ -230,3 +230,20 @@ M5e6b red-run waiver (review round 1): T131 and T132 were written with their cod
 | A r3 F3, F4 | the open comment editor lives in `ChangesView` per file, so Show anyway (or the same row pressed again) keeps its text | with `apps/client/src` stashed to 169373a: failed | passed |
 | A r3 F6 | a draft's editor closes once a re-read shows the comment sent | same stash: failed | passed |
 | A r3 F5 | the editor is read-only while a write runs, so no text typed after Save is lost | covered by "closes only the editor whose comment was saved" (typing waits for the save) | passed |
+
+## M5f2 (T139–T142): a pull request in the Changes view
+
+Red at 09e63e39c (tests committed before the code): 13 of 14 failed, each for the missing switch
+(`Unable to find an element with testID: changes-source-pr`) or `changesErrorKey` lacking the pull
+request wording; the one that passed is "offers no switch where the location has no pull request".
+
+| Task | Behaviour | Red | Green |
+|---|---|---|---|
+| T139 | the list from `listPrChanges`, a file's diff from `prFileDiff` (not `fileDiff`) with its head | failed (no switch) | passed |
+| T139 | switching back starts the working tree afresh; the pull request's late answer is dropped | failed | passed |
+| T139 | `github_disabled` on a pull request read says pull request status is off; `pr_moved` asks for a reload | failed | passed |
+| T140 | the switch shows only with a pull request on the location's row, and falls back once the row has none | failed | passed |
+| T140 | the header names the pull request and the head commit its diff was read at; Polish | failed | passed |
+| T141 | `add` anchored on the diff's head; only the pull request's comments, drafts and marks counted | failed | passed |
+| T141 | `setReviewed`, `sendReview` and `clear_sent` carry `pr` | failed | passed |
+| T142 | mock e2e `review a pull request` (chromium, Chrome channel) | written after the code | passed |
