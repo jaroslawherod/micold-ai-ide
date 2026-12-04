@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-856zcd
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g1 PR open (web view report); then M5g2 terminal extras, M5g3 daemon connections (each its own pass), M5g4 SC-006 once jaro answers the open questions.
+- **Next step**: M5g1 PR #2134 open, round 1 fixed, round 2 pending (web view report); then M5g2 terminal extras, M5g3 daemon connections (each its own pass), M5g4 SC-006 once jaro answers the open questions.
 
 ## Pull requests
 
@@ -49,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2127 | M5f1 | merged | 644abd5 |
 | #2132 | M5f2 | merged | ece789e |
 | #2133 | M5f3 | merged | da18aeb |
+| #2134 | M5g1 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -90,7 +91,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
 | M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | merged da18aeb (review A/B r2 CLEAN) |
 | M5g | T147 | full | design pass done (plan.md *M5g design*); split M5g1-M5g4 | — | done |
-| M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | pending PR | built |
+| M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | built, in review (A, B r1 fixed; r2 by orchestrator) |
 | M5g2 | (own pass) | full | terminal extras: clickable links, dropped/pasted paths, split panes (waits on Q-M5g-1, Q-M5g-3) | — | pending |
 | M5g3 | (own pass) | full | daemon connections: list details, forget an offline daemon, reconnect, connect instructions (waits on Q-M5g-2 and #2131's merged contracts) | — | pending |
 | M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
@@ -113,6 +114,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
+- M5g1 round 1 (A correctness, B conformance, run by the orchestrator on snapshot d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e): A F1 MAJOR fixed (the relay conversation sends `Hello` build `orchestrator-view`; `Views::set_relay_view` keeps it out of `focus_order` and the notice targets; unit tests in `attention.rs`), A F2 MINOR fixed (unit test: withdrawn report and closed socket stop counting), A F3 MINOR declined (below); B F1 MAJOR fixed (cycle-log rows T148-T150 and A r1, red runs observed), B F2 MAJOR fixed (`drift-M5g1.md`; `plan-drift.sh` clean), B F3 MINOR fixed (header cites T148; the no-new-needs-you rule is the daemon's own `is_in_view`, pointed at in the header). Round 2 (scoped, sonnet): the orchestrator runs it, this unit has no Agent tool.
 - M5f3 round 1 (A high, B conformance, on fc3eb4872): fixed A F1 (failed list carries `pr`), F2 (answer note only while sent), F3 (range rebuilt at Save), F4 (pending Open dropped on manual switch, file pick, close), F5 (notes reset on location/close), F6 (discard closes only on success, error shown), F7 (STATUS shared); B F1 cycle-log rows, F2 `drift-M5f3.md`, F3 e2e: `cd apps/client && pnpm web:export:mock && PW_CHROMIUM_CHANNEL=chrome pnpm exec playwright test changes.spec.ts --project=chromium` = 7 passed. Re-run: jest 691, eslint, tsc, api-types --check. CI "web client" on fc3eb4872 failed only in the known `tests/sidebar/latency.test.tsx` timing flake (untouched file, not changed).
 - M5f3 review A and B: not run, this unit has no Agent tool (no fresh-context subagent); the orchestrator should run them on the PR diff. Self-checked: jest 686 (all), eslint, tsc, api-types --check, mock e2e changes.spec.ts chromium (Chrome channel) 7 passed incl. a real-browser Shift+click.
 
@@ -200,6 +202,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Declined review findings
 
+- M5g1 A r1 F3 (MINOR, one daemon conversation per socket instead of one per focus change): declined. It needs `report_view` to return a long-lived handle the socket updates, i.e. a trait and `ViewHandle` redesign across `OrchestratorApi` implementations, for a cost that is one cheap `Hello`/`Welcome` per focus change (focus changes are rare, human-paced). Revisit if #2126's stateless-worker work reshapes conversations.
+
 - M5e5 review A r2 F2 (per-read budget, cancel or cache in-flight daemon `gh` reads for mark currency): declined for M5e5; the 10 s overall bound is the chosen trade-off (comments answer in time); the daemon keeps a timed-out `PrChanges` running. Follow-up: cache PR ids per head commit on the daemon (M5e6 has the head commit).
 
 - M5c2 review A F6 (MINOR, `SecretText` repeats the redacting wrapper): declined; a wire type is declared in protocol/messages.rs for the schema hash (as `PresentedToken` notes), and a shared generic would change `PresentedToken`.
@@ -231,6 +235,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
+- 2026-12-04: M5g1 review round 1 fixed (see *Review rounds*), pushed to #2134. Next: the orchestrator runs scoped round 2 (A and B, sonnet) on `review-snapshot.sh diff d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e`, records verdicts, CI, merge.
 - 2026-12-04: M5g design pass done (plan.md *M5g design*, T147; cut M5g1-M5g4) and M5g1 (T147–T150, web view report) built; local checks in *Follow-ups not done*. Next: the orchestrator opens the PR (body file returned by the unit), runs reviews A and B (this unit had no Agent tool), asks jaro the Q-M5g questions in *Open escalation*, then M5g2 and M5g3 in fresh threads.- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.

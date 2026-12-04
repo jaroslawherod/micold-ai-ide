@@ -556,8 +556,10 @@ what each delivers (milestones.md rule 3); each later one writes its own tasks w
   `ViewHandle` per socket (`orchestrator/view.rs`): a conversation of its own with the session's
   daemon that sends `WindowView {focused: true, in_view}` after the `Welcome` and stays open, so
   the daemon's per-connection report lives exactly as long as the socket's report (replaced by the
-  next, dropped with the socket). No daemon change, no protocol bump, no state held beyond the
-  socket. The client (`useViewReport`, in `SessionContent`) reports while the window has focus
+  next, dropped with the socket). No protocol bump, no state held beyond the socket. One small daemon
+  rule (review A F1): the conversation's `Hello` is built `orchestrator-view`, and the daemon keeps
+  such a connection out of `focus_order` and the reveal and Session error notice targets, so a
+  desktop window still gets them while a web window has focus. The client (`useViewReport`, in `SessionContent`) reports while the window has focus
   (`focus`, `blur`, `visibilitychange`), the session's daemon is online and the connection is
   up; it withdraws on unmount (the Changes view, the Overview, another session) and reports again
   after a reconnect. Rejected: reporting from the attention list's hook (it is mounted for the

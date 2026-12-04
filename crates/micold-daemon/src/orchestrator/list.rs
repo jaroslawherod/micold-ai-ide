@@ -55,11 +55,11 @@ pub async fn gather(shared: &Arc<Shared>, kind: ListKind) -> Merged {
 }
 
 /// The orchestrator's `Hello` to a daemon it lists (it holds no token).
-fn hello() -> ClientMsg {
+fn hello(build: &str) -> ClientMsg {
     ClientMsg::Hello {
         protocol_version: PROTOCOL_VERSION,
         schema_hash: SCHEMA_HASH,
-        client_build: "orchestrator-list".to_owned(),
+        client_build: build.to_owned(),
         client_instance: ClientInstance::current(),
         client_package_version: PACKAGE_VERSION.to_owned(),
         auth_token: None,
@@ -120,6 +120,15 @@ pub(crate) struct Conversation {
 impl Conversation {
     /// A conversation with `daemon`, its `Hello` sent; `Offline` when the daemon has no link.
     pub(crate) fn open(shared: &Arc<Shared>, daemon: &WireDaemonId) -> Result<Self, MissingReason> {
+        Self::open_as(shared, daemon, "orchestrator-list")
+    }
+
+    /// As [`Self::open`], naming the build the daemon sees in its `Hello`.
+    pub(crate) fn open_as(
+        shared: &Arc<Shared>,
+        daemon: &WireDaemonId,
+        build: &str,
+    ) -> Result<Self, MissingReason> {
         let (writer, answers) = mpsc::channel::<Bytes>(WRITER_QUEUE);
         let client = shared.hub().register_client(writer);
         let key = ClientKey {
@@ -139,7 +148,7 @@ impl Conversation {
             Some(Opened::Route { link_conn }) => link_conn,
             _ => return Err(MissingReason::Offline),
         };
-        conversation.send(&hello())?;
+        conversation.send(&hello(build))?;
         Ok(conversation)
     }
 

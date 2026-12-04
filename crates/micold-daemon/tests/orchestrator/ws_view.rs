@@ -1,6 +1,8 @@
-//! #2061 M5g1 (T147, contracts/structured-ws.md *report_view*): a socket that reports a session in
+//! #2061 M5g1 (T148, contracts/structured-ws.md *report_view*): a socket that reports a session in
 //! view reads it on its daemon, so its `attention` clears; an empty report, a half report and a
-//! daemon that is not listed answer in words, and the report ends with the socket.
+//! daemon that is not listed answer in words, and the report ends with the socket. That no new
+//! needs-you counts while in view is the daemon's own rule (feature 039, `Views::is_in_view`); the
+//! relay's part is unit-tested in `attention.rs`.
 // unix-only: the structured session needs the stand-in CLI of support/structured.rs.
 #![cfg(unix)]
 

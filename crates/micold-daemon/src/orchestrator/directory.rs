@@ -2112,7 +2112,12 @@ impl LinkDirectory for InProcess {
                 format!("no session {session}"),
             ));
         };
-        let conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let conversation = Conversation::open_as(
+            &self.shared,
+            &id,
+            micold_core::protocol::messages::VIEW_RELAY_BUILD,
+        )
+        .map_err(missing)?;
         Ok(super::view::spawn(conversation, SessionId(parsed)))
     }
 

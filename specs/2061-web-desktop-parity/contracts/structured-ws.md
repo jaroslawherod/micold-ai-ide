@@ -99,5 +99,7 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   `{focused: true, in_view}` on a conversation it keeps open), so the daemon reads an unread
   session and counts no attention event for it while it is in view. The report ends with the
   socket, or when the next one replaces it, and the daemon forgets it with the connection. A daemon
-  link that drops ends it: the client reports again when the daemon is back online.
+  link that drops ends it: the client reports again when the daemon is back online. The
+  conversation's `Hello` build is `orchestrator-view`: the daemon counts its report as in view but
+  never sends it a reveal or a Session error notice.
 - A write request (D1 `may_drive`): a viewer cannot read a session by reporting it.
