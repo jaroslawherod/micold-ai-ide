@@ -181,7 +181,14 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
-- M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras; M5g3 daemon connections; M5g4 closing SC-006 (tasks by each pass)
+
+### M5g1: the web view report
+
+- [x] T147 [US4] Design pass for M5g: plan.md *M5g design* (cut M5g1 view report, M5g2 terminal extras, M5g3 daemon connections, M5g4 SC-006; overlap with #2126 recorded; SC-006 questions)
+- [x] T148 [US4] Red then green: `report_view` request (`crates/micold-core/src/client_api/messages.rs`, `classify.rs` write, `KINDS`), `LinkDirectory::report_view` and `InProcess` (`crates/micold-daemon/src/orchestrator/directory.rs`), the socket's `ViewHandle` (`orchestrator/view.rs`, `ws.rs`); `crates/micold-daemon/tests/orchestrator/ws_view.rs` (an unread session reported in view is read; half, unknown and empty reports); schema and TypeScript regenerated
+- [x] T149 [P] [US4] Red then green: `reportView` on `OrchestratorApi`, real (`RealOrchestratorApi.ts`) and mock; `packages/protocol/tests/real/transcript.test.ts`
+- [x] T150 [US4] Red then green: `useViewReport` (`apps/client/src/features/attention/useViewReport.ts`, `platform/focus.ts`) used by `SessionContent`: reports while the window has focus, the daemon is online and the connection is up, withdraws on unmount; `apps/client/tests/attention/viewReport.test.tsx`; user guide *Sessions that need you*; `contracts/structured-ws.md` *Report what is in view*
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 
@@ -557,4 +564,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US4 acceptance scenario 1 (review drawer); FR-040 (review)
 - **Verify**: `pnpm --filter @micold/client test -- tests/changes tests/review`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M5f2
+- **Tier**: full
+
+### M5g1: the web view report
+
+- **Tasks**: T147–T150
+- **Deliverable**: a session open in a focused browser window is read on its daemon: its `needs you` flag clears and no new one is raised while the window shows it; a window without focus reports nothing
+- **Satisfies**: FR-030 (attention, from the web); ledger follow-ups M3d and M3e
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_view`; `pnpm --filter @micold/client test -- tests/attention`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5f3
 - **Tier**: full

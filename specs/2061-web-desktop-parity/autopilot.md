@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-jpe8a1
+- **Worktree branch**: claude/project-thread-856zcd
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g (own design pass: daemon connections, terminal extras, web view report, SC-006).
+- **Next step**: M5g1 PR open (web view report); then M5g2 terminal extras, M5g3 daemon connections (each its own pass), M5g4 SC-006 once jaro answers the open questions.
 
 ## Pull requests
 
@@ -89,7 +89,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
 | M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
 | M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | merged da18aeb (review A/B r2 CLEAN) |
-| M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5g | T147 | full | design pass done (plan.md *M5g design*); split M5g1-M5g4 | — | done |
+| M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | pending PR | built |
+| M5g2 | (own pass) | full | terminal extras: clickable links, dropped/pasted paths, split panes (waits on Q-M5g-1, Q-M5g-3) | — | pending |
+| M5g3 | (own pass) | full | daemon connections: list details, forget an offline daemon, reconnect, connect instructions (waits on Q-M5g-2 and #2131's merged contracts) | — | pending |
+| M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
 
 ## Decisions
 
@@ -104,6 +108,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D6b | M4c | Where do issue, ticket and PR/CI calls run? | On the owning daemon, relayed by the orchestrator; M4c split M4c1/M4c2/M4c3 | unit | plan.md *M4c design* |
 | D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
 | D8 | M5f2 | Which pull request does the Changes view offer, and does #2126 (GitHub reads to the orchestrator) change the client? | The one on the location's review row (`reviewStatus`); the client only calls `listPrChanges`, `prFileDiff`, `setReviewed`/`sendReview`/`editReview` with `pr` through `OrchestratorApi`, so moving the GitHub reads behind the orchestrator (PR #2131) changes no client code | unit | plan.md *M5f design*; issue #2126 |
+| D9 | M5g | Does the daemon-connection and view-report design clash with #2126 (PR #2131: the orchestrator owns projects, tokens and project config; a daemon is stateless outside local mode)? | No, by rule: M5g adds no daemon-held project, token or per-client state; the view report is the orchestrator's own conversation (the daemon's `Views` map is per connection, in memory, unchanged); daemon registration stays orchestrator-owned (forget and reconnect act on the registry and the link, never on a daemon's files); M5g3's forget must also drop a daemon's placements once #2131's registry has them | unit | plan.md *M5g design*; PR #2131 (spec Q5, plan, contracts/client-api.md, work-order.md) |
+| D10 | M5g | How does the web report what it has in view without a daemon change? | `report_view` over `/api/ws`; the orchestrator keeps one conversation per socket that sends `WindowView {focused: true, in_view}` after `Welcome` and stays open (the daemon keys views by connection); no protocol bump | unit | plan.md *M5g design*; `crates/micold-daemon/src/attention.rs` |
 
 ## Review rounds
 
@@ -224,9 +230,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+
+- 2026-12-04: M5g design pass done (plan.md *M5g design*, T147; cut M5g1-M5g4) and M5g1 (T147–T150, web view report) built; local checks in *Follow-ups not done*. Next: the orchestrator opens the PR (body file returned by the unit), runs reviews A and B (this unit had no Agent tool), asks jaro the Q-M5g questions in *Open escalation*, then M5g2 and M5g3 in fresh threads.- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.
-
 - 2026-12-04: M5f2 (T139–T142) done: review A 3 rounds (r3 nits only), review B r2 CLEAN. Local gate: scripts/gate.sh ran fmt and clippy (core, workspace) green, then stopped at `cargo nextest` (not installed); no Rust in this diff, so the Rust tests are left to CI. Client: jest 674 (one known sidebar latency timing flake, passed on re-run), eslint, tsc, api-types --check, mock e2e changes.spec.ts (chromium via Chrome channel, 6 passed). Next: CI and merge, then M5f3.
 - 2026-12-04: M5f1 merged #2127 644abd5 (CI green). Review B r1 CHANGES (drift note, task paths) fixed in 3dfc569, docs only, not re-reviewed. Next: M5f2 in a fresh thread with /speckit-autopilot resume.
 - 2026-12-03: M5e6b merged #2125 0d65d9a. Review A CLEAN (minor anchor text fixed), B CHANGES (red-run waiver, drift notes) fixed in ae4041f. CI: sidebar latency.test.tsx timing flake (257 ms > 100 ms, untouched file) passed on one re-run. Next: M5f design pass in a fresh thread with /speckit-autopilot resume.
@@ -248,9 +255,20 @@ None.
 
 ## Open escalation
 
-None.
+Category 1 (product or scope, SC-006 sign-off). Not blocking M5g1; blocks M5g2, M5g3 (scope) and M5g4. The unit returned `DONE` for M5g1 and asks the orchestrator to put these to jaro.
+
+- **Q-M5g-1**: files dropped on a terminal. The desktop typed a dropped file's path. A browser never gives the page a path, only the file's name and bytes. Options: (a) **Drop it** from the inventory and keep pasted text (text paste with Ctrl+V and Ctrl+Shift+V already works) (Recommended: no honest equivalent exists; uploading files to a daemon host is a new feature the desktop never had, spec *Out of Scope*); (b) type the dropped file's name only; (c) upload to the daemon (new feature, needs a design). Evidence: spec.md inventory "drop/paste paths"; `TerminalView.web.tsx` already has paste.
+- **Q-M5g-2**: adding a daemon from the web. The desktop dialed a daemon by address or SSH. Web daemons dial the orchestrator, and the orchestrator has no enrollment redemption path (the store holds `enrollments`, nothing redeems them), so a web "Add daemon" cannot mint a working token. Options: (a) deliver **list, forget (offline), reconnect and connect instructions** (the `[orchestrator]` snippet) and **drop "add by address/SSH"** (Recommended: matches how daemons connect; no new credential path); (b) also build enrollment minting and redemption (new auth surface, own spec); (c) drop daemon management altogether. Evidence: `crates/micold-daemon/src/orchestrator/link.rs` (announcement only), `docs/user-guide/daemon-configuration.md` O4/O5, PR #2131 owns registration and migration on first link.
+- **Q-M5g-3**: terminal split panes. The desktop showed two terminals side by side. Options: (a) **deliver** a two-pane layout in the content pane, client only (Recommended: the inventory lists it and it needs no backend); (b) drop it, since browser tabs and windows each open their own session. Evidence: spec.md inventory "split panes".
+
+No other inventory item is proposed for dropping: M5g4 audits every line and will list any more it finds here first.
 
 ## Follow-ups not done
+
+- M5g / #2126: PR #2131 makes the orchestrator own projects, GitHub tokens and project config and the daemon stateless outside local mode. M5g1 touches none of it (D9, D10). M5g3 (daemon connections) must be re-read against #2131's merged `contracts/client-api.md` and `contracts/work-order.md` before it starts: *forget a daemon* must drop its placements in the new registry, and *connect a daemon* meets the migration upload on first link. Do not add daemon-held project, token or per-client state.
+- M5g1 (cloud): review A and B not run, this unit has no Agent tool (no fresh-context subagent); the orchestrator should run them on the PR diff. The real-stack e2e (needs the EXPO_PUBLIC_E2E export and a browser) was not run in the cloud: add one case to `apps/client/e2e/` stack specs if CI shows a gap (an unread session cleared by opening it).
+- M5g1 local checks (cloud, no mise/nextest): `scripts/gate.sh` fmt and clippy (core, workspace, -D warnings) green, then stopped at `cargo nextest` (not installed); `cargo test -p micold-daemon --test orchestrator` 307 passed (incl. ws_view, red first: `unknown_type`), `cargo test -p micold-core client_api` green, `api-types.sh --check` current; client jest 696 passed, eslint, tsc, protocol jest 169 + tsc. Playwright not run (no visible change). The rest of the workspace tests are left to CI.
+- M5g1: the report is sent per socket for the one session in the pane; two browser windows on one account each report their own session (two sockets), as two desktop windows did.
 
 - M5f2 (A r3 nit): a slow save that resolves after the user left and reopened an editor on the same line closes the new one (needs an editor-open counter).
 - M5f2 / #2126 overlap: PR #2131 moves GitHub reads, tokens and project config to the orchestrator; the Changes view's pull request reads go only through `OrchestratorApi` (`listPrChanges`, `prFileDiff`, `reviewStatus`), so only the relay behind them moves (D8).

@@ -32,6 +32,7 @@ mod review_relay;
 mod save;
 pub mod terminal;
 pub mod transcript;
+pub mod view;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};

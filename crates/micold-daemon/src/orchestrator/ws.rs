@@ -40,6 +40,7 @@ use super::directory::{
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::transcript::TranscriptHandle;
+use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::session::SessionId;
 
@@ -192,6 +193,8 @@ struct Terminals {
     transcripts: HashMap<String, TranscriptHandle>,
     /// The `create_worktree` requests in flight (#2061 M4a), aborted when the socket ends.
     creates: tokio::task::JoinSet<()>,
+    /// What this socket's window reports in view (#2061 M5g1); ends with the socket.
+    view: Option<ViewHandle>,
     sink: mpsc::Sender<ServerMessage>,
 }
 
@@ -225,6 +228,7 @@ impl Connection {
             open: HashMap::new(),
             transcripts: HashMap::new(),
             creates: tokio::task::JoinSet::new(),
+            view: None,
             sink,
         };
         loop {
@@ -532,6 +536,28 @@ impl Connection {
                     .set_effort(&daemon, &session, effort.as_deref())
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ReportView { daemon, session } => {
+                // Replaced first: a refused or empty report leaves nothing in view.
+                terminals.view = None;
+                match (daemon, session) {
+                    (Some(daemon), Some(session)) => {
+                        let handle = self
+                            .directory
+                            .report_view(&daemon, &session)
+                            .map_err(|e| Box::new(e.to_message(id)))?;
+                        terminals.view = Some(handle);
+                    }
+                    (None, None) => {}
+                    _ => {
+                        return Err(Box::new(ServerMessage::error(
+                            Some(id),
+                            ErrorCode::Malformed,
+                            "report_view names a daemon and a session, or neither",
+                        )))
+                    }
+                }
                 ServerBody::Ok
             }
             RequestBody::RenameSession {

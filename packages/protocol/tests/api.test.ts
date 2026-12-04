@@ -21,6 +21,7 @@ function stubApi(): Api {
     sendPrompt: async () => undefined,
     answerPermission: async () => undefined,
     setEffort: async () => undefined,
+    reportView: async () => undefined,
     addProject: async () => undefined,
     addProjectByUrl: async () => projectId("d1:p1"),
     forgetProject: async () => undefined,

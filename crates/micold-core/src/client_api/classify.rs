@@ -33,6 +33,7 @@ pub const KINDS: &[&str] = &[
     "send_prompt",
     "answer_permission",
     "set_effort",
+    "report_view",
     "add_project",
     "forget_project",
     "list_branches",
@@ -95,6 +96,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SendPrompt { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::SetEffort { .. }
+        | RequestBody::ReportView { .. }
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
         | RequestBody::EditReview { .. }
@@ -152,6 +154,7 @@ mod tests {
                 r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
             }
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
+            "report_view" => r#","daemon":"d","session":"s""#,
             "list_providers" | "get_settings" | "update_settings" | "get_label_mapping"
             | "get_github_tokens" => r#","daemon":"d""#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,

@@ -231,6 +231,17 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The session's daemon.
+       */
+      daemon?: string | null;
+      /**
+       * The session in view.
+       */
+      session?: string | null;
+      type: "report_view";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;

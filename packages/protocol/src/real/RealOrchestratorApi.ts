@@ -279,6 +279,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async reportView(ref: TerminalRef | null): Promise<void> {
+    const reply = await this.request(ref ? { type: "report_view", daemon: ref.daemon, session: ref.session } : { type: "report_view" });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async addProject(daemon: DaemonId, path: string): Promise<void> {
     const reply = await this.request({ type: "add_project", daemon, path }, ADD_PROJECT_TIMEOUT_MS);
     if (reply.type !== "ok") throw new ApiError("internal");

@@ -148,8 +148,11 @@ attention** list and carry a **Needs you** flag. Choose **Allow notifications** 
 notification when a session needs you while the page is hidden; clicking it opens that session. The
 session open in your pane is not flagged.
 
-Known gap: a session's attention clears only when a desktop window has it in view; the web client
-does not yet report what it shows, so it stays flagged until then.
+The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
+clears when the session is open in a browser window that has focus, and no new **Needs you** is
+raised for it while you look at it. A window without focus (another window or tab, or a minimised
+one) reports nothing, and the session is flagged again the next time it needs you. Two windows each
+report their own session.
 
 ## Starting, typing in and ending sessions
 

@@ -80,6 +80,24 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
 - A turn outcome (`status` entry) carries `usage` when the agent reported any: `input_tokens`
   counts cache reads and writes, `cost_usd` is the session's running total.
 - The session row carries `attention: true` (the daemon's `unread`: it waited for the user while no
-  window had it in view) and `agents`, its subagent runs. The web client does not report what it
-  has in view, so the flag clears only when a desktop window reports it; the client leaves the
-  session open in its content pane out of the attention list.
+  window had it in view) and `agents`, its subagent runs. The client leaves the session open in its
+  content pane out of the attention list, and tells the orchestrator what it shows (below).
+
+## Report what is in view (#2061 M5g1)
+
+```json
+{"id":9,"type":"report_view","daemon":"d1","session":"s9"}
+{"id":9,"type":"ok"}
+{"id":10,"type":"report_view"}
+```
+
+- `report_view` names the session this socket's window shows with keyboard focus; both fields
+  absent says nothing is in view (the window lost focus, or shows no session). It replaces the
+  socket's last report. A name without the other field is `malformed`; a daemon that is not
+  online is `refused`; an id that is not a session id is `not_found`.
+- The orchestrator reports it to the daemon as a window of its own (`ClientMsg::WindowView`
+  `{focused: true, in_view}` on a conversation it keeps open), so the daemon reads an unread
+  session and counts no attention event for it while it is in view. The report ends with the
+  socket, or when the next one replaces it, and the daemon forgets it with the connection. A daemon
+  link that drops ends it: the client reports again when the daemon is back online.
+- A write request (D1 `may_drive`): a viewer cannot read a session by reporting it.
