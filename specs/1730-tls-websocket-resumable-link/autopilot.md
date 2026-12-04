@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 4 | M1 implement | FR-008 "unknown" gap after an orchestrator restart? | Not emitted on resume: a restarted orchestrator holds no conn, so the daemon closes its parked conns (contracts/resume.md "Orchestrator restart") and clients reconnect with the #2061 `TerminalLogCursor` (replay or `TerminalLogReset`/`TerminalLogGap`); `Gap { None, None }` stays in core for a carrier that can name the stream | agent | contracts/resume.md "Orchestrator restart"; no conn survives to carry a notice |
 | 3 | tasks | RevocationSource serial format? | lowercase hex string; #1729 EnrollmentService implements it (research R7) | coordinator | agreed with #1729 |
 | 2 | plan | Milestones? | M1 resume on Unix carrier, M2 TLS WS carrier, M3 both-carrier proof + docs | agent | plan.md Milestones |
 | 1 | clarify | Both `[orchestrator]` and `[orchestrator_link]` set? | config check rejects (FR-013) | PROVISIONAL, pending user | 1725 spec Clarifications; 1724 AlreadyLinked |
@@ -46,11 +47,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 1 | plan, research, data-model, contracts, quickstart | 1952f4d5884b71646d23639ec08c129bf7d2bb97 | dd97d22bae18ec02022caf6cf3927899f25689ce:1952f4d5884b71646d23639ec08c129bf7d2bb97 | CLEAN: minor only, fixed |
 | Review tasks | 1 | tasks.md | b985a0741f0e774692700e8de2be542d77a34083 | 35f343d129dec4f7a292fdc5f6df37931876132f:b985a0741f0e774692700e8de2be542d77a34083 | CHANGES: 4 MAJOR, 3 MINOR; all fixed (F1-F7) |
 | Review tasks | 2 | tasks.md | 5fa56489cbd3d6c7bbfe4448cbf28932a3585a13 | 35f343d129dec4f7a292fdc5f6df37931876132f:fc0fbf659f66709cb62a37da2629b485039b3b25 | CLEAN: one minor, fixed |
+| Review A M1 | 1 | origin/main...HEAD (code-review high) | 2258c47e136e9cdd2f93deb9ebf239214415e19c | c7b8d5d080580f3bde94888bb99560355a0d0361:2258c47e136e9cdd2f93deb9ebf239214415e19c | CHANGES: 7 important, 2 nit; 6 important + 1 nit fixed, F7 answered by Decision 4, F9 declined |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A | F9 unused deps `tokio-rustls`, `x509-parser`, `rcgen` | T001 is in M1's range by tasks.md; M2 uses them. Unused crate deps raise no lint |
+| M1 | A | F7 T009 "gap None" not implemented | Decision 4: no conn survives an orchestrator restart to carry it; T009 text amended |
 
 ## Handover
 

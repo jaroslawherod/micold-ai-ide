@@ -5,7 +5,6 @@
 //! frames for the link. Every behaviour a socket client has (handshake, takeover, streams) is the
 //! one implementation.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -21,7 +20,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tokio_util::codec::FramedRead;
 
-use super::resend::{GapNotice, Resender, Stamp};
+use super::resend::{GapNotice, Gapped, Resender, Stamp};
 use crate::state::DaemonState;
 
 /// How many inbound frames may wait for the server of one conn before the conn is ended.
@@ -59,8 +58,6 @@ pub struct VirtualConn {
     receiver: Receiver,
     /// The last inbound seq acknowledged to the orchestrator.
     acked: u64,
-    /// The server has ended; the end frame is the backlog's last.
-    ended: Arc<AtomicBool>,
 }
 
 impl VirtualConn {
@@ -77,7 +74,6 @@ impl VirtualConn {
         let (read_half, mut write_half) = tokio::io::split(link_io);
         let (inbound, mut inbound_rx) = mpsc::channel::<Bytes>(INBOUND_QUEUE);
         let (frames_tx, frames_rx) = mpsc::channel::<Bytes>(INBOUND_QUEUE);
-        let ended = Arc::new(AtomicBool::new(false));
 
         // Not aborted when the conn ends: the server must see the pipe close and release the
         // client (attachments, presence) as it does for a socket that closes.
@@ -101,8 +97,8 @@ impl VirtualConn {
             }
             let _ = write_half.shutdown().await;
         });
-        // Frames out, to the resender; an empty frame marks the end.
-        let reader_ended = Arc::clone(&ended);
+        // Frames out, to the resender; an empty frame marks the end, and the resender is finished
+        // once it has kept it.
         tokio::spawn(async move {
             let mut frames = FramedRead::new(read_half, raw_frame_codec());
             while let Some(Ok(frame)) = frames.next().await {
@@ -110,7 +106,6 @@ impl VirtualConn {
                     return;
                 }
             }
-            reader_ended.store(true, Ordering::Release);
             let _ = frames_tx.send(Bytes::new()).await;
         });
         let stamp: Stamp = Box::new(move |seq, frame: &Bytes| {
@@ -134,14 +129,14 @@ impl VirtualConn {
                 bytes: lost.bytes,
             };
             let inner = control_payload(&notice).ok()?;
-            Some(Bytes::from(encode_opaque_payload(&header, &inner)))
+            let notice = Bytes::from(encode_opaque_payload(&header, &inner));
+            Some(Gapped::Notice(notice))
         });
         Self {
             inbound,
             resender: Resender::spawn(frames_rx, outbound, bound, stamp, gap),
             receiver: Receiver::default(),
             acked: 0,
-            ended,
         }
     }
 
@@ -165,7 +160,7 @@ impl VirtualConn {
     /// frame: nothing is left to resume.
     pub fn is_done(&self) -> bool {
         let (oldest, next) = self.resender.position();
-        self.ended.load(Ordering::Acquire) && oldest == next
+        self.resender.finished() && oldest == next
     }
 
     /// Resume on a new link whose orchestrator last received `last_seq`.
@@ -178,13 +173,15 @@ impl VirtualConn {
         self.resender.ack(seq);
     }
 
-    /// The inbound seq to acknowledge, when it moved since the last acknowledgement.
-    pub fn take_ack(&mut self) -> Option<u64> {
+    /// The inbound seq to acknowledge, when it moved since the last acknowledgement sent.
+    pub fn pending_ack(&self) -> Option<u64> {
         let last = self.receiver.last_seq();
-        (last > self.acked).then(|| {
-            self.acked = last;
-            last
-        })
+        (last > self.acked).then_some(last)
+    }
+
+    /// An acknowledgement of `seq` was sent.
+    pub fn ack_sent(&mut self, seq: u64) {
+        self.acked = self.acked.max(seq);
     }
 
     /// What the preamble announces of this conn.
@@ -195,7 +192,7 @@ impl VirtualConn {
             oldest_seq,
             next_seq,
             inbound_last: self.receiver.last_seq(),
-            ended: self.ended.load(Ordering::Acquire),
+            ended: self.resender.finished(),
         }
     }
 }

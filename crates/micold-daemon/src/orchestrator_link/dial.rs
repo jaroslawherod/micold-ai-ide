@@ -209,10 +209,10 @@ fn resume(conns: &mut Conns, held: &[ConnResume], out_tx: &mpsc::Sender<Bytes>) 
 }
 
 /// Acknowledge every conn's inbound frames received since its last acknowledgement. A full queue
-/// skips them: the next round sends a later seq.
+/// leaves the rest owed: the next round sends them.
 fn send_acks(conns: &mut Conns, out_tx: &mpsc::Sender<Bytes>) {
     for (conn, c) in conns.iter_mut() {
-        if let Some(seq) = c.take_ack() {
+        if let Some(seq) = c.pending_ack() {
             let ack = ClientMsg::LinkAck {
                 conn: ConnectionId(*conn),
                 seq,
@@ -220,6 +220,7 @@ fn send_acks(conns: &mut Conns, out_tx: &mpsc::Sender<Bytes>) {
             if out_tx.try_send(control_frame(&ack)).is_err() {
                 return;
             }
+            c.ack_sent(seq);
         }
     }
 }

@@ -83,15 +83,25 @@ pub struct Replay {
     pub frames: Vec<(u64, Bytes)>,
 }
 
+/// The most evicted frames a [`Backlog`] remembers one by one; older evictions are summed into one
+/// count, so a long outage costs a fixed amount of memory (their exact bytes are then unknown).
+const EVICTED_DETAIL: usize = 65_536;
+
 /// One conn direction's sent, unacknowledged frames.
+///
+/// Eviction takes the oldest unacknowledged frame, so the evicted frames are always the contiguous
+/// seqs between the last acknowledged one and [`Backlog::oldest_seq`]: their count is exact for
+/// any receiver position. Their bytes are kept per frame for the last [`EVICTED_DETAIL`] of them.
 #[derive(Debug, Clone)]
 pub struct Backlog {
     frames: VecDeque<(u64, Bytes)>,
     bytes: usize,
     next_seq: u64,
     acked: u64,
-    /// Evicted frames not yet acknowledged, `(seq, bytes)`, in seq order.
+    /// The latest evicted, unacknowledged frames, `(seq, bytes)`, in seq order.
     evicted: VecDeque<(u64, usize)>,
+    /// Evictions older than `evicted` holds: the last such seq. Their bytes are not kept.
+    summed_through: u64,
     bound: BacklogBound,
 }
 
@@ -110,6 +120,7 @@ impl Backlog {
             next_seq: 1,
             acked: 0,
             evicted: VecDeque::new(),
+            summed_through: 0,
             bound,
         }
     }
@@ -137,6 +148,11 @@ impl Backlog {
             };
             self.bytes -= payload.len();
             self.evicted.push_back((old, payload.len()));
+            if self.evicted.len() > EVICTED_DETAIL {
+                if let Some((summed, _)) = self.evicted.pop_front() {
+                    self.summed_through = summed;
+                }
+            }
         }
         seq
     }
@@ -157,14 +173,20 @@ impl Backlog {
     /// What a receiver that last got `last_seq` is sent: the evicted frames after it as a gap,
     /// then the retained ones.
     pub fn replay_from(&self, last_seq: u64) -> Replay {
-        let lost = self.evicted.iter().filter(|(s, _)| *s > last_seq);
-        let (count, bytes, gap_seq) = lost.fold((0_u64, 0_u64, 0_u64), |(c, b, _), (s, n)| {
-            (c + 1, b + *n as u64, *s)
+        // Every seq between the receiver's last and the oldest kept was evicted.
+        let gap_seq = self.oldest_seq() - 1;
+        let count = gap_seq.saturating_sub(last_seq);
+        let bytes = (last_seq >= self.summed_through).then(|| {
+            self.evicted
+                .iter()
+                .filter(|(s, _)| *s > last_seq)
+                .map(|(_, n)| *n as u64)
+                .sum()
         });
         Replay {
             gap: (count > 0).then_some(Gap {
                 frames: Some(count),
-                bytes: Some(bytes),
+                bytes,
             }),
             gap_seq,
             frames: self
@@ -340,6 +362,35 @@ mod tests {
             })
         );
         assert_eq!(seqs(&replay), vec![4]);
+    }
+
+    #[test]
+    fn evictions_past_the_detail_keep_an_exact_count_and_unknown_bytes() {
+        let mut backlog = Backlog::new(BacklogBound {
+            frames: 1,
+            bytes: usize::MAX,
+        });
+        let total = EVICTED_DETAIL as u64 + 10;
+        for _ in 0..total {
+            backlog.push(frame(2));
+        }
+        assert!(backlog.evicted.len() <= EVICTED_DETAIL, "bounded memory");
+        let early = backlog.replay_from(0);
+        assert_eq!(
+            early.gap,
+            Some(Gap {
+                frames: Some(total - 1),
+                bytes: None
+            })
+        );
+        let late = backlog.replay_from(total - 3);
+        assert_eq!(
+            late.gap,
+            Some(Gap {
+                frames: Some(2),
+                bytes: Some(4)
+            })
+        );
     }
 
     #[test]

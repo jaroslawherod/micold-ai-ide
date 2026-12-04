@@ -6,6 +6,7 @@
 //! first replays what the receiver lacks, preceded by a gap notice when the backlog overflowed, in
 //! the same task as live frames, so nothing is reordered.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytes::Bytes;
@@ -15,9 +16,16 @@ use tokio::sync::mpsc;
 /// Builds the link payload of a frame given its seq.
 pub type Stamp = Box<dyn Fn(u64, &Bytes) -> Bytes + Send + Sync>;
 
-/// Builds the gap notice the receiver gets before a replay, carrying the seq of the last evicted
-/// frame; `None` when this direction has no notice to give.
-pub type GapNotice = Box<dyn Fn(u64, Gap) -> Option<Bytes> + Send + Sync>;
+/// What a replay that starts past an overflow sends first, given the seq of the last evicted frame.
+pub enum Gapped {
+    /// A gap notice; the replay follows it.
+    Notice(Bytes),
+    /// A frame that ends the conn; nothing follows it and the sender stops.
+    End(Bytes),
+}
+
+/// Builds what a replay past an overflow sends first; `None` to send nothing.
+pub type GapNotice = Box<dyn Fn(u64, Gap) -> Option<Gapped> + Send + Sync>;
 
 /// Attach the sender to a link whose receiver last got `last_seq`.
 struct Attach {
@@ -29,6 +37,8 @@ struct Attach {
 pub struct Resender {
     attach: mpsc::UnboundedSender<Attach>,
     backlog: Arc<Mutex<Backlog>>,
+    /// The source has ended and its every frame is in the backlog.
+    finished: Arc<AtomicBool>,
     task: tokio::task::AbortHandle,
 }
 
@@ -42,19 +52,19 @@ impl Resender {
         gap: GapNotice,
     ) -> Self {
         let backlog = Arc::new(Mutex::new(Backlog::new(bound)));
+        let finished = Arc::new(AtomicBool::new(false));
         let (attach, commands) = mpsc::unbounded_channel();
-        let task = tokio::spawn(run(
-            source,
-            commands,
-            sink,
-            Arc::clone(&backlog),
+        let state = Task {
+            backlog: Arc::clone(&backlog),
+            finished: Arc::clone(&finished),
             stamp,
             gap,
-        ))
-        .abort_handle();
+        };
+        let task = tokio::spawn(run(source, commands, sink, state)).abort_handle();
         Self {
             attach,
             backlog,
+            finished,
             task,
         }
     }
@@ -74,6 +84,11 @@ impl Resender {
         lock(&self.backlog).ack(seq);
     }
 
+    /// Whether the source has ended with every frame it gave numbered and kept.
+    pub fn finished(&self) -> bool {
+        self.finished.load(Ordering::Acquire)
+    }
+
     /// `(oldest_seq, next_seq)` of what is held now.
     pub fn position(&self) -> (u64, u64) {
         let backlog = lock(&self.backlog);
@@ -87,13 +102,19 @@ fn lock(backlog: &Mutex<Backlog>) -> MutexGuard<'_, Backlog> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// What the sending task owns besides its channels.
+struct Task {
+    backlog: Arc<Mutex<Backlog>>,
+    finished: Arc<AtomicBool>,
+    stamp: Stamp,
+    gap: GapNotice,
+}
+
 async fn run(
     mut source: mpsc::Receiver<Bytes>,
     mut commands: mpsc::UnboundedReceiver<Attach>,
     mut sink: Option<mpsc::Sender<Bytes>>,
-    backlog: Arc<Mutex<Backlog>>,
-    stamp: Stamp,
-    gap: GapNotice,
+    task: Task,
 ) {
     let mut source_open = true;
     let mut commands_open = true;
@@ -109,26 +130,40 @@ async fn run(
                     }
                 }
                 Some(Attach { sink: new, last_seq }) => {
-                    let replay = lock(&backlog).replay_from(last_seq);
+                    let replay = lock(&task.backlog).replay_from(last_seq);
                     let mut frames = Vec::with_capacity(replay.frames.len() + 1);
-                    if let Some(lost) = replay.gap {
-                        frames.extend(gap(replay.gap_seq, lost));
+                    let mut ends = false;
+                    match replay.gap.and_then(|lost| (task.gap)(replay.gap_seq, lost)) {
+                        Some(Gapped::Notice(notice)) => frames.push(notice),
+                        Some(Gapped::End(end)) => {
+                            frames.push(end);
+                            ends = true;
+                        }
+                        None => {}
                     }
-                    frames.extend(replay.frames.into_iter().map(|(_, f)| f));
+                    if !ends {
+                        frames.extend(replay.frames.into_iter().map(|(_, f)| f));
+                    }
                     sink = Some(new);
                     for frame in frames {
                         if !send(&mut sink, frame).await {
                             break;
                         }
                     }
+                    if ends {
+                        return;
+                    }
                 }
             },
             frame = source.recv(), if source_open => match frame {
-                None => source_open = false,
+                None => {
+                    source_open = false;
+                    task.finished.store(true, Ordering::Release);
+                }
                 Some(frame) => {
                     let payload = {
-                        let mut backlog = lock(&backlog);
-                        let payload = stamp(backlog.next_seq(), &frame);
+                        let mut backlog = lock(&task.backlog);
+                        let payload = (task.stamp)(backlog.next_seq(), &frame);
                         backlog.push(payload.clone());
                         payload
                     };
@@ -208,7 +243,10 @@ mod tests {
                 bytes: usize::MAX,
             },
             numbered(),
-            Box::new(|seq, gap| Some(Bytes::from(format!("gap {seq} {:?}", gap.frames.unwrap())))),
+            Box::new(|seq, gap| {
+                let notice = format!("gap {seq} {:?}", gap.frames.unwrap());
+                Some(Gapped::Notice(Bytes::from(notice)))
+            }),
         );
         for _ in 0..5 {
             source_tx.send(Bytes::from_static(b"x")).await.unwrap();

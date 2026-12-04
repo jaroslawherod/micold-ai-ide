@@ -268,10 +268,8 @@ where
     let daemon = &announcement.id;
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
-    let generation = hub.register_link(daemon, out_tx.clone());
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
-    hub.resume(daemon, &announcement.streams, &out_tx);
-    drop(out_tx);
+    let generation = hub.link_up(daemon, out_tx, &announcement.streams);
     let _registered = Registered {
         shared,
         daemon,
@@ -343,11 +341,13 @@ where
                     _ if !open && expired => return Ok(()),
                     _ if open => {
                         // Acknowledge what each route received this second (#1730 FR-007).
-                        for (conn, seq) in hub.take_acks(daemon) {
+                        for (conn, seq) in hub.pending_acks(daemon) {
                             let ack = DaemonMsg::LinkAck { conn: ConnectionId(conn), seq };
-                            let _ = ping_tx.try_send(Bytes::from(
-                                control_payload(&ack).expect("an ack encodes"),
-                            ));
+                            let frame = control_payload(&ack).expect("an ack encodes");
+                            // A full queue leaves it owed for the next tick.
+                            if ping_tx.try_send(Bytes::from(frame)).is_ok() {
+                                hub.ack_sent(daemon, conn, seq);
+                            }
                         }
                         if action != LinkAction::SendPing {
                             continue;

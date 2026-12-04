@@ -130,8 +130,7 @@ async fn a_lost_link_parks_its_routes_until_a_relink_without_them() {
         "a parked route tells its client nothing"
     );
     let (tx, mut rx) = mpsc::channel(WRITER_QUEUE);
-    s.hub.register_link(&s.daemon, tx.clone());
-    s.hub.resume(&s.daemon, &[], &tx);
+    s.hub.link_up(&s.daemon, tx, &[]);
     assert!(rx.try_recv().is_err(), "nothing to resume, no LinkResume");
     let got = drain(&mut s.client_rx).await;
     assert_eq!(
