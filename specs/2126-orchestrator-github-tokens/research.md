@@ -162,3 +162,39 @@ argument list, nor on disk.
 - **Test**: SC-003's scan covers `/proc/*/environ` of the daemon, the session process and its shell
   (must hold no value at any sampling) besides logs and argv; only a running `gh` child may hold one.
 - **Rejected**: a per-call `hosts.yml` or `gh auth login --with-token` (writes a copy to disk, SC-004).
+
+## D15. How a remote daemon is paired
+
+- **Decision**: a one-time link that bundles the orchestrator URL, the CA's SHA-256 and a #1729
+  enrollment token, carried in a URL fragment; a `curl | sh` installer served by the orchestrator
+  that verifies the binary's checksum and runs `micold-daemon pair`.
+- **Rationale**: one step on the remote machine, no copy-paste of three values; the CA pin closes the
+  first-contact trust gap; the token is single use and short lived, so a leaked link is of little use.
+- **Rejected**: a long-lived shared join secret (reusable if leaked); asking the person to copy the CA
+  file by hand (error prone); a package repository (needs signing infrastructure we lack).
+
+## D16. Where per-session limits are set and resolved
+
+- **Decision**: per session, defaulting from the project, then the daemon, then none; resolved in the
+  orchestrator and sent in the work order.
+- **Rationale**: the person asked for limits per agent run; project defaults avoid retyping; one place
+  resolves and validates, so the daemon only enforces.
+- **Rejected**: daemon-only limits (already exist and are whole-daemon); limits per user (no use case).
+
+## D17. How per-session limits are enforced
+
+- **Decision**: one cgroup v2 child group per session inside the daemon's delegated cgroup, on every
+  daemon kind; capability probe at start; unenforceable limits refused before dispatch.
+- **Rationale**: one mechanism for host, VM, container and kube daemons; no extra runtime per session;
+  kernel-enforced CPU, memory and pids; works inside a Pod whose node runs cgroup v2.
+- **Rejected**: a container or Pod per session (new image, mount and credential plumbing per session,
+  much slower start; may come later); `setrlimit` (per process, not per session; no CPU share);
+  `systemd-run --scope` per session (absent in containers).
+
+## D18. Storage limit and reporting
+
+- **Decision**: measured, not enforced by the filesystem: a periodic sum over the session's
+  directories, freeze on exceed, resume after re-check; usage and hits reported every 30 s and on hit.
+- **Rationale**: filesystem quotas depend on XFS project quota or a loop device per worktree, which
+  few hosts have; freezing keeps the session's state for the person to act.
+- **Rejected**: a loop-mounted image per worktree (root, slow, fragile); deleting files (data loss).

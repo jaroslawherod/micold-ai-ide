@@ -238,6 +238,47 @@ so a host with `gh` always passes unit and integration tests; `deploy/helm/micol
 fakes `claude` and rewrites clone URLs to local files but fakes no `gh`; the #2120 kind e2e did not call
 the issue list. M3 records this in `docs/development/kube-e2e.md` and closes it.
 
+### Sub-epic D: remote daemons with resource limits (US9 to US11, D15 to D18)
+
+Builds on #1729 (CA, enrollment tokens, CSR, renewal, revocation, Daemons-section token UI) and #1730
+(daemon link over TLS WebSocket); M11 starts after both merge. Work orders (M5a) carry the limits.
+
+- **Pairing (D15)**: `orchestrator/pairing.rs` (new) wraps a #1729 enrollment token in a
+  `PairingLink { id, url, ca_sha256, token, expires_at, used_at?, revoked_at? }`; the link is
+  `https://<public-url>/pair#<base64url(json)>` (fragment, never logged by proxies) and the command is
+  `curl -fsSL https://<public-url>/install.sh | sh -s -- '<link>'`. `install.sh` is served by the
+  orchestrator from `scripts/install-daemon.sh` (new): detects arch, downloads the daemon release asset
+  of the orchestrator's `PROTOCOL_VERSION` range (D13), checks its SHA-256 from the orchestrator's
+  `/releases/manifest.json`, runs `micold-daemon pair '<link>'` (new subcommand: pins the CA, enrols,
+  writes cert and key), writes `micold-daemon.service` with `Delegate=cpu memory pids io` and starts
+  it. The daemon image accepts `MICOLD_PAIRING_LINK` for the same `pair` step at first start.
+- **Daemon choice (D9 reused)**: `pick_daemon` already takes `request_daemon`; M12 adds the `daemon`
+  field to `create_session`/`create_worktree` requests and the picker in
+  `apps/client/src/features/session/` (new-session form) and the placement editor in
+  `features/projects/`. Explicit choice offline: `daemon_offline {daemon}`; not a placement:
+  `not_a_placement`.
+- **Limits model (D16)**: `micold-core/src/session_limits.rs` (new) `SessionLimits { cpu_millis,
+  memory_mib, storage_mib, pids }` all `Option`, `resolve(session, project, daemon) ->
+  ResolvedLimits` pure; registry columns `projects.default_limits`, `daemons.default_limits` (JSON);
+  `WorkOrder.limits: Option<ResolvedLimits>` (`serde(default)`). Validation against the daemon's own
+  `DaemonResources` and the announced `session-limits/1` list happens in the orchestrator before
+  dispatch.
+- **Enforcement (D17)**: `micold-daemon/src/session_cgroup.rs` (new): at start, the daemon moves itself
+  to `<own>/daemon` and enables `cpu memory pids` controllers on `<own>` (cgroup v2 "no internal
+  processes" rule); per session it creates `<own>/s-<task_id>`, writes `cpu.max`, `memory.max`,
+  `memory.swap.max=0`, `pids.max`, and spawns the agent, terminals and tool processes with
+  `CLONE_INTO_CGROUP` (fallback: write the pid to `cgroup.procs` before `exec`). A probe at start
+  (`probe_session_limits`) decides the announced list: missing delegation or a read-only
+  `/sys/fs/cgroup` announces none. Same code for host, VM, container and kube daemons; the sandbox
+  runtime's per-daemon limits (`sandbox/argv.rs`, `kube/manifest.rs`) remain the outer bound.
+- **Storage and reporting (D18)**: a 30 s ticker sums the session's worktree and scratch directories
+  (`du`-like walk, `st_blocks`), and on passing `storage_mib` freezes the group (`cgroup.freeze=1`)
+  and reports `LimitHit { kind: storage }`; resume unfreezes after a re-check. `memory.events`
+  (`oom_kill`) and `pids.events` (`max`) are watched via inotify for the other hits. Usage
+  (`memory.current`, `pids.current`, `cpu.stat`, storage) is sent as `DaemonMsg::SessionUsage` every
+  30 s and on a hit; the orchestrator stores the latest row and the hits, the client shows them on the
+  session and raises an attention item for a hit.
+
 ## Milestones
 
 Taken from spec.md *Milestone sizing*, each with its design anchor and its first failing test.
@@ -255,6 +296,11 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 | M8 | Jira and review settings in registry and order; migration step 2 (`migration/2`); project page | edit reaches next order |
 | M9 | stateless daemon outside local mode (deletes `projects.json` and settings after step 2); restart behaviour D10 | no `projects.json` after migration |
 | M10 | full e2e, `local-stack-kind-live.sh` issue-list probe, release-image smoke | done when green |
+
+| M11 | `pairing.rs`, `install-daemon.sh`, `micold-daemon pair`, Daemons-section pairing UI | a used link is refused (`pairing_used`) |
+| M12 | daemon picker, `session_limits.rs`, registry defaults, work-order `limits`, `session-limits/1`, refusals, limits form | `resolve` takes session over project over daemon; unenforceable limit refused before dispatch |
+| M13 | `session_cgroup.rs`, storage ticker and freeze, `SessionUsage`/`LimitHit`, session view and attention item | a child of the session is in `s-<task_id>` and `memory.max` matches |
+| M14 | kind plus remote daemon container e2e | done when green |
 
 ## Test strategy
 

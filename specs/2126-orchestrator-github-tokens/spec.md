@@ -59,6 +59,11 @@ Decided by the product owner (jaro, 2026-12-04) after the spec's first draft:
   the workspace writes or reads it beyond its own serde round trip. It is out of scope; deleting the
   dead field is a separate chore.
 
+Sub-epic D (jaro, 2026-12-04): "I would like to run agent with limited resources"; "try to integrate
+it in similar way into micold"; "update the plan to provide support". Read as: pair a remote daemon
+from the web client with a one-time link, run sessions there with credentials kept on the
+orchestrator, and limit each session's resources (US9 to US11, FR-027 to FR-036).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Manage several named tokens in the web client (Priority: P1)
@@ -271,6 +276,84 @@ per-project settings file.
 
 ---
 
+### User Story 9 - Pair a remote daemon with a one-time link (Priority: P1)
+
+Sub-epic D. A person owns a Linux host, a VM or a container somewhere else and wants Micold to run
+agents there. From the web client's Daemons section they create a pairing link; on the remote machine
+they run the one-line command the link shows. The daemon enrols, links to the orchestrator over TLS and
+appears in the Daemons list as online. It holds no GitHub token: work reaches it as work orders (US2).
+
+**Independent Test**: on kind plus a second "remote" daemon container that only reaches the
+orchestrator's public URL, create a pairing link, run its command in the container, and see the daemon
+online in the list within a minute; run the command a second time and it is refused as used.
+
+**Acceptance Scenarios**:
+
+1. **Given** an Owner in the Daemons section, **When** they create a pairing link, **Then** the client
+   shows a URL and a one-line install command, both expiring at the shown time, and the daemon list
+   gains nothing yet.
+2. **Given** a bare Linux host with `curl` and systemd, **When** the command runs, **Then** it installs
+   the daemon binary of the orchestrator's compatible version, enrols with the bundled one-time token
+   (pinning the bundled CA fingerprint), starts a service, and the daemon appears online.
+3. **Given** a used, expired or revoked link, **When** the command runs, **Then** it stops with a
+   message naming the reason and installs nothing that keeps running.
+4. **Given** a paired remote daemon, **When** its disk is inspected, **Then** no GitHub token and no
+   orchestrator password is stored there, only its certificate and key (FR-009, FR-023).
+
+---
+
+### User Story 10 - Run a session on the daemon I choose (Priority: P1)
+
+Sub-epic D. When starting a session (or creating a worktree) a person picks which daemon runs it from
+the project's placements, or leaves "automatic" (D9). A remote daemon is a placement like any other.
+
+**Independent Test**: a project placed on the local and the remote daemon; start one session with the
+remote daemon chosen and one on automatic; the first runs on the remote daemon, the second where D9 says.
+
+**Acceptance Scenarios**:
+
+1. **Given** a project with two placements, **When** the person opens the new-session form, **Then** a
+   daemon choice lists both with their online state and "automatic" preselected.
+2. **Given** the remote daemon chosen and online, **When** the session starts, **Then** its worktree
+   and agent run there and the session shows that daemon's name.
+3. **Given** the chosen daemon offline, **When** the session starts, **Then** it is refused naming the
+   daemon; nothing falls back silently to another daemon.
+4. **Given** a project with no placement on a paired daemon, **When** the person adds that daemon as a
+   placement in the project page, **Then** the next work order for the project can go there.
+
+---
+
+### User Story 11 - Limit the resources of one session (Priority: P1)
+
+Sub-epic D. "I would like to run agent with limited resources." A person sets CPU, memory, writable
+storage and process-count limits for a session; defaults come from the project, else from the daemon.
+The daemon enforces them on that session only, shows usage against each limit, and tells the person
+when a limit was hit. Where the daemon cannot enforce a limit, the session is refused with a message
+naming the limit and the daemon, before anything starts.
+
+**Independent Test**: start a session with 256 MiB memory and 64 processes on the remote daemon; a
+command in it that allocates 512 MiB is killed and the session shows "memory limit hit"; a fork bomb
+stops at 64 processes; another session on the same daemon is unaffected.
+
+**Acceptance Scenarios**:
+
+1. **Given** the new-session form, **When** the person opens "Limits", **Then** it shows CPU, memory,
+   storage and processes, prefilled from the project's defaults or else the daemon's, each clearable.
+2. **Given** limits set and a daemon that can enforce them, **When** the session runs, **Then** its
+   processes (agent, tools, terminals) are held to them and the session view shows usage and limit.
+3. **Given** a session that exceeds its memory or process limit, **When** the kernel refuses or kills,
+   **Then** the session records the hit (which limit, when) and shows it; other sessions keep running.
+4. **Given** a session whose writable storage passes its limit, **When** the daemon's check sees it,
+   **Then** the session is paused with "storage limit hit" and can be resumed after space is freed or
+   the limit raised.
+5. **Given** a limit the daemon cannot enforce (no cgroup v2 delegation, a runtime without the
+   control), **When** the session starts, **Then** it is refused with `limit_unsupported` naming the
+   limit and daemon; a session with that limit cleared starts.
+6. **Given** a session limit above the daemon's own limit, **When** it starts, **Then** it is refused
+   with `limit_exceeds_daemon` naming both values.
+
+---
+
 ### Edge Cases
 
 - **Empty**: no tokens stored; a project with none; an orchestrator that never stored a token. Work
@@ -415,6 +498,37 @@ per-project settings file.
   repository URL, default branch, git identity, token mapping, daemon placement, and the Jira and
   review settings; edits are subject to FR-004 and reach a daemon in its next work order (FR-023).
 
+#### Sub-epic D: remote daemons with resource limits
+
+- **FR-027**: An Owner MUST be able to create a one-time pairing link that bundles the orchestrator's
+  public URL, the fingerprint of its CA and a one-time enrollment token (#1729), with an expiry; the
+  client shows the link, a one-line install command and the expiry, and lists open links with revoke.
+- **FR-028**: The install command MUST, on a Linux host or VM with systemd (x86_64 and aarch64), fetch
+  the daemon binary of a version the orchestrator accepts, verify its checksum, enrol with the bundled
+  token against the pinned CA, install and start a service, and fail without a running service on any
+  error, naming it. A container daemon MUST be pairable by passing the same link to its image.
+- **FR-029**: A paired remote daemon MUST link over TLS WebSocket (#1730), hold no GitHub token or user
+  credential at rest, and receive work only as work orders (FR-007, FR-009).
+- **FR-030**: Pairing links MUST be single use, expire (default 30 minutes, at most 24 hours), be
+  revocable, and be audited (`pairing.created`, `pairing.used`, `pairing.revoked`) without the token.
+- **FR-031**: Starting a session or creating a worktree MUST accept an optional daemon; the client MUST
+  offer the project's placements with online state and "automatic" (D9). A chosen daemon that is
+  offline or not a placement MUST be refused naming it, never replaced.
+- **FR-032**: A session MUST carry optional limits: CPU (millicores), memory (MiB), writable storage
+  (MiB) and processes (count). Each unset field takes the project's default, else the daemon's
+  default, else none. Projects and daemons MUST store these defaults in the registry.
+- **FR-033**: A daemon MUST enforce a session's CPU, memory and process limits with a cgroup v2 group
+  per session (host and VM daemons: a delegated subtree; container and kube daemons: a delegated
+  subtree inside the daemon's own cgroup), holding every process of the session. Writable storage MUST
+  be measured over the session's worktree and scratch directories and the session paused when over.
+- **FR-034**: A daemon MUST announce which session limits it can enforce (capability
+  `session-limits/1` with a per-limit list); the orchestrator MUST refuse before dispatch a session
+  whose limit is not enforceable there (`limit_unsupported`) or exceeds the daemon's own limit
+  (`limit_exceeds_daemon`).
+- **FR-035**: A daemon MUST report per session the usage against each limit and each limit hit (kind,
+  time); the client MUST show both on the session, and a hit MUST raise an attention item.
+- **FR-036**: Every new user text in sub-epic D MUST have `en` and `pl` keys (SC-006 rule).
+
 ### Key Entities
 
 - **Token**: name, value (write-only), optional owner (for matching), created time.
@@ -449,6 +563,16 @@ per-project settings file.
 - **SC-012**: An older daemon with an upgraded orchestrator (and the reverse) completes a session
   start with the older side's behaviour and no error, in the version-pair tests.
 
+- **SC-013**: From creating a pairing link to the remote daemon showing online takes one command on the
+  remote machine and under 2 minutes on the e2e runner; a reused link is refused 100% of the time.
+- **SC-014**: A session with a memory limit of L cannot hold more than L resident (the e2e's
+  allocation test is killed at L) and its hit is shown; a neighbouring session is not killed.
+- **SC-015**: A session with a process limit of N cannot exceed N tasks; the limit hit is shown.
+- **SC-016**: A session started with an unenforceable limit never starts any process; the refusal names
+  the limit and the daemon.
+- **SC-017**: The e2e on kind plus a second "remote" daemon passes: pairing, a session on the chosen
+  remote daemon with a token-handed clone (FR-008), memory and process hits, and refusal.
+
 ## Out of Scope
 
 - Tokens for forges other than GitHub, and the Jira token (stays per daemon; only the per-project
@@ -459,6 +583,9 @@ per-project settings file.
   separate chore.
 - Per-user tokens (each person's own token); tokens are shared by the orchestrator's users.
 
+- Sub-epic D: Windows and macOS remote hosts; GPU limits; network bandwidth limits; hard filesystem
+  quotas (storage is measured and the session paused, not blocked by the filesystem); a daemon running
+  each session as a separate Pod or VM; automatic scaling of remote machines.
 ## Assumptions
 
 - The orchestrator already knows which daemon runs which project and a project's repository URL, so
@@ -467,6 +594,14 @@ per-project settings file.
   orchestrator keeps the existing local token behaviour.
 - The orchestrator's store is on its own machine, so putting tokens there is a choice of who holds
   them, not a new off-device transmission; the daemon link is already authenticated.
+
+- Sub-epic D: whole-daemon CPU, memory, process and storage limits already exist
+  (`crates/micold-core/src/daemon_resources.rs`, `docs/user-guide/sandboxed-daemon.md`). Enrollment
+  tokens, CA and certificate renewal come from #1729, the TLS WebSocket link from #1730; D builds on
+  both and does not re-plan them.
+- Sub-epic D: a host or VM daemon is started under systemd with `Delegate=yes`, so it owns a cgroup v2
+  subtree; container daemons get a writable, namespaced cgroup v2 mount (the default on Docker and
+  Podman with cgroup v2 and on Kubernetes nodes with cgroup v2).
 
 ## Why existing tests missed it
 
@@ -510,3 +645,11 @@ order is fixed (A, then B, then C); each sub-epic ships working software.
 - M8 Jira and review settings move to the registry and ride in the work order; the client view and edit of every project setting (US8, FR-023, FR-026, settings).
 - M9 daemon stateless outside local mode: no `projects.json`, no per-project settings; restart mid-task re-sends the work order; local mode unchanged (US8-4, FR-023, SC-011, Constitution IV).
 - M10 final e2e on kind (the full FR-021 list, `local-stack-kind-live.sh` issue-list probe) and the smoke test on the release images; the feature is done when this passes.
+- Sub-epic D (after #1729 and #1730 merge; independent of A to C except for work orders, M5a):
+- M11 pairing link and installer: pairing records, client section, install script, container image
+  entry, audit (US9, FR-027 to FR-030, SC-013).
+- M12 daemon choice and per-session limits model: daemon picker, limits in registry, order and form,
+  capability and refusals (US10, US11-1, -5, -6, FR-031, FR-032, FR-034, FR-036).
+- M13 enforcement and reporting: cgroup v2 per session, storage check and pause, usage and hits,
+  attention item (US11-2 to -4, FR-033, FR-035, SC-014 to SC-016).
+- M14 e2e on kind plus a remote daemon (SC-013, SC-017).

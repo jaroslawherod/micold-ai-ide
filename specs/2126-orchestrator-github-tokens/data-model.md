@@ -72,3 +72,25 @@ placement.
 - Task: pending -> running -> ended; running -> interrupted (link lost with changed `boot_id`) ->
   pending (Restart or automatic setup re-send).
 - Migration: received -> imported -> confirmed; any crash resumes from the stored state.
+
+## Sub-epic D
+
+### PairingLink (FR-027, FR-030)
+
+`pairing_links(tenant_id, id, enrollment_token_id, expires_at, created_by, used_at?, used_by_daemon?,
+revoked_at?)`. The enrollment token itself lives in #1729's table; the link payload
+`{url, ca_sha256, token}` is built on creation, shown once, and never stored as such.
+States: open -> used | expired | revoked.
+
+### SessionLimits (FR-032)
+
+`SessionLimits { cpu_millis: Option<u32>, memory_mib: Option<u32>, storage_mib: Option<u32>,
+pids: Option<u32> }`; stored as JSON in `projects.default_limits` and `daemons.default_limits`, and
+per session in `sessions.limits` (resolved). `ResolvedLimits` has the same fields plus the source of
+each (`session | project | daemon`). `LimitKind = cpu | memory | storage | pids`.
+
+### Session usage and hits (FR-035)
+
+`session_usage(tenant_id, session_id, at, cpu_usec, memory_bytes, storage_bytes, pids)`, latest row
+only; `limit_hits(tenant_id, session_id, kind, at, detail)`, pruned with the session.
+Session state adds `paused_storage` (frozen) -> `running` (resume).

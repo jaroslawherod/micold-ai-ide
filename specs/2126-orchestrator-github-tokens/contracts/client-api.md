@@ -23,3 +23,21 @@ Every user text has `en` and `pl` keys in the client's catalogs; a test fails on
 
 **Audit** (FR-016): `token.added`, `token.replaced`, `token.removed`, `token.handed {token, project,
 task, daemon}`, `token.revoked`, in `db/audit.rs`; fields are names and ids, never values.
+
+## Sub-epic D additions
+
+| Request | Access | Reply | Notes |
+|---|---|---|---|
+| `create_pairing_link {expires_in_secs?}` | write (Owner) | `pairing_link {id, link, command, expires_at}` | the only reply carrying the link; default 1800, max 86400 |
+| `list_pairing_links` | read | `pairing_links {links: [{id, expires_at, state, daemon?}]}` | never the token |
+| `revoke_pairing_link {id}` | write (Owner) | `pairing_links` | revokes the #1729 enrollment token too |
+| `create_session {.., daemon?, limits?}` / `create_worktree {.., daemon?}` | write | unchanged | `daemon` explicit choice (FR-031); `limits` a `SessionLimits` |
+| `update_project {id, patch}` | write | `project` | patch adds `default_limits` |
+| `update_daemon_defaults {daemon, default_limits}` | write (Owner) | `daemon` | |
+| `get_session_usage {session}` | read | `session_usage {usage, limits, hits: [..]}` | also pushed as an event |
+| `resume_session {session}` | write | `session` | unfreezes a `paused_storage` session after a re-check |
+
+**Error codes**: `pairing_used`, `pairing_expired`, `pairing_revoked`, `daemon_offline {daemon}`,
+`not_a_placement {daemon}`, `limit_unsupported {limit, daemon}`, `limit_exceeds_daemon {limit,
+value, daemon_value}`, `storage_still_over`. Each has `en` and `pl` texts (FR-036).
+Audit: `pairing.created`, `pairing.used`, `pairing.revoked`, `session.limit_hit`.
