@@ -115,6 +115,9 @@ pub(crate) struct Conversation {
     link_conn: u64,
     seq: u64,
     answers: mpsc::Receiver<Bytes>,
+    /// The catalog and settings of the last `Welcome` read, for the orchestrator's own GitHub
+    /// reads (#2126, FR-018).
+    welcomed: Option<(CatalogSnapshot, DaemonSettings)>,
 }
 
 impl Conversation {
@@ -143,6 +146,7 @@ impl Conversation {
             link_conn: 0,
             seq: 0,
             answers,
+            welcomed: None,
         };
         conversation.link_conn = match shared.hub().open_route(&conversation.key, false) {
             Some(Opened::Route { link_conn }) => link_conn,
@@ -210,6 +214,11 @@ impl Conversation {
         }
     }
 
+    /// The catalog and settings of the last `Welcome` read on this conversation.
+    pub(crate) fn welcomed(&self) -> Option<&(CatalogSnapshot, DaemonSettings)> {
+        self.welcomed.as_ref()
+    }
+
     /// As [`Self::welcome`], each message before it given to `keep` (the pending prompts the
     /// daemon replays to a new client, #2061 M3c).
     pub(crate) async fn welcome_keeping(
@@ -218,7 +227,12 @@ impl Conversation {
     ) -> Result<CatalogSnapshot, MissingReason> {
         loop {
             match self.recv().await? {
-                DaemonMsg::Welcome { catalog, .. } => return Ok(catalog),
+                DaemonMsg::Welcome {
+                    catalog, settings, ..
+                } => {
+                    self.welcomed = Some((catalog.clone(), settings));
+                    return Ok(catalog);
+                }
                 other => keep(other),
             }
         }

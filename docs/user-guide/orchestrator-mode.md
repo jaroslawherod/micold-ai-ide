@@ -159,6 +159,27 @@ access it needs.
 
 The per-daemon *GitHub token* in each daemon's settings still works as before.
 
+### GitHub reads need no `gh`
+
+The web client's GitHub reads are done by the orchestrator itself, with the project's token: the
+issue list, each worktree's pull request, checks and issue state, a pull request's changed files, its
+head and a file's diff. Neither the orchestrator nor the daemon runs `gh` for them, so a daemon (or an
+orchestrator image) without the GitHub CLI shows them all, and a daemon of any version is not asked.
+The daemon's own settings still decide whether pull request status and GitHub issues are shown.
+
+When a read cannot be made, the client says why:
+
+- *No GitHub token is mapped to this project or declared for its repository's owner.* Add a token for
+  that owner, or map one to the project.
+- *Several GitHub tokens are declared for this repository's owner.* Map one of them to the project.
+- *GitHub refused the project's token.* The token was revoked or has expired: replace its value.
+- A token without access to the repository reads as no access, and GitHub's rate limit as such; the
+  orchestrator's log names the token (never its value).
+
+The reads go to `https://api.github.com`; the environment variable `MICOLD_GITHUB_API_URL` points
+them elsewhere (for tests and the local kind stack only). In local mode, with no orchestrator, the
+daemon still reads GitHub with its own `gh` login, as before.
+
 ## What it will not do
 
 The orchestrator starts no session itself: a request to start one is passed to the daemon it names

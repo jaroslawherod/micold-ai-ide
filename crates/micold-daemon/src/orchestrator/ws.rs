@@ -59,7 +59,7 @@ pub const HANDSHAKE: Duration = Duration::from_secs(10);
 pub const MAX_SOCKETS: usize = 256;
 
 /// The listener's timings; tests shorten them.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ApiOptions {
     /// How long a silent client is kept.
     pub idle: Duration,
@@ -75,6 +75,9 @@ pub struct ApiOptions {
     /// on loopback only, so whoever connects is the orchestrator's owner; tests serve as another
     /// role to check the settings-write rule.
     pub role: Role,
+    /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
+    /// `MICOLD_GITHUB_API_URL`, else `https://api.github.com`; tests serve a loopback fake.
+    pub github_api: String,
 }
 
 impl Default for ApiOptions {
@@ -86,6 +89,7 @@ impl Default for ApiOptions {
             max_sockets: MAX_SOCKETS,
             backlog: BACKLOG,
             role: Role::Owner,
+            github_api: super::github_api::base_url(),
         }
     }
 }

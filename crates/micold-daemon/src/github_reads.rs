@@ -13,8 +13,8 @@ use micold_core::github::{
     RemoteChoice,
 };
 use micold_core::protocol::messages::{
-    ChangeFileDiff, ChecksState, IssueRow, IssueState, OperationResult, PullRequestRow,
-    PullRequestState, ReviewDecision, WorktreeReview,
+    CatalogSnapshot, ChangeFileDiff, ChecksState, ClientMsg, IssueRow, IssueState, OperationResult,
+    PullRequestRow, PullRequestState, ReviewDecision, WorktreeReview,
 };
 use micold_core::pull_request::{
     CheckStatus, DiffReadFailure, PrState, PullRequestSource, PullRequestStatus, ReadingFailure,
@@ -40,7 +40,8 @@ pub struct GithubRefusal {
 }
 
 impl GithubRefusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    /// Refusal `code` with `message`.
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -117,22 +118,70 @@ fn issue_row(issue: &Issue) -> IssueRow {
     }
 }
 
-/// The answer to `IssueList`: the open issues, or GitHub's hits for `search`.
-pub async fn issue_list(
-    state: &Arc<DaemonState>,
-    project: PathBuf,
-    search: Option<String>,
-) -> Result<OperationResult, GithubRefusal> {
-    if !state.github_issues_enabled() {
-        return Err(GithubRefusal::new(
-            "github_disabled",
-            "GitHub issues are turned off in Settings",
-        ));
+/// How a project's repository and source are found: the daemon's own `git` remote and `gh`
+/// ([`connect`]), or the orchestrator's project identity and token (#2126). **Blocking.**
+pub type SourceOf<'a> =
+    dyn Fn(&Path) -> Result<(GithubRepo, Arc<dyn GithubSource>), GithubRefusal> + 'a;
+
+/// What the five reads need besides GitHub (#2126): the daemon's catalog, its two GitHub settings
+/// and how a project is connected. The daemon fills it from its own state; the orchestrator from
+/// the daemon's `Welcome` and its token store. Every read is **blocking**.
+pub struct Reads<'a> {
+    /// The daemon's projects and worktrees.
+    pub catalog: &'a CatalogSnapshot,
+    /// Pull request status on (feature 040 FR-030).
+    pub pull_requests: bool,
+    /// GitHub issues on.
+    pub issues: bool,
+    /// The repository and the source of a project.
+    pub source_of: &'a SourceOf<'a>,
+}
+
+impl Reads<'_> {
+    /// The answer to `ask` when it is one of the five reads, else `None`.
+    pub fn answer(&self, ask: &ClientMsg) -> Option<Result<OperationResult, GithubRefusal>> {
+        Some(match ask {
+            ClientMsg::IssueList {
+                project, search, ..
+            } => self.issue_list(project, search.as_deref()),
+            ClientMsg::ReviewStatus { project, .. } => self.review_status(project),
+            ClientMsg::PrChanges {
+                project, number, ..
+            } => self.pr_changes(project, *number),
+            ClientMsg::PrHead {
+                project,
+                worktree,
+                number,
+                ..
+            } => self
+                .pr_head(project, worktree, *number)
+                .map(|pr| OperationResult::PrHead { pr }),
+            ClientMsg::PrFileDiff {
+                project,
+                worktree,
+                number,
+                path,
+                force_large,
+                ..
+            } => self.pr_file_diff(project, worktree, *number, path, *force_large),
+            _ => return None,
+        })
     }
-    let state = Arc::clone(state);
-    blocking(move || {
-        let (repo, source) = connect(&state, &project)?;
-        let search = search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    /// The answer to `IssueList`: the open issues, or GitHub's hits for `search`.
+    pub fn issue_list(
+        &self,
+        project: &Path,
+        search: Option<&str>,
+    ) -> Result<OperationResult, GithubRefusal> {
+        if !self.issues {
+            return Err(GithubRefusal::new(
+                "github_disabled",
+                "GitHub issues are turned off in Settings",
+            ));
+        }
+        let (repo, source) = (self.source_of)(project)?;
+        let search = search.map(str::trim).filter(|s| !s.is_empty());
         let (issues, total_open, complete) = match search {
             // GitHub's first hits, in its order: never the whole set, so never `complete`.
             Some(text) => {
@@ -153,6 +202,160 @@ pub async fn issue_list(
             total_open,
             complete,
         })
+    }
+
+    /// The answer to `ReviewStatus`: each worktree with a branch, its pull request and its
+    /// issue. While pull request status is off (the default, feature 040 FR-030) no pull request
+    /// is read and `pull_requests` is `false`; while GitHub issues are off no issue is and
+    /// `issues` is `false`. With both off GitHub is not asked.
+    pub fn review_status(&self, project: &Path) -> Result<OperationResult, GithubRefusal> {
+        let mut rows: Vec<WorktreeReview> = self
+            .catalog
+            .projects
+            .iter()
+            .find(|p| p.path == project)
+            .map(|p| {
+                p.worktrees
+                    .iter()
+                    .filter_map(|w| {
+                        Some(WorktreeReview {
+                            dir_name: w.dir_name.clone(),
+                            branch: w.branch.clone()?,
+                            pull_request: None,
+                            issue: None,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (prs_on, issues_on) = (self.pull_requests, self.issues);
+        if !rows.is_empty() && (prs_on || issues_on) {
+            let (repo, source) = (self.source_of)(project)?;
+            if prs_on {
+                let branches: Vec<String> = rows.iter().map(|r| r.branch.clone()).collect();
+                let now = micold_core::unix_time::unix_secs();
+                let reading = source
+                    .read(&repo, &branches, now)
+                    .map_err(reading_refusal)?;
+                for row in &mut rows {
+                    row.pull_request = reading.statuses.get(&row.branch).map(pull_request_row);
+                }
+            }
+            if issues_on {
+                let dir_names: Vec<&str> = rows.iter().map(|r| r.dir_name.as_str()).collect();
+                let states = issue_states(source.as_ref(), &repo, &dir_names)?;
+                for row in &mut rows {
+                    let number = micold_core::naming::ticket(&row.dir_name)
+                        .and_then(|t| t.parse::<u32>().ok());
+                    row.issue = number.and_then(|n| {
+                        states.get(&n).map(|&open| IssueState {
+                            number: u64::from(n),
+                            open,
+                        })
+                    });
+                }
+            }
+        }
+        Ok(OperationResult::ReviewStatus {
+            rows,
+            pull_requests: prs_on,
+            issues: issues_on,
+        })
+    }
+
+    /// The answer to `PrChanges` (#2061 M5e4): pull request `number`'s files and their change
+    /// ids. Refused `github_disabled` while pull request status is off.
+    pub fn pr_changes(
+        &self,
+        project: &Path,
+        number: u64,
+    ) -> Result<OperationResult, GithubRefusal> {
+        self.require_pr_status()?;
+        let (repo, source) = (self.source_of)(project)?;
+        pr_changes_from(source.as_ref(), &repo, number)
+    }
+
+    /// The answer to `PrHead` (#2061 M5e6a): pull request `number` of the worktree's branch.
+    pub fn pr_head(
+        &self,
+        project: &Path,
+        worktree: &str,
+        number: u64,
+    ) -> Result<micold_core::protocol::messages::PrSend, GithubRefusal> {
+        self.require_pr_status()?;
+        let branch = self.worktree_branch(project, worktree)?;
+        let (repo, source) = (self.source_of)(project)?;
+        pr_head_from(source.as_ref(), &repo, &branch, number)
+    }
+
+    /// The answer to `PrFileDiff` (#2061 M5e6a): one file's diff of pull request `number` of
+    /// the worktree's branch, with the head read just before it.
+    pub fn pr_file_diff(
+        &self,
+        project: &Path,
+        worktree: &str,
+        number: u64,
+        path: &str,
+        force_large: bool,
+    ) -> Result<OperationResult, GithubRefusal> {
+        self.require_pr_status()?;
+        let branch = self.worktree_branch(project, worktree)?;
+        let (repo, source) = (self.source_of)(project)?;
+        pr_file_diff_from(source.as_ref(), &repo, &branch, number, path, force_large)
+    }
+
+    /// Refused `github_disabled` while pull request status is off (feature 040 FR-030).
+    fn require_pr_status(&self) -> Result<(), GithubRefusal> {
+        if self.pull_requests {
+            Ok(())
+        } else {
+            Err(GithubRefusal::new(
+                "github_disabled",
+                "pull request status is turned off in Settings",
+            ))
+        }
+    }
+
+    /// The branch worktree `worktree` of `project` has checked out, from the catalog.
+    fn worktree_branch(&self, project: &Path, worktree: &str) -> Result<String, GithubRefusal> {
+        self.catalog
+            .projects
+            .iter()
+            .find(|p| p.path == project)
+            .and_then(|p| p.worktrees.iter().find(|w| w.dir_name == worktree))
+            .and_then(|w| w.branch.clone())
+            .ok_or_else(|| GithubRefusal::new("not_found", "no such worktree with a branch"))
+    }
+}
+
+/// `read` over this daemon's own state: its catalog and settings, connected with its own `git`
+/// and `gh` (local mode, and older orchestrators), on the blocking pool.
+async fn on_state<T: Send + 'static>(
+    state: &Arc<DaemonState>,
+    read: impl FnOnce(&Reads<'_>) -> Result<T, GithubRefusal> + Send + 'static,
+) -> Result<T, GithubRefusal> {
+    let state = Arc::clone(state);
+    blocking(move || {
+        let catalog = state.catalog_snapshot();
+        let source_of = |project: &Path| connect(&state, project);
+        read(&Reads {
+            catalog: &catalog,
+            pull_requests: state.pr_status_enabled(),
+            issues: state.github_issues_enabled(),
+            source_of: &source_of,
+        })
+    })
+    .await
+}
+
+/// The answer to `IssueList` from this daemon's own `gh`.
+pub async fn issue_list(
+    state: &Arc<DaemonState>,
+    project: PathBuf,
+    search: Option<String>,
+) -> Result<OperationResult, GithubRefusal> {
+    on_state(state, move |reads| {
+        reads.issue_list(&project, search.as_deref())
     })
     .await
 }
@@ -243,96 +446,21 @@ fn issue_states(
     }
 }
 
-/// The answer to `ReviewStatus`: each worktree with a branch, its pull request and its issue.
-/// While pull request status is off (the default, feature 040 FR-030) no pull request is read and
-/// `pull_requests` is `false`; while GitHub issues are off no issue is and `issues` is `false`.
-/// With both off GitHub is not asked.
+/// The answer to `ReviewStatus` from this daemon's own `gh`.
 pub async fn review_status(
     state: &Arc<DaemonState>,
     project: PathBuf,
 ) -> Result<OperationResult, GithubRefusal> {
-    let worktrees: Vec<(String, String)> = state
-        .catalog_snapshot()
-        .projects
-        .into_iter()
-        .find(|p| p.path == project)
-        .map(|p| {
-            p.worktrees
-                .into_iter()
-                .filter_map(|w| Some((w.dir_name, w.branch?)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let (prs_on, issues_on) = (state.pr_status_enabled(), state.github_issues_enabled());
-    let bare = |worktrees: Vec<(String, String)>| -> Vec<WorktreeReview> {
-        worktrees
-            .into_iter()
-            .map(|(dir_name, branch)| WorktreeReview {
-                dir_name,
-                branch,
-                pull_request: None,
-                issue: None,
-            })
-            .collect()
-    };
-    if worktrees.is_empty() || !(prs_on || issues_on) {
-        return Ok(OperationResult::ReviewStatus {
-            rows: bare(worktrees),
-            pull_requests: prs_on,
-            issues: issues_on,
-        });
-    }
-    let state = Arc::clone(state);
-    blocking(move || {
-        let (repo, source) = connect(&state, &project)?;
-        let mut rows = bare(worktrees);
-        if prs_on {
-            let branches: Vec<String> = rows.iter().map(|r| r.branch.clone()).collect();
-            let now = micold_core::unix_time::unix_secs();
-            let reading = source
-                .read(&repo, &branches, now)
-                .map_err(reading_refusal)?;
-            for row in &mut rows {
-                row.pull_request = reading.statuses.get(&row.branch).map(pull_request_row);
-            }
-        }
-        if issues_on {
-            let dir_names: Vec<&str> = rows.iter().map(|r| r.dir_name.as_str()).collect();
-            let states = issue_states(source.as_ref(), &repo, &dir_names)?;
-            for row in &mut rows {
-                let number =
-                    micold_core::naming::ticket(&row.dir_name).and_then(|t| t.parse::<u32>().ok());
-                row.issue = number.and_then(|n| {
-                    states.get(&n).map(|&open| IssueState {
-                        number: u64::from(n),
-                        open,
-                    })
-                });
-            }
-        }
-        Ok(OperationResult::ReviewStatus {
-            rows,
-            pull_requests: prs_on,
-            issues: issues_on,
-        })
-    })
-    .await
+    on_state(state, move |reads| reads.review_status(&project)).await
 }
 
-/// The answer to `PrChanges` (#2061 M5e4): pull request `number`'s files and their change ids,
-/// read with this machine's own `gh`. Refused `github_disabled` while pull request status is off.
+/// The answer to `PrChanges` from this daemon's own `gh`.
 pub async fn pr_changes(
     state: &Arc<DaemonState>,
     project: PathBuf,
     number: u64,
 ) -> Result<OperationResult, GithubRefusal> {
-    require_pr_status(state)?;
-    let state = Arc::clone(state);
-    blocking(move || {
-        let (repo, source) = connect(&state, &project)?;
-        pr_changes_from(source.as_ref(), &repo, number)
-    })
-    .await
+    on_state(state, move |reads| reads.pr_changes(&project, number)).await
 }
 
 /// [`pr_changes`] once connected: the diff split per file, rows as `ChangeList` answers them.
@@ -371,54 +499,21 @@ fn pr_changes_from(
     })
 }
 
-/// Refused `github_disabled` while pull request status is off (feature 040 FR-030).
-fn require_pr_status(state: &DaemonState) -> Result<(), GithubRefusal> {
-    if state.pr_status_enabled() {
-        Ok(())
-    } else {
-        Err(GithubRefusal::new(
-            "github_disabled",
-            "pull request status is turned off in Settings",
-        ))
-    }
-}
-
-/// The branch worktree `worktree` of `project` has checked out, from the catalog.
-fn worktree_branch(
-    state: &DaemonState,
-    project: &Path,
-    worktree: &str,
-) -> Result<String, GithubRefusal> {
-    state
-        .catalog_snapshot()
-        .projects
-        .into_iter()
-        .find(|p| p.path == project)
-        .and_then(|p| p.worktrees.into_iter().find(|w| w.dir_name == worktree))
-        .and_then(|w| w.branch)
-        .ok_or_else(|| GithubRefusal::new("not_found", "no such worktree with a branch"))
-}
-
-/// The answer to `PrHead` (#2061 M5e6a): pull request `number` of the worktree's branch.
+/// The answer to `PrHead` from this daemon's own `gh`.
 pub async fn pr_head(
     state: &Arc<DaemonState>,
     project: PathBuf,
     worktree: String,
     number: u64,
 ) -> Result<OperationResult, GithubRefusal> {
-    require_pr_status(state)?;
-    let branch = worktree_branch(state, &project, &worktree)?;
-    let state = Arc::clone(state);
-    blocking(move || {
-        let (repo, source) = connect(&state, &project)?;
-        let pr = pr_head_from(source.as_ref(), &repo, &branch, number)?;
+    on_state(state, move |reads| {
+        let pr = reads.pr_head(&project, &worktree, number)?;
         Ok(OperationResult::PrHead { pr })
     })
     .await
 }
 
-/// The answer to `PrFileDiff` (#2061 M5e6a): one file's diff of pull request `number` of the
-/// worktree's branch, with the head read just before it.
+/// The answer to `PrFileDiff` from this daemon's own `gh`.
 pub async fn pr_file_diff(
     state: &Arc<DaemonState>,
     project: PathBuf,
@@ -427,12 +522,8 @@ pub async fn pr_file_diff(
     path: String,
     force_large: bool,
 ) -> Result<OperationResult, GithubRefusal> {
-    require_pr_status(state)?;
-    let branch = worktree_branch(state, &project, &worktree)?;
-    let state = Arc::clone(state);
-    blocking(move || {
-        let (repo, source) = connect(&state, &project)?;
-        pr_file_diff_from(source.as_ref(), &repo, &branch, number, &path, force_large)
+    on_state(state, move |reads| {
+        reads.pr_file_diff(&project, &worktree, number, &path, force_large)
     })
     .await
 }
