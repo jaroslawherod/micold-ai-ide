@@ -6,6 +6,7 @@
 
 - `plan-drift.sh` does not match `ts`/`tsx`, `json` or `md`, so these are recorded here. All are named by T148-T150 in tasks.md.
 - `apps/client/src/features/attention/useViewReport.ts`, `apps/client/src/features/session/SessionContent.tsx`, `apps/client/src/platform/focus.ts`, `apps/client/tests/attention/viewReport.test.tsx` (T150).
+- `apps/client/e2e/stack/structured.spec.ts`: US3-3 now leaves the window unfocused before the ask, since a focused web window reports the session in view and the fake CLI asks before the withdrawal sent on leaving lands (review r1 CI race).
 - `crates/micold-daemon/src/orchestrator/mod.rs` (declares `view`) and `crates/micold-daemon/tests/orchestrator/main.rs` (declares `ws_view`) (T148).
 - `crates/micold-daemon/src/orchestrator/list.rs`, `crates/micold-daemon/src/attention.rs`, `crates/micold-daemon/src/state.rs`, `crates/micold-core/src/protocol/messages.rs` (review A F1, above).
 - `docs/user-guide/web-client.md`, `specs/2061-web-desktop-parity/contracts/structured-ws.md` (T150).
