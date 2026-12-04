@@ -124,6 +124,14 @@ name = "enroll_race"
 path = "tests/enroll_race.rs"
 
 [[test]]
+name = "ca_files"
+path = "tests/ca_files.rs"
+
+[[test]]
+name = "enroll_http"
+path = "tests/enroll_http.rs"
+
+[[test]]
 name = "orchestrator_route"
 path = "tests/orchestrator_route/main.rs"
 
