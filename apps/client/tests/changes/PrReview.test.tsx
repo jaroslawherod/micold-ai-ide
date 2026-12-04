@@ -3,7 +3,7 @@
 // commit its diff was read at, and marks, send and Clear sent name the pull request.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import type { Location, Project } from "@micold/protocol";
+import { ApiError, type Location, type Project, type ReviewReading } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { ChangesView } from "../../src/features/changes/ChangesView";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -98,5 +98,64 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     await press("review-clear-sent");
     expect(editReview).toHaveBeenLastCalledWith("d1", "d1-p1", "d1-p1-l2", { kind: "clear_sent", pr: 101 });
     expect(screen.queryByTestId("review-comment")).toBeNull();
+  });
+
+  it("keeps the open file and its comment editor through a Refresh, even while the status re-read fails", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.reviewStatus.bind(mock.api.orchestrator);
+    let fail = false;
+    mock.api.orchestrator.reviewStatus = (...args): Promise<ReviewReading> => (fail ? Promise.reject(new ApiError("timeout")) : real(...args));
+    await openPr(mock);
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "kept");
+    fail = true;
+    await press("changes-refresh");
+    expect(screen.getByTestId("changes-pr-title")).toBeTruthy();
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(5);
+    expect(screen.getByTestId("comment-input").props.value).toBe("kept");
+  });
+
+  it("anchors a comment on the head its line was read at, after a Refresh read a later head", async () => {
+    const mock = createMockApi();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    const real = mock.api.orchestrator.prFileDiff.bind(mock.api.orchestrator);
+    let later = false;
+    mock.api.orchestrator.prFileDiff = async (...args) => {
+      const read = await real(...args);
+      return later ? { ...read, pr: { ...read.pr, headCommit: "cd".repeat(20) } } : read;
+    };
+    await openPr(mock);
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "on A");
+    later = true;
+    await press("changes-refresh");
+    expect(screen.getByTestId("changes-pr-head")).toHaveTextContent("Diff read at commit cdcdcdc");
+    await press("comment-save");
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ kind: "add", pr: { number: 101, headBranch: "feature/2", headCommit: HEAD } }));
+  });
+
+  it("does not carry a comment editor from the working tree to the pull request's same file", async () => {
+    const { view } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} />, createMockApi());
+    await view;
+    await settle();
+    await press(row("src/app.ts"));
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "tree");
+    await press("changes-source-pr");
+    await press(row("src/app.ts"));
+    expect(screen.queryByTestId("comment-input")).toBeNull();
+  });
+
+  it("drops the working tree's refusal when the source changes", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.setReviewed = () => Promise.reject(new ApiError("refused", "busy"));
+    const { view } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} />, mock);
+    await view;
+    await settle();
+    await press(row("src/app.ts"));
+    await press("review-mark");
+    expect(screen.getByTestId("review-error")).toBeTruthy();
+    await press("changes-source-pr");
+    expect(screen.queryByTestId("review-error")).toBeNull();
   });
 });

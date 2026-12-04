@@ -413,6 +413,7 @@
   "review.comment.input": "Komentarz",
   "review.comment.save": "Zapisz komentarz",
   "review.comment.cancel": "Anuluj",
+  "review.comment.noHead": "Diff tego pliku w pull requeście nie jest jeszcze odczytany: otwórz plik ponownie.",
   "review.comment.edit": "Edytuj",
   "review.comment.editLabel": "Edytuj komentarz: {at}",
   "review.comment.delete": "Usuń",

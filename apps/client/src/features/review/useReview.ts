@@ -78,6 +78,8 @@ export function useReview(project: Project, location: Location, pr?: number): Re
     running.current = undefined;
     pending.current = false;
   }, [daemonId, projectId, locationId]);
+  // Another source's refusal does not belong beside this one's drafts.
+  useEffect(() => setError(undefined), [pr]);
   useEffect(() => {
     read();
     return () => {
@@ -123,7 +125,10 @@ export function useReview(project: Project, location: Location, pr?: number): Re
       const change: ReviewEdit = { kind: "add", path, side: at.side, start: at.line, end: at.line, quote: [at.text], text };
       if (pr === undefined) return edit(change);
       // A pull request's comment names the head its line was read at: without one it is not written.
-      if (anchor?.number !== pr) return Promise.resolve(false);
+      if (anchor?.number !== pr) {
+        setError("review.comment.noHead");
+        return Promise.resolve(false);
+      }
       return edit({ ...change, pr: anchor });
     },
     [edit, pr],

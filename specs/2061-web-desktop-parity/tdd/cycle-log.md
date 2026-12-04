@@ -247,3 +247,8 @@ request wording; the one that passed is "offers no switch where the location has
 | T141 | `add` anchored on the diff's head; only the pull request's comments, drafts and marks counted | failed | passed |
 | T141 | `setReviewed`, `sendReview` and `clear_sent` carry `pr` | failed | passed |
 | T142 | mock e2e `review a pull request` (chromium, Chrome channel) | written after the code | passed |
+| A r1 F1 | a Refresh keeps the pull request, its open file and comment editor, even while the status re-read fails | with `apps/client/src` stashed to 0369c86a0: failed | passed |
+| A r1 F2 | a comment editor does not carry from the working tree to the pull request's same file | same stash: failed | passed |
+| A r1 F3 | a comment is anchored on the head its line was read at, after a Refresh read a later head | same stash: failed | passed |
+| A r1 F5 | a refusal is dropped when the source changes | same stash: failed | passed |
+| A r1 F4 | a pull request comment with no head says why (`review.comment.noHead`) | not reachable from the UI once F3 holds the head: not seen red | — |

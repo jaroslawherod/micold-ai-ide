@@ -14,7 +14,7 @@ import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
-import type { CommentTools, Editing, EditorControl } from "../../components/LineComments";
+import { isEditor, type CommentTools, type Editing, type EditorControl } from "../../components/LineComments";
 import { MarkToggle, ReviewBar, commentsOf, marksOf } from "../review/ReviewBar";
 import { useReview } from "../review/useReview";
 import { useReviewStatus, type ReviewState } from "../review/useReviewStatus";
@@ -124,7 +124,13 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   // (`generation`) reads it again with the list.
   const [generation, setGeneration] = useState(0);
   const status = useReviewStatus(project, location.id, true, generation);
-  const badge = readingOf(status)?.rows.get(location.id)?.pullRequest;
+  // The row's pull request as last read: a re-read (a Refresh) or a failed one keeps it, so the
+  // pull request shown does not drop to the working tree while the status is read again.
+  const reading = readingOf(status);
+  const fresh = reading ? { location: location.id, badge: reading.rows.get(location.id)?.pullRequest } : undefined;
+  const [held, setHeld] = useState<typeof fresh>(undefined);
+  if (fresh && (held?.location !== fresh.location || held.badge?.number !== fresh.badge?.number || held.badge?.title !== fresh.badge?.title)) setHeld(fresh);
+  const badge = (fresh ?? (held?.location === location.id ? held : undefined))?.badge;
   // The pull request picked, by location and number: another location, or the row no longer having
   // that pull request, falls back to the working tree.
   const [picked, setPicked] = useState<{ location: string; number: number } | undefined>(undefined);
@@ -141,29 +147,39 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   }, [refreshChanges, refreshReview]);
   const entry = review.state.kind === "ready" ? review.state.entry : undefined;
   const marks = useMemo(() => (entry ? marksOf(entry, pr) : undefined), [entry, pr]);
-  // A pull request's comment is anchored on the head its diff was read at.
+  // The pull request as the open diff was read from it.
   const head = diff.kind === "ready" ? diff.pr : undefined;
   const path = selected?.path;
-  // The open comment editor of the selected file, kept here so that the diff being read again (a
-  // Refresh, Show anyway, the same row pressed again) does not throw its text away.
-  const [editor, setEditor] = useState<{ path: string; editing?: Editing }>({ path: "" });
+  // The open comment editor of the selected file and source, kept here so that the diff being read
+  // again (a Refresh, Show anyway, the same row pressed again) does not throw its text away. A new
+  // comment's editor on a pull request keeps the head its line was read at (`head`): a re-read at a
+  // later head leaves the comment anchored where its line and quote came from.
+  const [editor, setEditor] = useState<{ path: string; pr?: number; head?: PrHead; editing?: Editing }>({ path: "" });
+  const mine = editor.path === path && editor.pr === pr;
   const control = useMemo((): EditorControl | undefined => {
     if (path === undefined) return undefined;
     return {
-      editing: editor.path === path ? editor.editing : undefined,
-      set: (next) => setEditor((was) => ({ path, editing: typeof next === "function" ? next(was.path === path ? was.editing : undefined) : next })),
+      editing: mine ? editor.editing : undefined,
+      set: (next) =>
+        setEditor((was) => {
+          const held = was.path === path && was.pr === pr;
+          const now = typeof next === "function" ? next(held ? was.editing : undefined) : next;
+          const same = held && now?.kind === "add" && isEditor(was.editing, now.at);
+          return { path, pr, head: now?.kind === "add" ? (same ? was.head : head) : undefined, editing: now };
+        }),
     };
-  }, [editor, path]);
+  }, [editor, mine, path, pr, head]);
+  const anchor = mine && editor.head ? editor.head : head;
   const tools = useMemo((): CommentTools | undefined => {
     if (!entry || path === undefined) return undefined;
     return {
       comments: commentsOf(entry, pr).filter((c) => c.path === path),
       busy: review.busy,
-      onAdd: (at, text) => review.add(path, at, text, head && { number: head.number, headBranch: head.headBranch, headCommit: head.headCommit }),
+      onAdd: (at, text) => review.add(path, at, text, anchor && { number: anchor.number, headBranch: anchor.headBranch, headCommit: anchor.headCommit }),
       onEdit: review.setText,
       onDelete: review.remove,
     };
-  }, [entry, path, review, pr, head]);
+  }, [entry, path, review, pr, anchor]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>

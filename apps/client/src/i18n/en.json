@@ -413,6 +413,7 @@
   "review.comment.input": "Comment",
   "review.comment.save": "Save comment",
   "review.comment.cancel": "Cancel",
+  "review.comment.noHead": "The pull request's diff of this file is not read yet: open the file again.",
   "review.comment.edit": "Edit",
   "review.comment.editLabel": "Edit the comment on {at}",
   "review.comment.delete": "Delete",
