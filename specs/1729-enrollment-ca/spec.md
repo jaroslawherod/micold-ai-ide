@@ -61,8 +61,11 @@ verifies against the CA, carries the daemon id and the lifetime; enroll again wi
 3. **Given** an expired or revoked token, **When** it is presented, **Then** it is refused.
 4. **Given** two daemons presenting the same token at once, **When** both race, **Then** exactly one
    succeeds.
-5. **Given** a CSR whose key is weak or whose subject asks for a different daemon id than the token's
-   binding allows, **When** it is presented, **Then** it is refused and the token stays unspent.
+5. **Given** a CSR whose key is weak, **When** it is presented, **Then** it is refused and the token
+   stays unspent.
+6. **Given** a CSR whose subject names a daemon id, **When** it is presented with a token that binds no
+   id, **Then** the orchestrator assigns a fresh id and the CSR's id is ignored; **When** the token
+   binds an id and the CSR names a different one, **Then** it is refused and the token stays unspent.
 
 ---
 
@@ -72,8 +75,8 @@ A daemon renews its certificate over the link before it expires and keeps its se
 
 **Why this priority**: 24 h certificates are only usable if renewal is invisible.
 
-**Independent Test**: with a short lifetime in a test clock, advance to the renewal window and observe a
-new serial on the same link; advance past expiry without renewing and observe the daemon refused.
+**Independent Test**: with a short lifetime in a test clock, call the renew service at the renewal window
+and observe a new serial, then the same on the local-socket link; advance past expiry without renewing and observe the daemon refused.
 
 **Acceptance Scenarios**:
 
@@ -97,7 +100,8 @@ daemon id and by serial, and the list shows `revoked`.
 
 **Acceptance Scenarios**:
 
-1. **Given** a connected daemon, **When** an Owner revokes it, **Then** its link is closed within 5 seconds.
+1. **Given** a connected daemon, **When** an Owner revokes it, **Then** the disconnect signal fires and
+   its (local-socket) link closes within 5 seconds; the TLS link-drop check is #1730's.
 2. **Given** a revoked daemon, **When** it connects or renews with any of its certificates, **Then** it
    is refused.
 3. **Given** a revoked serial of a daemon whose other serial is valid, **When** the old one connects,
@@ -178,15 +182,17 @@ An operator reads how to back up and restore the CA key, and what happens on los
 - Renewal of a certificate that is already revoked or whose daemon was revoked: refused.
 - Orchestrator restart during enrollment: the token is spent in the same atomic step that records the
   serial; either both happened or neither.
-- Concurrent renewals by one daemon (two links): both succeed with distinct serials, or the second is
-  refused; the daemon keeps one current certificate.
+- Concurrent renewals by one daemon (two links): both succeed with distinct serials. The newest issued
+  serial is current; older unexpired, unrevoked serials stay valid until their expiry (a link already
+  using one is not dropped). Revoking the daemon revokes all of them.
 - Multiple orchestrator replicas share the store: spend, revoke and serial checks hit the store, not a
   per-process cache, so a revoke on one replica is seen by all within 5 seconds.
 - External CA replaces the built-in: the same enroll, renew, revoke behaviour holds through the interface.
 - Browsers: the Daemons section works in Chromium, Firefox and WebKit (Principle VI); the token is copied
   with a button and a visible manual-select fallback where the clipboard API is denied.
 - A token shown once and lost: the Owner revokes it and creates another; the original is never retrievable.
-- Daemon id collisions: a presented id already enrolled is refused unless it is the same daemon renewing.
+- Daemon id collisions: ids are assigned by the orchestrator (FR-008), never taken from the CSR, so a
+  collision cannot be requested; a token binding an id already enrolled is refused at creation.
 
 ## Requirements *(mandatory)*
 
@@ -213,8 +219,9 @@ An operator reads how to back up and restore the CA key, and what happens on los
   seeing the secret, and revoke a pending one; a revoked, expired or spent token MUST be refused.
 - **FR-007**: Redeeming a token MUST be atomic with recording the daemon and its first serial; exactly
   one of any concurrent presentations succeeds.
-- **FR-008**: A token MUST be able to carry an optional label and, when set, the daemon id it binds; the
-  CSR's id MUST match the binding. A token MUST record the daemon that used it (`used_by_daemon`), which
+- **FR-008**: The orchestrator MUST assign the daemon id: the token's bound id when it has one,
+  otherwise a fresh random id. An id in the CSR subject MUST be ignored when the token binds none and
+  MUST equal the bound id otherwise (else refused). A token MAY carry an optional label. A token MUST record the daemon that used it (`used_by_daemon`), which
   #2142's pairing link renders.
 - **FR-009**: Creating, spending, refusing and revoking a token MUST each be audited (actor, token id,
   daemon id, reason), and the audit MUST NOT contain the token.
@@ -224,14 +231,18 @@ An operator reads how to back up and restore the CA key, and what happens on los
 
 **Renewal**
 
-- **FR-011**: A daemon MUST renew over its authenticated link without a restart, starting at two thirds
+- **FR-011**: The orchestrator MUST expose renewal as a transport-independent service call (current
+  certificate in, CSR in, new certificate out) that the link calls; a daemon MUST renew over its
+  authenticated link without a restart, starting at two thirds
   of the lifetime, retrying with backoff; the renewal MUST issue a new serial for the same daemon id.
 - **FR-012**: A daemon whose certificate has expired MUST NOT be able to renew; it MUST enroll again.
 
 **Revocation**
 
 - **FR-013**: The orchestrator MUST keep a revocation list by daemon id and by serial. Revoking a
-  daemon MUST revoke all its serials and close its link within 5 seconds.
+  daemon MUST revoke all its serials and fire a disconnect signal within 5 seconds, which the link layer subscribes to and closes the
+  link on; the signal is testable here against the local-socket link, and the TLS link-drop assertion
+  belongs to #1730.
 - **FR-014**: A revoked daemon id or serial MUST be refused at connect and at renew, and the daemon MUST
   show as `revoked` in the list; revocation MUST be permanent and the id never reused.
 - **FR-015**: Revocation MUST be recorded and audited with its reason.
@@ -251,11 +262,14 @@ An operator reads how to back up and restore the CA key, and what happens on los
 - **FR-019**: The client API MUST offer create, list and revoke for enrollment tokens and revoke for a
   daemon, Owner only (`forbidden` otherwise), backed by the store's `enrollments` table.
 - **FR-020**: The create reply MUST return the secret once together with a ready command, a config
-  line, the expiry and the CA fingerprint (`ca_sha256`); no later reply returns the secret.
+  line, the expiry, the orchestrator's public enrollment URL and the CA fingerprint (`ca_sha256`),
+  so #2142 can build its `{url, ca_sha256, token}` link; no later reply returns the secret. The create
+  dialog leaves a slot for #2142's pairing link and install command.
 - **FR-021**: The web client's Daemons section MUST let an Owner create, list and revoke tokens and
   revoke a daemon, in English and Polish, with the token shown once with a copy control.
-- **FR-022**: The Daemons list MUST show each daemon's certificate state (valid until, renewing,
-  expired, revoked).
+- **FR-022**: The Daemons list MUST show each daemon's certificate state: valid (with expiry), expired
+  or revoked; "renewing" is shown only as a transient UI hint derived from the expiry window, not a
+  stored state.
 
 **Documentation**
 
@@ -269,15 +283,15 @@ An operator reads how to back up and restore the CA key, and what happens on los
   `used_by_daemon`; the secret is never stored.
 - **Daemon certificate**: serial, daemon id, issued, expires; many per daemon over time.
 - **Revocation**: serial or daemon id, time, reason; permanent.
-- **Daemon record**: id, enrolled at, current serial, state (valid, expired, revoked).
+- **Daemon record**: id, enrolled at, current serial, state (valid, expired, revoked; the same set as FR-022).
 
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: A new daemon enrolls and shows in the Daemons list within 10 seconds of running the
   command.
 - **SC-002**: A certificate renews with zero dropped sessions and zero restarts across a full renewal
-  cycle in a test with a 10-minute lifetime.
-- **SC-003**: A revoked daemon's link closes within 5 seconds and 100% of its connect and renew attempts
+  cycle in a test with a 10-minute lifetime, on the renew service and the local-socket link.
+- **SC-003**: A revoked daemon's disconnect signal fires and its local-socket link closes within 5 seconds and 100% of its connect and renew attempts
   are refused afterwards.
 - **SC-004**: In 100 concurrent presentations of one token, exactly 1 succeeds.
 - **SC-005**: No API reply, log line or audit entry after create contains a token or private key
