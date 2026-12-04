@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
 | #2151 | M2 ladder, record, escalation (T009–T016) | merged | c8b24703f |
 | #2154 | M3 skill and docs, recovery on every wake (T017–T023) | merged | 3c4c1e4dd |
-| close | close the spec: tdd-verify remediation T024-T027, quickstart C, Status Closed | open (PR number in its description) | pending |
+| #2157 | close the spec: tdd-verify remediation T024-T027, quickstart C, Status Closed | open | pending |
 
 ## Milestones
 
