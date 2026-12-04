@@ -27,6 +27,8 @@ bundle on the orchestrator, each by file path.
 
 ### Session 2026-12-04
 
+- Q: A daemon has both `[orchestrator]` and `[orchestrator_link] enabled = true`; which carrier does it use? → A: Neither: `config check` rejects the combination (one daemon, one link; #1724's `AlreadyLinked` would refuse a second link anyway). _(provisional, pending user decision)_
+
 - Q: Does revoking a certificate drop a daemon that is already linked? → A: No, not in this feature: revocation is checked at each link handshake (FR-009), as expiry is (Edge Cases: the link stays up until the next reconnect). Dropping live links on revocation belongs with #1729's revocation store. _(agent-resolved: specs/1730-tls-websocket-resumable-link/spec.md#FR-009, #Edge Cases)_
 - Q: What scheme does `url` use for the WebSocket? → A: The `https` URL that #1728 rule set requires; the daemon upgrades to WebSocket over it (no `wss` scheme in config). _(agent-resolved: specs/1728-orchestrator-config-section/spec.md#FR-003; this spec, Assumptions on the pairing link)_
 
@@ -156,6 +158,8 @@ running; on return the daemon links again and its sessions and subscriptions are
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
+
+- **FR-013**: `config check` MUST reject a `daemon.toml` with both an `[orchestrator]` table and `[orchestrator_link] enabled = true`, naming both; a daemon has one link carrier. _(provisional)_
 
 - **FR-001**: The orchestrator MUST accept daemon links on a TLS WebSocket listener whose address is
   configured; with no listener configured it MUST behave as before this feature. (Orchestrator FR-015)

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1730
 - **Worktree branch**: claude/project-thread-jjgqxi
 - **Started**: 2026-12-04
-- **Phase**: clarify
-- **Next step**: clarify unit on spec.md
+- **Phase**: plan
+- **Next step**: plan unit (revisit FR-013 if the user's answer to Q1 differs)
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -29,6 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 1 | clarify | Both `[orchestrator]` and `[orchestrator_link]` set? | config check rejects (FR-013) | PROVISIONAL, pending user | 1725 spec Clarifications; 1724 AlreadyLinked |
 
 ## Review rounds
 
@@ -48,11 +49,7 @@ None.
 
 ## Open escalation
 
-- Category: 2 (requirement choice). Phase: clarify, round 1.
-- Q1: A daemon has both `[orchestrator]` (mTLS, #1728) and `[orchestrator_link] enabled = true` (reverse forward, #1725). Which carrier does it use?
-  - (Recommended) `config check` rejects the combination; one daemon, one link (AlreadyLinked of #1724 would refuse the second anyway). Evidence: specs/1725-daemons-dial-orchestrator/spec.md Clarifications ("[orchestrator_link] ... independent of [orchestrator]"), FR-003 of 1725.
-  - `[orchestrator]` wins; reverse forward ignored with a warning.
-  - Both are dialed; the TLS link is primary and the forward a fallback.
+None. (Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
 
 ## Follow-ups not done
 
