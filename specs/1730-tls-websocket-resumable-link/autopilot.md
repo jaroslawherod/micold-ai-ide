@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-djhdh2
 - **Started**: 2026-12-04
 - **Phase**: M1 pr
-- **Next step**: answer the M1 review-limit escalation; review B M1 (not dispatched: no Agent tool in the unit); CI
+- **Next step**: answer the M1 review-limit escalation (PR #2158); review B M1 (not dispatched: no Agent tool in the unit); CI
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -20,12 +20,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2146 | design | merged | 4b91e3ae |
+| #2158 | M1 | open (draft) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | — | in progress |
+| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | PR open |
 | M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | — | planned |
 | M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
