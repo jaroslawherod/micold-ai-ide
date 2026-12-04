@@ -1,0 +1,1 @@
+Plan drift M3: `K` is the alias of .claude/skills/autopilot-supervisor/SKILL.md (tasks.md line 7), so plan-drift.sh flags it as unplanned; contracts/recover-cli.md, runs-of-parent.sh and supervisor-watch.sh are referenced only and stay unchanged (FR-012). Review A fix: *Restart* step 3 maps a row with an empty Session cell too.
