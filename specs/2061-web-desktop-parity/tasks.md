@@ -181,7 +181,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
-- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass); M6b large editor and commands fallback (T230–T236), M6c raw events, template, spawn tree, plan usage (T237–T240)
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass); M6b large editor and commands fallback (T230–T236), M6c cut by plan.md *M6c design*: M6c1 settings half of the default template (T238, T250); M6c2 raw events, new-worktree prefill, spawn tree, plan usage (T251–T254)
 
 ### M5g1: the web view report
 
@@ -689,12 +689,21 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M5g4
 - **Tier**: full
 
-### M6c: raw events, default template, spawn tree, plan usage (next cut)
+### M6c1: default prompt template in settings
 
-- **Tasks**: T237–T240
-- **Deliverable**: raw event view, the composer's default prompt template in settings and the new-worktree dialog, the spawn tree of subagent runs, and the Claude plan usage in the status bar; each needs a daemon or wire change; en and pl
-- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Tasks**: T238, T250
+- **Deliverable**: the default prompt template is a daemon setting read and saved over the settings relay and edited in the web Settings with placeholder help; en and pl
+- **Satisfies**: FR-040 (composer extras, #2061 inventory M3); ledger D16 item 3
+- **Verify**: `pnpm --filter @micold/client test -- tests/settings`; `cargo test -p micold-daemon --test orchestrator ws_settings`
 - **Depends on**: M6b
+- **Tier**: full
+
+### M6c2: raw events, new-worktree prefill, spawn tree, plan usage (next cut)
+
+- **Tasks**: T251–T254
+- **Deliverable**: raw event view, the new-worktree dialog's first prompt prefilled from the default template, the spawn tree of subagent runs, and the Claude plan usage in the status bar; each needs a daemon or wire change; en and pl
+- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Depends on**: M6c1
 - **Tier**: full
 
 ### M6b: large editor and commands fallback
@@ -707,9 +716,20 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - [x] T235 [US3] User guide `docs/user-guide/web-client.md` (slash commands, large editor); plan.md *M5g4* table rows for the large editor and commands fallback updated; ledger notes in the return
 - [ ] T236 [US3] Reviews A and B, findings fixed
 
-### M6c: raw events, default template, spawn tree, plan usage (next cut, not built)
+### M6c: raw events, default template, spawn tree, plan usage (cut by plan.md *M6c design*)
 
-- [ ] T237 [US3] Raw events: daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
-- [ ] T238 [US3] Composer default template: settings relay field, Settings field with placeholder help, prefill of the new-worktree dialog's first prompt (render by the daemon's `PromptTemplate`), en + pl
-- [ ] T239 [US3] Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
-- [ ] T240 [US3] Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
+M6c is built in slices, each a PR. Slice M6c1 (this pass) delivers the settings half of T238; the
+rest is M6c2 (T250 onward), each item its own pass.
+
+- [x] T237 [US3] Superseded, moved to T251: Raw events: daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [x] T238 [US3] Composer default template, settings half (M6c1): settings relay field (`Settings.default_prompt_template`, `SettingsChange`, `ws_settings.rs`), Settings field with placeholder help (`PromptTemplateField.tsx`), en + pl; the prefill of the new-worktree dialog is T252 (M6c2)
+- [x] T239 [US3] Superseded, moved to T253: Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
+- [x] T240 [US3] Superseded, moved to T254: Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
+- [ ] T250 [US3] Reviews A and B for M6c1, findings fixed
+
+### M6c2: what M6c1 left (T251 onward, not built)
+
+- [ ] T251 [US3] Raw events (T237): daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [ ] T252 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a daemon render request over `PromptTemplate` (`micold-core/src/prompt_template.rs`) with the dialog's issue, branch, type and name facts; en + pl
+- [ ] T253 [US3] Spawn tree (T239): the `SubagentStart` hook carries no parent id, so the parent must come from the session transcript's parent tool call (desktop `insights.rs`); design first, then `AgentRow` parent id on the wire, mock, real, nested rows, en + pl
+- [ ] T254 [US3] Plan usage (T240): the daemon holds `UsageReading` (`state.rs` `welcome_plan_usage`, `PlanUsageChanged`) but the orchestrator relays none of it; add a client API type and push, the status-bar label and the warning look, en + pl
