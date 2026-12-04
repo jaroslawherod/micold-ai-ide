@@ -11,4 +11,6 @@ is created.
 
 Who notifies: a supervised run sends no `PushNotification`; the supervisor sends the one notification for a batch of questions. An unsupervised run notifies as before.
 
+The supervisor may restart a dead supervised run in its own worktree with `/speckit-autopilot resume`, and nudge or interrupt a stalled one (`supervisor.sh recover`); the run continues from its ledger as after any resume.
+
 What the supervisor does when a supervised run stops: [supervisor-close-out.md](supervisor-close-out.md).

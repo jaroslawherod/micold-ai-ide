@@ -173,7 +173,9 @@ check "skill reads run-status --json" 0 'run-status.sh --json' grep -n 'run-stat
 check "skill recovers a starting row with empty cells" 0 'empty' grep -n -i 'starting.*empty\|empty.*starting' "$SKILL"
 check "skill counts tries with retry" 0 'supervisor.sh retry' grep -n 'supervisor.sh retry' "$SKILL"
 check "skill reports stuck, blocked and lost runs" 0 'dead-no-ledger' grep -n 'stuck.*blocked.*dead-no-ledger' "$SKILL"
-check "skill does not unblock or restart a reported run" 0 'Never unblock' grep -n 'Never unblock' "$SKILL"
+check "skill does not unblock a reported run" 0 'Never unblock' grep -n 'Never unblock' "$SKILL"
+check "skill restarts a dead run only through Recover (#1814)" 0 'Recover' bash -c 'awk "/^## Report/,/^## Route questions/" "$0" | grep -n "Never unblock.*\*Recover\*"' "$SKILL"
+check "skill no longer forbids the recovery restart (#1814)" 1 '^$' grep -n 'Never unblock or restart' "$SKILL"
 check "skill starts the watcher in the background" 0 'run_in_background' grep -n 'run_in_background' "$SKILL"
 check "skill names the watcher script" 0 'supervisor-watch.sh' grep -n 'supervisor-watch.sh' "$SKILL"
 
