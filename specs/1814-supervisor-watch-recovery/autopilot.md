@@ -46,6 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | plan fix diff | 492af74c14b5216c45bbb5616035806e2ef3a512 | 232b188e309d621fddeefb884ec971dbf96cfbe4:7d2dbcbbbe879087c9a8c2c1470b37b57bca8e05 | CLEAN: 2 MINOR (fixed, prose only) |
 | Tasks review | 1 | tasks | aa4ea4a50841252aff523b2b9cd52375616098bd | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | pending |
 | Tasks review | 1 | tasks | a8878db218e1ff3c725b5e42fd72465f2ff88966 | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | CLEAN: 3 MINOR (fixed, prose only) |
+| Review A | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
+| Review B | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
 
 ## Declined review findings
 
