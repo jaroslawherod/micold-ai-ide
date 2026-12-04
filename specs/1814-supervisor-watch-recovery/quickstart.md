@@ -41,3 +41,5 @@ With a fake `list_sessions` that omits a session of a `running` row and a fake `
 SKILL.md *Recover* step by step: the order is ownership check, read, classify, re-read, record,
 effect. A failing fake `create_session` must leave the row and a Note, and the next wake must take the
 next rung, not repeat the call.
+
+**Result (close, 2026-12-04, by hand against SKILL.md *Recover* and the `supervisor.sh recover` CLI, fake sessions list):** the steps run in the order Own, Read, Classify, Re-read, Record, Effect (steps 1-6). A `running` row whose session is absent from the list classifies `restart dead`; after `recover record ... restart` and a failed create (Note `create_session failed`, Session unchanged) the next wake classifies `restart dead` again (the next death rung), and after the cap of two restart rows `escalate dead-cap`, which is not repeated. A failing effect therefore never repeats on the same wake and the next wake takes the next rung. The skill's failure step is prose; its effects are not exercised by a real session (cloud, no MCP).

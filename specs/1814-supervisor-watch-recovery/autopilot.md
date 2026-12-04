@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-kymhvk
 - **Started**: 2026-12-04
-- **Phase**: M3 merged, close next
-- **Next step**: close unit (close-out PR, tdd-verify, quickstart C hand walk-through)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
 | #2151 | M2 ladder, record, escalation (T009–T016) | merged | c8b24703f |
 | #2154 | M3 skill and docs, recovery on every wake (T017–T023) | merged | 3c4c1e4dd |
+| close | close the spec: tdd-verify remediation T024-T027, quickstart C, Status Closed | open (PR number in its description) | pending |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
 | M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | merged |
 | M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | #2151 | merged |
-| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | pending | implemented, in review |
+| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | #2154 | merged |
 
 ## Decisions
 
