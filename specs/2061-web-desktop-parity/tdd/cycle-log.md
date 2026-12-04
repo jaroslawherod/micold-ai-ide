@@ -252,3 +252,7 @@ request wording; the one that passed is "offers no switch where the location has
 | A r1 F3 | a comment is anchored on the head its line was read at, after a Refresh read a later head | same stash: failed | passed |
 | A r1 F5 | a refusal is dropped when the source changes | same stash: failed | passed |
 | A r1 F4 | a pull request comment with no head says why (`review.comment.noHead`) | not reachable from the UI once F3 holds the head: not seen red | — |
+| A r2 F1 | a write's refusal is not shown once the source changed while it ran | with `useReview.ts` stashed to 489b4c26c: failed (`refusal.busy` shown) | passed |
+| A r2 F3 | a comment editor opened again after a Refresh read a later head anchors on that head | with `ChangesView.tsx` stashed to 489b4c26c: failed (anchored on the old head) | passed |
+| A r2 F4 | a pull request `add` without an anchor writes nothing and says why | passed on 489b4c26c too (the behaviour was there, untested) | passed |
+| A r2 F2, F5 | a stale editor update after leaving the source changes nothing; the editor is keyed by location too | not seen red (needs a slow save racing a source switch): code only | — |

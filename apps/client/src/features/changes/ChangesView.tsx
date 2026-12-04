@@ -154,21 +154,25 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   // again (a Refresh, Show anyway, the same row pressed again) does not throw its text away. A new
   // comment's editor on a pull request keeps the head its line was read at (`head`): a re-read at a
   // later head leaves the comment anchored where its line and quote came from.
-  const [editor, setEditor] = useState<{ path: string; pr?: number; head?: PrHead; editing?: Editing }>({ path: "" });
-  const mine = editor.path === path && editor.pr === pr;
+  const [editor, setEditor] = useState<{ location: string; path: string; pr?: number; head?: PrHead; editing?: Editing }>({ location: "", path: "" });
+  const locationId = location.id;
+  const mine = editor.location === locationId && editor.path === path && editor.pr === pr;
   const control = useMemo((): EditorControl | undefined => {
     if (path === undefined) return undefined;
     return {
       editing: mine ? editor.editing : undefined,
       set: (next) =>
         setEditor((was) => {
-          const held = was.path === path && was.pr === pr;
-          const now = typeof next === "function" ? next(held ? was.editing : undefined) : next;
-          const same = held && now?.kind === "add" && isEditor(was.editing, now.at);
-          return { path, pr, head: now?.kind === "add" ? (same ? was.head : head) : undefined, editing: now };
+          const held = was.location === locationId && was.path === path && was.pr === pr;
+          // An update (typing, closing after a save) of an editor the user has since left changes nothing.
+          if (typeof next === "function" && !held) return was;
+          const now = typeof next === "function" ? next(was.editing) : next;
+          // Opening an editor takes the head of the diff shown now; typing in it keeps the one it opened on.
+          const kept = typeof next === "function" && now?.kind === "add" && isEditor(was.editing, now.at);
+          return { location: locationId, path, pr, head: now?.kind === "add" ? (kept ? was.head : head) : undefined, editing: now };
         }),
     };
-  }, [editor, mine, path, pr, head]);
+  }, [editor, mine, locationId, path, pr, head]);
   const anchor = mine && editor.head ? editor.head : head;
   const tools = useMemo((): CommentTools | undefined => {
     if (!entry || path === undefined) return undefined;

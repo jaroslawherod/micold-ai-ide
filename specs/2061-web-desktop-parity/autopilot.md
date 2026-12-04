@@ -179,6 +179,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 round 3 (A code-review high, scoped, at 81ef99e0ba1a7a0e4a5e4755e997221ee5bc6c28:169373ad9f60c884e17c42854f490da3dd4fb1ea; last counted round): 3 important (F1, F2 declined; F3 fixed), 1 nit (F4 fixed), 3 pre-existing (F5, F6 fixed; F7 declined). Round-3 fixes not re-reviewed (round limit), as M5b; listed in Follow-ups.
 - Review B M5f1 round 1 on 22904b45:3719ce6: CHANGES (F1 MAJOR drift note, F2 MINOR heading name, F3 MINOR e2e not runnable locally: CI runs it); F1/F2 fixed.
 - M5f2 round 1 (A code-review high, at c975f0a1ea87c6f22e862b57a3da890e5180ddee:0369c86a0310f97f3eb0b0843d2086972758f455): 3 important (Refresh dropped the PR source while the status re-read; editor carried across sources; anchor taken at Save, not when the line was read), 2 nits (silent no-anchor add; refusal kept across sources); all fixed with tests.
+- M5f2 round 2 (A code-review high, scoped to the fix diff, at ec492798f501588d19018013537d9fa6ec620e56:489b4c26c6e8ce73b043e04adcc89fa12fb9110f): 1 important (a write's refusal set after the source switch), 3 nits (stale editor update after leaving, reopened editor kept the old head, untested no-head path), 1 pre-existing (editor not keyed by location); all fixed, tests for F1, F3, F4.
 
 ## Declined review findings
 

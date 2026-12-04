@@ -49,6 +49,9 @@ export function useReview(project: Project, location: Location, pr?: number): Re
   const pending = useRef(false);
   const { daemonId, id: projectId } = project;
   const locationId = location.id;
+  // The source shown now: a write's refusal is shown only while its source still is.
+  const source = useRef(pr);
+  source.current = pr;
 
   // A read is on its way: the sending poll waits for it rather than replacing it.
   const reading = useRef(false);
@@ -92,6 +95,7 @@ export function useReview(project: Project, location: Location, pr?: number): Re
     async (call: () => Promise<ReviewEntry>): Promise<boolean> => {
       if (running.current !== undefined) return false;
       const mine = ++token.current;
+      const from = source.current;
       // A read on its way is dropped by this write's token: it no longer holds the sending poll back.
       reading.current = false;
       running.current = mine;
@@ -102,7 +106,7 @@ export function useReview(project: Project, location: Location, pr?: number): Re
         if (token.current === mine) setState({ kind: "ready", entry });
         return token.current === mine;
       } catch (err: unknown) {
-        if (token.current === mine) setError(errorKeyOf(err));
+        if (token.current === mine && source.current === from) setError(errorKeyOf(err));
         return false;
       } finally {
         // A write of a location the user has left no longer owns the busy state.

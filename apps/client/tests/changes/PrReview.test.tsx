@@ -158,4 +158,24 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     await press("changes-source-pr");
     expect(screen.queryByTestId("review-error")).toBeNull();
   });
+
+  it("an editor opened again after a Refresh read a later head anchors on that head", async () => {
+    const mock = createMockApi();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    const real = mock.api.orchestrator.prFileDiff.bind(mock.api.orchestrator);
+    let later = false;
+    mock.api.orchestrator.prFileDiff = async (...args) => {
+      const read = await real(...args);
+      return later ? { ...read, pr: { ...read.pr, headCommit: "cd".repeat(20) } } : read;
+    };
+    await openPr(mock);
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    later = true;
+    await press("changes-refresh");
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "on B");
+    await press("comment-save");
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ kind: "add", pr: { number: 101, headBranch: "feature/2", headCommit: "cd".repeat(20) } }));
+  });
 });
+
