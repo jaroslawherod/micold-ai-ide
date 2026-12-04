@@ -1781,6 +1781,46 @@
           "type": "object"
         },
         {
+          "description": "The orchestrator's project registry, in identity order; answered `project_registry`\n(#2126 M4, FR-023).",
+          "properties": {
+            "type": {
+              "const": "list_project_registry",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change one registry project, adding it when its identity is new; answered\n`project_registry` (#2126 M4, FR-005). Owner only (FR-004).",
+          "properties": {
+            "patch": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProjectPatch"
+                }
+              ],
+              "description": "What changes; an absent field is kept."
+            },
+            "project": {
+              "description": "The project's identity (`project`: `id` is the request's).",
+              "type": "string"
+            },
+            "type": {
+              "const": "update_project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "patch"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -2556,6 +2596,24 @@
         }
       ]
     },
+    "GitIdentity": {
+      "description": "A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.",
+      "properties": {
+        "email": {
+          "description": "The author email.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The author name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "email"
+      ],
+      "type": "object"
+    },
     "GithubIssue": {
       "description": "One open GitHub issue (#2061 M4c1).",
       "properties": {
@@ -3126,6 +3184,24 @@
         }
       ]
     },
+    "Placement": {
+      "description": "A daemon that may run a project's work, and the project's path there (data-model.md).",
+      "properties": {
+        "daemon": {
+          "description": "The daemon's id.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The project's path on that daemon (empty: the daemon chooses).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "daemon",
+        "path"
+      ],
+      "type": "object"
+    },
     "Position": {
       "description": "A position in the change feed: the orchestrator's epoch and a sequence number in it.",
       "properties": {
@@ -3219,6 +3295,54 @@
         "daemon_id",
         "name"
       ],
+      "type": "object"
+    },
+    "ProjectPatch": {
+      "description": "A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`\nand `git_identity`.",
+      "properties": {
+        "default_branch": {
+          "description": "The default branch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GitIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The git author; `null` clears it."
+        },
+        "placements": {
+          "description": "Every placement, replacing the old ones.",
+          "items": {
+            "$ref": "#/definitions/Placement"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "repository_url": {
+          "description": "The repository URL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "description": "The token id to map it to; `null` clears the mapping.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "PromptAnswer": {
@@ -3447,6 +3571,69 @@
           "type": "string"
         }
       ]
+    },
+    "RegistryProject": {
+      "description": "One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).",
+      "properties": {
+        "default_branch": {
+          "description": "The default branch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GitIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The git author for its commits."
+        },
+        "identity": {
+          "description": "Its identity, the registry's key.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its display name.",
+          "type": "string"
+        },
+        "placements": {
+          "description": "The daemons that may run it, in daemon order.",
+          "items": {
+            "$ref": "#/definitions/Placement"
+          },
+          "type": "array"
+        },
+        "repository_url": {
+          "description": "The repository URL to clone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "description": "The id of the token it is mapped to (FR-005).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token_choice": {
+          "description": "Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identity",
+        "name",
+        "token_choice",
+        "placements"
+      ],
+      "type": "object"
     },
     "ResyncReason": {
       "description": "Why a resume cannot be served.",
@@ -4874,6 +5061,27 @@
           "required": [
             "type",
             "tokens"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The orchestrator's project registry, in identity order (#2126 M4, FR-023).",
+          "properties": {
+            "projects": {
+              "description": "The projects.",
+              "items": {
+                "$ref": "#/definitions/RegistryProject"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "project_registry",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "projects"
           ],
           "type": "object"
         },

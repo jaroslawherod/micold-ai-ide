@@ -70,6 +70,8 @@ pub const KINDS: &[&str] = &[
     "replace_github_token",
     "remove_github_token",
     "map_project_token",
+    "list_project_registry",
+    "update_project",
 ];
 
 /// Whether `request` reads or changes.
@@ -96,6 +98,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
         | RequestBody::ListGithubTokens
+        | RequestBody::ListProjectRegistry
         | RequestBody::GetLabelMapping { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
@@ -129,7 +132,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
         | RequestBody::RemoveGithubToken { .. }
-        | RequestBody::MapProjectToken { .. } => Access::SettingsWrite,
+        | RequestBody::MapProjectToken { .. }
+        | RequestBody::UpdateProject { .. } => Access::SettingsWrite,
     }
 }
 
@@ -211,6 +215,7 @@ mod tests {
             "replace_github_token" => r#","token":"i","value":"v""#,
             "remove_github_token" => r#","token":"i""#,
             "map_project_token" => r#","project":"remote:x/y","token":null"#,
+            "update_project" => r#","project":"remote:x/y","patch":{}"#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -248,12 +253,14 @@ mod tests {
             "get_label_mapping",
             "get_github_tokens",
             "list_github_tokens",
+            "list_project_registry",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
             "replace_github_token",
             "remove_github_token",
             "map_project_token",
+            "update_project",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {

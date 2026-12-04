@@ -1,7 +1,7 @@
 # Data model
 
 Rust types live in `micold-core` (new modules named in plan.md); tables in
-`crates/micold-daemon/migrations/{sqlite,postgres}/0002_github_tokens.sql` and `0003_project_registry.sql`
+`crates/micold-daemon/migrations/{sqlite,postgres}/0002_github_tokens.sql` and `0004_project_registry.sql`
 (both dialects, `owner_user_id` and `tenant_id` on every row like the existing tables).
 
 ## GithubToken (FR-001, FR-003)

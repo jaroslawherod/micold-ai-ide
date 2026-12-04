@@ -248,5 +248,129 @@ check "escalation: rows oldest first, only that branch" 0 '^5 restart\|'"$((NOW 
   bash -c '"$0" recover escalation --ledger "$1" 12 e1 dead-cap | tail -n +3 | paste -sd"|" -' "$SUP" "$L"
 check "escalation: missing arguments exit 2" 2 'usage' "$SUP" recover escalation --ledger "$L" 12 e1
 
+# --- M3 T017: skill text (FR-001a, FR-003, FR-012, FR-013, FR-016, Edge Cases) -----------------
+K="$ROOT/.claude/skills/autopilot-supervisor/SKILL.md"
+# sec <from> <to>: the skill's text from heading `## <from>` up to heading `## <to>`.
+sec() { awk -v a="## $1" -v b="## $2" '$0 == a {on = 1} on && $0 == b && $0 != a {exit} on' "$K"; }
+# in_order <from> <to> <token>...: each token's first occurrence in the section lies after the
+# previous one's; prints ok.
+in_order() {
+  local text last=-1 pos t; text="$(sec "$1" "$2")"; shift 2
+  for t in "$@"; do
+    pos="$(printf '%s' "$text" | grep -boF -- "$t" | head -1 | cut -d: -f1)"
+    [ -n "$pos" ] && [ "$pos" -gt "$last" ] || { echo "out of order or missing: $t"; return 1; }
+    last="$pos"
+  done
+  echo ok
+}
+# has <from> <to> <regex>: the section has a line matching <regex>.
+has() { sec "$1" "$2" | grep -nE -- "$3"; }
+check "skill: a Recover section between Restart and Report" 0 '^ok$' \
+  bash -c 'r=$(grep -n "^## Restart$" "$0" | cut -d: -f1); v=$(grep -n "^## Recover$" "$0" | cut -d: -f1); p=$(grep -n "^## Report$" "$0" | cut -d: -f1); [ -n "$v" ] && [ "$r" -lt "$v" ] && [ "$v" -lt "$p" ] && echo ok' "$K"
+check "recover: the order per run" 0 '^ok$' in_order Recover Report \
+  'runs-of-parent.sh <your ref> --check' 'run-status JSON' 'supervisor.sh recover classify' \
+  'classify again' 'supervisor.sh recover record' '**Effect.**' 'Note "<error>"'
+check "recover: runs in ascending issue order" 0 'ascending issue order' has Recover Report 'ascending issue order'
+check "recover: orphans are reported, never acted on" 0 'orphans' has Recover Report -- '--orphans.*removed.*never'
+check "recover: an unreadable list takes no action" 0 'sessions-unreadable' has Recover Report 'sessions-unreadable.*no action'
+check "recover: classify passes the owner, the Note marker and the Started cell" 0 '^ok$' \
+  bash -c 'for w in "--me <your ref>" "--escalated yes" "--started <Started>" "--session <Session>"; do grep -qF -- "$w" <<<"$0" || exit 1; done; echo ok' "$(sec Recover Report)"
+check "recover: re-read then skip when the action changed" 0 'skip' has Recover Report 'classify again.*skip'
+check "recover: restart creates a session with the resume prompt and sets Session" 0 'create_session' \
+  has Recover Report '`restart`.*create_session.*/speckit-autopilot resume.*Session <id>.*Note "".*route drop'
+check "recover: the fixed nudge text" 0 'Status check' has Recover Report \
+  'Status check from the supervisor: continue, or write what blocks you into your ledger\.'
+check "recover: interrupt-resume interrupts, then resumes" 0 'interrupt_session' has Recover Report '`interrupt-resume`.*interrupt_session.*/speckit-autopilot resume'
+check "recover: clear-resume sends /clear, then the resume prompt after the send returns" 0 'clear' \
+  has Recover Report '`clear-resume`.*`/clear`.*after.*returns.*/speckit-autopilot resume'
+check "recover: escalate records, marks the Note and reports the escalation text" 0 'escalation' \
+  has Recover Report '`escalate`.*Note "escalated: <reason>".*recover escalation'
+check "recover: recovered after dead-cap records a restart row" 0 'recovered' has Recover Report '`recovered`.*dead-cap.*restart'
+check "recover: not_found blanks the Session cell" 0 'not_found' has Recover Report 'not_found.*Session ""'
+check "recover: a failed effect leaves the row and a Note, never retried" 0 'Failure' has Recover Report 'leaves the row.*never retr'
+check "recover: blocked is never restarted" 0 'blocked' has Recover Report '`blocked`.*never restart'
+check "restart: step 4 runs Recover, never turns a dead row into lost" 0 '^ok$' \
+  bash -c 'l=$(grep -E "^4\. " <<<"$0"); grep -qF "*Recover*" <<<"$l" && ! grep -q "State lost" <<<"$l" && echo ok' "$(sec Restart Recover)"
+check "report: the old never-restart sentence is gone" 1 '^$' grep -n 'Never unblock or restart' "$K"
+check "report: still never unblocks, restarts only through Recover" 0 'Never unblock' has Report 'Route questions' 'Never unblock.*\*Recover\*'
+check "watcher: recovery runs after any exit, CEILING included" 0 'CEILING' has Watcher '~' 'any exit.*`CEILING` included.*\*Recover\*'
+check "watcher: no watcher when no run is starting or running" 0 'start no watcher' has Watcher '~' 'No row is `starting` or `running`: start no watcher'
+check "skill: never reads session output" 1 '^$' grep -n 'read_session_output' "$K"
+
+# --- M3 T019: scripted multi-wake fixture, SC-001..SC-006 (quickstart B) ------------------------
+# The skill's per-run order with fakes for the MCP effects: classify, re-read and classify again
+# (equal or skip), record, effect. Every effect appends `<branch> <action>` to $ACTS; a fake
+# create_session hands out s-<n>. The *Interventions* rows must equal the actions (SC-004).
+L3="$tmp/sup3.md"; ACTS="$tmp/acts"; : > "$ACTS"
+"$SUP" ledger init --ledger "$L3" --owner s-0 --cap 3 --grace 600 --source issues 21 22 23 >/dev/null
+# wake <issue> <branch> <run.json> <sessions.json> <now>: one wake of one run, as SKILL *Recover*.
+wake() {
+  local n="$1" b="$2" r="$3" s="$4" now="$5" sid note esc=no out again id
+  sid="$("$SUP" ledger get --ledger "$L3" "$n" Session)"
+  note="$("$SUP" ledger get --ledger "$L3" "$n" Note)"
+  case "$note" in escalated*) esc=yes ;; esac
+  out="$("$SUP" recover classify --ledger "$L3" --run "$r" --sessions "$s" --session "$sid" --branch "$b" --now "$now" --me sup-a --escalated "$esc")"
+  case "${out%% *}" in
+    none)
+      [ "$out" = "none recovered" ] || return 0
+      "$SUP" ledger set --ledger "$L3" "$n" Note ""
+      [ "$note" = "escalated: dead-cap" ] && "$SUP" recover record --ledger "$L3" "$b" "$now" restart >/dev/null && echo "$b restart" >> "$ACTS"
+      return 0 ;;
+    route|report) return 0 ;;
+  esac
+  again="$("$SUP" recover classify --ledger "$L3" --run "$r" --sessions "$s" --session "$sid" --branch "$b" --now "$now" --me sup-a --escalated "$esc")"
+  [ "$again" = "$out" ] || return 0
+  "$SUP" recover record --ledger "$L3" "$b" "$now" "${out%% *}" >/dev/null
+  echo "$b ${out%% *}" >> "$ACTS"
+  case "${out%% *}" in
+    restart) id="s-$(wc -l < "$ACTS" | tr -d ' ')"; "$SUP" ledger set --ledger "$L3" "$n" Session "$id"
+             "$SUP" ledger set --ledger "$L3" "$n" Note "" ;;
+    escalate) "$SUP" ledger set --ledger "$L3" "$n" Note "escalated: ${out#* }" ;;
+  esac
+}
+# rows <branch> <kind>: that branch's rows of that kind.
+rows() { grep -cE "^\| $1 \| [0-9]+ \| $2 \|$" "$L3"; }
+T0=200000
+# SC-001: a killed session is running again in a new session within one wake.
+"$SUP" ledger set --ledger "$L3" 21 Session s-old
+rss sc1.json running $((T0 - 100))
+list sc1-dead.json "$(sess s-9 running working sup-a)"
+wake 21 sc1 sc1.json sc1-dead.json "$T0"
+check "SC-001: one restart row" 0 '^1$' rows sc1 restart
+check "SC-001: the Session cell holds the new session" 0 '^s-1$' "$SUP" ledger get --ledger "$L3" 21 Session
+list sc1-live.json "$(sess s-1 running working sup-a)"
+wake 21 sc1 sc1.json sc1-live.json $((T0 + 600))
+check "SC-001: the new session is healthy, no second restart" 0 '^1$' rows sc1 restart
+# SC-002: a stuck run, wakes one dwell limit apart: nudge, interrupt-resume, escalate, then none.
+"$SUP" ledger set --ledger "$L3" 22 Session s-1
+rss sc2.json stuck $((T0 - 100))
+for k in 0 1 2 3 4; do wake 22 sc2 sc2.json sc1-live.json $((T0 + k * 1800)); done
+check "SC-002: one nudge, one interrupt-resume, one escalate" 0 '^1 1 1$' \
+  echo "$(rows sc2 nudge) $(rows sc2 interrupt-resume) $(rows sc2 escalate)"
+check "SC-002: the Note marks the run escalated" 0 '^escalated: stalled-spent$' "$SUP" ledger get --ledger "$L3" 22 Note
+rss sc2b.json running $((T0 + 9000))
+wake 22 sc2 sc2b.json sc1-live.json $((T0 + 9100))
+check "SC-002: a run that progressed is recovered and its Note cleared" 0 '^$' "$SUP" ledger get --ledger "$L3" 22 Note
+# SC-003: healthy runs, 50 wakes: no record, no send.
+"$SUP" ledger set --ledger "$L3" 23 Session s-1
+before="$(wc -l < "$ACTS")"
+for k in $(seq 1 50); do
+  for b in h1 h2 h3; do wake 23 "$b" sc1.json sc1-live.json $((T0 + k * 600)); done
+done
+check "SC-003: 50 wakes of 3 healthy runs act 0 times" 0 "^$before\$" bash -c 'wc -l < "$0" | tr -d " "' "$ACTS"
+check "SC-003: and write no row" 0 '^0$' bash -c 'grep -cE "^\| h[123] \|" "$0"; true' "$L3"
+# SC-005: a run of another parent is never acted on.
+list sc5.json "$(sess s-1 failed ended sup-b)"
+wake 23 sc5 sc1.json sc5.json "$T0"
+check "SC-005: a foreign dead run gets no row" 0 '^0$' bash -c 'grep -cE "^\| sc5 \|" "$0"; true' "$L3"
+# SC-006: over the context cap: one clear-resume, never a restart; the next wake does nothing.
+list sc6.json "$(sess s-1 running working sup-a '' 200000)"
+wake 23 sc6 sc1.json sc6.json "$T0"
+wake 23 sc6 sc1.json sc6.json $((T0 + 600))
+check "SC-006: one clear-resume, 0 restarts" 0 '^1 0$' echo "$(rows sc6 clear-resume) $(rows sc6 restart)"
+# SC-004: every row is an action and every action a row.
+check "SC-004: Interventions rows equal the actions" 0 '^ok$' \
+  bash -c 'diff <(sed -nE "s/^\| ([^ |]+) \| [0-9]+ \| ([a-z-]+) \|$/\1 \2/p" "$0" | sort) <(sort "$1") && echo ok' "$L3" "$ACTS"
+
 echo "supervisor-recover: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

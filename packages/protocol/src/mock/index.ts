@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -100,6 +100,18 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let tokenStore: GithubTokenEntry[] = [];
   let tokenSerial = 0;
   const tokenCopy = () => tokenStore.map((t) => ({ ...t, mappedProjects: [...t.mappedProjects] }));
+  // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
+  let registry: RegistryProjectEntry[] = [
+    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", placements: [] },
+  ];
+  const registryCopy = () =>
+    registry.map((p) => {
+      const owner = p.identity.startsWith("remote:") ? p.identity.split("/")[1]?.toLowerCase() : undefined;
+      const byOwner = tokenStore.filter((t) => owner !== undefined && t.owner?.toLowerCase() === owner);
+      const mapped = p.token !== null && tokenStore.some((t) => t.id === p.token);
+      const tokenChoice = mapped ? "mapped" : byOwner.length === 1 ? "by_owner" : byOwner.length > 1 ? "ambiguous" : "none";
+      return { ...p, tokenChoice, placements: p.placements.map((x) => ({ ...x })) } as RegistryProjectEntry;
+    });
   const tokenValue = (value: string) => {
     if (value.trim() === "" || /\s/.test(value.trim())) throw new ApiError("invalid_token");
   };
@@ -530,7 +542,36 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!found) throw new ApiError("not_found");
         if (found.mappedProjects.length > 0 && !confirm) return { kind: "confirm", projects: [...found.mappedProjects] };
         tokenStore = tokenStore.filter((t) => t.id !== token);
+        for (const p of registry) if (p.token === token) p.token = null;
         return { kind: "removed", tokens: tokenCopy() };
+      },
+      async listProjectRegistry() {
+        return registryCopy();
+      },
+      async updateProject(project, patch) {
+        if (!/^(remote|override|local):.+/.test(project.trim())) throw new ApiError("not_found");
+        if (patch.token && !tokenStore.some((t) => t.id === patch.token)) throw new ApiError("not_found");
+        const identity = project.trim();
+        let entry = registry.find((p) => p.identity === identity);
+        if (!entry) {
+          const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
+          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", placements: [] };
+          registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
+        }
+        if (patch.token !== undefined) {
+          entry.token = patch.token;
+          for (const t of tokenStore) {
+            t.mappedProjects = t.mappedProjects.filter((p) => p !== identity);
+            if (t.id === patch.token) t.mappedProjects = [...t.mappedProjects, identity].sort();
+          }
+        }
+        if (patch.repositoryUrl !== undefined) entry.repositoryUrl = patch.repositoryUrl;
+        if (patch.defaultBranch !== undefined) entry.defaultBranch = patch.defaultBranch;
+        if (patch.gitIdentity !== undefined) entry.gitIdentity = patch.gitIdentity;
+        if (patch.placements !== undefined) {
+          entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
+        }
+        return registryCopy();
       },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));

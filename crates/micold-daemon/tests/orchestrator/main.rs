@@ -29,6 +29,7 @@ mod netns;
 mod no_outbound;
 mod not_hosted;
 mod one_link_per_id;
+mod project_registry;
 mod read_structured_events;
 mod restart;
 mod store_config;

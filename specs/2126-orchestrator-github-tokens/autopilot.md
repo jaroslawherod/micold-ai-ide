@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: milestone M3 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
+- **Next step**: M4 PR CI and merge (orchestrator)
 
 ## Pull requests
 
@@ -22,6 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2131 | Design | merged | 3de3c6054 |
 | #2136 | M1 | merged | fb5877c1b |
 | #2138 | M2 | merged | c6c21ad95 |
+| #2139 | M3 | merged | 4a4ed19e8 |
+| #2144 | M4 | open | |
 
 ## Milestones
 
@@ -29,8 +31,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
-| M3 | T022–T027 | full | e2e of A, image smoke test | | implemented, part 1 pushed (reviews and PR pending) |
-| M4 | T028–T034 | full | project registry, mapping control | | pending |
+| M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
+| M4 | T028–T034 | full | project registry, mapping control | #2144 | PR open |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
@@ -66,6 +68,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M1: red and green were written together per behaviour (no separate red run recorded); Playwright T014 written but not run locally: the cloud proxy blocks cdn.playwright.dev, CI runs it.
 - M2 (unit, 2026-12-04): the orchestrator sends the very `gh api` requests (same GraphQL documents, REST diff) over HTTP through `GhCli::over(HttpGh)` instead of hand-written REST (plan D3 drift, drift-M2.md): one set of queries and readers for both modes. M3's fake GitHub must serve `POST /graphql`. New refusal reasons `no_github_token`, `github_token_ambiguous`, `token_refused` (401); 403/404 `no_access`, 429 `rate_limited`; the message names the token. Settings (PR status, issues on) still come from the daemon's `Welcome` until M8. A JSON-registry orchestrator (no token store, tests only) still relays the reads to the daemon.
 - M2 part 2 (unit, 2026-12-04): review A F1: the daemon names each project's GitHub repository (`ProjectSnapshot.github_repo`, `choose_remote` + SSH alias resolution, cached with the identity); the orchestrator reads it and falls back to the identity's `remote:` form when absent (`serde(default)`). No protocol bump (additive JSON field; equal schema hashes are required at hello anyway). Review B F1: the test daemon's GitHub source is injected as none instead of emptying PATH (process-wide in a parallel test binary).
+- M4: registry tables are new (`project_registry`, `project_placements`, migration 0004; 0003 is #1729's enrollment CA), not columns on the existing `projects` table, which holds each daemon's reported projects keyed by daemon (`daemon_id NOT NULL`); the mapping stays in `project_tokens` (0002) and 0004 adds a registry row for every mapped identity, so the M1 mapping moves in without loss and the shipped-version chain test (no table loses rows) holds. A stored empty name is derived from the identity. Requests are `list_project_registry` and `update_project {project, patch}` (reply `project_registry`): `list_projects`/`projects` exist per daemon, and `id` is the envelope's. An invalid git identity or placement is `refused` (no new error code). Placements are entered by daemon id and path in the client; `pick_daemon` is pure in core and used from M5a. contracts/client-api.md updated.
 
 ## Review rounds
 
@@ -98,6 +101,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES A1 daemon log "command not found" (SC-008), A2 client replies hold no value, A3 haystacks non-empty, A5 identity from snapshot: fixed; A4 FR-021 rest recorded as follow-up (T058, T074, T075) |
 | B conformance | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES B1 MAJOR fake-github manifest moved from helm ci/ (chart-check feeds ci/*.yaml as values) to deploy/e2e/, references updated; B2 fake request size cap 64 MiB and 30 s read timeout; B3 image-smoke keeps stderr; B4 image_binaries tolerates whitespace: all fixed; round 2 pending (orchestrator) |
 
+- M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
+- M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
 - Sub-epic D design (snapshot d501e681:d60a4695): no review run, the unit had no Agent tool in this cloud thread; review owed before M11.
 - Sub-epic D design review round 1 (fresh reviewer via the coordinator): CHANGES, 5 major / 3 minor (cgroup delegation per runtime, rootless install, storage announce rule, remote scan, reuse #1729 tokens, time bound, M12 deps, Delegate); all fixed.
 
@@ -107,10 +112,6 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 |---|---|---|---|
 
 ## Handover
-
-M3 part 1 (unit, 2026-12-04): T022-T027 implemented and ticked, pushed to claude/project-thread-umujsi; no review run, no PR. Done: `scripts/image-binaries.list`, `scripts/image-smoke.sh` (+ `scripts/tests/image-smoke.test.sh`), `crates/micold-daemon/tests/image_binaries.rs`, `gh` in the daemon stage and a `fake-github` target of `Dockerfile.orchestrator`, `micold-fake-github` (REST, POST /graphql, git smart-HTTP via `git http-backend`, `GET /__requests` log), chart value `orchestrator.env` (+ schema), `deploy/e2e/fake-github.yaml` (raw manifest), `ci/tokens.yaml`, `ci/local-fakes.yaml` (API URL, `insteadOf` to the fake over HTTP), `local-stack-kind.sh` loads the fake under MICOLD_LOCAL_FAKES=1, `e2e-kind.sh` `tokens` suite (after link, before refusal: builds daemon and fake images, smoke test, upgrade with `ci/tokens.yaml`), `crates/micold-e2e` `ws` client and `tests/tokens`, session probe now clones `octo/repo` from the fake, docs (kube-e2e.md, kubernetes-daemons.md). Unverified locally (needs CI): the kind run itself (`tokens` suite, image builds, `gh` from Debian bookworm apt in the daemon stage and its version with the flags the daemon uses, `git http-backend` clone through the fake, helm render: no helm locally so `chart-local.test.sh` skipped), the `local-stack-kind` probe against `octo/repo`. Next: orchestrator runs reviews A (opus) and B (sonnet), part 2 fixes, gate, PR.
-
-## Open escalation
 
 None.
 
