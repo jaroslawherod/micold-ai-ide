@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-jpe8a1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f3 PR open: CI and merge, then M5g (own design pass).
+- **Next step**: M5g (own design pass: daemon connections, terminal extras, web view report, SC-006).
 
 ## Pull requests
 
@@ -48,7 +48,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2125 | M5e6b | merged | 0d65d9a |
 | #2127 | M5f1 | merged | 644abd5 |
 | #2132 | M5f2 | merged | ece789e |
-| #2133 | M5f3 | draft | — |
+| #2133 | M5f3 | merged | da18aeb |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -88,7 +88,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
 | M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
-| M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | in review |
+| M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | merged da18aeb (review A/B r2 CLEAN) |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -170,6 +170,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 3 | M5f1 | c049cb9fbc86843338407ee08276ea981226ee0c | 81ef99e0ba1a7a0e4a5e4755e997221ee5bc6c28:169373ad9f60c884e17c42854f490da3dd4fb1ea | CHANGES fixed (2 declined), not re-reviewed: round limit |
 | A | 3 | M5f2 | 22c0b3fcf18dd49baa951a94bd55a3ef3644e8e1 | f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038 | MINOR-ONLY nits fixed |
 | B | 2 | M5f2 | 22c0b3fcf18dd49baa951a94bd55a3ef3644e8e1 | 6d79dc45d501a7f73b34f2a0f8a284e2c5881340:857338fafeb0efcbe8f1f7f3755697b7c55b4faf | CLEAN round 2 on fix diff 857338faf..705a0b655 |
+| A | 2 | 2133 | 6879367ba46328526ebdf019032e3dd77b2fbdb5 | - | CLEAN |
+| B | 2 | 2133 | 6879367ba46328526ebdf019032e3dd77b2fbdb5 | - | CLEAN |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -222,6 +224,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.
 
 - 2026-12-04: M5f2 (T139–T142) done: review A 3 rounds (r3 nits only), review B r2 CLEAN. Local gate: scripts/gate.sh ran fmt and clippy (core, workspace) green, then stopped at `cargo nextest` (not installed); no Rust in this diff, so the Rust tests are left to CI. Client: jest 674 (one known sidebar latency timing flake, passed on re-run), eslint, tsc, api-types --check, mock e2e changes.spec.ts (chromium via Chrome channel, 6 passed). Next: CI and merge, then M5f3.
