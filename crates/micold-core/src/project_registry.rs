@@ -5,6 +5,7 @@
 //! `ProjectTokenChoice`, not `TokenChoice`, which is `scoped_credential::token_choice`'s.
 
 use crate::github_token_store::{TokenId, TokenOwner};
+use crate::project_identity::ProjectIdentity;
 
 /// The token a project would use (FR-006). Only [`Mapped`](Self::Mapped) and
 /// [`ByOwner`](Self::ByOwner) name a token that may be handed over; `Ambiguous` and `None` cannot
@@ -59,6 +60,176 @@ pub fn choose_project_token(
             ProjectTokenChoice::Ambiguous(owners)
         }
     }
+}
+
+/// A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct GitIdentity {
+    /// The author name.
+    pub name: String,
+    /// The author email.
+    pub email: String,
+}
+
+/// Why a [`GitIdentity`] is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitIdentityError {
+    /// The name is blank or holds a control character.
+    Name,
+    /// The email is not one token with an `@` inside.
+    Email,
+}
+
+impl GitIdentity {
+    /// The identity `name` <`email`>, trimmed, or why it is refused.
+    pub fn new(name: &str, email: &str) -> Result<Self, GitIdentityError> {
+        let (name, email) = (name.trim(), email.trim());
+        if name.is_empty() || name.chars().any(char::is_control) {
+            return Err(GitIdentityError::Name);
+        }
+        let at = email.find('@');
+        if !at.is_some_and(|i| i > 0 && i + 1 < email.len())
+            || email.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(GitIdentityError::Email);
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            email: email.to_owned(),
+        })
+    }
+}
+
+/// A daemon that may run a project's work, and the project's path there (data-model.md).
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct Placement {
+    /// The daemon's id.
+    pub daemon: String,
+    /// The project's path on that daemon (empty: the daemon chooses).
+    pub path: String,
+}
+
+/// One project in the orchestrator's registry (FR-023), keyed by its identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectEntry {
+    /// Its identity, the registry's key.
+    pub identity: ProjectIdentity,
+    /// Its display name.
+    pub name: String,
+    /// The forge host of a `remote:` identity.
+    pub forge: Option<String>,
+    /// The repository owner of a `remote:` identity.
+    pub repo_owner: Option<String>,
+    /// The repository name of a `remote:` identity.
+    pub repo_name: Option<String>,
+    /// The repository URL to clone.
+    pub repository_url: Option<String>,
+    /// The default branch.
+    pub default_branch: Option<String>,
+    /// The git author for its commits.
+    pub git_identity: Option<GitIdentity>,
+    /// Its explicit token mapping (FR-005).
+    pub token: Option<TokenId>,
+    /// The daemons that may run it, in daemon order.
+    pub placements: Vec<Placement>,
+}
+
+impl ProjectEntry {
+    /// A fresh entry for `identity`: forge, owner and repository derived from a `remote:` identity,
+    /// named after the repository (or the last path part of the identity's value); nothing else set.
+    pub fn new(identity: ProjectIdentity) -> Self {
+        let text = identity.as_str();
+        let (forge, repo_owner, repo_name) = match text.strip_prefix("remote:") {
+            Some(rest) => {
+                let parts: Vec<&str> = rest.split('/').collect();
+                match parts.as_slice() {
+                    [forge, owner @ .., repo] if !owner.is_empty() => (
+                        Some((*forge).to_owned()),
+                        Some(owner.join("/")),
+                        Some((*repo).to_owned()),
+                    ),
+                    _ => (None, None, None),
+                }
+            }
+            None => (None, None, None),
+        };
+        let value = text.split_once(':').map_or(text, |(_, v)| v);
+        let name = repo_name.clone().unwrap_or_else(|| {
+            value
+                .trim_end_matches('/')
+                .rsplit(['/', ':'])
+                .find(|p| !p.is_empty())
+                .unwrap_or(value)
+                .to_owned()
+        });
+        Self {
+            identity,
+            name,
+            forge,
+            repo_owner,
+            repo_name,
+            repository_url: None,
+            default_branch: None,
+            git_identity: None,
+            token: None,
+            placements: Vec::new(),
+        }
+    }
+
+    /// The registry key: the identity's text.
+    pub fn key(&self) -> &str {
+        self.identity.as_str()
+    }
+}
+
+/// A daemon as [`pick_daemon`] sees it.
+#[derive(Debug, Clone, Copy)]
+pub struct DaemonLoad<'a> {
+    /// Its id.
+    pub id: &'a str,
+    /// It is linked now.
+    pub online: bool,
+    /// Its running sessions.
+    pub sessions: usize,
+}
+
+/// No placement of the project is online: refused `no_daemon_online`, naming the project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoDaemonOnline {
+    /// The project's name.
+    pub project: String,
+}
+
+impl NoDaemonOnline {
+    /// The wire error code.
+    pub fn code(&self) -> &'static str {
+        "no_daemon_online"
+    }
+}
+
+/// The daemon to run work for `entry` (plan D9): `requested` when it is an online placement; else
+/// the online placement with the fewest running sessions, ties by daemon id.
+pub fn pick_daemon(
+    entry: &ProjectEntry,
+    requested: Option<&str>,
+    daemons: &[DaemonLoad<'_>],
+) -> Result<String, NoDaemonOnline> {
+    let online = |id: &str| daemons.iter().find(|d| d.id == id && d.online);
+    let placed = |id: &str| entry.placements.iter().any(|p| p.daemon == id);
+    if let Some(id) = requested.filter(|id| placed(id) && online(id).is_some()) {
+        return Ok(id.to_owned());
+    }
+    entry
+        .placements
+        .iter()
+        .filter_map(|p| online(&p.daemon))
+        .min_by(|a, b| a.sessions.cmp(&b.sessions).then_with(|| a.id.cmp(b.id)))
+        .map(|d| d.id.to_owned())
+        .ok_or_else(|| NoDaemonOnline {
+            project: entry.name.clone(),
+        })
 }
 
 #[cfg(test)]

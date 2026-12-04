@@ -27,6 +27,7 @@ mod auth;
 pub mod import;
 pub mod migrate;
 mod registry;
+pub mod projects;
 pub mod tokens;
 
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a

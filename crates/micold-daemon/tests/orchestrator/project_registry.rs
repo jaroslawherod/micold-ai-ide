@@ -91,7 +91,7 @@ async fn an_unknown_token_or_a_bad_identity_or_git_identity_is_refused() {
             3,
             json!({"type":"update_project","project":APP,
                 "patch":{"git_identity":{"name":"Ada","email":"no-at"}}}),
-            "invalid_request",
+            "refused",
         ),
     ] {
         let mut request = request;

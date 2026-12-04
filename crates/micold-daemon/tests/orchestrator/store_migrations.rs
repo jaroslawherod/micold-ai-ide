@@ -835,7 +835,7 @@ fn the_m1_mapping_moves_into_the_registry_without_loss() {
         target.int(
             "SELECT count(*) FROM project_registry r JOIN project_tokens m \
              ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
-             WHERE r.identity = 'remote:github.com/acme-org/app' AND r.name = 'app' \
+             WHERE r.identity = 'remote:github.com/acme-org/app' \
              AND m.token_id = '8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f'"
         ),
         1

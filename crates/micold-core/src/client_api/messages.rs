@@ -452,6 +452,17 @@ pub enum RequestBody {
         /// The token's id; `null` clears the mapping.
         token: Option<String>,
     },
+    /// The orchestrator's project registry, in identity order; answered `project_registry`
+    /// (#2126 M4, FR-023).
+    ListProjectRegistry,
+    /// Change one registry project, adding it when its identity is new; answered
+    /// `project_registry` (#2126 M4, FR-005). Owner only (FR-004).
+    UpdateProject {
+        /// The project's identity (`project`: `id` is the request's).
+        project: String,
+        /// What changes; an absent field is kept.
+        patch: ProjectPatch,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -1009,6 +1020,8 @@ impl RequestBody {
             | Self::ReplaceGithubToken { .. }
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
+            | Self::ListProjectRegistry
+            | Self::UpdateProject { .. }
             | Self::Ping
             | Self::ListDaemons
             | Self::ListDaemonDetails
@@ -1364,6 +1377,11 @@ pub enum ServerBody {
         /// The tokens.
         tokens: Vec<GithubTokenRow>,
     },
+    /// The orchestrator's project registry, in identity order (#2126 M4, FR-023).
+    ProjectRegistry {
+        /// The projects.
+        projects: Vec<RegistryProject>,
+    },
     /// `remove_github_token` without `confirm` for a token projects are mapped to: these lose
     /// their token when it is removed (#2126, US1-3).
     ConfirmRequired {
@@ -1453,6 +1471,62 @@ pub struct GithubTokenRow {
     pub saved: bool,
     /// The identities of the projects mapped to it.
     pub mapped_projects: Vec<String>,
+}
+
+/// One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RegistryProject {
+    /// Its identity, the registry's key.
+    pub identity: String,
+    /// Its display name.
+    pub name: String,
+    /// The repository URL to clone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_url: Option<String>,
+    /// The default branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
+    /// The git author for its commits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_identity: Option<crate::project_registry::GitIdentity>,
+    /// The id of the token it is mapped to (FR-005).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
+    pub token_choice: String,
+    /// The daemons that may run it, in daemon order.
+    pub placements: Vec<crate::project_registry::Placement>,
+}
+
+/// A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`
+/// and `git_identity`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectPatch {
+    /// The token id to map it to; `null` clears the mapping.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub token: Option<Option<String>>,
+    /// The repository URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_url: Option<String>,
+    /// The default branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
+    /// The git author; `null` clears it.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub git_identity: Option<Option<crate::project_registry::GitIdentity>>,
+    /// Every placement, replacing the old ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placements: Option<Vec<crate::project_registry::Placement>>,
+}
+
+/// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
+/// it is absent.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Everything the client shows, in the orchestrator's stable order (FR-012).

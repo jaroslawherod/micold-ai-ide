@@ -19,6 +19,7 @@ use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, To
 use micold_core::protocol::messages::SecretText;
 use micold_core::scoped_credential::SecretToken;
 
+use super::db::projects::{RowChange, SqlProjectStore};
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
 use super::db::{SqlAuditStore, StoreHandle};
 use super::Clock;
@@ -43,6 +44,8 @@ pub enum TokenFailure {
     UnknownToken,
     /// Not a project identity.
     UnknownProject,
+    /// A registry field is not valid; the text says which.
+    Invalid(&'static str),
     /// The token is mapped to these projects and the removal was not confirmed.
     ConfirmRequired(Vec<String>),
     /// The store or the value directory failed; the text names no value.
@@ -56,6 +59,7 @@ impl fmt::Display for TokenFailure {
             Self::Duplicate => f.write_str("a GitHub token of this name exists"),
             Self::UnknownToken => f.write_str("no such GitHub token"),
             Self::UnknownProject => f.write_str("not a project identity"),
+            Self::Invalid(what) => f.write_str(what),
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
         }
@@ -71,7 +75,7 @@ impl TokenFailure {
             Self::Refused(TokenRefusal::InvalidToken) => ErrorCode::InvalidToken,
             Self::Duplicate => ErrorCode::DuplicateName,
             Self::UnknownToken | Self::UnknownProject => ErrorCode::NotFound,
-            Self::ConfirmRequired(_) => ErrorCode::Refused,
+            Self::ConfirmRequired(_) | Self::Invalid(_) => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
         };
         ServerMessage::error(Some(id), code, self.to_string())
@@ -110,7 +114,8 @@ pub enum ChosenToken {
 
 /// The token store of one orchestrator.
 pub struct TokenService {
-    rows: SqlTokenStore,
+    pub(super) rows: SqlTokenStore,
+    pub(super) projects: SqlProjectStore,
     files: ValueFiles,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
@@ -127,6 +132,7 @@ impl TokenService {
         let tenant = TenantId::default();
         let service = Self {
             rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
+            projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             audit: SqlAuditStore::new(db, tenant),
             clock,
@@ -263,10 +269,11 @@ impl TokenService {
             Some(token) => Some(self.known(token)?),
             None => None,
         };
-        let token_id = name.as_ref().map(|(id, _)| id.as_str());
-        if !self.rows.map(project.as_str(), token_id)? {
-            return Err(TokenFailure::UnknownToken);
-        }
+        let change = RowChange {
+            token: Some(name.as_ref().map(|(id, _)| id.as_str().to_owned())),
+            ..RowChange::default()
+        };
+        self.projects.update(project.as_str(), &change)?;
         let target = name.map_or_else(String::new, |(_, name)| name);
         self.audit(actor, MAPPED, &target, project.as_str());
         self.list()
@@ -318,7 +325,7 @@ impl TokenService {
     }
 
     /// The id and name of token `id`, when it exists.
-    fn known(&self, id: &str) -> Result<(TokenId, String), TokenFailure> {
+    pub(super) fn known(&self, id: &str) -> Result<(TokenId, String), TokenFailure> {
         let parsed = TokenId::parse(id).ok_or(TokenFailure::UnknownToken)?;
         self.rows
             .list()?
@@ -330,7 +337,7 @@ impl TokenService {
 
     /// One audit row naming the token and project, never a value (FR-016). A failed append is
     /// logged and does not undo the change.
-    fn audit(&self, actor: &str, action: &str, token: &str, detail: &str) {
+    pub(super) fn audit(&self, actor: &str, action: &str, token: &str, detail: &str) {
         let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, token, detail)
             .and_then(|entry| self.audit.append(&entry));
         if let Err(error) = appended {
