@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
 - **Phase**: tasks
-- **Next step**: tasks review round 3 (sonnet, orchestrator dispatches), then the design PR merges, then M1
+- **Next step**: milestone M1 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -81,7 +81,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+Design PR #2131 squash-merged to main as 3de3c6054 (2026-12-04, jaro approved on a decision card). Tasks review round 3 CLEAN. Branch claude/project-thread-btae6m has main merged back in; only this ledger differs. Next: M1 (sub-epic A #2128). Cloud: wait-merge.sh/verdict-guard.sh fail (gh GraphQL); check `ci complete` via REST, confirm the ledger Review row names the PR head, squash-merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.
 
 ## Open escalation
 
