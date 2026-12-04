@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-jjgqxi
+- **Worktree branch**: claude/project-thread-djhdh2
 - **Started**: 2026-12-04
-- **Phase**: design-pr
-- **Next step**: design PR merge, then milestone M1
+- **Phase**: M1 implement
+- **Next step**: M1 verify, review, gate, PR
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -19,13 +19,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2146 | design | open (draft) | — |
+| #2146 | design | merged | 4b91e3ae |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | — | planned |
+| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | — | in progress |
 | M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | — | planned |
 | M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
@@ -64,3 +64,8 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 
 ## Follow-ups not done
 
+- M1 T001: `tokio-tungstenite` keeps `handshake` only; the `rustls` feature is not needed for the R2 byte-pipe adapter over `tokio-rustls` — M2 adds it if the dialer uses tungstenite's TLS.
+- M1 T007: the rig lives in `tests/orchestrator_resume/rig.rs` (`support` is the shared `../orchestrator/support.rs`).
+- M1 T008: the stream under test is a PTY session's terminal output at 50 lines/s; structured events ride the same conn and are not exercised separately.
+- M1 T009: orchestrator restart closes the daemon's parked conns (contracts/resume.md "Orchestrator restart"); a `StreamGap { None, None }` for a resubscribe without position is not emitted (no such path exists for socket clients: they reconnect and use `TerminalLogCursor`).
+- M1: the orchestrator acknowledges each second (its check tick), not also every 256 frames; the daemon does both.

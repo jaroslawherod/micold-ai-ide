@@ -250,7 +250,9 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
         shared.hub().client_closed(&key);
         return;
     }
-    if let Some(why) = refusal(shared, &daemon) {
+    // A route kept across its daemon's lost link takes frames for the relink (#1730): a subscribe
+    // or a request made while the daemon is offline applies on resume.
+    if let Some(why) = refusal(shared, &daemon).filter(|_| !shared.hub().holds_route(&key)) {
         return refuse(shared, &key, json, header.req, why);
     }
     let inner = match routed.body {

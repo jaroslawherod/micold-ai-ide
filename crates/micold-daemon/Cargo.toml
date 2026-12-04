@@ -31,6 +31,8 @@ ssh-real-runtime = ["micold-core/ssh-real-runtime"]
 test-env = ["micold-core/test-env"]
 
 [dependencies]
+tokio-rustls = { workspace = true }
+x509-parser = { workspace = true }
 micold-core = { workspace = true }
 # Transport + runtime (plan W1, tasks T015-T020).
 tokio = { workspace = true }
@@ -73,6 +75,7 @@ tokio-tungstenite = { version = "0.29", default-features = false, features = ["h
 libc = { workspace = true }
 
 [dev-dependencies]
+rcgen = { workspace = true }
 postcard = { workspace = true }
 # Turns `test-env` on for the daemon's own tests, the spawned binary included.
 micold-daemon = { path = ".", features = ["test-env"] }
@@ -106,6 +109,10 @@ path = "tests/orchestrator/main.rs"
 [[test]]
 name = "orchestrator_route"
 path = "tests/orchestrator_route/main.rs"
+
+[[test]]
+name = "orchestrator_resume"
+path = "tests/orchestrator_resume/main.rs"
 
 [[test]]
 name = "orchestrator_dial"

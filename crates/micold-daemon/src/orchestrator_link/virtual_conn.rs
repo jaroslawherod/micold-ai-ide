@@ -5,19 +5,23 @@
 //! frames for the link. Every behaviour a socket client has (handshake, takeover, streams) is the
 //! one implementation.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
+use micold_core::orchestrator::{Accept, BacklogBound, ConnPosition, Receiver};
 use micold_core::protocol::codec::raw_frame_codec;
 use micold_core::protocol::envelope::{Encoding, EnvelopeHeader, Kind};
+use micold_core::protocol::messages::DaemonMsg;
 use micold_core::protocol::routing::{
-    encode_opaque_payload, message_req, ConnectionId, RoutedHeader, Sequence,
+    control_payload, encode_opaque_payload, message_req, ConnectionId, RoutedHeader, Sequence,
 };
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tokio_util::codec::FramedRead;
 
+use super::resend::{GapNotice, Resender, Stamp};
 use crate::state::DaemonState;
 
 /// How many inbound frames may wait for the server of one conn before the conn is ended.
@@ -44,17 +48,36 @@ pub fn answer_req(payload: &[u8]) -> Option<u64> {
 }
 
 /// One virtual connection. Dropping it ends it: the server sees the client leave.
+///
+/// Its outbound frames are numbered and kept by a [`Resender`] (#1730 FR-007) until the
+/// orchestrator acknowledges them, so a lost link parks the conn instead of ending it: the server
+/// keeps running and writing, and a relink replays what the orchestrator lacks.
 pub struct VirtualConn {
     inbound: mpsc::Sender<Bytes>,
+    resender: Resender,
+    /// The inbound direction's position: duplicates of a replay are dropped.
+    receiver: Receiver,
+    /// The last inbound seq acknowledged to the orchestrator.
+    acked: u64,
+    /// The server has ended; the end frame is the backlog's last.
+    ended: Arc<AtomicBool>,
 }
 
 impl VirtualConn {
-    /// Start serving `conn`; frames it writes go to `outbound` as opaque routed payloads, ending
-    /// with one empty-inner payload when the conn ends.
-    pub fn open(state: Arc<DaemonState>, conn: u64, outbound: mpsc::Sender<Bytes>) -> Self {
+    /// Start serving `conn`; frames it writes go to `outbound`, when attached, as opaque routed
+    /// payloads, ending with one empty-inner payload when the conn ends. `bound` limits what is
+    /// kept unacknowledged.
+    pub fn open(
+        state: Arc<DaemonState>,
+        conn: u64,
+        outbound: Option<mpsc::Sender<Bytes>>,
+        bound: BacklogBound,
+    ) -> Self {
         let (server_io, link_io) = tokio::io::duplex(DUPLEX_BYTES);
         let (read_half, mut write_half) = tokio::io::split(link_io);
         let (inbound, mut inbound_rx) = mpsc::channel::<Bytes>(INBOUND_QUEUE);
+        let (frames_tx, frames_rx) = mpsc::channel::<Bytes>(INBOUND_QUEUE);
+        let ended = Arc::new(AtomicBool::new(false));
 
         // Not aborted when the conn ends: the server must see the pipe close and release the
         // client (attachments, presence) as it does for a socket that closes.
@@ -78,46 +101,102 @@ impl VirtualConn {
             }
             let _ = write_half.shutdown().await;
         });
-        // Frames out, wrapped.
+        // Frames out, to the resender; an empty frame marks the end.
+        let reader_ended = Arc::clone(&ended);
         tokio::spawn(async move {
             let mut frames = FramedRead::new(read_half, raw_frame_codec());
-            let mut seq = 0_u64;
             while let Some(Ok(frame)) = frames.next().await {
-                seq += 1;
-                let header = RoutedHeader {
-                    target: None,
-                    conn: ConnectionId(conn),
-                    seq: Sequence(seq),
-                    req: answer_req(&frame),
-                };
-                let payload = Bytes::from(encode_opaque_payload(&header, &frame));
-                if outbound.send(payload).await.is_err() {
+                if frames_tx.send(frame.freeze()).await.is_err() {
                     return;
                 }
             }
+            reader_ended.store(true, Ordering::Release);
+            let _ = frames_tx.send(Bytes::new()).await;
+        });
+        let stamp: Stamp = Box::new(move |seq, frame: &Bytes| {
             let header = RoutedHeader {
                 target: None,
                 conn: ConnectionId(conn),
-                seq: Sequence(seq + 1),
+                seq: Sequence(seq),
+                req: answer_req(frame),
+            };
+            Bytes::from(encode_opaque_payload(&header, frame))
+        });
+        let gap: GapNotice = Box::new(move |seq, lost| {
+            let header = RoutedHeader {
+                target: None,
+                conn: ConnectionId(conn),
+                seq: Sequence(seq),
                 req: None,
             };
-            let _ = outbound
-                .send(Bytes::from(encode_opaque_payload(&header, &[])))
-                .await;
+            let notice = DaemonMsg::StreamGap {
+                frames: lost.frames,
+                bytes: lost.bytes,
+            };
+            let inner = control_payload(&notice).ok()?;
+            Some(Bytes::from(encode_opaque_payload(&header, &inner)))
         });
-        Self { inbound }
+        Self {
+            inbound,
+            resender: Resender::spawn(frames_rx, outbound, bound, stamp, gap),
+            receiver: Receiver::default(),
+            acked: 0,
+            ended,
+        }
     }
 
-    /// Hand the server one inner frame payload, waiting while its queue is full: the link stops
-    /// reading until the server catches up, which is the back-pressure a socket gives a client.
-    /// `false` when the conn ended: the caller drops it.
-    pub async fn deliver(&self, frame: Bytes) -> bool {
+    /// Hand the server one inner frame payload of inbound `seq`, waiting while its queue is full:
+    /// the link stops reading until the server catches up, which is the back-pressure a socket
+    /// gives a client. A frame already delivered (a replay's duplicate) is dropped. `false` when
+    /// the conn ended: the caller drops it.
+    pub async fn deliver(&mut self, seq: u64, frame: Bytes) -> bool {
+        if self.receiver.accept(seq) == Accept::Duplicate {
+            return true;
+        }
         self.inbound.send(frame).await.is_ok()
     }
 
     /// Whether the server side has gone.
     pub fn is_closed(&self) -> bool {
         self.inbound.is_closed()
+    }
+
+    /// Whether the server has ended and the orchestrator has acknowledged everything up to its end
+    /// frame: nothing is left to resume.
+    pub fn is_done(&self) -> bool {
+        let (oldest, next) = self.resender.position();
+        self.ended.load(Ordering::Acquire) && oldest == next
+    }
+
+    /// Resume on a new link whose orchestrator last received `last_seq`.
+    pub fn attach(&self, sink: mpsc::Sender<Bytes>, last_seq: u64) {
+        self.resender.attach(sink, last_seq);
+    }
+
+    /// The orchestrator has every outbound frame up to `seq`.
+    pub fn acked(&self, seq: u64) {
+        self.resender.ack(seq);
+    }
+
+    /// The inbound seq to acknowledge, when it moved since the last acknowledgement.
+    pub fn take_ack(&mut self) -> Option<u64> {
+        let last = self.receiver.last_seq();
+        (last > self.acked).then(|| {
+            self.acked = last;
+            last
+        })
+    }
+
+    /// What the preamble announces of this conn.
+    pub fn position(&self, conn: u64) -> ConnPosition {
+        let (oldest_seq, next_seq) = self.resender.position();
+        ConnPosition {
+            conn: ConnectionId(conn),
+            oldest_seq,
+            next_seq,
+            inbound_last: self.receiver.last_seq(),
+            ended: self.ended.load(Ordering::Acquire),
+        }
     }
 }
 

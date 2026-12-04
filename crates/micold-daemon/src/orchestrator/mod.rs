@@ -718,6 +718,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),
             tenant: None,
+            streams: Vec::new(),
         };
 
         let link = shared.update(

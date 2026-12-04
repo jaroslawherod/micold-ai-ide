@@ -52,7 +52,7 @@ fn answer(setup: &Setup, req: u64) {
     let inner = control_payload(&DaemonMsg::Pong { nonce: req }).unwrap();
     setup
         .hub
-        .from_daemon(&setup.daemon, setup.link_conn, Some(req), &inner);
+        .from_daemon(&setup.daemon, setup.link_conn, req, Some(req), &inner);
 }
 
 /// Everything the client's writer receives until the route's `StreamEnded`: `(seq, req, msg)`.
@@ -111,9 +111,35 @@ async fn a_link_drop_with_a_full_queue_keeps_the_queued_answers() {
     for req in 1..=ROUTE_QUEUE as u64 {
         answer(&s, req);
     }
-    s.hub.link_lost(&s.daemon, None);
+    s.hub.end_link(&s.daemon);
     let got = drain(&mut s.client_rx).await;
     assert_accounted(&got, reqs, StreamEndReason::DaemonOffline);
+}
+
+/// #1730 FR-008: a lost link parks its routes, telling the client nothing; a relink whose daemon
+/// no longer holds the conn (it restarted, announcing no streams) ends the route `daemon-offline`,
+/// with no `LinkResume` for a daemon that has nothing to resume.
+#[tokio::test]
+async fn a_lost_link_parks_its_routes_until_a_relink_without_them() {
+    let mut s = setup();
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), s.client_rx.recv())
+            .await
+            .is_err(),
+        "a parked route tells its client nothing"
+    );
+    let (tx, mut rx) = mpsc::channel(WRITER_QUEUE);
+    s.hub.register_link(&s.daemon, tx.clone());
+    s.hub.resume(&s.daemon, &[], &tx);
+    assert!(rx.try_recv().is_err(), "nothing to resume, no LinkResume");
+    let got = drain(&mut s.client_rx).await;
+    assert_eq!(
+        got.last().map(|(_, _, msg)| msg),
+        Some(&DaemonMsg::StreamEnded {
+            reason: StreamEndReason::DaemonOffline
+        })
+    );
 }
 
 /// F2 and F5: the answer that does not fit is not counted as answered, so it is `unknown`; the

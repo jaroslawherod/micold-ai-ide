@@ -9,6 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::orchestrator::{
     decode_first_frame, refusal_message, Claim, ClaimFailure, ConfirmRefused, FirstFrame,
     LinkAction, LinkAnnouncement, LinkToken, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
+    RESUME_WINDOW,
 };
 use micold_core::protocol::codec::{raw_frame_codec, DaemonCodec, Frame};
 use micold_core::protocol::envelope::{EnvelopeHeader, Kind, HEADER_LEN};
@@ -16,7 +17,7 @@ use micold_core::protocol::handshake;
 use micold_core::protocol::keepalive::{CHECK_INTERVAL, LIVENESS_DEADLINE};
 use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg, RefusalReason};
 use micold_core::protocol::routing::{
-    control_payload, decode_routed_payload, RoutedBody, RoutedPayload, WireDaemonId,
+    control_payload, decode_routed_payload, ConnectionId, RoutedBody, RoutedPayload, WireDaemonId,
 };
 use micold_core::protocol::version::PROTOCOL_VERSION;
 use micold_core::settings::Settings;
@@ -116,7 +117,7 @@ where
 }
 
 async fn after_claim<S>(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     mut framed: Framed<S, LengthDelimitedCodec>,
     link: LinkToken,
     announcement: &LinkAnnouncement,
@@ -200,7 +201,7 @@ where
     };
     send_bounded(&mut framed, Frame::Control(welcome)).await?;
 
-    steady(shared, framed, link, &announcement.id).await
+    steady(shared, framed, link, announcement).await
 }
 
 /// What a `Hello` refusal means for the reservation it ends.
@@ -245,10 +246,10 @@ where
 /// silence, replacement) every client conversation on it ends: `OutcomeUnknown` for each request
 /// not answered, then `StreamEnded` (FR-006, FR-012).
 async fn steady<S>(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     framed: Framed<S, DaemonCodec>,
     link: LinkToken,
-    daemon: &WireDaemonId,
+    announcement: &LinkAnnouncement,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -264,11 +265,15 @@ where
         }
         Ok::<(), io::Error>(())
     }));
+    let daemon = &announcement.id;
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
-    let generation = hub.register_link(daemon, out_tx);
+    let generation = hub.register_link(daemon, out_tx.clone());
+    // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
+    hub.resume(daemon, &announcement.streams, &out_tx);
+    drop(out_tx);
     let _registered = Registered {
-        hub,
+        shared,
         daemon,
         generation,
     };
@@ -285,7 +290,7 @@ where
             // a route opened before the deadline runs out is refused `offline` at once rather
             // than sent into a closed socket (#1726 FR-002).
             shared.update(|registry| registry.ended(link));
-            hub.link_lost(daemon, Some(generation));
+            park(shared, daemon, Some(generation));
         }
     };
     loop {
@@ -301,7 +306,10 @@ where
                     end(&mut open);
                     continue;
                 };
-                expired = false;
+                if std::mem::take(&mut expired) {
+                    // Silent, not gone: its routes never left this link (#1730).
+                    hub.unpark(daemon);
+                }
                 let answered = shared
                     .update(|registry| registry.answered(link, shared.now(), shared.wall_secs()));
                 if answered == LinkAction::Stale {
@@ -329,11 +337,21 @@ where
                     LinkAction::Expired if !open => return Ok(()),
                     LinkAction::Expired => {
                         expired = true;
-                        hub.link_lost(daemon, None);
+                        park(shared, daemon, None);
                     }
                     // Closed after the deadline had already run out: nothing is left to wait for.
                     _ if !open && expired => return Ok(()),
-                    LinkAction::SendPing if open => {
+                    _ if open => {
+                        // Acknowledge what each route received this second (#1730 FR-007).
+                        for (conn, seq) in hub.take_acks(daemon) {
+                            let ack = DaemonMsg::LinkAck { conn: ConnectionId(conn), seq };
+                            let _ = ping_tx.try_send(Bytes::from(
+                                control_payload(&ack).expect("an ack encodes"),
+                            ));
+                        }
+                        if action != LinkAction::SendPing {
+                            continue;
+                        }
                         nonce += 1;
                         let ping = Bytes::from(
                             control_payload(&DaemonMsg::LinkPing { nonce }).expect("a ping encodes"),
@@ -358,17 +376,31 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Unhooks the link from the hub, and ends what is left on it, however `steady` returns.
+/// Unhooks the link from the hub, and parks what is left on it, however `steady` returns.
 struct Registered<'a> {
-    hub: &'a Hub,
+    shared: &'a Arc<Shared>,
     daemon: &'a WireDaemonId,
     generation: u64,
 }
 
 impl Drop for Registered<'_> {
     fn drop(&mut self) {
-        self.hub.link_lost(self.daemon, Some(self.generation));
+        park(self.shared, self.daemon, Some(self.generation));
     }
+}
+
+/// Park the routes of `daemon`'s lost link (#1730 FR-008) and end them after `RESUME_WINDOW`
+/// unless the daemon relinks first.
+fn park(shared: &Arc<Shared>, daemon: &WireDaemonId, unhook: Option<u64>) {
+    let Some(token) = shared.hub().link_lost(daemon, unhook) else {
+        return;
+    };
+    let shared = Arc::clone(shared);
+    let daemon = daemon.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(RESUME_WINDOW).await;
+        shared.hub().expire(&daemon, token);
+    });
 }
 
 enum Inbound {
@@ -387,6 +419,10 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
     match envelope.kind {
         Kind::Control => match serde_json::from_slice::<ClientMsg>(&payload[HEADER_LEN..]) {
             Ok(ClientMsg::Goodbye) => Inbound::Goodbye,
+            Ok(ClientMsg::LinkAck { conn, seq }) => {
+                hub.daemon_acked(daemon, conn.0, seq);
+                Inbound::Handled
+            }
             Ok(_) => Inbound::Handled,
             Err(_) => Inbound::Invalid,
         },
@@ -395,7 +431,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
                 header,
                 body: RoutedBody::Opaque(inner),
             }) => {
-                hub.from_daemon(daemon, header.conn.0, header.req, inner);
+                hub.from_daemon(daemon, header.conn.0, header.seq.0, header.req, inner);
                 Inbound::Handled
             }
             _ => Inbound::Invalid,

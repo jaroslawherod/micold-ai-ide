@@ -30,6 +30,7 @@ kube-fake = []
 test-env = []
 
 [dependencies]
+x509-parser = { workspace = true }
 serde = { workspace = true }
 # #1732 (research R3): the client API's JSON Schema is derived from its Rust types.
 schemars = { version = "1", default-features = false, features = ["derive", "std"] }
@@ -69,6 +70,7 @@ toml = { workspace = true }
 libc = { workspace = true }
 
 [dev-dependencies]
+rcgen = { workspace = true }
 micold-core = { path = ".", features = ["test-env"] }
 tempfile = { workspace = true }
 # Feature 686: phase bounds are tested on a paused clock.

@@ -11,6 +11,7 @@ pub mod list_merge;
 pub mod liveness;
 pub mod record;
 pub mod registry;
+pub mod resume;
 pub mod route;
 pub mod store;
 
@@ -30,6 +31,10 @@ pub use record::{DaemonRecord, Health, OwnerId, TenantId, UNOWNED};
 pub use registry::{
     Claim, ClaimFailure, ConfirmRefused, Confirmed, Forgotten, LinkAction, LinkToken, Registry,
     Snapshot,
+};
+pub use resume::{
+    Accept, Backlog, BacklogBound, ConnPosition, ConnResume, Gap, Receiver, Replay, ACK_EVERY,
+    ACK_INTERVAL, RESUME_WINDOW,
 };
 pub use store::{
     JsonRegistryStore, MemoryRegistryStore, RegistrySaver, RegistryStore, SchemaError, StoreError,
