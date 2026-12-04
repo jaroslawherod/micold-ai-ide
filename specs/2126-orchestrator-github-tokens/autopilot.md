@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-729a2p
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M1 gate, reviews A and B (run by the orchestrator: this unit has no Agent tool), PR
+- **Next step**: M1 reviews A (code-review high) and B (conformance), on the draft PR; then mark it ready
 
 ## Pull requests
 
@@ -86,7 +86,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-Design PR #2131 squash-merged to main as 3de3c6054 (2026-12-04, jaro approved on a decision card). Tasks review round 3 CLEAN. Branch claude/project-thread-btae6m has main merged back in; only this ledger differs. Next: M1 (sub-epic A #2128). Cloud: wait-merge.sh/verdict-guard.sh fail (gh GraphQL); check `ci complete` via REST, confirm the ledger Review row names the PR head, squash-merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.
+M1 unit (2026-12-04): T001-T015 done and ticked, committed on claude/project-thread-729a2p, pushed, draft PR opened (see *Pull requests*). Local gate incomplete, not recorded as green: fmt and clippy (core, workspace) green; `cargo nextest` is missing in the cloud, so `cargo test --workspace` ran instead: the only failures are the root-only tests gate.sh lists (run as root here), `session_extras` signing (no `ssh-keygen`) and `scripts/tests/autopilot.test.sh` (push through the proxy); the store-migration tests that assumed one migration were fixed (v0002 fixtures) and pass. Client jest (settings, i18n, protocol) and `tsc` green; Playwright `settings-tokens.spec.ts` not run (cdn.playwright.dev blocked), CI runs it. Not done: review A (`code-review` high on origin/main...HEAD) and review B (conformance, sonnet): this unit had no Agent tool. Next: let CI validate the full gate, run both reviews on the PR head, fix, record verdicts with record-verdict.sh, mark the PR ready.
 
 ## Open escalation
 
