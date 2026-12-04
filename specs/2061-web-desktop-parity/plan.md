@@ -600,6 +600,81 @@ migration upload happens on first link; M5g3's design is re-read against #2131's
 paths in a terminal; Q-M5g-2 adding a daemon from the web; Q-M5g-3 split panes. They block M5g2,
 M5g3 (scope) and M5g4, not M5g1.
 
+## M5g2 design (T151, 2026-12-04)
+
+jaro's answers (ledger D11, D13) cut M5g2 to two client-only items; no protocol, orchestrator or
+daemon change.
+
+- **Clickable links.** `@xterm/addon-web-links` 0.12.0 (latest on npm at build time, no peer
+  dependency, the line of xterm 6; pinned exact like the other addons) is loaded by `TerminalView`
+  with its own handler `openLink` (`src/platform/openLink.ts`): `window.open(uri, "_blank",
+  "noopener,noreferrer")`, so the page opened gets no `window.opener`. The addon matches `http`
+  and `https` URLs only; nothing else becomes a link.
+- **Two panes side by side.** A terminal session's header gains **Side by side** (shown when
+  another terminal session is listed): a menu of the other terminal sessions; picking one shows
+  both in the content pane, in two columns. The *active* pane is always the session the route
+  names, so the header (name, rename, end), the breadcrumb, Back/Forward, Alt+Up/Down and the view
+  report (M5g1) act on it unchanged; it is outlined in the primary colour and takes the keyboard.
+  Clicking into the other pane (or its **Switch to** button) opens that session the usual way
+  (`onOpenSession`, a history entry), so it becomes the active one and the panes stay where they
+  are. **One pane** goes back to one. The pair lives in a small store (`usePanePair`), not in
+  `SessionContent` state: opening a session pushes a route that mounts the content pane anew (found
+  by the e2e; the kept terminals of T063 do not survive that either, ledger *Follow-ups*). Both
+  members are kept terminals, mounted in one row in kept order, so no xterm moves within a mount. The pair shows only while the route session is in it and
+  both are listed terminal sessions; opening any other session shows that one alone, and coming back
+  to a member shows the pair again. Both panes' streams are open (`active` on `TerminalView` means
+  shown); only the active one has `focus`. Rejected: an independent second route parameter (two
+  sources of truth for Back/Forward and the view report); structured sessions in a pane (the
+  inventory item is terminal split panes).
+- **Dropped (D11, for SC-006):** files dropped onto a terminal and pasted file paths. A browser
+  gives no file path for a dropped file; pasting text already works (T035).
+
+## M5g3 design (T155, 2026-12-04)
+
+jaro's D12: the web lists daemons with details, forgets an offline one, reconnects, and adds a new
+daemon by enrollment with tokens the orchestrator issues. Read against #2126's merged design
+(`specs/2126-orchestrator-github-tokens`: spec Q5, plan, `contracts/client-api.md`,
+`contracts/work-order.md`, `contracts/migration.md`). Cut in two (milestones.md rule 3): the
+second half needs a link-authentication path the orchestrator does not have.
+
+- **M5g3a (T155-T161): list, forget, reconnect.** Three requests on `/api/ws`, none of them scoped
+  to a daemon's own state: `list_daemon_details` (read; id, name, status, kind, protocol version,
+  last answer, capabilities, from the registry), `forget_daemon {daemon}` and `reconnect_daemon
+  {daemon}` (write, `may_drive`, like the other requests that name a daemon). The details are a
+  request of their own, not fields of the feed's `Daemon` row: the last answer changes with every
+  heartbeat and would put a feed change on every ping. The client rereads them when a daemon
+  appears, goes or changes status. *Forget* is `Registry::forget`: refused `daemon_online` while the
+  record is online or a link is being made, else the record and its link slot are dropped and the
+  snapshot is saved (the saver deletes the row). Projects and sessions are listed from live links
+  only (no orchestrator table holds them), so they leave with the daemon. *Reconnect* is
+  `Hub::reset_link`: the link's loop takes the signal, `Registry::reset` turns the record offline
+  and frees the id, the loop returns and the transport closes; the daemon's own dial loop links
+  again after about a second. An offline daemon has no link: a no-op answered `ok`. Client: a
+  **Daemons** section at the top of the settings dialog (`DaemonConnections`), the row's Forget
+  asks first. Mock: `forgetDaemon` refuses an online daemon, `reconnectDaemon` goes offline for
+  300 ms. No protocol bump (`PROTOCOL_VERSION` is the daemon wire; this is the client API).
+- **M5g3b (own pass): add a daemon by enrollment.** The orchestrator's `AuthStore` already creates
+  and redeems enrollments (`create_enrollment`, `redeem_enrollment`, one use, expiry), but nothing
+  mints a token for a client or checks one on a link, and a daemon's first link is accepted on the
+  socket alone. The pass decides: `create_enrollment_token` (Owner only, as #2126 D11) answering
+  the token once and the `[orchestrator]` snippet; the link announcement carrying the token on a
+  daemon's first link (redeemed against the announced id; a known daemon relinks without one);
+  an audit entry (names and ids, never the token); whether an enrollment is required at all when
+  the socket is trusted (a unix socket inside the cluster). Open until then: the daemon's side of
+  presenting the token (`daemon.toml`) and the client dialog.
+
+**Overlap with #2126 (recorded in ledger D14).** #2126's registry owns projects, tokens and project
+config; its `ProjectEntry` will carry daemon *placements* and the daemon becomes a stateless
+worker. M5g3a adds nothing a daemon holds (no file, no per-client state) and nothing in the
+orchestrator's project or token tables (they do not exist yet). *Forget* drops the daemon's
+placements once #2126 M4 has them: a placement naming a forgotten daemon must go in the same
+registry write (a task in #2126's list, `registry service`; M5g3a's `forget_daemon` is the single
+place to call it, noted in the code). *Connecting* is where #2126's `migration/1` upload meets the
+first link; M5g3b adds nothing to that exchange: enrollment is checked before the link is
+accepted, the upload follows it as #2126 contracts/migration.md says. #2126's client errors use
+`forbidden` (Owner only) for writes; M5g3a keeps D1 of this feature (every signed-in user who sees a
+daemon may drive it) and moves to `forbidden` when #2126 M-roles land, in `authz.rs` only.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

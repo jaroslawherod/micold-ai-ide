@@ -425,6 +425,55 @@
           "type": "object"
         },
         {
+          "description": "Each daemon with what the registry holds of it (kind, protocol version, last answer,\ncapabilities); answered `daemon_details` (#2061 M5g3a). Not in the feed: the last answer\nchanges with every heartbeat.",
+          "properties": {
+            "type": {
+              "const": "list_daemon_details",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove an offline daemon from the registry; an online one is refused `daemon_online`;\nanswered `ok` (#2061 M5g3a).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "forget_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End a daemon's link so it dials again; a no-op for an offline daemon; answered `ok`\n(#2061 M5g3a).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "reconnect_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Every session across all daemons; answered `sessions`.",
           "properties": {
             "type": {
@@ -1984,6 +2033,60 @@
         "id",
         "name",
         "status"
+      ],
+      "type": "object"
+    },
+    "DaemonDetail": {
+      "description": "A daemon with what the registry holds of it (#2061 M5g3a).",
+      "properties": {
+        "capabilities": {
+          "description": "What it says it can do, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`host`, `ssh`, `container` or `kubernetes`.",
+          "type": "string"
+        },
+        "last_seen": {
+          "description": "Unix seconds of its last answer; 0 when it never answered.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "protocol_version": {
+          "description": "The protocol version it announced.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DaemonStatus"
+            }
+          ],
+          "description": "Its link's state."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "kind",
+        "protocol_version",
+        "last_seen",
+        "capabilities"
       ],
       "type": "object"
     },
@@ -3744,6 +3847,27 @@
             },
             "type": {
               "const": "daemons",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_daemon_details` (#2061 M5g3a).",
+          "properties": {
+            "rows": {
+              "description": "In the registry's order (by id).",
+              "items": {
+                "$ref": "#/definitions/DaemonDetail"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "daemon_details",
               "type": "string"
             }
           },

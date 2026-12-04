@@ -21,6 +21,23 @@ export type ClientRequest1 =
       type: "list_daemons";
     }
   | {
+      type: "list_daemon_details";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "forget_daemon";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "reconnect_daemon";
+    }
+  | {
       type: "list_sessions";
     }
   | {
@@ -855,6 +872,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * In the registry's order (by id).
+       */
+      rows: DaemonDetail[];
+      type: "daemon_details";
+    }
+  | {
+      /**
        * In the orchestrator's order.
        */
       rows: Session[];
@@ -1642,6 +1666,39 @@ export interface Daemon {
    * Its name.
    */
   name: string;
+  /**
+   * Its link's state.
+   */
+  status: DaemonStatus;
+}
+/**
+ * A daemon with what the registry holds of it (#2061 M5g3a).
+ */
+export interface DaemonDetail {
+  /**
+   * What it says it can do, sorted.
+   */
+  capabilities: string[];
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * `host`, `ssh`, `container` or `kubernetes`.
+   */
+  kind: string;
+  /**
+   * Unix seconds of its last answer; 0 when it never answered.
+   */
+  last_seen: number;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The protocol version it announced.
+   */
+  protocol_version: number;
   /**
    * Its link's state.
    */

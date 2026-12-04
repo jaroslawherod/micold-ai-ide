@@ -89,6 +89,17 @@ pub enum LinkAction {
     Expired,
 }
 
+/// What [`Registry::forget`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Forgotten {
+    /// The record is gone, with its link slot.
+    Removed,
+    /// The daemon is linked (or linking): nothing changed.
+    Online,
+    /// No such record: nothing changed.
+    Unknown,
+}
+
 /// Where an id's link is, derived from the registry's tables. An id with no entry is `Closed`: it
 /// never linked, was restored, or its transport ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -463,6 +474,39 @@ impl Registry {
         (LinkAction::Idle, Some(self.snapshot()))
     }
 
+    /// Drop the record of `id` (#2061 M5g3a). Refused while a link is live or being made; a silent
+    /// link is closed with it (its token turns `Stale`, so its loop ends). The daemon is a stateless
+    /// worker outside local mode (#2126), so nothing else the orchestrator holds names it: its
+    /// projects and sessions are listed from live links only.
+    pub fn forget(&mut self, id: &WireDaemonId) -> (Forgotten, Option<Snapshot>) {
+        let Some(record) = self.records.get(id) else {
+            return (Forgotten::Unknown, None);
+        };
+        if record.health == Health::Online
+            || matches!(self.link_state(id), LinkState::Live | LinkState::Reserved)
+        {
+            return (Forgotten::Online, None);
+        }
+        self.close_confirmed(id);
+        self.records.remove(id);
+        (Forgotten::Removed, Some(self.snapshot()))
+    }
+
+    /// The confirmed `link` is being reset on purpose (#2061 M5g3a): its record turns `offline` at
+    /// once and the id is free for the daemon's next link, which the daemon dials by itself.
+    pub fn reset(&mut self, link: LinkToken) -> (LinkAction, Option<Snapshot>) {
+        let Some(id) = self.confirmed_id(link) else {
+            return (LinkAction::Stale, None);
+        };
+        if let Some(record) = self.records.get_mut(&id) {
+            if record.health == Health::Online {
+                record.health = Health::Offline;
+            }
+        }
+        self.close_confirmed(&id);
+        (LinkAction::Idle, Some(self.snapshot()))
+    }
+
     /// Every record, sorted by id.
     pub fn list(&self) -> Vec<DaemonRecord> {
         self.records.values().cloned().collect()
@@ -568,6 +612,36 @@ mod tests {
         assert_eq!(record.name, "new");
         assert!(record.capabilities.contains("cap"));
         assert_eq!(record.last_seen, 2);
+    }
+
+    #[test]
+    fn forget_refuses_a_live_link_and_removes_an_offline_record() {
+        let mut registry = Registry::new();
+        let link = online(&mut registry, "a", 100);
+        let id = WireDaemonId::new("a").unwrap();
+        assert_eq!(registry.forget(&id), (Forgotten::Online, None));
+        assert_eq!(registry.list().len(), 1);
+        registry.tick(link, at(9));
+        let (outcome, snapshot) = registry.forget(&id);
+        assert_eq!(outcome, Forgotten::Removed);
+        assert!(snapshot.unwrap().records.is_empty());
+        assert!(registry.list().is_empty());
+        // The silent link's loop ends: its token is stale.
+        assert_eq!(registry.answered(link, at(10), 110).0, LinkAction::Stale);
+        assert_eq!(registry.forget(&id), (Forgotten::Unknown, None));
+    }
+
+    #[test]
+    fn reset_turns_the_record_offline_and_frees_the_id() {
+        let mut registry = Registry::new();
+        let link = online(&mut registry, "a", 100);
+        let (action, snapshot) = registry.reset(link);
+        assert_eq!(action, LinkAction::Idle);
+        assert_eq!(snapshot.unwrap().records, registry.list());
+        assert_eq!(health(&registry, "a"), (Health::Offline, 100));
+        assert_eq!(registry.reset(link), (LinkAction::Stale, None));
+        let (again, _) = reserve(&mut registry, &ann("a", "a"));
+        assert!(registry.confirm(again, at(1), 101).is_ok());
     }
 
     #[test]

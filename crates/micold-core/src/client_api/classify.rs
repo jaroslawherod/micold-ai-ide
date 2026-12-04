@@ -20,6 +20,9 @@ pub enum Access {
 pub const KINDS: &[&str] = &[
     "ping",
     "list_daemons",
+    "list_daemon_details",
+    "forget_daemon",
+    "reconnect_daemon",
     "list_sessions",
     "read_session",
     "subscribe",
@@ -73,6 +76,7 @@ pub fn classify(request: &ClientRequest) -> Access {
     match request.body {
         RequestBody::Ping
         | RequestBody::ListDaemons
+        | RequestBody::ListDaemonDetails
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
         | RequestBody::Subscribe { .. }
@@ -108,6 +112,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ReportView { .. }
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
+        | RequestBody::ForgetDaemon { .. }
+        | RequestBody::ReconnectDaemon { .. }
         | RequestBody::EditReview { .. }
         | RequestBody::SetReviewed { .. }
         | RequestBody::SendReview { .. }
@@ -183,6 +189,7 @@ mod tests {
             "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
             "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
             "add_project" => r#","daemon":"d","path":"/r""#,
+            "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
             "forget_project" | "list_branches" | "list_issues" | "review_status"
             | "list_tickets" => r#","daemon":"d","project":"p""#,
             "list_changes" | "get_review" | "send_review" => {
@@ -219,6 +226,7 @@ mod tests {
         const READ: &[&str] = &[
             "ping",
             "list_daemons",
+            "list_daemon_details",
             "list_sessions",
             "read_session",
             "subscribe",

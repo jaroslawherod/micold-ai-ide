@@ -80,6 +80,8 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_in_pr: "refusal.notInPr",
   pr_moved: "refusal.prMoved",
   diff_too_large: "refusal.diffTooLarge",
+  // Daemon connections (#2061 M5g3a).
+  daemon_online: "refusal.daemonOnline",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

@@ -19,6 +19,7 @@ import {
   type ReviewMark,
   type Clock,
   type ConnectionOptions,
+  type DaemonDetail,
   type DaemonSettings,
   type GithubTokensState,
   type GithubTokenEntry,
@@ -51,7 +52,7 @@ import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { locationId, projectId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
+import { daemonId, locationId, projectId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -295,6 +296,30 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "add_project", daemon, url }, ADD_PROJECT_TIMEOUT_MS);
     if (reply.type !== "project_added") throw new ApiError("internal");
     return projectId(reply.project);
+  }
+
+  async listDaemonDetails(): Promise<DaemonDetail[]> {
+    const reply = await this.request({ type: "list_daemon_details" });
+    if (reply.type !== "daemon_details") throw new ApiError("internal");
+    return reply.rows.map((r) => ({
+      id: daemonId(r.id),
+      name: r.name,
+      status: r.status === "needs_update" ? "needs-update" : r.status,
+      kind: r.kind,
+      protocolVersion: r.protocol_version,
+      ...(r.last_seen > 0 ? { lastSeen: r.last_seen } : {}),
+      capabilities: r.capabilities,
+    }));
+  }
+
+  async forgetDaemon(daemon: DaemonId): Promise<void> {
+    const reply = await this.request({ type: "forget_daemon", daemon });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async reconnectDaemon(daemon: DaemonId): Promise<void> {
+    const reply = await this.request({ type: "reconnect_daemon", daemon });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async forgetProject(daemon: DaemonId, project: ProjectId): Promise<void> {

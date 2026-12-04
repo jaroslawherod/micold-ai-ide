@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytes::Bytes;
 use micold_core::orchestrator::route::{ClientId, ClientKey, DroppedRoute, RouteTable};
@@ -16,7 +16,7 @@ use micold_core::protocol::routing::{
     control_body, control_payload, encode_json_payload, encode_opaque_payload, ConnectionId,
     RoutedHeader, Sequence, StreamEndReason, WireDaemonId,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tokio::task::AbortHandle;
 
 /// Frames that may wait toward one client on one route.
@@ -35,6 +35,8 @@ pub struct LinkOut {
     generation: u64,
     /// Whole link-frame payloads, written by the link task.
     pub tx: mpsc::Sender<Bytes>,
+    /// Poked by [`Hub::reset_link`]: the link's loop then closes its transport (#2061 M5g3a).
+    reset: Arc<Notify>,
 }
 
 struct RouteOut {
@@ -95,10 +97,37 @@ impl Hub {
     /// [`Self::unregister_link`] needs, so a replaced link's end does not unhook its successor.
     pub fn register_link(&self, daemon: &WireDaemonId, tx: mpsc::Sender<Bytes>) -> u64 {
         let generation = self.id();
-        self.lock()
-            .links
-            .insert(daemon.clone(), LinkOut { generation, tx });
+        self.lock().links.insert(
+            daemon.clone(),
+            LinkOut {
+                generation,
+                tx,
+                reset: Arc::default(),
+            },
+        );
         generation
+    }
+
+    /// The signal [`Self::reset_link`] pokes for the link of `generation`, while it is the
+    /// registered one.
+    pub fn reset_signal(&self, daemon: &WireDaemonId, generation: u64) -> Option<Arc<Notify>> {
+        let inner = self.lock();
+        let link = inner
+            .links
+            .get(daemon)
+            .filter(|l| l.generation == generation)?;
+        Some(Arc::clone(&link.reset))
+    }
+
+    /// Ask the registered link of `daemon` to close its transport so the daemon dials again
+    /// (#2061 M5g3a). False when no link is registered. The request is remembered until the loop
+    /// takes it.
+    pub fn reset_link(&self, daemon: &WireDaemonId) -> bool {
+        let Some(link) = self.lock().links.get(daemon).map(|l| Arc::clone(&l.reset)) else {
+            return false;
+        };
+        link.notify_one();
+        true
     }
 
     /// The link of `daemon` is gone (or silent): end every route on it, telling each client

@@ -1,0 +1,56 @@
+// #2061 M5g3a: daemon connections on the real client, over a fake socket.
+import { ApiError } from "../../src/api";
+import { RealOrchestratorApi } from "../../src/real/RealOrchestratorApi";
+import { daemonId } from "../../src/types";
+import { FakeClock, FakeTransport } from "../fakes";
+
+async function connected() {
+  const transport = new FakeTransport();
+  const api = new RealOrchestratorApi(transport, new FakeClock(), { random: () => 1 });
+  const snap = api.getSnapshot();
+  transport.accept();
+  transport.deliver({ id: 1, type: "subscribed", epoch: 7, seq: 1, snapshot: { epoch: 7, seq: 1, daemons: [], projects: [], locations: [], sessions: [] } });
+  await snap;
+  return { transport, api, lastId: () => transport.sent.at(-1)!.id as number };
+}
+
+const d1 = daemonId("d1");
+
+describe("RealOrchestratorApi daemon connections (#2061 M5g3a)", () => {
+  it("lists the daemons' details, a never-seen one without a last seen", async () => {
+    const { api, transport, lastId } = await connected();
+    const rows = api.listDaemonDetails();
+    expect(transport.sent.at(-1)).toMatchObject({ type: "list_daemon_details" });
+    transport.deliver({
+      id: lastId(),
+      type: "daemon_details",
+      rows: [
+        { id: "d1", name: "box", status: "needs_update", kind: "ssh", protocol_version: 97, last_seen: 1700000000, capabilities: ["x"] },
+        { id: "d2", name: "new", status: "offline", kind: "host", protocol_version: 97, last_seen: 0, capabilities: [] },
+      ],
+    });
+    await expect(rows).resolves.toEqual([
+      { id: "d1", name: "box", status: "needs-update", kind: "ssh", protocolVersion: 97, lastSeen: 1700000000, capabilities: ["x"] },
+      { id: "d2", name: "new", status: "offline", kind: "host", protocolVersion: 97, capabilities: [] },
+    ]);
+  });
+
+  it("forgets a daemon and passes the refusal's reason through", async () => {
+    const { api, transport, lastId } = await connected();
+    const forgotten = api.forgetDaemon(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "forget_daemon", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(forgotten).resolves.toBeUndefined();
+    const refused = api.forgetDaemon(d1);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "daemon_online", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "daemon_online"));
+  });
+
+  it("reconnects a daemon", async () => {
+    const { api, transport, lastId } = await connected();
+    const done = api.reconnectDaemon(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "reconnect_daemon", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(done).resolves.toBeUndefined();
+  });
+});
