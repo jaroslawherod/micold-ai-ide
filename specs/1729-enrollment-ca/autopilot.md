@@ -41,14 +41,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Review spec | 1 | spec.md | 35f343d129dec4f7a292fdc5f6df37931876132f | f91aaaaadd10a21dd3111a5e2e7a5d89ef9ec9f8:35f343d129dec4f7a292fdc5f6df37931876132f | CHANGES: 2 MAJOR, 3 MINOR (opus, via coordinator); all fixed in spec.md |
-| Review spec | 2 | spec.md | | | CLEAN |
-| Review plan | 1 | plan.md, research.md, data-model.md, contracts/ | | | CHANGES: 3 MAJOR, 2 MINOR (opus, via coordinator); all fixed: F1 R10 numbering rule, F2 R12 challenge proof, F3 R13 /pair on public listener (open item #2142), F4 url vs enroll_url, F5 token_id backfill |
-| Review plan | 2 | plan artifacts | | | CHANGES: F4 remained (command/config_line used url); fixed to enroll_url; no round 3 per coordinator |
-| Review tasks | 1 | tasks.md | | | CHANGES (opus, via coordinator): F1–F4 MAJOR, F5–F7 MINOR; all fixed. Also aligned cert profile (optional tenant SAN), daemon files and revocation-source trait to #1730 |
-| Review tasks | 2 | tasks fix diff | | | F1–F7 fixed (sonnet); last nits fixed: sign() tenant arg, T037 order, T023/T027 paths, RevocationSource named; no round 3 per coordinator |
-| Clarify | 1 | spec.md | | | CLEAN: no NEEDS CLARIFICATION markers |
+| Review spec | 2 | spec.md |  |  | CLEAN |
+| Review plan | 1 | plan.md, research.md, data-model.md, contracts/ |  |  | CHANGES: 3 MAJOR, 2 MINOR (opus, via coordinator); all fixed: F1 R10 numbering rule, F2 R12 challenge proof, F3 R13 /pair on public listener (open item #2142), F4 url vs enroll_url, F5 token_id backfill |
+| Review plan | 2 | plan artifacts |  |  | CHANGES: F4 remained (command/config_line used url); fixed to enroll_url; no round 3 per coordinator |
+| Review tasks | 1 | tasks.md |  |  | CHANGES (opus, via coordinator): F1–F4 MAJOR, F5–F7 MINOR; all fixed. Also aligned cert profile (optional tenant SAN), daemon files and revocation-source trait to #1730 |
+| Review tasks | 2 | tasks fix diff |  |  | F1–F7 fixed (sonnet); last nits fixed: sign() tenant arg, T037 order, T023/T027 paths, RevocationSource named; no round 3 per coordinator |
+| Clarify | 1 | spec.md |  |  | CLEAN: no NEEDS CLARIFICATION markers |
+| tasks | 3 | 2145 | 85927c62d7f6fc01031beec3c9061c5d3bca57b0 | tasks.md | CLEAN (sonnet re-review) |
 
 ## Declined review findings
 
