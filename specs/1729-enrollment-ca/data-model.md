@@ -11,12 +11,12 @@ injected `Clock`.
 | CA cert | `<data_dir>/ca/ca.crt` PEM | Public; `ca_sha256` = SHA-256 of its DER, lowercase hex |
 | Server cert | `<data_dir>/ca/server.{crt,key}` | Issued by the CA for `--public-url` host; reissued when within 1/3 of lifetime |
 
-## `enrollments` (existing, extended by migration 0004)
+## `enrollments` (existing, extended by migration NNNN, research R10)
 
 | Column | Type | New | Meaning |
 |---|---|---|---|
 | tenant_id, token_hash | TEXT | | PK; SHA-256 of the secret |
-| token_id | TEXT NOT NULL UNIQUE per tenant | yes | Public id for list/revoke/audit |
+| token_id | TEXT NOT NULL UNIQUE per tenant | yes | Public id for list/revoke/audit; existing rows backfilled with random hex (R10) |
 | created_by | TEXT | | Owner user id |
 | created_at, expires_at | BIGINT | | expires_at - created_at in 300..=86400 |
 | label | TEXT NULL | yes | Optional (FR-008) |

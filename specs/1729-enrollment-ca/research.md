@@ -70,7 +70,7 @@ Owner-issued tokens).
 
 ## R7 Renewal over the link (FR-011, FR-012)
 
-Renewal is a core service `renew(presented_serial, verified_daemon_id, csr) -> Issued`, called by
+Renewal is a core service `renew(&LinkIdentity, csr) -> Issued` (R12), called by
 whatever link authenticated the daemon: today the local-socket link (daemon frames
 `RenewRequest`/`RenewReply` on the orchestrator link), later #1730's TLS link. Daemon schedules at
 2/3 of `not_after - not_before` from the orchestrator-provided `not_after`, retries with jittered
@@ -98,11 +98,20 @@ runs before the transaction so a bad CSR leaves the token unspent.
 
 ## R10 Store migration and #2126 compatibility
 
-#2126 claims migrations 0002 and 0003. This feature adds the next free number at implementation
-(planned `0004_enrollment_ca.sql`, sqlite and postgres) with upgrade fixtures like `tests/fixtures/
-orchestrator/*/v0002.sql`. The existing `redeemed_daemon_id` column is exposed in the API as
+Rule (one, for every branch): `main` has 0001 and 0002; #2126's 0003 is unmerged. This feature's
+migration is `NNNN_enrollment_ca.sql` (sqlite and postgres) where NNNN is the **next free number on
+`main` at merge time**. Whichever of #2126 M-x and this M1 merges second merges `main` in and
+renumbers its file (and its fixture) to follow the other; numbers are never shared or reordered
+after merge. The upgrade fixture `tests/fixtures/orchestrator/{sqlite,postgres}/v<NNNN-1>.sql` is
+taken from the latest existing migration on `main`, and the migration-count assertions in
+`tests/orchestrator/store_migrations.rs` and `src/orchestrator/db/migrate.rs` are updated in the
+same commit. `token_id` on existing `enrollments` rows: SQLite rebuilds the table (create new,
+`INSERT … SELECT` with `token_id = lower(hex(randomblob(8)))`, drop, rename); Postgres adds the
+column nullable, backfills `substr(md5(random()::text || token_hash), 1, 16)`, then sets NOT NULL
+and adds the unique index. The upgrade fixture holds two pending enrollments and the test asserts
+both get distinct non-null `token_id`s. The existing `redeemed_daemon_id` column is exposed in the API as
 `used_by_daemon`, the name #2142 renders; the create reply carries `{url, ca_sha256, token}`
-fields so #2142's `pair#<base64url(json)>` link is built without new store fields. The token
+fields (`url` is the base `--public-url`, the same `<public-url>` as #2126 D15; the daemon appends `/v1/enroll`) so #2142's `pair#<base64url(json)>` link is built without new store fields. The token
 lifetime range (5 min..24 h) covers #2142's 30-minute default.
 
 ## R11 Web client
@@ -112,3 +121,30 @@ types in `packages/protocol/src/api.ts`, strings in `i18n/en.json` and `pl.json`
 through a shared `CopyField` primitive (new in `apps/client/src/components/`, clipboard with a
 visible select-all fallback for WebKit/Firefox denial). Owner gating reuses `authz::
 may_write_settings`-style check: new `may_manage_enrollment(role)` in `orchestrator/authz.rs`.
+
+## R12 Proof of key possession on the link (FR-016, review F2)
+
+The local-socket link has no TLS, so a presented certificate alone proves nothing. Binding: on
+connect the orchestrator sends `CertChallenge { nonce: 32 random bytes, orchestrator_id }`; the
+daemon replies `CertProof { cert_pem, signature }` where `signature` signs
+`"micold-link-v1" || nonce || orchestrator_id` with its certificate's private key. Core
+`check_connect(cert_der, nonce, signature)` verifies chain, validity, SAN, revocation **and** the
+signature against the certificate's public key, and returns a `LinkIdentity { daemon_id, serial }`
+that only it can construct. `renew` takes that `LinkIdentity`, never a caller-supplied id or
+serial, and requires the CSR's key to be a fresh key or the same key (both accepted). Nonces are
+single-use and expire after 30 s. On #1730's mTLS link the TLS handshake already proves possession;
+it builds `LinkIdentity` through `check_connect_tls(verified_peer_cert)` instead. Rejected: trusting
+socket file permissions as identity (any local process of the same user could claim any daemon
+id). A daemon without a certificate on the local socket keeps today's socket-trust behaviour with
+no certificate identity (no renewal, shown as `unenrolled`); FR-016's guarantee applies to
+certificate-holding links.
+
+## R13 Where `/pair` and `install.sh` are served (review F3)
+
+The enrollment listener's certificate is from the private CA, so plain `curl` cannot fetch from it.
+`/pair` and `/install.sh` (#2126 D15) are served by the orchestrator's **public web listener**
+behind `--public-url`, whose certificate is the operator's publicly trusted one (reverse proxy or
+ingress, as for the web client today). This feature does not serve them: an open item owned by
+#2142 (#2126 M11). Enrollment itself stays on the private-CA listener, pinned by `ca_sha256`;
+`--public-url` and the enrollment URL may differ, so the create reply carries both `url`
+(public base) and `enroll_url` (`https://<enroll-listen host>/v1/enroll`).

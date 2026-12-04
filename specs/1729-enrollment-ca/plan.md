@@ -25,8 +25,8 @@ client API and the web Daemons-section token UI complete it.
 provider, matching the workspace's ring-only TLS). Existing: `sha2`, `base64`, `sqlx`, `tokio`,
 `tokio-tungstenite`.
 
-**Storage**: orchestrator SQL store, migration `0004_enrollment_ca.sql` (sqlite + postgres; next
-free number after #2126's 0002/0003); CA key and cert as owner-only files under `<data_dir>/ca/`.
+**Storage**: orchestrator SQL store, migration `NNNN_enrollment_ca.sql` (sqlite + postgres; NNNN = next free
+number on `main` at merge, renumber rule in research R10; `main` has 0001, 0002 today); CA key and cert as owner-only files under `<data_dir>/ca/`.
 
 **Testing**: core unit tests in `micold-core` (CA, CSR validation, service over
 `MemoryAuthStore` and a fake clock); `micold-daemon` integration tests (SQL store both backends,
@@ -81,8 +81,8 @@ crates/micold-core/src/orchestrator/
 ├── enroll.rs        # new: EnrollmentService, EnrollRefusal, RevocationWatch (M2, M3)
 └── auth.rs          # extended AuthStore + MemoryAuthStore (M1, M2)
 crates/micold-daemon/
-├── migrations/{sqlite,postgres}/0004_enrollment_ca.sql   # new (M1)
-├── tests/fixtures/orchestrator/{sqlite,postgres}/v0004.sql # new upgrade fixtures (M1)
+├── migrations/{sqlite,postgres}/NNNN_enrollment_ca.sql   # new (M1), R10 numbering rule
+├── tests/fixtures/orchestrator/{sqlite,postgres}/v<NNNN-1>.sql # upgrade fixture from latest existing migration (M1)
 ├── src/orchestrator/db/auth.rs      # SQL impl of the new store methods (M1, M2)
 ├── src/orchestrator/ca_files.rs     # new: load/create <data_dir>/ca, 0600/0700 (M1)
 ├── src/orchestrator/enroll_http.rs  # new: HTTPS /v1/enroll listener (M2)
@@ -104,13 +104,13 @@ docs/user-guide/{orchestrator-ca,remote-daemons,daemon-configuration}.md  # (M2,
 
 | ID | Deliverable | Covers | Done when |
 |---|---|---|---|
-| M1 CA and issuance core | `ca.rs`, `ca_files.rs`, migration 0004 + fixtures, store extensions (both impls), research verdict already in R1 | FR-001..004, FR-002 lifetime, R2–R5, R10 | A CSR from P-256 key signs into a cert verifying against the CA with the URI SAN and serial; RSA/bad-signature CSRs refused distinctly; key file 0600; migration upgrades v0002 fixtures. |
+| M1 CA and issuance core | `ca.rs`, `ca_files.rs`, migration NNNN (table rebuild/backfill for `token_id`) + fixture + migration-count tests, store extensions (both impls), research verdict already in R1 | FR-001..004, FR-002 lifetime, R2–R5, R10 | A CSR from P-256 key signs into a cert verifying against the CA with the URI SAN and serial; RSA/bad-signature CSRs refused distinctly; key file 0600; migration upgrades v0002 fixtures. |
 | M2 Enrollment | `EnrollmentService::{create, list, revoke_token, enroll}`, HTTPS endpoint, daemon `enroll` subcommand and config keys, audit, CA docs start | FR-005..010, FR-003, FR-017 (enroll), FR-018, US1, SC-004, SC-005 (service/log scan) | 100 concurrent redeems → exactly 1; token never in reply-after-create, log or audit; daemon pinned to another CA refuses. |
-| M3 Renewal, revocation, identity | `renew`, `check_connect`, `revoke_daemon`, `RevocationWatch` (broadcast + 2 s store poll), link frames + daemon scheduler, identity from cert, `orchestrator-ca.md` | FR-011..017, FR-023, US2–US4, US6, SC-002, SC-003, SC-006 | 10-min fake-clock cycle renews with no link drop; revoke closes local-socket link ≤ 5 s on a second replica sharing the store; expired cert cannot renew. |
+| M3 Renewal, revocation, identity | `renew`, `check_connect` with challenge-signature proof (R12), `revoke_daemon`, `RevocationWatch` (broadcast + 2 s store poll), link frames + daemon scheduler, identity from cert, `orchestrator-ca.md` | FR-011..017, FR-023, US2–US4, US6, SC-002, SC-003, SC-006 | 10-min fake-clock cycle renews with no link drop; revoke closes local-socket link ≤ 5 s on a second replica sharing the store; expired cert cannot renew. |
 | M4 Client API and web | Owner-only API, protocol types, `CopyField`, `EnrollmentTokens`, cert state in Daemons list, en/pl, mock Playwright, stack/kind e2e | FR-019..022, US5, SC-001, SC-007 | Non-Owner gets `forbidden` and no controls; token shown once; e2e daemon enrolls and appears ≤ 10 s. |
 
 Each milestone is one PR on `main`. #1730 needs only M1–M3 (`check_connect`, `renew`,
-`RevocationWatch`); #2142 M11 needs M4's create reply (`enroll_url`, `ca_sha256`, `token`,
+`RevocationWatch`); #2142 M11 needs M4's create reply (`url`, `enroll_url`, `ca_sha256`, `token`,
 `used_by_daemon`) and the dialog slot.
 
 ## Test strategy (requirement → layer)
@@ -122,6 +122,7 @@ Each milestone is one PR on `main`. #1730 needs only M1–M3 (`check_connect`, `
 | FR-005..009, SC-004 | core unit over `MemoryAuthStore`; daemon integration over SQLite and Postgres (100-task race) |
 | FR-010, FR-017, SC-006 | daemon integration: real rustls on loopback, daemon client with right and wrong CA |
 | FR-011, FR-012, SC-002 | core unit with fake clock (10-min `unchecked_for_tests`); daemon integration over local-socket link |
+| FR-016 key possession (R12) | core unit: valid cert with wrong-key signature, replayed nonce, expired nonce → refused; daemon integration on the local socket |
 | FR-013..016, SC-003 | core unit; daemon integration with two orchestrator instances on one SQLite file |
 | FR-018 | daemon config parsing tests (`config_wiring`) |
 | FR-019..022, SC-007 | daemon client-API tests (Owner/Operator/Viewer); vitest; mock Playwright ×3 engines; stack/kind e2e |
@@ -132,10 +133,16 @@ Each milestone is one PR on `main`. #1730 needs only M1–M3 (`check_connect`, `
 - **#1730**: consumes `check_connect`, `renew` and `RevocationWatch` unchanged; may serve its TLS
   WebSocket on the enrollment listener (R6). The identity rule (FR-016) is enforced in
   `check_connect`'s return value, not in the link code.
-- **#2126 / #2142 M11**: migration number after 0003; `used_by_daemon`, `enroll_url`, `ca_sha256`
+- **#2126 / #2142 M11**: migration numbered by the R10 rule; `used_by_daemon`, `url`, `enroll_url`, `ca_sha256`
   and the 5 min..24 h token lifetime match `specs/2126-orchestrator-github-tokens/plan.md` D15;
   `CopyField` and the create dialog's slot are reused by its pairing UI; `micold-daemon pair`
   calls the same enrollment client as `micold-daemon enroll`.
+
+## Open items owned elsewhere
+
+- `/pair` and `/install.sh` are served on the public listener behind `--public-url` with the
+  operator's public certificate, not on the private-CA enrollment listener (research R13). Owner:
+  #2142 (#2126 M11).
 
 ## Complexity Tracking
 
