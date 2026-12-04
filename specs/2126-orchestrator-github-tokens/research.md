@@ -167,7 +167,7 @@ argument list, nor on disk.
 
 - **Decision**: a one-time link that bundles the orchestrator URL, the CA's SHA-256 and a #1729
   enrollment token, carried in a URL fragment; a `curl | sh` installer served by the orchestrator
-  that verifies the binary's checksum and runs `micold-daemon pair`.
+  that verifies the binary's checksum and runs `micold-daemon pair`. The link is a rendering of #1729's enrollment token, not a new record.
 - **Rationale**: one step on the remote machine, no copy-paste of three values; the CA pin closes the
   first-contact trust gap; the token is single use and short lived, so a leaked link is of little use.
 - **Rejected**: a long-lived shared join secret (reusable if leaked); asking the person to copy the CA

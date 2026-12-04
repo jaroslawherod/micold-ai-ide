@@ -38,11 +38,14 @@ through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/m
 ## D. Remote daemons with resource limits (M11 to M14)
 
 1. `scripts/e2e-kind.sh remote`: starts kind with the orchestrator, plus a container `remote-daemon`
-   (plain Debian with systemd, outside the cluster network, reaching only the orchestrator's public URL).
+   (plain Debian with systemd, run with `--cgroupns=private`, a read-write `/sys/fs/cgroup` and a
+   tmpfs `/run`, outside the cluster network, reaching only the orchestrator's public URL).
 2. Create a pairing link through the client API; run its command in `remote-daemon`; the daemon is
    online within 2 minutes (SC-013); run it again: `pairing_used`.
 3. Add `remote-daemon` as a placement of P1; start a session on it with memory 256 MiB and pids 64;
    the clone uses P1's token from the fake GitHub; `head -c 512M /dev/zero | tail` is killed and the
    session shows a memory hit; a fork loop stops at 64 (SC-014, SC-015).
-4. Start a session with a storage limit on a daemon whose probe lacks it: refused naming the limit
-   and daemon, no process started (SC-016).
+4. Start a session with a memory limit on a daemon whose cgroupfs is read-only: refused naming the
+   limit and daemon, no process started (SC-016).
+5. Scan `remote-daemon`'s disk and every process environment for the token values and the
+   orchestrator password with SC-003's scan helper: 0 hits.

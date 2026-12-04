@@ -502,8 +502,9 @@ stops at 64 processes; another session on the same daemon is unaffected.
 #### Sub-epic D: remote daemons with resource limits
 
 - **FR-027**: An Owner MUST be able to create a one-time pairing link that bundles the orchestrator's
-  public URL, the fingerprint of its CA and a one-time enrollment token (#1729), with an expiry; the
-  client shows the link, a one-line install command and the expiry, and lists open links with revoke.
+  public URL, the fingerprint of its CA and a one-time enrollment token (#1729), with an expiry;
+  #1729's enrollment-token dialog shows the link, a one-line install command and the expiry, and its
+  list shows which daemon used each token.
 - **FR-028**: The install command MUST, on a Linux host or VM with systemd (x86_64 and aarch64), fetch
   the daemon binary of a version the orchestrator accepts, verify its checksum, enrol with the bundled
   token against the pinned CA, install and start a service (as root a system unit; as a non-root
@@ -512,7 +513,8 @@ stops at 64 processes; another session on the same daemon is unaffected.
 - **FR-029**: A paired remote daemon MUST link over TLS WebSocket (#1730), hold no GitHub token or user
   credential at rest, and receive work only as work orders (FR-007, FR-009).
 - **FR-030**: Pairing links MUST be single use, expire (default 30 minutes, at most 24 hours), be
-  revocable, and be audited (`pairing.created`, `pairing.used`, `pairing.revoked`) without the token.
+  revocable through #1729's revoke and audited by #1729's enrollment events, without the token.
+  A link is a rendering of a #1729 enrollment token, not a separate record.
 - **FR-031**: Starting a session or creating a worktree MUST accept an optional daemon; the client MUST
   offer the project's placements with online state and "automatic" (D9). A chosen daemon that is
   offline or not a placement MUST be refused naming it, never replaced.

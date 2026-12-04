@@ -99,6 +99,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | B conformance | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES B1 MAJOR fake-github manifest moved from helm ci/ (chart-check feeds ci/*.yaml as values) to deploy/e2e/, references updated; B2 fake request size cap 64 MiB and 30 s read timeout; B3 image-smoke keeps stderr; B4 image_binaries tolerates whitespace: all fixed; round 2 pending (orchestrator) |
 
 - Sub-epic D design (snapshot d501e681:d60a4695): no review run, the unit had no Agent tool in this cloud thread; review owed before M11.
+- Sub-epic D design review round 1 (fresh reviewer via the coordinator): CHANGES, 5 major / 3 minor (cgroup delegation per runtime, rootless install, storage announce rule, remote scan, reuse #1729 tokens, time bound, M12 deps, Delegate); all fixed.
 
 ## Declined review findings
 
@@ -112,6 +113,8 @@ M3 part 1 (unit, 2026-12-04): T022-T027 implemented and ticked, pushed to claude
 ## Open escalation
 
 None.
+
+- Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 
 ## Follow-ups not done
 
