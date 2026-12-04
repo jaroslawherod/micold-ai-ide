@@ -8,3 +8,5 @@ The design (plan.md *M6a2 design*) holds; `plan-drift.sh` reports the paths belo
 - T212: `crates/micold-daemon/tests/orchestrator/main.rs` registers `ws_setup`; named in the task, listed here because the script matches the bare name.
 - T213: `packages/protocol/tests/api.test.ts` gains the five stubs the `OrchestratorApi` type now requires.
 - T214, T215: the Polish and English catalogs `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`.
+- T213: `packages/protocol/src/api.ts`, `packages/protocol/src/mock/index.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/tests/mockProjects.test.ts`, `packages/protocol/tests/real/setup.test.ts` (the script's path list has no `.ts`).
+- T214: `apps/client/src/features/setup/ProjectSetupDialog.tsx`, `apps/client/src/features/setup/run.ts`, `apps/client/src/features/setup/useSetupRun.ts`, `apps/client/src/features/sidebar/Sidebar.tsx`, `apps/client/tests/setup/projectSetup.test.tsx`, `apps/client/tests/setup/run.test.ts`.
