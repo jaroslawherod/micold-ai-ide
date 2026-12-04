@@ -168,7 +168,10 @@ async fn a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree() {
 
     ws.ask(at(1, "open_setup", &project, &root)).await;
     let started = ws.ask(at(2, "run_setup", &project, &root)).await;
-    assert_eq!(started["type"], "ok", "the daemon's command runs: {started}");
+    assert_eq!(
+        started["type"], "ok",
+        "the daemon's command runs: {started}"
+    );
     let mut lines = Vec::new();
     let ended = until(&mut ws, &mut lines, |m| {
         m["type"] == "setup_changed" && m["run"]["state"] == "succeeded"
@@ -177,8 +180,10 @@ async fn a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree() {
     assert_eq!(ended["run"]["command"], "echo kept", "{ended}");
 
     let created = ws
-        .ask(json!({"id":3,"type":"create_worktree","daemon":"d1","project":project,
-            "branch":"alpha","from":"new"}))
+        .ask(
+            json!({"id":3,"type":"create_worktree","daemon":"d1","project":project,
+            "branch":"alpha","from":"new"}),
+        )
         .await;
     let location = created["location"].as_str().expect("a location").to_owned();
     let opened = ws.ask(at(4, "open_setup", &project, &location)).await;
