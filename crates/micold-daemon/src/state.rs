@@ -3172,10 +3172,16 @@ impl DaemonState {
             let mut inner = self.lock();
             // Reborrowed so the views and the catalog borrow apart.
             let inner = &mut *inner;
-            let read = inner
-                .views
-                .set_view(id, view)
-                .is_some_and(|session| inner.catalog.mark_read(session));
+            let relay = inner
+                .clients
+                .get(&id)
+                .is_some_and(|client| client.identity.is_view_relay());
+            let brought = if relay {
+                inner.views.set_relay_view(id, view)
+            } else {
+                inner.views.set_view(id, view)
+            };
+            let read = brought.is_some_and(|session| inner.catalog.mark_read(session));
             inner.attention_unsaved |= read;
             read
         };

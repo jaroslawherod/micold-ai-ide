@@ -54,3 +54,4 @@ mod ws_session_control;
 mod ws_settings;
 mod ws_structured;
 mod ws_terminal;
+mod ws_view;

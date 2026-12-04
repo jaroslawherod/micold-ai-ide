@@ -163,6 +163,19 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
     },
+    /// What this socket's window has in view (#2061 M5g1): `daemon` and `session` together name
+    /// the session in a window that has keyboard focus, so the daemon reads it and counts no
+    /// attention event for it; both absent means none (the window lost focus, or shows no
+    /// session). Replaces this socket's last report; answered `ok`. A report names a session or
+    /// nothing: one field alone is `malformed`.
+    ReportView {
+        /// The session's daemon.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        daemon: Option<String>,
+        /// The session in view.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
     /// Add a git repository root on a daemon as a project; answered `ok`, or refused
     /// `not_a_repository` (#2061 M4a, contracts/projects-ws.md). With `url` instead of `path`
     /// the daemon clones a GitHub repository: answered `project_added` at once, or refused
@@ -930,6 +943,7 @@ impl RequestBody {
             | Self::GetLabelMapping { daemon }
             | Self::SetLabelMapping { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
+            Self::ReportView { daemon, .. } => daemon.as_deref(),
             Self::Ping
             | Self::ListDaemons
             | Self::ListSessions
@@ -1913,6 +1927,8 @@ mod tests {
                 "choice":{"kind":"deny","message":"use the test db"}}),
             json!({"id":6,"type":"set_effort","daemon":"d1","session":"s9","effort":"high"}),
             json!({"id":7,"type":"set_effort","daemon":"d1","session":"s9"}),
+            json!({"id":8,"type":"report_view","daemon":"d1","session":"s9"}),
+            json!({"id":9,"type":"report_view"}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));

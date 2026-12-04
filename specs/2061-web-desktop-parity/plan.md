@@ -542,6 +542,64 @@ send, a pull request as a second source, the comments drawer), so it is cut by s
 Not planned: judging comments outdated in the client (`send_review` keeps an empty `outdated`; the
 daemon relocates working-tree drafts itself, W16).
 
+## M5g design (T147, 2026-12-04)
+
+M5g is the last of M5: what the web client still lacks of the #2061 inventory (daemon connection
+management, terminal extras, the web view report) and the close of SC-006. It is four PRs, cut by
+what each delivers (milestones.md rule 3); each later one writes its own tasks when it starts.
+
+- **M5g1 (T147-T150): the web view report.** The daemon keeps one `WindowView` per connection
+  (feature 039) and clears a session's `unread` when a window reports it in view. Web sockets
+  never reported, so a session's `attention` cleared only from a desktop window (ledger M3d, M3e).
+  `report_view {daemon?, session?}` over `/api/ws` (write, `may_drive`) names the session this
+  socket's window shows with focus; none means nothing in view. The orchestrator keeps one
+  `ViewHandle` per socket (`orchestrator/view.rs`): a conversation of its own with the session's
+  daemon that sends `WindowView {focused: true, in_view}` after the `Welcome` and stays open, so
+  the daemon's per-connection report lives exactly as long as the socket's report (replaced by the
+  next, dropped with the socket). No protocol bump, no state held beyond the socket. One small daemon
+  rule (review A F1): the conversation's `Hello` is built `orchestrator-view`, and the daemon keeps
+  such a connection out of `focus_order` and the reveal and Session error notice targets, so a
+  desktop window still gets them while a web window has focus. The client (`useViewReport`, in `SessionContent`) reports while the window has focus
+  (`focus`, `blur`, `visibilitychange`), the session's daemon is online and the connection is
+  up; it withdraws on unmount (the Changes view, the Overview, another session) and reports again
+  after a reconnect. Rejected: reporting from the attention list's hook (it is mounted for the
+  sidebar, not for what the pane shows); a daemon-side per-web-client record (daemon state, and
+  #2131 makes the daemon stateless).
+- **M5g2: terminal extras (FR-040).** Clickable links in terminal output (`@xterm/addon-web-links`,
+  latest 0.12.0 at design time, matching xterm 6; a link opens in a new tab with `noopener`);
+  files dropped on the terminal and pasted paths (see Q-M5g-1: a browser gives no path for a
+  dropped file); split panes (two sessions side by side in the content pane, one active;
+  client-only). Cut again when it passes about 800 lines.
+- **M5g3: daemon connections.** Desktop dialed daemons (a host address, an SSH target); the web's
+  daemons dial the orchestrator (`[orchestrator]` in `daemon.toml`, announcement, enrollment), so
+  the desktop's add, remove and reconnect become orchestrator-side operations only:
+  *list* (name, kind, version, last seen, health: `ListDaemons` already carries name and status;
+  it gains version and last seen), *forget* an offline daemon (`RegistryStore::remove` and its
+  projects and session rows; an online daemon is refused), *reconnect* (the orchestrator drops
+  the daemon's link so it dials again; a no-op for an offline daemon) and *connect a daemon*
+  (the `[orchestrator]` snippet and what the orchestrator needs to accept it). Minting an
+  enrollment token needs a redemption path the orchestrator does not have (the store holds
+  `enrollments`; nothing redeems them): see Q-M5g-2.
+- **M5g4: close SC-006.** Audit every inventory line of spec.md against the delivered milestones,
+  list each as delivered (PR) or dropped (jaro's sign-off), update the spec, the user guide's
+  parity table and the ledger. No code.
+
+**Overlap with #2126 (PR #2131, `specs/2126-orchestrator-github-tokens`).** That feature moves
+projects, GitHub tokens, GitHub reads and all project configuration into the orchestrator and makes
+a daemon outside local mode a stateless worker. M5g stays clear of it by rule: M5g adds **no
+daemon-held project, token or per-client state** (the view report is the orchestrator's own
+conversation, the daemon's own `Views` map already existed); daemon registration stays
+orchestrator-owned (the registry the orchestrator already keeps; forget and reconnect act on it
+and on the link, never on a daemon's files); and nothing in M5g reads or writes `projects.json`,
+`settings.json` or the M5d2 token file. Where the two meet: *forget a daemon* must also drop that
+daemon's placements once #2126's registry has them, and *connect a daemon* is where #2126's
+migration upload happens on first link; M5g3's design is re-read against #2131's merged
+`contracts/work-order.md` and `contracts/client-api.md` before it starts (ledger D9, Follow-ups).
+
+**Questions for jaro (SC-006 sign-off, ledger *Open escalation*):** Q-M5g-1 dropped files and
+paths in a terminal; Q-M5g-2 adding a daemon from the web; Q-M5g-3 split panes. They block M5g2,
+M5g3 (scope) and M5g4, not M5g1.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

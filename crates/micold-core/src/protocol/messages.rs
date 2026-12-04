@@ -217,7 +217,17 @@ pub struct ClientIdentity {
     pub instance: ClientInstance,
 }
 
+/// The `client_build` of the orchestrator's own conversation that relays a web window's view
+/// (#2061 M5g1). The daemon counts its report as a window in view, but never sends a reveal or a
+/// Session error notice to it: it shows nobody anything.
+pub const VIEW_RELAY_BUILD: &str = "orchestrator-view";
+
 impl ClientIdentity {
+    /// Whether this is the orchestrator's relay of a web window's view ([`VIEW_RELAY_BUILD`]).
+    pub fn is_view_relay(&self) -> bool {
+        self.build == VIEW_RELAY_BUILD
+    }
+
     /// Build an identity from its two halves.
     pub fn new(build: impl Into<String>, instance: ClientInstance) -> Self {
         Self {

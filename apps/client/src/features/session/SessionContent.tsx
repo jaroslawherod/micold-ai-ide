@@ -6,6 +6,7 @@ import { Button, Text, useTheme } from "react-native-paper";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { useViewReport } from "../attention/useViewReport";
 import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { TerminalView } from "../terminal/TerminalView";
@@ -77,6 +78,7 @@ export function SessionContent({ sessionId, onEnded, focus = true }: { sessionId
   // A daemon that went away closes the transcript (the client API ends it); back online, a new view opens it.
   const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
   const online = status === "online";
+  useViewReport(daemon, sessionId, online);
 
   useEffect(() => {
     if (!terminal || !daemon) return;

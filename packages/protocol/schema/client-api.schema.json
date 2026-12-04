@@ -868,6 +868,33 @@
           "type": "object"
         },
         {
+          "description": "What this socket's window has in view (#2061 M5g1): `daemon` and `session` together name\nthe session in a window that has keyboard focus, so the daemon reads it and counts no\nattention event for it; both absent means none (the window lost focus, or shows no\nsession). Replaces this socket's last report; answered `ok`. A report names a session or\nnothing: one field alone is `malformed`.",
+          "properties": {
+            "daemon": {
+              "description": "The session's daemon.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session in view.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "report_view",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Add a git repository root on a daemon as a project; answered `ok`, or refused\n`not_a_repository` (#2061 M4a, contracts/projects-ws.md). With `url` instead of `path`\nthe daemon clones a GitHub repository: answered `project_added` at once, or refused\n`invalid_url` / `no_clone_root` (#2081). Exactly one of the two, else `bad_request`.",
           "properties": {
             "daemon": {

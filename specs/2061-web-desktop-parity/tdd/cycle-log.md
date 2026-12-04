@@ -269,3 +269,8 @@ request wording; the one that passed is "offers no switch where the location has
 | A r1 F3 | a range is quoted as the diff reads at Save | same stash: failed | passed |
 | A r1 F4 | a pending Open is dropped on a manual source switch | passed at fc3eb4872 too in the mock (its list resolves in order); the fix is by construction | passed |
 | A r1 F6 | the discard question stays open when refused, with the reason | same stash: failed | passed |
+| T148 | `report_view` marks an unread session read; half, unknown, not-a-session reports refused; empty report ok (`ws_view.rs`) | red first: `unknown_type` (request not yet known), before the request, `LinkDirectory::report_view` and `ViewHandle` | passed |
+| T149 | `reportView` on the real API (`transcript.test.ts`) | with `RealOrchestratorApi.ts` at origin/main: failed (`api.reportView is not a function`) | passed |
+| T150 | `useViewReport` reports while focused, online and connected; withdraws on unmount (`viewReport.test.tsx`) | with `useViewReport.ts` removed: failed (`Cannot find module`) | passed |
+| A r1 F1 | a view relay is no notice or reveal target, and counts as in view while it lasts (`attention.rs` unit tests) | red first: `Views::set_relay_view` did not exist (does not compile); the relay of the first cut was in `focus_order` by construction | passed |
+| A r1 F2 | a withdrawn report or closed socket stops counting as in view | same unit test (`remove`, unfocused report) | passed |

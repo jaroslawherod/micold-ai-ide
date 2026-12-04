@@ -217,6 +217,17 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session, effort);
         async { Err(unsupported()) }.boxed()
     }
+    /// Report `session` as in view of a window with keyboard focus, for as long as the handle
+    /// lives (#2061 M5g1). The daemon is told in the background: a daemon that is offline is
+    /// refused, one that goes away ends the report.
+    fn report_view(
+        &self,
+        daemon: &str,
+        session: &str,
+    ) -> Result<super::view::ViewHandle, ApiError> {
+        let _ = (daemon, session);
+        Err(unsupported())
+    }
     /// Add the git repository root `path` on `daemon` as a project (#2061 M4a).
     fn add_project<'a>(
         &'a self,
@@ -2087,6 +2098,27 @@ impl LinkDirectory for InProcess {
         effort: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.effort(daemon, session, effort).boxed()
+    }
+
+    fn report_view(
+        &self,
+        daemon: &str,
+        session: &str,
+    ) -> Result<super::view::ViewHandle, ApiError> {
+        let id = self.online(daemon)?;
+        let Ok(parsed) = session.parse() else {
+            return Err(ApiError::new(
+                ErrorCode::NotFound,
+                format!("no session {session}"),
+            ));
+        };
+        let conversation = Conversation::open_as(
+            &self.shared,
+            &id,
+            micold_core::protocol::messages::VIEW_RELAY_BUILD,
+        )
+        .map_err(missing)?;
+        Ok(super::view::spawn(conversation, SessionId(parsed)))
     }
 
     fn add_project<'a>(
