@@ -132,6 +132,14 @@ name = "enroll_http"
 path = "tests/enroll_http.rs"
 
 [[test]]
+name = "enroll_cli"
+path = "tests/enroll_cli.rs"
+
+[[test]]
+name = "enroll_secret_scan"
+path = "tests/enroll_secret_scan.rs"
+
+[[test]]
 name = "orchestrator_route"
 path = "tests/orchestrator_route/main.rs"
 

@@ -1236,6 +1236,39 @@ fn o3_a_certificate_without_a_key_and_the_reverse_name_the_present_key() {
     expect(&text, "O3", "cert_file", "orchestrator.key_file", 9, 1);
 }
 
+// --- #1729 (FR-018): the CA pin and the enrollment URL ---
+
+const PIN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+#[test]
+fn the_ca_pin_and_enroll_url_parse_and_show_in_the_view() {
+    let text = host(&format!(
+        "{ORCH_PAIR}ca_sha256 = \"{PIN}\"\nenroll_url = \"https://orch.example:8444/v1/enroll\"\n"
+    ));
+    let config = ok(&text);
+    let o = config.orchestrator.as_ref().unwrap();
+    assert_eq!(o.ca_sha256.as_deref(), Some(PIN));
+    let view = resolved_view(&config).to_string();
+    assert!(
+        view.contains(&format!("orchestrator.ca_sha256: {PIN}")),
+        "{view}"
+    );
+    assert!(
+        view.contains("orchestrator.enroll_url: https://orch.example:8444/v1/enroll"),
+        "{view}"
+    );
+}
+
+#[test]
+fn a_malformed_ca_pin_or_a_plain_http_enroll_url_is_refused() {
+    let text = host(&format!("{ORCH_PAIR}ca_sha256 = \"ABC\"\n"));
+    expect(&text, "O6", "ca_sha256", "orchestrator.ca_sha256", 12, 13);
+    let text = host(&format!(
+        "{ORCH_PAIR}enroll_url = \"http://orch.example/v1/enroll\"\n"
+    ));
+    expect(&text, "O2", "enroll_url", "orchestrator.enroll_url", 12, 14);
+}
+
 #[test]
 fn o4_a_token_and_a_certificate_pair_are_reported_at_the_token_key() {
     let text = host(&format!("{ORCH_PAIR}enrollment_token_file = \"/s/t\"\n"));
