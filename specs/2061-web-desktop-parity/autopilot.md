@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-856zcd
+- **Worktree branch**: claude/project-thread-sx9puv
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M5g2 terminal extras (two-pane layout D13; file drop dropped D11) with its own design pass; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126); then M5g4 SC-006 sign-off.
