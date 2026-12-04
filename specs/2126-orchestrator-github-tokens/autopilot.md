@@ -9,6 +9,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Supervised**: no
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
+- **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
@@ -37,6 +38,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
+| M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
+| M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
+| M13 | T090–T096a | full | per-session cgroup enforcement, usage | | pending |
+| M14 | T097–T100 | full | e2e kind plus remote daemon | | pending |
 
 ## Decisions
 
@@ -93,6 +98,9 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES A1 daemon log "command not found" (SC-008), A2 client replies hold no value, A3 haystacks non-empty, A5 identity from snapshot: fixed; A4 FR-021 rest recorded as follow-up (T058, T074, T075) |
 | B conformance | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES B1 MAJOR fake-github manifest moved from helm ci/ (chart-check feeds ci/*.yaml as values) to deploy/e2e/, references updated; B2 fake request size cap 64 MiB and 30 s read timeout; B3 image-smoke keeps stderr; B4 image_binaries tolerates whitespace: all fixed; round 2 pending (orchestrator) |
 
+- Sub-epic D design (snapshot d501e681:d60a4695): no review run, the unit had no Agent tool in this cloud thread; review owed before M11.
+- Sub-epic D design review round 1 (fresh reviewer via the coordinator): CHANGES, 5 major / 3 minor (cgroup delegation per runtime, rootless install, storage announce rule, remote scan, reuse #1729 tokens, time bound, M12 deps, Delegate); all fixed.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -105,6 +113,8 @@ M3 part 1 (unit, 2026-12-04): T022-T027 implemented and ticked, pushed to claude
 ## Open escalation
 
 None.
+
+- Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 
 ## Follow-ups not done
 

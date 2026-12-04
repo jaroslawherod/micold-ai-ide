@@ -125,9 +125,49 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 - [ ] T076 [US7] Smoke test of every listed binary on the release images (SC-009, `scripts/image-smoke.sh`)
 - [ ] T077 [US7] Quickstart §B passes end to end; docs reference check
 
+## Sub-epic D: remote daemons with resource limits
+
+Starts after #1729 (CA, enrollment tokens) and #1730 (TLS WebSocket link) merge, and after M5a.
+
+### M11 pairing link and installer (US9, FR-027 to FR-030, SC-013)
+
+- [ ] T078 [US9] Red tests: link payload round trip from a #1729 enrollment token, reuse refused, `used_by_daemon` set, no token in the list reply or audit (`crates/micold-daemon/tests/orchestrator/pairing.rs`)
+- [ ] T079 [US9] Extend #1729's enrollment-token create reply with `link`, `command`, `ca_sha256` and its table with `used_by_daemon`; generated TS (`scripts/api-types.sh`)
+- [ ] T080 [US9] `micold-daemon pair <link>` subcommand: parse, pin CA SHA-256, enrol via #1729, write cert and key; `MICOLD_PAIRING_LINK` at first start of the image
+- [ ] T081 [US9] `scripts/install-daemon.sh` (arch detect, release asset by compatible version, SHA-256 check, `pair`, system unit as root or `systemd --user` unit with linger otherwise, `Delegate=cpu memory pids`), served at `/install.sh` with `/releases/manifest.json`; `scripts/tests/install-daemon.test.sh` (fake download, bad checksum fails, no service left, root and non-root cases)
+- [ ] T082 [US9] #1729's enrollment-token dialog and list: render link and copyable command, show `used_by_daemon`; `en`/`pl` keys (`apps/client/src/features/settings/`, `apps/client/src/i18n/`)
+- [ ] T083 [US9] Docs: `docs/user-guide/remote-daemons.md` (new): pairing, firewall needs, unpairing
+
+### M12 daemon choice and per-session limits model (US10, US11-1, -5, -6, FR-031, FR-032, FR-034, FR-036)
+
+- [ ] T084 [US10] Red tests: explicit daemon offline refused `daemon_offline`, not a placement `not_a_placement`, never replaced (`pick_daemon` from M4)
+- [ ] T085 [US10] Refusals `daemon_offline`/`not_a_placement` on the M4/M5a request path; daemon picker in the new-session form and placement editor in the project page; `en`/`pl`
+- [ ] T086 [US11] Red tests: `SessionLimits::resolve` (session over project over daemon), validation against `DaemonResources` and the announced list (`crates/micold-core/src/session_limits.rs`)
+- [ ] T087 [US11] `session_limits.rs`, registry columns `projects.default_limits`, `daemons.default_limits`, `sessions.limits`; `update_project` patch, `update_daemon_defaults`
+- [ ] T088 [US11] Capability `session-limits/1` with the limit list; `WorkOrder.limits`; refusals `limit_unsupported`, `limit_exceeds_daemon` before dispatch
+- [ ] T089 [US11] Limits fields in the new-session form, project and daemon defaults forms; `en`/`pl` for fields and errors
+
+### M13 per-session enforcement and reporting (US11-2 to -4, FR-033, FR-035, SC-014 to SC-016)
+
+- [ ] T090 [US11] Red tests on a fake cgroupfs: daemon moves itself to `<own>/daemon`, session group gets `cpu.max`, `memory.max`, `memory.swap.max`, `pids.max`; probe announces none on read-only cgroupfs, omits `cpu` when not in `subtree_control`, requires `memory.swap.max` and `cgroup.freeze`, announces `storage` only with a walkable worktree root and `cgroup.freeze` (`crates/micold-daemon/src/session_cgroup.rs` tests)
+- [ ] T091 [US11] `session_cgroup.rs`; agent, terminal and tool spawns go into the session group (`CLONE_INTO_CGROUP`, fallback `cgroup.procs`); group removed at session end
+- [ ] T092 [US11] Real-kernel test, off by default like `sandbox_real_limits.rs`: memory and pids hits in a delegated group (`crates/micold-daemon/tests/session_limits_real.rs`)
+- [ ] T093 [US11] Storage ticker, freeze on exceed, `ResumeTask` re-check; `memory.events`/`pids.events` watch; `SessionUsage`, `LimitHit`
+- [ ] T094 [US11] Orchestrator: `session_usage`, `limit_hits`, `get_session_usage`, `resume_session`, attention item, audit `session.limit_hit`
+- [ ] T095 [US11] Session view: usage against limits, hit banner, Resume for `paused_storage`; `en`/`pl`
+- [ ] T096a [US11] Chart value `daemon.sessionLimits.enabled` (off by default; securityContext allowing a read-write cgroupfs) and its schema in `deploy/helm/micold/`; chart render test
+- [ ] T096 [US11] Docs: per-session limits in `docs/user-guide/sandboxed-daemon.md` and `remote-daemons.md`; chart and container docs on cgroup v2 delegation
+
+### M14 e2e on kind plus a remote daemon (SC-013, SC-017)
+
+- [ ] T097 [US9] `remote-daemon` container (Debian with systemd; `--cgroupns=private`, read-write `/sys/fs/cgroup`, tmpfs `/run`) in `scripts/e2e-kind.sh` suite `remote`, reaching only the orchestrator's public URL; a second container `remote-daemon-ro` started the same way but without the read-write cgroup mount
+- [ ] T098 [US9] e2e: pair via link, reuse refused; disk and process-environment scan of `remote-daemon` for token values and the orchestrator password with SC-003's scan helper: 0 hits (`crates/micold-e2e/tests/remote/`)
+- [ ] T099 [US11] e2e: session on the chosen remote daemon with P1's token clone from the fake GitHub; memory and pids hits shown; neighbour unaffected; memory limit refused on `remote-daemon-ro` (read-only cgroupfs); same disk and env scan after the session
+- [ ] T100 [US11] Quickstart §D end to end; docs reference check
+
 ## Dependencies
 
-M1 to M10 in order (M5a before M5b); within a milestone red tests, then code, then docs and e2e. Sub-epic order A, B, C.
+M1 to M10 in order (M5a before M5b); within a milestone red tests, then code, then docs and e2e. Sub-epic order A, B, C. Sub-epic D: M11 to M14 in order, after #1729, #1730 and M5a; it does not wait for C.
 
 ## Implementation Strategy
 
@@ -234,4 +274,40 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US7; FR-020, FR-021, SC-008, SC-009
 - **Verify**: kind full suite; `local-stack-kind-live.sh` probe; quickstart §B
 - **Depends on**: M9
+- **Tier**: full
+
+### M11 — Pairing link and installer
+
+- **Tasks**: T078–T083
+- **Deliverable**: an Owner creates a pairing link in the Daemons section; its one-line command pairs a Linux host, VM or container daemon, which appears online; a reused link is refused.
+- **Satisfies**: US9 acceptance scenarios 1–4; FR-027 to FR-030; SC-013 (manual)
+- **Verify**: `cargo test -p micold-daemon --test orchestrator pairing`; `scripts/tests/install-daemon.test.sh`
+- **Depends on**: #1729, #1730, M5a
+- **Tier**: full
+
+### M12 — Daemon choice and per-session limits model
+
+- **Tasks**: T084–T089
+- **Deliverable**: the new-session form offers a daemon and limits; limits resolve from project and daemon defaults, travel in the work order, and unenforceable or too-high limits are refused before dispatch.
+- **Satisfies**: US10 acceptance scenarios 1–4; US11 acceptance scenarios 1, 5, 6; FR-031, FR-032, FR-034, FR-036
+- **Verify**: `mise run test-core` (`session_limits`); orchestrator `pick_daemon` and refusal tests; client form tests
+- **Depends on**: M11; M4 (`pick_daemon`), M5a (session from a work order)
+- **Tier**: full
+
+### M13 — Per-session enforcement and reporting
+
+- **Tasks**: T090–T096 (with T096a)
+- **Deliverable**: a session's processes run in their own cgroup v2 group with its limits; usage and hits show on the session, storage over limit pauses it.
+- **Satisfies**: US11 acceptance scenarios 2–4; FR-033, FR-035; SC-014 to SC-016
+- **Verify**: `session_cgroup` tests; `session_limits_real` on a cgroup v2 host
+- **Depends on**: M12
+- **Tier**: full
+
+### M14 — E2E on kind plus a remote daemon
+
+- **Tasks**: T097–T100
+- **Deliverable**: the `remote` kind suite pairs a separate daemon and proves per-session limits and refusals end to end.
+- **Satisfies**: SC-013, SC-017
+- **Verify**: `scripts/e2e-kind.sh remote`; quickstart §D
+- **Depends on**: M13
 - **Tier**: full

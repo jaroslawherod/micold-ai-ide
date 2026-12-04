@@ -23,3 +23,20 @@ Every user text has `en` and `pl` keys in the client's catalogs; a test fails on
 
 **Audit** (FR-016): `token.added`, `token.replaced`, `token.removed`, `token.handed {token, project,
 task, daemon}`, `token.revoked`, in `db/audit.rs`; fields are names and ids, never values.
+
+## Sub-epic D additions
+
+| Request | Access | Reply | Notes |
+|---|---|---|---|
+| #1729's create enrollment token | write (Owner) | its reply adds `link`, `command`, `ca_sha256` | the only reply carrying them; expiry default 30 min, max 24 h |
+| #1729's list enrollment tokens | read | rows add `used_by_daemon?` | never the token; revoke is #1729's |
+| `create_session {.., daemon?, limits?}` / `create_worktree {.., daemon?}` | write | unchanged | `daemon` explicit choice (FR-031); `limits` a `SessionLimits` |
+| `update_project {id, patch}` | write | `project` | patch adds `default_limits` |
+| `update_daemon_defaults {daemon, default_limits}` | write (Owner) | `daemon` | |
+| `get_session_usage {session}` | read | `session_usage {usage, limits, hits: [..]}` | also pushed as an event |
+| `resume_session {session}` | write | `session` | unfreezes a `paused_storage` session after a re-check |
+
+**Error codes** (pairing reuses #1729's used, expired and revoked refusals): `daemon_offline {daemon}`,
+`not_a_placement {daemon}`, `limit_unsupported {limit, daemon}`, `limit_exceeds_daemon {limit,
+value, daemon_value}`, `storage_still_over`. Each has `en` and `pl` texts (FR-036).
+Audit: #1729's enrollment events, plus `session.limit_hit`.

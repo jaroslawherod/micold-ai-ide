@@ -34,3 +34,15 @@ daemon process itself never runs `gh`; session `gh` is the real `gh` of the imag
 `daemon` stage, installed in M3) invoked through the shim. Add-by-URL clone uses the same path with a `clone` task.
 
 Sweep: on start the daemon removes `<runtime_dir>/tasks/`.
+
+## Sub-epic D additions
+
+- Capability `session-limits/1`: daemon announces `{limits: [cpu, memory, storage, pids]}` (only the
+  enforceable ones, from its probe). Without it, any set limit is refused `limit_unsupported`.
+- `WorkOrder.limits: Option<ResolvedLimits>` (`serde(default)`), sent only to a daemon with
+  `session-limits/1`. The daemon refuses with `WorkOrderAck {code: limit_unsupported}` if its probe
+  changed since announcing; it never starts the session without its limits.
+- `DaemonMsg::SessionUsage { task_id, cpu_usec, memory_bytes, storage_bytes, pids }` every 30 s.
+- `DaemonMsg::LimitHit { task_id, kind, at, detail }`; for `storage` the session is frozen.
+- `ClientMsg::ResumeTask { task_id }`: re-check storage, unfreeze or reply `storage_still_over`.
+- Pairing uses #1729's enrollment endpoint unchanged; `micold-daemon pair <link>` is the client side.
