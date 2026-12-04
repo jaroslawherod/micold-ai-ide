@@ -381,7 +381,8 @@ fn status_of(refusal: EnrollRefusal) -> u16 {
         | EnrollRefusal::BadIdentity
         | EnrollRefusal::BadChain
         | EnrollRefusal::BadProof
-        | EnrollRefusal::UnknownDaemon => 403,
+        | EnrollRefusal::UnknownDaemon
+        | EnrollRefusal::NotDue => 403,
     }
 }
 

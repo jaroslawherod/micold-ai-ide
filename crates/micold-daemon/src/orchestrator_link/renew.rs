@@ -64,8 +64,7 @@ fn invalid(why: impl std::fmt::Display) -> io::Error {
 }
 
 fn der_of(pem: &str) -> Option<Vec<u8>> {
-    let (_, pem) = x509_parser::pem::parse_x509_pem(pem.as_bytes()).ok()?;
-    (pem.label == "CERTIFICATE").then_some(pem.contents)
+    micold_core::orchestrator::enroll::certificate_der(pem.as_bytes())
 }
 
 fn validity(cert_der: &[u8]) -> io::Result<(u64, u64)> {
@@ -111,10 +110,7 @@ impl LinkCert {
             der_of(cert_pem).ok_or_else(|| invalid("the certificate file holds no certificate"))?;
         KeyPair::from_pem(key_pem).map_err(invalid)?;
         let (not_before, not_after) = validity(&cert_der)?;
-        let ca_sha256 = Sha256::digest(&ca_der)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let ca_sha256 = micold_core::protocol::hashing::hex(&Sha256::digest(&ca_der));
         Ok(Self {
             paths: None,
             ca_der,
@@ -196,8 +192,13 @@ impl LinkCert {
         let (not_before, not_after) = validity(&cert_der)?;
         let key_pem = key.serialize_pem();
         if let Some(paths) = &self.paths {
-            write(&paths.key, key_pem.as_bytes())?;
-            write(&paths.cert, certificate_pem.as_bytes())?;
+            // Both are written aside first; only when both are on disk do they replace the pair,
+            // so a failed write never leaves a key beside a certificate that is not for it.
+            let (key_next, cert_next) = (next_to(&paths.key), next_to(&paths.cert));
+            write(&key_next, key_pem.as_bytes())?;
+            write(&cert_next, certificate_pem.as_bytes())?;
+            std::fs::rename(&key_next, &paths.key)?;
+            std::fs::rename(&cert_next, &paths.cert)?;
         }
         *self.material() = Material {
             key_pem,
@@ -230,8 +231,15 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     owner_only::write(dir, file, bytes).map(drop)
 }
 
+/// `path` with `.next` appended: where a renewed file waits before it replaces `path`.
+fn next_to(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".next");
+    PathBuf::from(name)
+}
+
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())

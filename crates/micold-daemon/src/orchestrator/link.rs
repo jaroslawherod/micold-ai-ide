@@ -12,6 +12,7 @@ use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_C
 use micold_core::orchestrator::enroll::{
     EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
 };
+use micold_core::orchestrator::revocation::RevocationSource as _;
 use micold_core::orchestrator::{
     decode_first_frame, refusal_message, Claim, ClaimFailure, ConfirmRefused, FirstFrame,
     LinkAction, LinkAnnouncement, LinkToken, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
@@ -19,12 +20,13 @@ use micold_core::orchestrator::{
 use micold_core::protocol::codec::{raw_frame_codec, DaemonCodec, Frame};
 use micold_core::protocol::envelope::{EnvelopeHeader, Kind, HEADER_LEN};
 use micold_core::protocol::handshake;
+use micold_core::protocol::hashing;
 use micold_core::protocol::keepalive::{CHECK_INTERVAL, LIVENESS_DEADLINE};
 use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg, RefusalReason};
 use micold_core::protocol::routing::{
     control_payload, decode_routed_payload, RoutedBody, RoutedPayload, WireDaemonId,
 };
-use micold_core::protocol::version::PROTOCOL_VERSION;
+use micold_core::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use micold_core::settings::Settings;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -135,6 +137,13 @@ where
     let Some(service) = shared.enrollment().cloned() else {
         return Ok(Certified::Linked(None));
     };
+    // A peer of a version this orchestrator does not link is refused by the claim, with the
+    // version verdict every older daemon reads; it is never challenged.
+    if !(MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
+        .contains(&announcement.protocol_version)
+    {
+        return Ok(Certified::Linked(None));
+    }
     let now = shared.wall_secs();
     if !announcement.capabilities.contains(CERT_RENEW_CAPABILITY) {
         let id = announcement.id.clone();
@@ -147,7 +156,7 @@ where
     }
     let challenge = service.challenge(now).map_err(invalid)?;
     let frame = CertFrame::CertChallenge(CertChallenge {
-        nonce: challenge.nonce.iter().map(|b| format!("{b:02x}")).collect(),
+        nonce: hashing::hex(&challenge.nonce),
         orchestrator_id: challenge.orchestrator_id.clone(),
     });
     send_bounded(
@@ -383,6 +392,17 @@ where
         generation,
     };
     let reset = hub.reset_signal(daemon, generation).unwrap_or_default();
+    // A revocation published between the connect check and this registration found no link to
+    // close: look again now that the link can be reset (FR-014).
+    if let (Some(service), Some(current)) = (shared.enrollment(), identity.clone()) {
+        let revoked = blocking(service, move |s| {
+            s.is_revoked(current.daemon_id(), current.serial().as_str())
+        })
+        .await?;
+        if revoked {
+            hub.reset_link(daemon);
+        }
+    }
     let mut timer = tokio::time::interval(CHECK_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut open = true;
@@ -427,6 +447,13 @@ where
                         }
                     }
                 }
+            }
+            () = expiry(identity.as_ref()) => {
+                // The certificate the link stands on ran out unrenewed: the daemon must link again
+                // with a valid one, and a revoke always finds a serial to signal (FR-012, FR-014).
+                tracing::warn!(%daemon, "link certificate expired; closing the link");
+                shared.update(|registry| registry.reset(link));
+                return Ok(());
             }
             () = reset.notified() => {
                 // A reset on purpose (#2061 M5g3a): the record turns `offline` and the id is free
@@ -556,4 +583,16 @@ async fn renew(shared: &Shared, identity: &mut Option<LinkIdentity>, csr_pem: St
             refused("failed")
         }
     }
+}
+
+/// Resolves when the link's certificate expires; never for a link without one.
+async fn expiry(identity: Option<&LinkIdentity>) {
+    let Some(identity) = identity else {
+        return std::future::pending().await;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let left = identity.not_after().saturating_sub(now) + 1;
+    tokio::time::sleep(std::time::Duration::from_secs(left)).await;
 }

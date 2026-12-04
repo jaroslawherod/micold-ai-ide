@@ -24,7 +24,7 @@ use super::auth::{
 use super::auth::{CertSerial, EnrolledDaemon};
 use super::ca::{
     key_kind, serial_hex, CaError, CertLifetime, CertificateAuthority, KeyKind, ValidCsr,
-    DAEMON_URN_PREFIX, TENANT_URN_PREFIX,
+    BACKDATE_SECS, DAEMON_URN_PREFIX, TENANT_URN_PREFIX,
 };
 use super::record::TenantId;
 use super::revocation::{RevocationSource, RevocationWatch, Revoked};
@@ -91,6 +91,8 @@ pub enum EnrollRefusal {
     BadProof,
     /// The certificate names a daemon that never enrolled.
     UnknownDaemon,
+    /// The link's certificate is not halfway through its lifetime: too early to renew again.
+    NotDue,
 }
 
 impl EnrollRefusal {
@@ -111,6 +113,7 @@ impl EnrollRefusal {
             Self::BadChain => "bad_chain",
             Self::BadProof => "bad_proof",
             Self::UnknownDaemon => "unknown_daemon",
+            Self::NotDue => "not_due",
         }
     }
 }
@@ -425,6 +428,7 @@ pub struct Challenge {
 pub struct LinkIdentity {
     daemon_id: WireDaemonId,
     serial: CertSerial,
+    not_before: u64,
     not_after: u64,
 }
 
@@ -442,6 +446,17 @@ impl LinkIdentity {
     /// When the certificate expires, Unix seconds.
     pub fn not_after(&self) -> u64 {
         self.not_after
+    }
+
+    /// The earliest a renewal is accepted: halfway through the lifetime (the daemon asks at two
+    /// thirds), so a link cannot have certificates issued in a loop.
+    pub fn renewable_from(&self) -> u64 {
+        let issued = if self.not_after.saturating_sub(self.not_before) > BACKDATE_SECS {
+            self.not_before + BACKDATE_SECS
+        } else {
+            self.not_before
+        };
+        issued + self.not_after.saturating_sub(issued) / 2
     }
 }
 
@@ -515,6 +530,9 @@ impl EnrollmentService {
         if self.is_revoked(&identity.daemon_id, identity.serial.as_str()) {
             return Err(EnrollError::Refused(EnrollRefusal::Revoked));
         }
+        if now < identity.renewable_from() {
+            return Err(EnrollError::Refused(EnrollRefusal::NotDue));
+        }
         let csr = ValidCsr::parse(csr).map_err(|e| EnrollError::Refused(e.into()))?;
         let daemon = identity.daemon_id.clone();
         let issued = self
@@ -533,6 +551,7 @@ impl EnrollmentService {
         let renewed = LinkIdentity {
             daemon_id: daemon.clone(),
             serial: issued.serial,
+            not_before: issued.not_before,
             not_after: issued.not_after,
         };
         Ok((
@@ -547,7 +566,8 @@ impl EnrollmentService {
     }
 
     /// Revoke `daemon` for good, with every certificate of it that has not expired, audited with
-    /// `reason`, and signal every link of it to close (FR-013, FR-014). The serials revoked.
+    /// `reason`, and signal every link of it to close (FR-013, FR-014). The serials revoked;
+    /// revoking a revoked daemon changes nothing and writes no audit row.
     pub fn revoke_daemon(
         &self,
         actor: &UserId,
@@ -555,7 +575,19 @@ impl EnrollmentService {
         reason: &str,
         now: u64,
     ) -> Result<Vec<CertSerial>, StoreError> {
+        if self
+            .store
+            .enrolled_daemon(daemon)?
+            .is_some_and(|row| row.revoked_at.is_some())
+        {
+            return Ok(Vec::new());
+        }
         let serials = self.store.revoke_daemon(daemon, now, reason)?;
+        // Signalled before the audit row, so a failing audit write does not keep a link open.
+        self.watch.publish(Revoked {
+            daemon_id: daemon.clone(),
+            serials: serials.clone(),
+        });
         self.audit_row(
             now,
             actor.as_str(),
@@ -563,10 +595,6 @@ impl EnrollmentService {
             daemon.as_str(),
             reason,
         )?;
-        self.watch.publish(Revoked {
-            daemon_id: daemon.clone(),
-            serials: serials.clone(),
-        });
         Ok(serials)
     }
 
@@ -641,6 +669,7 @@ impl EnrollmentService {
             identity: LinkIdentity {
                 daemon_id,
                 serial,
+                not_before: u64::try_from(validity.not_before.timestamp()).unwrap_or(0),
                 not_after: u64::try_from(validity.not_after.timestamp()).unwrap_or(0),
             },
             key_kind,
@@ -699,7 +728,7 @@ impl RevocationSource for EnrollmentService {
 }
 
 /// A certificate given as PEM or DER, as DER.
-fn certificate_der(input: &[u8]) -> Option<Vec<u8>> {
+pub fn certificate_der(input: &[u8]) -> Option<Vec<u8>> {
     let text = input.trim_ascii();
     if !text.starts_with(b"-----BEGIN") {
         return (!text.is_empty()).then(|| text.to_vec());
@@ -1196,10 +1225,20 @@ mod tests {
             let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW + 5).unwrap();
             assert_eq!(identity.daemon_id(), &daemon.id);
             let fresh = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            let later = identity.renewable_from();
+            assert_eq!(
+                refused(
+                    k.rig
+                        .service
+                        .renew(&identity, csr_for(&fresh).as_bytes(), later - 1)
+                ),
+                EnrollRefusal::NotDue,
+                "a renewal before halfway is refused"
+            );
             let (renewed, next) = k
                 .rig
                 .service
-                .renew(&identity, csr_for(&fresh).as_bytes(), NOW + 10)
+                .renew(&identity, csr_for(&fresh).as_bytes(), later)
                 .unwrap();
             assert_eq!(renewed.daemon_id, daemon.id);
             assert_eq!(next.daemon_id(), &daemon.id);
@@ -1208,11 +1247,11 @@ mod tests {
             assert_eq!(&row.current_serial, next.serial());
             assert_eq!(row.current_expires_at, renewed.not_after);
             // The renewed certificate links, with the fresh key; the same key renews too.
-            let linked = connect(&k.rig, &renewed.certificate_pem, &fresh, NOW + 11).unwrap();
+            let linked = connect(&k.rig, &renewed.certificate_pem, &fresh, later + 1).unwrap();
             assert_eq!(linked, next);
             k.rig
                 .service
-                .renew(&next, csr_for(&fresh).as_bytes(), NOW + 12)
+                .renew(&next, csr_for(&fresh).as_bytes(), next.renewable_from())
                 .unwrap();
             let actions: Vec<_> = k.rig.audit.recent(20, None).unwrap();
             assert!(actions.iter().any(|r| r.action == action::DAEMON_RENEWED));
@@ -1267,17 +1306,22 @@ mod tests {
             let (_, next) = k
                 .rig
                 .service
-                .renew(&identity, csr_for(&daemon.key).as_bytes(), NOW + 1)
+                .renew(
+                    &identity,
+                    csr_for(&daemon.key).as_bytes(),
+                    identity.renewable_from(),
+                )
                 .unwrap();
+            let t = identity.renewable_from();
             let mut signal = k.rig.service.revocations().subscribe();
             let serials = k
                 .rig
                 .service
-                .revoke_daemon(&k.rig.owner, &daemon.id, "laptop lost", NOW + 2)
+                .revoke_daemon(&k.rig.owner, &daemon.id, "laptop lost", t + 2)
                 .unwrap();
             assert_eq!(serials.len(), 2);
             let row = k.rig.store.enrolled_daemon(&daemon.id).unwrap().unwrap();
-            assert_eq!(row.revoked_at, Some(NOW + 2));
+            assert_eq!(row.revoked_at, Some(t + 2));
             let audit = k.rig.audit.recent(20, None).unwrap();
             assert!(audit
                 .iter()
@@ -1287,16 +1331,16 @@ mod tests {
             assert_eq!(got.serials.len(), 2);
             // Refused at connect and at renew from now on.
             assert_eq!(
-                connect(&k.rig, &daemon.cert, &daemon.key, NOW + 3),
+                connect(&k.rig, &daemon.cert, &daemon.key, t + 3),
                 Err(EnrollRefusal::Revoked)
             );
             assert_eq!(
-                refused(k.rig.service.renew(&next, csr(None).as_bytes(), NOW + 3)),
+                refused(k.rig.service.renew(&next, csr(None).as_bytes(), t + 3)),
                 EnrollRefusal::Revoked
             );
             assert!(k.rig.service.is_revoked(&daemon.id, next.serial().as_str()));
             // Enrolling again gives a new id.
-            let again = enrolled(&k.rig, NOW + 4);
+            let again = enrolled(&k.rig, t + 4);
             assert_ne!(again.id, daemon.id);
         }
 
@@ -1308,11 +1352,16 @@ mod tests {
             let (renewed, next) = k
                 .rig
                 .service
-                .renew(&identity, csr_for(&daemon.key).as_bytes(), NOW + 1)
+                .renew(
+                    &identity,
+                    csr_for(&daemon.key).as_bytes(),
+                    identity.renewable_from(),
+                )
                 .unwrap();
+            let t = identity.renewable_from();
             k.rig
                 .store
-                .revoke_serial(identity.serial(), NOW + 2, "superseded")
+                .revoke_serial(identity.serial(), t + 2, "superseded")
                 .unwrap();
             assert!(k
                 .rig
@@ -1320,11 +1369,11 @@ mod tests {
                 .is_revoked(&daemon.id, identity.serial().as_str()));
             assert!(!k.rig.service.is_revoked(&daemon.id, next.serial().as_str()));
             assert_eq!(
-                connect(&k.rig, &daemon.cert, &daemon.key, NOW + 3),
+                connect(&k.rig, &daemon.cert, &daemon.key, t + 3),
                 Err(EnrollRefusal::Revoked)
             );
             assert_eq!(
-                connect(&k.rig, &renewed.certificate_pem, &daemon.key, NOW + 3).unwrap(),
+                connect(&k.rig, &renewed.certificate_pem, &daemon.key, t + 3).unwrap(),
                 next
             );
         }

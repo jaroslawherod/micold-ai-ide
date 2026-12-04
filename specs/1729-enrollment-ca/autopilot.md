@@ -51,11 +51,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 2 | tasks fix diff |  |  | F1–F7 fixed (sonnet); last nits fixed: sign() tenant arg, T037 order, T023/T027 paths, RevocationSource named; no round 3 per coordinator |
 | Clarify | 1 | spec.md |  |  | CLEAN: no NEEDS CLARIFICATION markers |
 | tasks | 3 | 2145 | 85927c62d7f6fc01031beec3c9061c5d3bca57b0 | tasks.md | CLEAN (sonnet re-review) |
+| Review A M2 | 1 | origin/main...HEAD | dfd37c3e3 | | CHANGES: 6 important, 4 nit (code-review high, forked). Fixed: revoke race before register_link (re-check after registration), renew resend vs slow reply (wait 2x liveness deadline), two-file swap (.next then rename), version-incompatible peers never challenged, link closes at cert expiry (revoke always has a serial), log wording, idempotent revoke + publish before audit, shared hex/certificate_der helpers, renewal before halfway refused (not_due). Declined 2 (see below) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | renew.rs proof(): daemon cannot verify the orchestrator holds the CA key on the local socket | By design (research R12): the local-socket link has no TLS; the socket owner is the trust there, and FR-017's server proof comes with #1730's TLS link. Docs reworded to say so. |
+| M2 | A | link.rs renew reply uses send().await, not try_send | A dropped reply would strand the daemon on an old cert after the orchestrator moved the link identity; the send is bounded by the writer's liveness timeout, and renewals are now limited by not_due. |
 
 ## Handover
 

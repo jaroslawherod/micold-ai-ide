@@ -108,7 +108,10 @@ pub fn spawn_with(
     let cert = match renew::LinkCert::from_config(config) {
         Ok(cert) => cert.map(Arc::new),
         Err(e) => {
-            tracing::warn!(error = %e, "the enrolled certificate cannot be read; linking without it");
+            tracing::warn!(
+                error = %e,
+                "the enrolled certificate cannot be read; an enrolled daemon's link is refused until it can"
+            );
             None
         }
     };

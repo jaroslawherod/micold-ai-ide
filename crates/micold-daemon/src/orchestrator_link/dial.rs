@@ -221,7 +221,9 @@ where
                 let Some(cert) = &cert else { continue };
                 // An unanswered request is dropped: its reply, if late, finds no key and is ignored.
                 pending = None;
-                renew_at = Instant::now() + cert.next_backoff();
+                // A reply is waited for at least twice the liveness deadline before the request
+                // is sent again, so a slow renewal is never answered against the wrong key.
+                renew_at = Instant::now() + cert.next_backoff().max(2 * LIVENESS_DEADLINE);
                 match LinkCert::new_request() {
                     Ok((key, csr_pem)) => {
                         let request = control_payload(&ClientMsg::RenewRequest { csr_pem });

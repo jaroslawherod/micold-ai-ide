@@ -211,8 +211,9 @@ With `cert_file`, `key_file` and `ca_file` set in `[orchestrator]`, the daemon p
 certificate when its link to the orchestrator opens and signs a fresh challenge with its key, so a
 copied certificate without the key does not link. The orchestrator takes the daemon id from the
 certificate: an id announced in `[daemon] id` that differs is ignored, logged and recorded in the
-audit trail as `link.identity_mismatch`. The daemon refuses an orchestrator that answers for another
-CA than the one in `ca_file`.
+audit trail as `link.identity_mismatch`. The daemon refuses a challenge that names another CA than
+the one in `ca_file`, and a renewed certificate that does not chain to it. On the local socket the
+orchestrator is trusted as the socket's owner; over the network, the TLS link proves the server.
 
 Certificates are short-lived (24 hours by default, see `--cert-lifetime`). Two thirds into its
 lifetime the daemon asks for a new one over the open link, with a new key: the link and every
