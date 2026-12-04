@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-jjgqxi
 - **Started**: 2026-12-04
 - **Phase**: plan
-- **Next step**: plan review (fresh reviewer, round 1, opus), then tasks unit (revisit FR-013 / rule L2 if the user's answer to Q1 differs)
+- **Next step**: tasks unit (revisit FR-013 / rule L2 if the user's answer to Q1 differs)
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -38,6 +38,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Review spec | 1 | spec.md | 35f343d129dec4f7a292fdc5f6df37931876132f | e7e58eab18aa62d59f56d0684d371009b5e17d63:35f343d129dec4f7a292fdc5f6df37931876132f | CHANGES: 3 MAJOR, 3 MINOR; all fixed (F1-F6) |
 | Review spec | 2 | spec.md | a3f3c72c8871388e8555e9046a9e07ca9b4f99de | b52a3897e571bf6f0e7d09d7148be0e0f57bdf56:2513eb093fb9961a9fe3c78309a04262c9fe066f | CLEAN: minor only, fixed |
+| Review plan | 1 | plan, research, data-model, contracts, quickstart | 1952f4d5884b71646d23639ec08c129bf7d2bb97 | dd97d22bae18ec02022caf6cf3927899f25689ce:1952f4d5884b71646d23639ec08c129bf7d2bb97 | CLEAN: minor only, fixed |
 
 ## Declined review findings
 

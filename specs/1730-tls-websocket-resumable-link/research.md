@@ -67,8 +67,15 @@ as its issuance profile:
 A certificate with no or two daemon URIs is refused with `CertificateIdentity`. Subject CN is not
 read (free text, no uniqueness). Rejected: parsing with `rustls-webpki` (does not expose SANs);
 a custom extension OID (harder for #1729 and for `openssl` by hand).
-Coordination: when #1729's spec lands, align its issuance on these URIs or change both here (the
-names live in one core module, `orchestrator::cert_identity`).
+Coordination: #1729 MUST issue daemon certificates to exactly this profile (daemon URI, optional
+tenant URI, serial). Any change to the profile on #1729's side means re-planning
+`orchestrator::cert_identity` (and its tests) here before either feature merges.
+
+Dependency cost: `x509-parser = { version = "0.18.1", default-features = false }` (no `verify`
+feature: rustls already verified the chain; so neither `ring` nor `aws-lc-rs` is pulled). New
+transitive crates: `asn1-rs` 0.7, `der-parser` 10, `nom` 7, `oid-registry` 0.8,
+`rusticata-macros` 4, `time` 0.3 (all MIT OR Apache-2.0); `data-encoding`, `lazy_static`,
+`thiserror` 2 are already in the lock. All pure Rust: no C code, no build script compiling C.
 
 ## R4 What a "stream" is: one routed conn's daemon-to-orchestrator direction
 
@@ -122,7 +129,7 @@ accept is cheap and has no missed-event case.
 
 ## R9 Test certificates: `rcgen` 0.14 (dev-dependency)
 
-`rcgen = "0.14.11"` (latest; ring feature, no `aws_lc_rs`), dev-only, makes a test CA, a server
+`rcgen = { version = "0.14.11", default-features = false, features = ["ring", "pem"] }` (latest; no `aws_lc_rs`), dev-only, makes a test CA, a server
 certificate for `localhost` and the test's non-loopback address, client certificates with the R3
 URIs, an expired one (`not_after` in the past) and one from another CA.
 
