@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2126
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
-- **Phase**: spec
-- **Next step**: orchestrator runs round 4 spec re-review (sonnet, fix diff of round 3 fixes, snapshot via review-snapshot.sh diff 998b199d0), then creates sub-epic issues A, B, C under #2126 (see spec.md *Milestone sizing*), then clarify unit
+- **Phase**: clarify
+- **Next step**: orchestrator creates sub-epic issues A, B, C under #2126 (spec.md *Milestone sizing*), then plan unit
 
 ## Pull requests
 
@@ -45,9 +45,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 - Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. 
 - Spec review round 3 (sonnet, run by the orchestrator, diff of 998b199d0): CHANGES. F1 MAJOR milestone order: M1 no longer retires the per-daemon token; its retirement and the `unsupported` refusal (FR-013) moved to M6, after hand-over (M5) and migration, so no milestone regresses. F2 MAJOR: new FR-025 and US4-2/2a define older daemon with upgraded orchestrator and the reverse (capability announced in the hello, old way, no token, no migration, client notice); lockstep NOT relied on, because the daemon is the same binary and image version only for chart sidecars while daemons on other hosts connect over the same link and can lag (checked: values.yaml daemon sidecar image defaults to the orchestrator image; hello carries `protocol_version`); tested in M5 and M7, SC-012. F3 MAJOR: new US8, FR-026, FR-004 extended to project configuration, SC-010/SC-011, US4 test extended to projects and settings. F4 MAJOR: edge cases and FR-024 cover two daemons on one repository, token name collision, two paths one repository, idempotent resumable migration, sessions in flight, stateless daemon restart mid-task. F5 US3 default-rule text removed. F6 checklist updated. F7 FR-012 says outside local mode. All fixed in spec.md. Sizing re-checked: still 10 milestones in 3 sub-epics of 3, 4 and 3; M1 got smaller, M5 to M9 slightly larger but within a milestone each. Round 4 re-review not run: this unit has no Agent tool; the orchestrator must run it.
 - Spec review round 4 (sonnet, run by the orchestrator, fix diff 998b199d0..314a9474b): CHANGES. F1 MAJOR FR-013/US4-3/M6 qualified: block and per-daemon requests retired and `unsupported` only for a daemon announcing work-order capability, older daemon keeps them; FR-025 agrees. F2 MINOR FR-025 requires only that the orchestrator knows the capability from the hello, mechanism left to the plan. Fixed in spec.md. Round 5 to be run by the orchestrator.
+- Spec review round 5 (sonnet, scoped, run by the orchestrator, fix diff 314a9474b..e2f9e6d96): CLEAN, one MINOR (re-wrap FR-025 to the file's line width), applied, prose only.
+- Clarify round 1 (unit): CLEAN, no critical ambiguities; Q1-Q5 already decided by the user, not re-asked. Left to the plan (no spec change): how a daemon is chosen among a project's placements, whether a mid-task restart re-sends the order automatically or asks the user (FR-023 edge case allows either), the migration message format.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
+| spec | 5 | design | e2f9e6d96b2ab3ec9d08e62a4fe01def0fbc0120 | 314a9474b..e2f9e6d96 | CLEAN: one MINOR (FR-025 re-wrap) applied |
 
 ## Declined review findings
 

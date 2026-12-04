@@ -401,12 +401,13 @@ per-project settings file.
   without ending them.
 - **FR-025**: The daemon MUST announce in its hello whether it supports work orders and per-task
   tokens, and the orchestrator MUST announce whether it supports migration; the orchestrator MUST
-  know each daemon's capability from its hello (the mechanism is left to the plan). Older daemon with an upgraded orchestrator: the orchestrator keeps projecting that
-  daemon's projects, starts its work the old way with no token handed over and no migration, answers
-  reads itself, and the client shows that per-project tokens need a newer daemon. Upgraded daemon
-  with an older orchestrator: the daemon keeps its own files and per-daemon behaviour and uploads
-  nothing. The per-daemon token block and the two per-daemon requests (FR-013) stay, and work, for a daemon
-  that cannot take a hand-over; they are retired only for a daemon that announces the capability.
+  know each daemon's capability from its hello (the mechanism is left to the plan). Older daemon
+  with an upgraded orchestrator: the orchestrator keeps projecting that daemon's projects, starts
+  its work the old way with no token handed over and no migration, answers reads itself, and the
+  client shows that per-project tokens need a newer daemon. Upgraded daemon with an older
+  orchestrator: the daemon keeps its own files and per-daemon behaviour and uploads nothing. The
+  per-daemon token block and the two per-daemon requests (FR-013) stay, and work, for a daemon that
+  cannot take a hand-over; they are retired only for a daemon that announces the capability.
 - **FR-026**: The client MUST let a user view and edit, per project in the orchestrator, the
   repository URL, default branch, git identity, token mapping, daemon placement, and the Jira and
   review settings; edits are subject to FR-004 and reach a daemon in its next work order (FR-023).
