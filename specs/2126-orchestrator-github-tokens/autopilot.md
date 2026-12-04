@@ -32,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
-| M4 | T028–T034 | full | project registry, mapping control | #2144 | PR open |
+| M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
@@ -113,7 +113,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M4 PR #2144 squash-merged to main as 1545dc5b1 (2026-12-04, jaro: "merge ready PRs"). Reviews by the orchestrator: A (opus) CLEAN with minors, B (sonnet) CHANGES (MAJOR: repository_url/default_branch unvalidated, could store embedded credentials); all fixed. Main had taken migration 0003 (#1729 CA), so M4 is 0004 and T063 is 0005. Playwright SC-001 first ran in CI (green). Unsure test seen locally: mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal (green in CI). Next: M5a (T035-T041). Cloud: same split as M2-M4 (part 1 unit, reviews A opus and B sonnet by the thread, part 2 unit); check PR mergeable before waiting on CI: a conflicting PR runs no CI.
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 
