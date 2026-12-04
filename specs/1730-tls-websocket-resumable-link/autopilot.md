@@ -21,13 +21,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2146 | design | merged | 4b91e3ae |
 | #2158 | M1 | merged | e5d705f52 |
+| #2162 | M2 | open (draft) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | merged |
-| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | — | in progress |
+| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | PR open |
 | M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
 ## Decisions
