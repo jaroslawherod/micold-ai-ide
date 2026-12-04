@@ -26,6 +26,22 @@ pub enum RequestBody {
     Ping,
     /// Every daemon the orchestrator knows; answered `daemons`.
     ListDaemons,
+    /// Each daemon with what the registry holds of it (kind, protocol version, last answer,
+    /// capabilities); answered `daemon_details` (#2061 M5g3a). Not in the feed: the last answer
+    /// changes with every heartbeat.
+    ListDaemonDetails,
+    /// Remove an offline daemon from the registry; an online one is refused `daemon_online`;
+    /// answered `ok` (#2061 M5g3a).
+    ForgetDaemon {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// End a daemon's link so it dials again; a no-op for an offline daemon; answered `ok`
+    /// (#2061 M5g3a).
+    ReconnectDaemon {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Every session across all daemons; answered `sessions`.
     ListSessions,
     /// One structured session's content; answered `session_content`.
@@ -921,6 +937,8 @@ impl RequestBody {
             | Self::SetEffort { daemon, .. }
             | Self::AddProject { daemon, .. }
             | Self::ForgetProject { daemon, .. }
+            | Self::ForgetDaemon { daemon }
+            | Self::ReconnectDaemon { daemon }
             | Self::ListBranches { daemon, .. }
             | Self::ListIssues { daemon, .. }
             | Self::ReviewStatus { daemon, .. }
@@ -946,6 +964,7 @@ impl RequestBody {
             Self::ReportView { daemon, .. } => daemon.as_deref(),
             Self::Ping
             | Self::ListDaemons
+            | Self::ListDaemonDetails
             | Self::ListSessions
             | Self::Subscribe { .. }
             | Self::CloseTerminal { .. }
@@ -1036,6 +1055,11 @@ pub enum ServerBody {
     Daemons {
         /// In the orchestrator's order.
         rows: Vec<Daemon>,
+    },
+    /// The answer to `list_daemon_details` (#2061 M5g3a).
+    DaemonDetails {
+        /// In the registry's order (by id).
+        rows: Vec<DaemonDetail>,
     },
     /// The answer to `list_sessions`.
     Sessions {
@@ -1372,6 +1396,25 @@ pub struct Daemon {
     pub name: String,
     /// Its link's state.
     pub status: DaemonStatus,
+}
+
+/// A daemon with what the registry holds of it (#2061 M5g3a).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DaemonDetail {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its link's state.
+    pub status: DaemonStatus,
+    /// `host`, `ssh`, `container` or `kubernetes`.
+    pub kind: String,
+    /// The protocol version it announced.
+    pub protocol_version: u32,
+    /// Unix seconds of its last answer; 0 when it never answered.
+    pub last_seen: u64,
+    /// What it says it can do, sorted.
+    pub capabilities: Vec<String>,
 }
 
 /// A daemon's link state.
@@ -1975,6 +2018,24 @@ mod tests {
             let row: Project = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(serde_json::to_value(&row).unwrap(), value);
         }
+    }
+
+    /// #2061 M5g3a: the daemon connection requests and the details answer round-trip exactly.
+    #[test]
+    fn the_daemon_connection_messages_round_trip() {
+        for value in [
+            json!({"id":20,"type":"list_daemon_details"}),
+            json!({"id":21,"type":"forget_daemon","daemon":"d1"}),
+            json!({"id":22,"type":"reconnect_daemon","daemon":"d1"}),
+        ] {
+            let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        let reply = json!({"id":20,"type":"daemon_details","rows":[{"id":"d1","name":"box",
+            "status":"online","kind":"host","protocol_version":97,"last_seen":1700000000,
+            "capabilities":["work-order/1"]}]});
+        let message: ServerMessage = serde_json::from_value(reply.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&message).unwrap(), reply);
     }
 
     /// #2061 T064: each JSON example of contracts/projects-ws.md parses and serializes exactly.

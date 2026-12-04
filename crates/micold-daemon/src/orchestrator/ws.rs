@@ -362,6 +362,28 @@ impl Connection {
                     rows: snapshot.daemons,
                 }
             }
+            RequestBody::ListDaemonDetails => {
+                let rows = self
+                    .directory
+                    .list_daemon_details()
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::DaemonDetails { rows }
+            }
+            RequestBody::ForgetDaemon { daemon } => {
+                self.directory
+                    .forget_daemon(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ReconnectDaemon { daemon } => {
+                self.directory
+                    .reconnect_daemon(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::ListSessions => {
                 let Ok(snapshot) = self.list().await else {
                     return Ok(Err(()));

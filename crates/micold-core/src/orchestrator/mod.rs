@@ -28,7 +28,8 @@ pub use dial::{jittered, LinkStatus, RetryPolicy};
 pub use liveness::Heartbeat;
 pub use record::{DaemonRecord, Health, OwnerId, TenantId, UNOWNED};
 pub use registry::{
-    Claim, ClaimFailure, ConfirmRefused, Confirmed, LinkAction, LinkToken, Registry, Snapshot,
+    Claim, ClaimFailure, ConfirmRefused, Confirmed, Forgotten, LinkAction, LinkToken, Registry,
+    Snapshot,
 };
 pub use store::{
     JsonRegistryStore, MemoryRegistryStore, RegistrySaver, RegistryStore, SchemaError, StoreError,

@@ -11,15 +11,15 @@ use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
-    ChecksState, ContentEntry, Daemon, DaemonStatus, DiffLine, DiffLineKind, ErrorCode, FileDiff,
-    GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview, LocationStatus,
-    NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
-    ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind, SessionState,
-    Settings, SettingsChange, Snapshot, TerminalPosition,
+    ChecksState, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine, DiffLineKind,
+    ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview,
+    LocationStatus, NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment,
+    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
+    SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
-use micold_core::orchestrator::{DaemonRecord, Health};
+use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
@@ -245,6 +245,21 @@ pub trait LinkDirectory: Send + Sync {
         repo: &'a micold_core::github_url::RepoIdentity,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         let _ = (daemon, repo);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Each daemon with what the registry holds of it (#2061 M5g3a).
+    fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Drop an offline daemon from the registry; an online one is refused `daemon_online`
+    /// (#2061 M5g3a).
+    fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// End a daemon's link so it dials again; nothing for an offline daemon (#2061 M5g3a).
+    fn reconnect_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
     /// Remove `project` from its daemon's list; no file is touched (#2061 M4a).
@@ -594,6 +609,18 @@ impl InProcess {
             shared,
             last: Mutex::default(),
             serials: Mutex::default(),
+        }
+    }
+
+    /// The id of `daemon` when the registry lists it.
+    fn known(&self, daemon: &str) -> Result<WireDaemonId, ApiError> {
+        let unknown = || ApiError::new(ErrorCode::NotFound, format!("no daemon {daemon}"));
+        let id = WireDaemonId::new(daemon).map_err(|_| unknown())?;
+        let listed = self.shared.registry().list().iter().any(|r| r.id == id);
+        if listed {
+            Ok(id)
+        } else {
+            Err(unknown())
         }
     }
 
@@ -1984,6 +2011,50 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
+        async move {
+            Ok(self
+                .shared
+                .registry()
+                .list()
+                .iter()
+                .map(detail_of)
+                .collect())
+        }
+        .boxed()
+    }
+
+    fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        async move {
+            let id = self.known(daemon)?;
+            match self.shared.update(|registry| registry.forget(&id)) {
+                Forgotten::Removed => Ok(()),
+                Forgotten::Unknown => Err(ApiError::new(
+                    ErrorCode::NotFound,
+                    format!("no daemon {daemon}"),
+                )),
+                Forgotten::Online => Err(ApiError::refused(
+                    "daemon_online",
+                    "a linked daemon is not forgotten: stop it or wait until it is offline",
+                )),
+            }
+        }
+        .boxed()
+    }
+
+    fn reconnect_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        async move {
+            let id = self.known(daemon)?;
+            // An offline daemon has no link to end: it dials by itself. A daemon just confirmed
+            // but not yet registered with the hub has none to reset either; that window is
+            // accepted (the answer is `ok`, the user presses Reconnect again), as the request
+            // never promises a link existed.
+            let _ = self.shared.hub().reset_link(&id);
+            Ok(())
+        }
+        .boxed()
+    }
+
     fn list(&self) -> BoxFuture<'_, Snapshot> {
         async move {
             let records = self.shared.registry().list();
@@ -2380,6 +2451,19 @@ fn location_status(status: WorktreeStatus) -> LocationStatus {
         WorktreeStatus::Missing => LocationStatus::Missing,
         WorktreeStatus::Locked => LocationStatus::Locked,
         WorktreeStatus::Prunable => LocationStatus::Prunable,
+    }
+}
+
+/// A record as the details list shows it.
+fn detail_of(record: &DaemonRecord) -> DaemonDetail {
+    DaemonDetail {
+        id: record.id.to_string(),
+        name: record.name.clone(),
+        status: status(record.health),
+        kind: record.kind.as_str().to_owned(),
+        protocol_version: record.protocol_version,
+        last_seen: record.last_seen,
+        capabilities: record.capabilities.iter().cloned().collect(),
     }
 }
 
