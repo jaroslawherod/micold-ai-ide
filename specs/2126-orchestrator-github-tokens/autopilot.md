@@ -19,12 +19,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2131 | Design | merged | 3de3c6054 |
+| #2136 | M1 (draft until reviews are clean) | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | token store, API, web section, version range | | in progress |
+| M1 | T001–T015 | full | token store, API, web section, version range | #2136 | in review |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
@@ -86,7 +87,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M1 unit (2026-12-04): T001-T015 done and ticked, committed on claude/project-thread-729a2p, pushed, draft PR opened (see *Pull requests*). Local gate incomplete, not recorded as green: fmt and clippy (core, workspace) green; `cargo nextest` is missing in the cloud, so `cargo test --workspace` ran instead: the only failures are the root-only tests gate.sh lists (run as root here), `session_extras` signing (no `ssh-keygen`) and `scripts/tests/autopilot.test.sh` (push through the proxy); the store-migration tests that assumed one migration were fixed (v0002 fixtures) and pass. Client jest (settings, i18n, protocol) and `tsc` green; Playwright `settings-tokens.spec.ts` not run (cdn.playwright.dev blocked), CI runs it. Not done: review A (`code-review` high on origin/main...HEAD) and review B (conformance, sonnet): this unit had no Agent tool. Next: let CI validate the full gate, run both reviews on the PR head, fix, record verdicts with record-verdict.sh, mark the PR ready.
+M1 unit (2026-12-04): T001-T015 done and ticked, committed on claude/project-thread-729a2p, pushed, draft PR #2136 opened. Local gate incomplete, not recorded as green: fmt and clippy (core, workspace) green; `cargo nextest` is missing in the cloud, so `cargo test --workspace` ran instead: the only failures are the root-only tests gate.sh lists (run as root here), `session_extras` signing (no `ssh-keygen`) and `scripts/tests/autopilot.test.sh` (push through the proxy); the store-migration tests that assumed one migration were fixed (v0002 fixtures) and pass. Client jest (settings, i18n, protocol) and `tsc` green; Playwright `settings-tokens.spec.ts` not run (cdn.playwright.dev blocked), CI runs it. Not done: review A (`code-review` high on origin/main...HEAD) and review B (conformance, sonnet): this unit had no Agent tool. Next: let CI validate the full gate, run both reviews on the PR head, fix, record verdicts with record-verdict.sh, mark the PR ready.
 
 ## Open escalation
 
