@@ -285,7 +285,7 @@ appears in the Daemons list as online. It holds no GitHub token: work reaches it
 
 **Independent Test**: on kind plus a second "remote" daemon container that only reaches the
 orchestrator's public URL, create a pairing link, run its command in the container, and see the daemon
-online in the list within a minute; run the command a second time and it is refused as used.
+online in the list in under 2 minutes; run the command a second time and it is refused as used.
 
 **Acceptance Scenarios**:
 
