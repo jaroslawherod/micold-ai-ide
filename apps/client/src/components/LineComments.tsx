@@ -91,7 +91,7 @@ export function isEditor(editing: Editing | undefined, target: CommentLine | str
   return typeof target === "string" ? editing.kind === "edit" && editing.id === target : editing.kind === "add" && sameLine(editing.at, target);
 }
 
-const STATUS = { draft: "review.comment.status.draft", sent: "review.comment.status.sent", applied: "review.comment.status.applied", answered: "review.comment.status.answered" } as const satisfies Record<CommentStatus, MessageId>;
+export const STATUS = { draft: "review.comment.status.draft", sent: "review.comment.status.sent", applied: "review.comment.status.applied", answered: "review.comment.status.answered" } as const satisfies Record<CommentStatus, MessageId>;
 
 /** Whether the press that reached a handler held Shift: a click event carries it directly, a native one in `nativeEvent`. */
 const shiftOf = (event: unknown): boolean => {

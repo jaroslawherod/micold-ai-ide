@@ -267,4 +267,36 @@ describe("A comment on a range of lines (#2061 M5f3)", () => {
     await settle();
     expect(screen.queryByTestId("comment-editor-range")).toBeNull();
   });
+
+  it("quotes a range as the diff reads now when the editor was opened before a Refresh (review A F3)", async () => {
+    const mock = await open();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    await fireEvent.press(screen.getByLabelText("Comment on new line 1"));
+    await fireEvent.press(screen.getByLabelText("Comment on new line 3"), { shiftKey: true });
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "x");
+    mock.api.orchestrator.fileDiff = async () => ({
+      kind: "text",
+      hunks: [
+        {
+          oldStart: 1,
+          oldLen: 3,
+          newStart: 1,
+          newLen: 3,
+          section: "",
+          oldNoNewline: false,
+          newNoNewline: false,
+          lines: [
+            { kind: "context", old: 1, new: 1, text: "import { run } from './run';" },
+            { kind: "added", new: 2, text: "run(3);" },
+            { kind: "context", old: 3, new: 3, text: "" },
+          ],
+        },
+      ],
+    });
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await settle();
+    await fireEvent.press(screen.getByTestId("comment-save"));
+    await settle();
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ kind: "add", start: 1, end: 3, quote: ["import { run } from './run';", "run(3);", ""] }));
+  });
 });

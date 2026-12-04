@@ -260,3 +260,12 @@ request wording; the one that passed is "offers no switch where the location has
 | B r1 F1 | a save that answers after the user left its source leaves the other source's editor open | with `ChangesView.tsx` at 489b4c26c: failed (the editor closed) | passed |
 | B r1 F1 | a comment editor does not carry to another location's same file | same: failed (the editor showed) | passed |
 | B r1 F2 | a row whose pull request is another number goes back to the working tree | passed at 489b4c26c too (covered behaviour, untested) | passed |
+| T143 | design pass (plan.md *M5f3 design*) | not a behaviour | — |
+| T144 | `useReview` `mark`, `discardPending`, ranged `add`; Shift+click range (`extendTo`) | written with the code, then run: green (red not observed for this first cut, stated honestly) | passed |
+| T145 | the drawer and its Open / hand marks / discard in `ChangesView` | written with the code, green (red not observed for the first cut) | passed |
+| T146 | en + pl; mock e2e `the review drawer and hand marks` (chromium, `PW_CHROMIUM_CHANNEL=chrome`) | written after the code | passed |
+| A r1 F1 | Open works while the other source's list has failed | with `apps/client/src` stashed to fc3eb4872: failed | passed |
+| A r1 F2 | the answer note closes once the comment is not sent | same stash: failed | passed |
+| A r1 F3 | a range is quoted as the diff reads at Save | same stash: failed | passed |
+| A r1 F4 | a pending Open is dropped on a manual source switch | passed at fc3eb4872 too in the mock (its list resolves in order); the fix is by construction | passed |
+| A r1 F6 | the discard question stays open when refused, with the reason | same stash: failed | passed |

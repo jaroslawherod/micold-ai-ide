@@ -3,7 +3,7 @@
 // comment marked applied or answered by hand, and a source's drafts discarded after a second press.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import type { Location, Project, ReviewComment } from "@micold/protocol";
+import { ApiError, type Location, type Project, type ReviewComment } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { ChangesView } from "../../src/features/changes/ChangesView";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -123,5 +123,52 @@ describe("The review drawer (#2061 M5f3)", () => {
     expect(screen.getByTestId("review-drawer-toggle")).toHaveTextContent("Komentarze (1)");
     expect(screen.getByTestId("drawer-open")).toHaveTextContent("Otwórz");
     expect(screen.getByTestId("drawer-applied")).toHaveTextContent("Oznacz jako zastosowany");
+  });
+
+  it("opens a pull request's comment even while the working tree's list has failed (review A F1)", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.listChanges = async () => {
+      throw new Error("boom");
+    };
+    await open([comment("p", { pr: 101, text: "on the pr" })], mock);
+    expect(screen.getByTestId("changes-failed")).toBeTruthy();
+    await press("drawer-open");
+    expect(within(screen.getByTestId("changes-diff")).getByTestId("review-comment")).toHaveTextContent(/on the pr/);
+  });
+
+  it("drops a pending open when the user switches source by hand (review A F4)", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.listPrChanges.bind(mock.api.orchestrator);
+    let release: (() => void) | undefined;
+    mock.api.orchestrator.listPrChanges = (...a) => new Promise((resolve, reject) => (release = () => real(...a).then(resolve, reject)));
+    await open([comment("p", { pr: 101 })], mock);
+    await press("drawer-open");
+    await press("changes-source-worktree");
+    await act(async () => {
+      release?.();
+    });
+    await settle();
+    expect(screen.queryByText(/Select a file/)).toBeTruthy();
+    expect(screen.queryByTestId("changes-pr-title")).toBeNull();
+  });
+
+  it("closes the answer note once the comment is no longer sent (review A F2)", async () => {
+    const mock = await open([comment("s", { status: "sent" })]);
+    await press("drawer-answered");
+    expect(screen.getByTestId("drawer-note")).toBeTruthy();
+    await press("drawer-applied");
+    expect(screen.queryByTestId("drawer-note")).toBeNull();
+    expect(mock.api.orchestrator.editReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the discard question open when the discard is refused (review A F6)", async () => {
+    const mock = await open([comment("a")]);
+    mock.api.orchestrator.editReview = jest.fn(async () => {
+      throw new ApiError("refused", "busy");
+    });
+    await press("drawer-discard");
+    await press("drawer-discard-yes");
+    expect(screen.getByTestId("drawer-discard-confirm")).toBeTruthy();
+    expect(screen.getByTestId("drawer-error")).toBeTruthy();
   });
 });

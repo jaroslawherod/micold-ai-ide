@@ -156,7 +156,8 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   const { select } = changes;
   useEffect(() => {
     if (!wanted) return;
-    if (wanted.location !== location.id || list.kind === "failed") {
+    // The source it asked for is not the one shown (the user switched, or it is not reachable), or its list failed.
+    if (wanted.location !== location.id || wanted.pr !== pr || (list.kind === "failed" && list.pr === wanted.pr)) {
       setWanted(undefined);
       return;
     }
@@ -169,7 +170,13 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
     } else {
       setMissing(wanted.path);
     }
-  }, [wanted, list, location.id, select]);
+  }, [wanted, list, location.id, pr, select]);
+  // Notes of one location or one opening of the drawer do not outlive it.
+  useEffect(() => {
+    setMissing(undefined);
+    setFocus(undefined);
+    setWanted(undefined);
+  }, [location.id]);
   const openComment = useCallback(
     (c: ReviewComment) => {
       setMissing(undefined);
@@ -231,7 +238,10 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
           {t("changes.refresh")}
         </Button>
       </View>
-      {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => setPicked(on ? { location: location.id, number: badge.number } : undefined)} /> : null}
+      {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => {
+            setWanted(undefined);
+            setPicked(on ? { location: location.id, number: badge.number } : undefined);
+          }} /> : null}
       <Header location={location} list={list.kind === "ready" ? list.list : undefined} review={status} pr={pr !== undefined && badge ? { badge, head } : undefined} />
       <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
       {entry ? (
@@ -242,7 +252,12 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
         </View>
       ) : null}
       {entry && drawer ? (
-        <ReviewDrawer comments={entry.comments} review={review} reachable={(n) => n === undefined || n === badge?.number} onOpen={openComment} onClose={() => setDrawer(false)} missing={missing} />
+        <ReviewDrawer comments={entry.comments} review={review} reachable={(n) => n === undefined || n === badge?.number} onOpen={openComment} onClose={() => {
+            setDrawer(false);
+            setMissing(undefined);
+            setFocus(undefined);
+            setWanted(undefined);
+          }} missing={missing} />
       ) : null}
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
       {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}
@@ -252,7 +267,10 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
       {list.kind === "ready" && list.list.files.length === 0 ? <Notice id="changes.empty" /> : null}
       {list.kind === "ready" && list.list.files.length > 0 ? (
         <View style={{ gap: spacing.md }}>
-          <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={changes.select} omitted={list.list.omitted} reviewed={marks} />
+          <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={(file) => {
+              setWanted(undefined);
+              changes.select(file);
+            }} omitted={list.list.omitted} reviewed={marks} />
           <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={{ gap: spacing.sm }}>
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
             {selected ? <MarkToggle review={review} path={selected.path} /> : null}

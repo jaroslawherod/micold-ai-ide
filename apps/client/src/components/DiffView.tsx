@@ -21,6 +21,14 @@ function openAt(lines: Hunk["lines"], editing: Editing | undefined, at: CommentL
   return widened && editing?.kind === "add" ? { kind: "add", at: widened, draft: editing.draft } : { kind: "add", at, draft: "" };
 }
 
+/** The line a save writes on: the open editor's (a range read again from the hunk as it is now, so a
+ *  line a Refresh changed is quoted as it reads, and a range no longer in the hunk falls back to its last line), else `at`. */
+function savedAt(lines: Hunk["lines"], editing: Editing | undefined, at: CommentLine): CommentLine {
+  if (editing?.kind !== "add" || !sameLine(editing.at, at)) return at;
+  const range = editing.at.range;
+  return range ? (extendTo(lines, { ...at, line: range.start }, at) ?? at) : editing.at;
+}
+
 function HunkView({ hunk, tools, control }: { hunk: Hunk; tools?: CommentTools; control: EditorControl }) {
   const t = useT();
   const theme = useTheme();
@@ -59,7 +67,7 @@ function HunkView({ hunk, tools, control }: { hunk: Hunk; tools?: CommentTools; 
               </Text>
             ) : null}
             {tools ? tools.comments.filter((c) => endsOn(c, line)).map((c) => <CommentCard key={c.id} comment={c} tools={tools} control={control} />) : null}
-            {tools && at ? <EditorFor target={at} control={control} busy={tools.busy} save={(draft) => tools.onAdd(control.editing?.kind === "add" && sameLine(control.editing.at, at) ? control.editing.at : at, draft)} /> : null}
+            {tools && at ? <EditorFor target={at} control={control} busy={tools.busy} save={(draft) => tools.onAdd(savedAt(hunk.lines, control.editing, at), draft)} /> : null}
           </View>
         );
       })}

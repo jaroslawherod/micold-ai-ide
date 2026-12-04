@@ -6,14 +6,11 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput, useTheme } from "react-native-paper";
-import type { CommentStatus, ReviewComment } from "@micold/protocol";
-import { commentAt } from "../../components/LineComments";
+import type { ReviewComment } from "@micold/protocol";
+import { STATUS, commentAt } from "../../components/LineComments";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import type { Review } from "./useReview";
-
-const STATUS = { draft: "review.comment.status.draft", sent: "review.comment.status.sent", applied: "review.comment.status.applied", answered: "review.comment.status.answered" } as const satisfies Record<CommentStatus, MessageId>;
 
 /** The sources a list of comments is on, the working tree (absent) first, then the pull requests by number. */
 export function sourcesOf(comments: readonly ReviewComment[]): (number | undefined)[] {
@@ -65,7 +62,7 @@ function Row({ comment, review, reachable, onOpen }: { comment: ReviewComment; r
           </>
         ) : null}
       </View>
-      {noting !== undefined ? (
+      {noting !== undefined && comment.status === "sent" ? (
         <View testID="drawer-note" style={{ gap: spacing.xs }}>
           <TextInput testID="drawer-note-input" mode="outlined" dense multiline autoFocus label={t("review.drawer.note")} accessibilityLabel={t("review.drawer.note")} value={noting} onChangeText={setNoting} editable={!review.busy} />
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
@@ -110,7 +107,7 @@ function Source({ pr, comments, review, reachable, onOpen }: { pr: number | unde
         <View testID="drawer-discard-confirm" accessibilityRole="alert" style={{ gap: spacing.xs }}>
           <Text variant="bodySmall">{t("review.drawer.discardAsk", { count: drafts })}</Text>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <Button mode="contained" compact testID="drawer-discard-yes" disabled={review.busy} onPress={() => void review.discardPending(pr).then(() => setConfirm(false))}>
+            <Button mode="contained" compact testID="drawer-discard-yes" disabled={review.busy} onPress={() => void review.discardPending(pr).then((ok) => ok && setConfirm(false))}>
               {t("review.drawer.discardYes")}
             </Button>
             <Button mode="text" compact testID="drawer-discard-no" onPress={() => setConfirm(false)}>
@@ -154,6 +151,11 @@ export function ReviewDrawer({ comments, review, reachable, onOpen, onClose, mis
           {t("review.drawer.close")}
         </Button>
       </View>
+      {review.error ? (
+        <Text testID="drawer-error" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t(review.error)}
+        </Text>
+      ) : null}
       {missing ? (
         <Text testID="drawer-missing" accessibilityRole="alert" variant="bodySmall">
           {t("review.drawer.missing", { path: missing })}

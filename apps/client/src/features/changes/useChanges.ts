@@ -12,7 +12,7 @@ import { errorKeyOf } from "../session/errors";
 
 export type ListState =
   | { kind: "loading" }
-  | { kind: "failed"; reason: MessageId; offline: boolean }
+  | { kind: "failed"; reason: MessageId; offline: boolean; pr?: number }
   /** `stale`: the last list read, kept while the daemon is offline. `error`: a Refresh failed for
    *  another reason (a timeout, say); the last list stays beside its message. `pr`: the pull request
    *  the list is of, absent for the working tree (#2061 M5f3: a drawer pick waits for its source's list). */
@@ -131,7 +131,7 @@ export function useChanges(project: Project, location: Location, pr?: number): C
         setRefreshing(false);
         const offline = isOffline(err);
         const reason = changesErrorKey(err, pr !== undefined);
-        if (!last.current) setList({ kind: "failed", reason, offline });
+        if (!last.current) setList({ kind: "failed", reason, offline, pr });
         else if (offline) setList({ kind: "ready", list: last.current, stale: true, pr });
         else setList({ kind: "ready", list: last.current, stale: false, error: reason, pr });
       },
