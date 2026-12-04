@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-729a2p
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M1 reviews A (code-review high) and B (conformance), on the draft PR; then mark it ready
+- **Next step**: M1 review B round 2 (sonnet, fix diff 3043115105..35fdfbad7) by the orchestrator; review A needs no new round (MINOR only); then CI green and mark PR #2136 ready
 
 ## Pull requests
 
@@ -79,6 +79,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | spec | 5 | design | e2f9e6d96b2ab3ec9d08e62a4fe01def0fbc0120 | 314a9474b..e2f9e6d96 | CLEAN: one MINOR (FR-025 re-wrap) applied |
 | plan | 2 | design | 4e236238591d60dcfbe0cc7596f0aab70869066b | 211df2a90..4e2362385 | CLEAN: two MINOR applied (Round column restored, FR-002 same-user environ residual in spec) |
 | tasks | 3 | 2131 | d29805ed9e434cfb271911b394b17e2a6563fb11 | 1846d9632:d29805ed9 | CLEAN (sonnet, scoped) |
+| A code-review | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CLEAN 3 MINOR (remove audit order, tmp files and racing replace, concurrent add): all fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13 |
+| B conformance | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CHANGES F1 drift-M1.md, F2 cycle-log red proven (Rust compile-red exception), F3 T005/T007 edited: fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13; F4 Playwright left to CI; round 2 pending |
 
 ## Declined review findings
 
@@ -87,7 +89,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M1 unit (2026-12-04): T001-T015 done and ticked, committed on claude/project-thread-729a2p, pushed, draft PR #2136 opened. Local gate incomplete, not recorded as green: fmt and clippy (core, workspace) green; `cargo nextest` is missing in the cloud, so `cargo test --workspace` ran instead: the only failures are the root-only tests gate.sh lists (run as root here), `session_extras` signing (no `ssh-keygen`) and `scripts/tests/autopilot.test.sh` (push through the proxy); the store-migration tests that assumed one migration were fixed (v0002 fixtures) and pass. Client jest (settings, i18n, protocol) and `tsc` green; Playwright `settings-tokens.spec.ts` not run (cdn.playwright.dev blocked), CI runs it. Not done: review A (`code-review` high on origin/main...HEAD) and review B (conformance, sonnet): this unit had no Agent tool. Next: let CI validate the full gate, run both reviews on the PR head, fix, record verdicts with record-verdict.sh, mark the PR ready.
+None.
 
 ## Open escalation
 
