@@ -8,20 +8,20 @@ Files: `R` = `scripts/autopilot/supervisor-recover.sh`, `S` = `scripts/autopilot
 
 ## Phase 1: Setup and Foundational (the classifier shell)
 
-- [ ] T001 Create `scripts/tests/supervisor-recover.test.sh` (T): `check` helper, mktemp ledger, builders for run-status JSON, `list_sessions` JSON (array and `{sessions}`), and *Interventions* rows; first case: `supervisor.sh recover` without a known subcommand exits 2 (fails: no `recover`).
-- [ ] T002 Add `scripts/autopilot/supervisor-recover.sh` (R) with the `recover_cmd` dispatcher (`limits|classify|record|escalation`, unknown exits 2), source it from `scripts/autopilot/supervisor.sh` (S), add the `recover)` case and the usage line.
+- [x] T001 Create `scripts/tests/supervisor-recover.test.sh` (T): `check` helper, mktemp ledger, builders for run-status JSON, `list_sessions` JSON (array and `{sessions}`), and *Interventions* rows; first case: `supervisor.sh recover` without a known subcommand exits 2 (fails: no `recover`).
+- [x] T002 Add `scripts/autopilot/supervisor-recover.sh` (R) with the `recover_cmd` dispatcher (`limits|classify|record|escalation`, unknown exits 2), source it from `scripts/autopilot/supervisor.sh` (S), add the `recover)` case and the usage line.
 
 ## Phase 2: User Story 1 + 5 (P1) - classify dead, healthy and foreign runs; first nudge and over-cap (stateless rules) 🎯 MVP
 
 **Goal**: `supervisor.sh recover limits|classify` answers the stateless rules of data-model.md *Decision order* rows 1-9 (no rows: first nudge, restart below the cap, `clear-resume` with no row), from fixtures.
 **Independent test**: `scripts/tests/supervisor-recover.test.sh` cases for rules 1-9 and 11.
 
-- [ ] T003 [US1] Failing cases in T for `recover limits`: three lines with `default`/`env` sources, env override of each limit, non-numeric or zero value exits 2 naming the variable (FR-015).
-- [ ] T004 [US1] Failing cases in T for argument and input handling of `recover classify`: missing `--run`/`--branch`/`--now` or run-status without `.state` exits 2; sessions as array and as `{sessions}`; missing file, invalid JSON and empty array print `none sessions-unreadable`; negative ages clamp to 0 (FR-014, Edge Cases).
-- [ ] T005 [US1] [US5] Failing cases in T for the early rules: `done` prints `none done` even when the session is absent; foreign `parent` prints `none foreign` with `--me`; `dead-no-ledger` within Grace `none grace`, past it `report lost-grace`; `blocked` prints `report blocked` before dead; `asking` prints `route asking` (FR-001a, FR-008, FR-013).
-- [ ] T006 [US1] Failing cases in T for the dead rule: session absent, `lifecycle` stopped, and empty `--session` print `restart dead` with no restart rows; never `restart` on an unreadable list (FR-002, FR-003 classification).
-- [ ] T007 [US2] [US4] [US5] Failing cases in T for the live rules with no rows: `stuck` prints `nudge stalled-first`; `running` idle past the dwell limit with `last_activity` prints the same, without `last_activity` it is `none healthy`; `context_tokens` above the cap prints `clear-resume over-cap`, absent field never; healthy run prints `none healthy` (FR-004, FR-007, FR-009).
-- [ ] T008 [US1] Implement `recover limits` and the stateless rules of `recover classify` in R (reads run-status and sessions with `jq`, bash 3.2, fixed reason words); make T003-T007 pass (FR-001, FR-002, FR-004, FR-008, FR-009, FR-014, FR-015).
+- [x] T003 [US1] Failing cases in T for `recover limits`: three lines with `default`/`env` sources, env override of each limit, non-numeric or zero value exits 2 naming the variable (FR-015).
+- [x] T004 [US1] Failing cases in T for argument and input handling of `recover classify`: missing `--run`/`--branch`/`--now` or run-status without `.state` exits 2; sessions as array and as `{sessions}`; missing file, invalid JSON and empty array print `none sessions-unreadable`; negative ages clamp to 0 (FR-014, Edge Cases).
+- [x] T005 [US1] [US5] Failing cases in T for the early rules: `done` prints `none done` even when the session is absent; foreign `parent` prints `none foreign` with `--me`; `dead-no-ledger` within Grace `none grace`, past it `report lost-grace`; `blocked` prints `report blocked` before dead; `asking` prints `route asking` (FR-001a, FR-008, FR-013).
+- [x] T006 [US1] Failing cases in T for the dead rule: session absent, `lifecycle` stopped, and empty `--session` print `restart dead` with no restart rows; never `restart` on an unreadable list (FR-002, FR-003 classification).
+- [x] T007 [US2] [US4] [US5] Failing cases in T for the live rules with no rows: `stuck` prints `nudge stalled-first`; `running` idle past the dwell limit with `last_activity` prints the same, without `last_activity` it is `none healthy`; `context_tokens` above the cap prints `clear-resume over-cap`, absent field never; healthy run prints `none healthy` (FR-004, FR-007, FR-009).
+- [x] T008 [US1] Implement `recover limits` and the stateless rules of `recover classify` in R (reads run-status and sessions with `jq`, bash 3.2, fixed reason words); make T003-T007 pass (FR-001, FR-002, FR-004, FR-008, FR-009, FR-014, FR-015).
 
 **Checkpoint (M1)**: the classifier answers every stateless rule from fixtures.
 
