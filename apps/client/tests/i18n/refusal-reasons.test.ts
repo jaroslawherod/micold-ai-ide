@@ -58,6 +58,7 @@ const REASONS = [
   "not_in_pr",
   "pr_moved",
   "diff_too_large",
+  "daemon_online",
 ];
 
 describe("refusal reasons", () => {

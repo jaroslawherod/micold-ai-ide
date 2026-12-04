@@ -181,7 +181,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
-- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections; M5g4 closing SC-006 (tasks by each pass)
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass)
 
 ### M5g1: the web view report
 
@@ -196,6 +196,16 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T152 [P] [US4] Red then green: `openLink` (`apps/client/src/platform/openLink.ts`) and the web-links addon loaded by `TerminalView.web.tsx`; `apps/client/tests/platform/openLink.test.ts`, `apps/client/tests/session/TerminalView.test.tsx`
 - [x] T153 [US4] Red then green: two panes in `SessionContent` (`apps/client/src/features/session/TerminalPanes.tsx`: **Side by side** menu, **One pane**, **Switch to**, focus-in opens the other pane's session; `onFocusIn` on `TerminalView`; `onOpenSession` from `app/(app)/index.tsx`; the pair in a store so a remount keeps it); `apps/client/tests/session/Switching.test.tsx`; `scripts/client/bundle-check.mjs` allows the addon
 - [x] T154 [US4] en + pl for every M5g2 string (`apps/client/src/i18n/en.json`, `pl.json`); mock e2e `apps/client/e2e/terminal.spec.ts` (a typed URL opens a new tab without an opener; two panes, clicking the other makes it active); user guide `docs/user-guide/web-client.md` *Starting, typing in and ending sessions*
+
+### M5g3a: list, forget and reconnect daemons
+
+- [x] T155 [US4] Design pass for M5g3: plan.md *M5g3 design* (cut M5g3a, M5g3b; overlap with #2126 in ledger D14)
+- [x] T156 [US4] Red then green: `Registry::forget` (refused while online or linking, closes a silent link) and `Registry::reset` (`crates/micold-core/src/orchestrator/registry.rs` tests)
+- [x] T157 [US4] Red then green: client API `list_daemon_details`, `forget_daemon`, `reconnect_daemon` (`messages.rs`, `classify.rs`; schema and TypeScript regenerated); `Hub::reset_link` and the link loop's reset (`hub.rs`, `link.rs`); `InProcess` serves them (`directory.rs`, `ws.rs`); `crates/micold-daemon/tests/orchestrator/ws_daemons.rs`
+- [x] T158 [P] [US4] Red then green: `listDaemonDetails`, `forgetDaemon`, `reconnectDaemon` on the real and mock `OrchestratorApi` (`packages/protocol/tests/real/daemons.test.ts`)
+- [x] T159 [US4] Red then green: **Daemons** section in the settings dialog (`apps/client/src/features/settings/DaemonConnections.tsx`; `apps/client/tests/settings/daemons.test.tsx`)
+- [x] T160 [US4] en + pl for every M5g3a string and the `daemon_online` refusal; mock e2e `apps/client/e2e/daemons.spec.ts`
+- [x] T161 [US4] User guide `docs/user-guide/web-client.md` *Daemons*; ledger D14 (overlap with #2126)
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 

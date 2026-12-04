@@ -36,6 +36,12 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 
 let tokenCounter = 0;
 
+/** What the mock's daemon details report (#2061 M5g3a). */
+const MOCK_PROTOCOL_VERSION = 97;
+const MOCK_LAST_SEEN = 1_700_000_000;
+/** How long a reconnected mock daemon stays offline. */
+const MOCK_RECONNECT_MS = 300;
+
 /** A daemon's defaults: the project switches on but Jira and terminal history. */
 const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" };
 
@@ -297,6 +303,35 @@ export function createMockApi(): { api: Api; control: MockControl } {
           { kind: "upsert", entity: { type: "project", value: { id, daemonId: daemon, name } } },
           { kind: "upsert", entity: { type: "location", value: { id: toLocationId(`${id}-root`), projectId: id, name, branch: "main", isDefault: true } } },
         ]);
+      },
+      // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
+      // offline with `pushChange` before it can be forgotten.
+      async listDaemonDetails() {
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, ...(d.status === "offline" ? {} : { lastSeen: MOCK_LAST_SEEN }), capabilities: [] }));
+      },
+      async forgetDaemon(daemon) {
+        const found = snap.daemons.find((d) => d.id === daemon);
+        if (!found) throw new ApiError("refused", "not_permitted");
+        if (found.status !== "offline") throw new ApiError("refused", "daemon_online");
+        const projects = new Set(snap.projects.filter((p) => p.daemonId === daemon).map((p) => p.id));
+        const locations = new Set(snap.locations.filter((l) => projects.has(l.projectId)).map((l) => l.id));
+        const sessions = snap.sessions.filter((s) => locations.has(s.locationId));
+        pushBatch([
+          ...sessions.map((s) => ({ kind: "remove", entity: { type: "session", id: s.id } }) as const),
+          ...[...locations].map((id) => ({ kind: "remove", entity: { type: "location", id } }) as const),
+          ...[...projects].map((id) => ({ kind: "remove", entity: { type: "project", id } }) as const),
+          { kind: "remove", entity: { type: "daemon", id: daemon } },
+        ]);
+      },
+      async reconnectDaemon(daemon) {
+        const found = snap.daemons.find((d) => d.id === daemon);
+        if (!found) throw new ApiError("refused", "not_permitted");
+        if (found.status === "offline") return;
+        // The link ends and the daemon dials again.
+        pushBatch([{ kind: "daemon-status", daemonId: daemon, status: "offline" }]);
+        setTimeout(() => {
+          if (snap.daemons.some((d) => d.id === daemon)) pushBatch([{ kind: "daemon-status", daemonId: daemon, status: "online" }]);
+        }, MOCK_RECONNECT_MS);
       },
       async forgetProject(_daemon, project) {
         if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");

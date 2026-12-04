@@ -1,7 +1,7 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
-import type { AuthProvider, Change, ConnectionState, DaemonId, LocationId, ProjectId, SessionId, Snapshot } from "./types";
+import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
 
@@ -43,6 +43,12 @@ export interface OrchestratorApi {
   addProject(daemon: DaemonId, path: string): Promise<void>;
   /** Adds a GitHub repository by URL: the daemon clones it; resolves with the project at once (#2081). */
   addProjectByUrl(daemon: DaemonId, url: string): Promise<ProjectId>;
+  /** Each daemon with what the orchestrator's registry holds of it (#2061 M5g3a). Not in the feed: read it when the daemon list changes. */
+  listDaemonDetails(): Promise<DaemonDetail[]>;
+  /** Removes an offline daemon from the registry; an online one is refused `daemon_online`; the feed removes it and its rows (#2061 M5g3a). */
+  forgetDaemon(daemon: DaemonId): Promise<void>;
+  /** Ends a daemon's link so it dials again; nothing for an offline daemon (#2061 M5g3a). */
+  reconnectDaemon(daemon: DaemonId): Promise<void>;
   /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
   forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
   /** A project's local and remote-tracking branches, local first. */
@@ -304,6 +310,17 @@ export interface Hunk {
 
 /** One file's diff (#2098). A text diff with no hunks is a file that is unchanged. */
 export type FileDiff = { kind: "text"; hunks: Hunk[] } | { kind: "binary" } | { kind: "not_utf8" } | { kind: "mode_only" } | { kind: "too_large"; added: number; removed: number };
+
+/** A daemon as the registry holds it (#2061 M5g3a); `lastSeen` is Unix seconds, absent when it never answered. */
+export interface DaemonDetail {
+  id: DaemonId;
+  name: string;
+  status: DaemonStatus;
+  kind: string;
+  protocolVersion: number;
+  lastSeen?: number;
+  capabilities: string[];
+}
 
 /** One branch of a project (#2061 M4b): `remote` absent for a local one; `blocked` when checked out somewhere. */
 export interface BranchRow {

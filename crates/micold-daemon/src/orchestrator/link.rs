@@ -272,6 +272,7 @@ where
         daemon,
         generation,
     };
+    let reset = hub.reset_signal(daemon, generation).unwrap_or_default();
     let mut timer = tokio::time::interval(CHECK_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut open = true;
@@ -310,6 +311,12 @@ where
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
                 }
+            }
+            () = reset.notified() => {
+                // A reset on purpose (#2061 M5g3a): the record turns `offline` and the id is free
+                // now; returning closes the transport, and the daemon dials again by itself.
+                shared.update(|registry| registry.reset(link));
+                return Ok(());
             }
             _ = &mut writing.0, if open => {
                 // The daemon stopped reading (or the socket failed): the link is lost.

@@ -7,13 +7,15 @@ import { ApiProvider, useApi } from "../../api/ApiProvider";
 import { IntlProvider, useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { DaemonConnections } from "./DaemonConnections";
 import { DaemonSettingsSection } from "./DaemonSettingsSection";
 
 export function SettingsDialog({ visible, onDismiss }: { visible: boolean; onDismiss(): void }) {
   const t = useT();
   const api = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
-  const daemons = (snapshot?.daemons ?? []).filter((d) => d.status === "online");
+  const known = snapshot?.daemons ?? [];
+  const daemons = known.filter((d) => d.status === "online");
   return (
     <Portal>
       <Dialog visible={visible} onDismiss={onDismiss} testID="settings-dialog" style={{ width: "100%", maxWidth: 640, alignSelf: "center", maxHeight: "90%" }}>
@@ -24,6 +26,7 @@ export function SettingsDialog({ visible, onDismiss }: { visible: boolean; onDis
             <ApiProvider api={api}>
               <ScrollView>
                 <View style={{ gap: spacing.lg, paddingVertical: spacing.sm }}>
+                  <DaemonConnections daemons={known} />
                   {daemons.length === 0 ? <Text variant="bodyMedium">{t("settings.noDaemon")}</Text> : null}
                   {daemons.map((d) => (
                     <DaemonSettingsSection key={d.id} daemon={d} projects={(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
