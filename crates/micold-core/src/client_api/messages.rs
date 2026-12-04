@@ -2282,7 +2282,7 @@ mod tests {
         round_trips_server(
             json!({"id":1,"type":"settings","settings":{"pull_requests":false,
             "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,
-            "save_terminal_history":false,"default_provider":"claude_code"}}),
+            "save_terminal_history":false,"default_provider":"claude_code","default_prompt_template":""}}),
         );
     }
 
