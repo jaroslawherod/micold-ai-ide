@@ -81,7 +81,7 @@ then is the I rung. A stalled run whose `since` is newer than all its rows start
 ## State transitions of a run's ladder
 
 ```text
-healthy --stall--> nudged --dwell--> interrupted/cleared --dwell--> escalated (flag in Note)
+healthy --stall--> nudged --dwell--> interrupted/cleared --dwell--> escalated (Note flag: a hint only, never suppresses)
    ^                  |                      |                          |
    +---- progress (newer since / activity) --+----- leaves stall -------+  (flag cleared on `recovered`)
 dead: restart (count 1) -> restart (count 2) -> escalate at the next death (count is never reset)
