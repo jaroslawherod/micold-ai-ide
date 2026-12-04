@@ -1171,7 +1171,7 @@ mod tests {
             }
         }
 
-        fn connect(
+        fn link_with(
             rig: &Rig,
             cert: &str,
             key: &KeyPair,
@@ -1222,7 +1222,7 @@ mod tests {
         fn renewal_issues_a_new_serial_for_the_same_daemon_and_records_it() {
             let k = keyed(CertLifetime::default());
             let daemon = enrolled(&k.rig, NOW);
-            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW + 5).unwrap();
+            let identity = link_with(&k.rig, &daemon.cert, &daemon.key, NOW + 5).unwrap();
             assert_eq!(identity.daemon_id(), &daemon.id);
             let fresh = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
             let later = identity.renewable_from();
@@ -1247,7 +1247,7 @@ mod tests {
             assert_eq!(&row.current_serial, next.serial());
             assert_eq!(row.current_expires_at, renewed.not_after);
             // The renewed certificate links, with the fresh key; the same key renews too.
-            let linked = connect(&k.rig, &renewed.certificate_pem, &fresh, later + 1).unwrap();
+            let linked = link_with(&k.rig, &renewed.certificate_pem, &fresh, later + 1).unwrap();
             assert_eq!(linked, next);
             k.rig
                 .service
@@ -1261,14 +1261,14 @@ mod tests {
         fn an_expired_certificate_neither_renews_nor_links() {
             let k = keyed(CertLifetime::default());
             let daemon = enrolled(&k.rig, NOW);
-            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let identity = link_with(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
             let after = identity.not_after() + 1;
             assert_eq!(
                 refused(k.rig.service.renew(&identity, csr(None).as_bytes(), after)),
                 EnrollRefusal::CertExpired
             );
             assert_eq!(
-                connect(&k.rig, &daemon.cert, &daemon.key, after),
+                link_with(&k.rig, &daemon.cert, &daemon.key, after),
                 Err(EnrollRefusal::CertExpired)
             );
         }
@@ -1278,7 +1278,7 @@ mod tests {
             let lifetime = CertLifetime::unchecked_for_tests(std::time::Duration::from_secs(600));
             let k = keyed(lifetime);
             let daemon = enrolled(&k.rig, NOW);
-            let mut identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let mut identity = link_with(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
             let mut now = NOW;
             for _ in 0..6 {
                 // Two thirds of the 600 s lifetime: the old certificate is still valid.
@@ -1290,7 +1290,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(renewed.not_after, now + 600);
                 assert_eq!(
-                    connect(&k.rig, &renewed.certificate_pem, &daemon.key, now).unwrap(),
+                    link_with(&k.rig, &renewed.certificate_pem, &daemon.key, now).unwrap(),
                     next
                 );
                 identity = next;
@@ -1302,7 +1302,7 @@ mod tests {
         fn revoking_a_daemon_revokes_its_unexpired_serials_audits_and_signals() {
             let k = keyed(CertLifetime::default());
             let daemon = enrolled(&k.rig, NOW);
-            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let identity = link_with(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
             let (_, next) = k
                 .rig
                 .service
@@ -1331,7 +1331,7 @@ mod tests {
             assert_eq!(got.serials.len(), 2);
             // Refused at connect and at renew from now on.
             assert_eq!(
-                connect(&k.rig, &daemon.cert, &daemon.key, t + 3),
+                link_with(&k.rig, &daemon.cert, &daemon.key, t + 3),
                 Err(EnrollRefusal::Revoked)
             );
             assert_eq!(
@@ -1348,7 +1348,7 @@ mod tests {
         fn one_revoked_serial_is_refused_while_the_daemons_other_certificate_links() {
             let k = keyed(CertLifetime::default());
             let daemon = enrolled(&k.rig, NOW);
-            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let identity = link_with(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
             let (renewed, next) = k
                 .rig
                 .service
@@ -1369,11 +1369,11 @@ mod tests {
                 .is_revoked(&daemon.id, identity.serial().as_str()));
             assert!(!k.rig.service.is_revoked(&daemon.id, next.serial().as_str()));
             assert_eq!(
-                connect(&k.rig, &daemon.cert, &daemon.key, t + 3),
+                link_with(&k.rig, &daemon.cert, &daemon.key, t + 3),
                 Err(EnrollRefusal::Revoked)
             );
             assert_eq!(
-                connect(&k.rig, &renewed.certificate_pem, &daemon.key, t + 3).unwrap(),
+                link_with(&k.rig, &renewed.certificate_pem, &daemon.key, t + 3).unwrap(),
                 next
             );
         }
@@ -1392,7 +1392,7 @@ mod tests {
                 NOW + 3_600,
             );
             assert_eq!(
-                connect(&k.rig, &forged, &daemon.key, NOW),
+                link_with(&k.rig, &forged, &daemon.key, NOW),
                 Err(EnrollRefusal::BadChain)
             );
             assert_eq!(
@@ -1423,21 +1423,21 @@ mod tests {
                 vec![own.as_str(), "urn:micold:tenant:other"],
             ] {
                 assert_eq!(
-                    connect(&k.rig, &sign(&sans), &daemon.key, NOW),
+                    link_with(&k.rig, &sign(&sans), &daemon.key, NOW),
                     Err(EnrollRefusal::BadIdentity),
                     "{sans:?}"
                 );
             }
             let good = sign(&[own.as_str(), tenant_ok.as_str()]);
             assert_eq!(
-                connect(&k.rig, &good, &daemon.key, NOW)
+                link_with(&k.rig, &good, &daemon.key, NOW)
                     .unwrap()
                     .daemon_id(),
                 &daemon.id
             );
             let stranger = sign(&["urn:micold:daemon:never-enrolled"]);
             assert_eq!(
-                connect(&k.rig, &stranger, &daemon.key, NOW),
+                link_with(&k.rig, &stranger, &daemon.key, NOW),
                 Err(EnrollRefusal::UnknownDaemon)
             );
             let not_yet = custom(
@@ -1462,7 +1462,7 @@ mod tests {
             // Signed by another key.
             let thief = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
             assert_eq!(
-                connect(&k.rig, &daemon.cert, &thief, NOW),
+                link_with(&k.rig, &daemon.cert, &thief, NOW),
                 Err(EnrollRefusal::BadProof)
             );
             // Replayed.
