@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -23,6 +23,8 @@ export interface MockControl {
   /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
   finishClone(project: ProjectId, reason?: CloneReason): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
+  /** Sets what `getStartup` reads for a daemon (default: no start script). */
+  setStartup(daemon: DaemonId, startup: DaemonStartup): void;
   failSettingsSave(fail: boolean): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
@@ -117,6 +119,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   });
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
+  const startups = new Map<DaemonId, DaemonStartup>();
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
@@ -472,6 +475,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         settings.set(daemon, next);
         return { ...next };
       },
+      async getStartup(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
+        return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
+      },
       async getJiraToken(_daemon, project) {
         if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
         return jiraTokens.has(project);
@@ -578,6 +585,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
     markReviewSent: (location) => sendDrafts(location),
+    setStartup: (daemon, startup) => {
+      startups.set(daemon, startup);
+    },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },

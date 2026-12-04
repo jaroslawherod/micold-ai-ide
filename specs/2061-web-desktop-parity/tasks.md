@@ -303,9 +303,17 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 
 - [ ] T210 [US4] Design pass for M6a2 (output stream shape; run state on the worktree row; one failure notification), then tasks written here
 
-### M6a3: start script (provisional)
+### M6a3: start script, read side
 
-- [ ] T220 [US4] Design pass for M6a3 (`daemon_config` `Startup`, `StartupReport` in the daemon details), then tasks written here
+- [x] T220 [US4] Design pass for M6a3: plan.md *M6a3 design* (the daemon wire has no message that writes its configuration file, so this PR reads the start script and last run; editing is cut to M6a3b)
+- [x] T222 [US4] Red then green: `get_startup` answered `startup` (`StartupState`, `StartupRun`): the daemon's resolved `startup:` line, the last `StartupReport` (outcome, reason, time) and its output only for `warned` and `failed`, `restart_needed`; read access (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs`); relayed from the daemon's `ConfigRequest` (`crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`); `crates/micold-daemon/tests/orchestrator/ws_startup.rs` (declared in `crates/micold-daemon/tests/orchestrator/main.rs`); schema and TypeScript regenerated
+- [x] T223 [P] [US4] Red then green: `getStartup` on the client API, real and mock (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts` with `control.setStartup`); `packages/protocol/tests/real/settings.test.ts`
+- [x] T224 [US4] Red then green: **Start script** group in `DaemonSettingsSection` (`apps/client/src/features/settings/StartupScript.tsx`, `apps/client/src/features/settings/DaemonSettingsSection.tsx`): policy line, last run with reason and time, output of a run that went wrong, restart note, refresh; `apps/client/tests/settings/startupScript.test.tsx`
+- [x] T225 [US4] en + pl for every M6a3 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a3*
+
+### M6a3b: edit the start script (provisional)
+
+- [ ] T226 [US4] Design pass for M6a3b (a daemon wire message that writes the `[startup]` table and an inline script file on the daemon's machine, protocol bump, who may write it), then tasks written here
 
 ## Dependencies
 
@@ -671,13 +679,22 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M6a1
 - **Tier**: full
 
-### M6a3: start script (provisional)
+### M6a3: start script, read side
 
-- **Tasks**: T220
-- **Deliverable**: edit a daemon's start script and read its last startup report from the web client (cut by its design pass)
-- **Satisfies**: FR-040 (start scripts); ledger D16 item 2
-- **Verify**: set by its design pass
+- **Tasks**: T220, T222–T225
+- **Deliverable**: each daemon's settings in the web client show its start script as the daemon resolved it (script, shell, timeout, failure and run policy) and how this start's run went (outcome, reason, time, and the end of the output of a run that went wrong), as the desktop's Settings -> Daemons -> Start script showed it; en and pl
+- **Satisfies**: FR-040 (start scripts, read side); ledger D16 item 2
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_startup`; `pnpm --filter @micold/client test -- tests/settings/startupScript`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M6a1
+- **Tier**: full
+
+### M6a3b: edit the start script (provisional)
+
+- **Tasks**: T226
+- **Deliverable**: edit a daemon's start script and its run policy from the web client (cut by its design pass)
+- **Satisfies**: FR-040 (start scripts, write side); ledger D16 item 2
+- **Verify**: set by its design pass
+- **Depends on**: M6a3
 - **Tier**: full
 
 ### M6b: large editor and commands fallback

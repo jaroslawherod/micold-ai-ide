@@ -47,6 +47,20 @@ describe("RealOrchestratorApi settings (#2061 M5d)", () => {
     expect(await changed).toMatchObject({ envIncludeEnabled: false, envIncludeScriptPath: "/home/u/.profile", envIncludeTimeoutSecs: 20 });
   });
 
+  it("reads the start script: the policy, the last run and its output (#2061 M6a3)", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getStartup(d1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "get_startup", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "startup", startup: { configured: true, policy: "script /s.sh", restart_needed: true, last: { outcome: "warned", reason: { kind: "exit", detail: "3" }, finished_at: 1_700_000_000, output: ["boom"] } } });
+    expect(await read).toEqual({ configured: true, policy: "script /s.sh", restartNeeded: true, last: { outcome: "warned", reason: { kind: "exit", detail: "3" }, finishedAt: 1_700_000_000, output: ["boom"] } });
+    const bare = api.getStartup(d1);
+    transport.deliver({ id: lastId(), type: "startup", startup: { configured: false, restart_needed: false } });
+    expect(await bare).toEqual({ configured: false, restartNeeded: false });
+    const ok = api.getStartup(d1);
+    transport.deliver({ id: lastId(), type: "startup", startup: { configured: true, restart_needed: false, last: { outcome: "ok", finished_at: 5 } } });
+    expect(await ok).toEqual({ configured: true, restartNeeded: false, last: { outcome: "ok", finishedAt: 5, output: [] } });
+  });
+
   it("passes the daemon's refusal to save through as io_failed", async () => {
     const { api, transport, lastId } = await connected();
     const saved = api.updateSettings(d1, { jira: true });
