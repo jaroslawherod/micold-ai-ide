@@ -44,6 +44,9 @@ orchestrator:
     port: 8730
   # Origins allowed to open /api/ws: one `--allow-origin` each.
   allowOrigins: []
+  # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:
+  # ci/local-fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
+  env: []
 
 hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,

@@ -38,12 +38,12 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M3 e2e of A and the image smoke test (US7, FR-020, FR-022)
 
-- [ ] T022 [US7] Red: `scripts/image-smoke.sh` test that fails naming `gh` when it is removed from the daemon image; unit test in `crates/micold-daemon/tests/image_binaries.rs` that greps `Command::new("<lit>")` and fails on a literal absent from `scripts/image-binaries.list`
-- [ ] T023 [US7] Add `scripts/image-binaries.list` (binary, image) and install `gh` in the daemon stage of `Dockerfile.orchestrator`; documented exceptions (`ssh`, `perl`, `powershell.exe`)
-- [ ] T024 [US7] `micold-fake-github` binary in `crates/micold-e2e/src/bin/micold-fake-github.rs` (REST issues, pulls, checks, diffs; git smart-HTTP over bare repos; logs each `Authorization` header), `fake-github` target in `Dockerfile.orchestrator`
-- [ ] T025 [US7] Chart wiring: `orchestrator.env` value in `deploy/helm/micold/{values.yaml,templates/deployment.yaml}`, `deploy/helm/micold/ci/fake-github.yaml`, `ci/local-fakes.yaml` (`MICOLD_GITHUB_API_URL`, `insteadOf` to the fake), loading in `scripts/local-stack-kind.sh` under `MICOLD_LOCAL_FAKES=1`
-- [ ] T026 [US7] Kind e2e A in `crates/micold-e2e/tests/tokens/`: add tokens, map projects (through the client API), issue list and reads against the fake, no secret in any log (SC-003 log scan), SC-008 reads
-- [ ] T027 [US7] Record why existing tests missed the missing `gh` (FR-022) in `docs/development/kube-e2e.md`; user guide `docs/user-guide/kubernetes-daemons.md` note on the smoke test
+- [x] T022 [US7] Red: `scripts/image-smoke.sh` test that fails naming `gh` when it is removed from the daemon image; unit test in `crates/micold-daemon/tests/image_binaries.rs` that greps `Command::new("<lit>")` and fails on a literal absent from `scripts/image-binaries.list`
+- [x] T023 [US7] Add `scripts/image-binaries.list` (binary, image) and install `gh` in the daemon stage of `Dockerfile.orchestrator`; documented exceptions (`ssh`, `perl`, `powershell.exe`)
+- [x] T024 [US7] `micold-fake-github` binary in `crates/micold-e2e/src/bin/micold-fake-github.rs` (REST issues, pulls, checks, diffs; git smart-HTTP over bare repos; logs each `Authorization` header), `fake-github` target in `Dockerfile.orchestrator`
+- [x] T025 [US7] Chart wiring: `orchestrator.env` value in `deploy/helm/micold/{values.yaml,templates/deployment.yaml}`, `deploy/e2e/fake-github.yaml`, `ci/local-fakes.yaml` (`MICOLD_GITHUB_API_URL`, `insteadOf` to the fake), loading in `scripts/local-stack-kind.sh` under `MICOLD_LOCAL_FAKES=1`
+- [x] T026 [US7] Kind e2e A in `crates/micold-e2e/tests/tokens/`: add tokens, map projects (through the client API), issue list and reads against the fake, no secret in any log (SC-003 log scan), SC-008 reads
+- [x] T027 [US7] Record why existing tests missed the missing `gh` (FR-022) in `docs/development/kube-e2e.md`; user guide `docs/user-guide/kubernetes-daemons.md` note on the smoke test
 
 ## Sub-epic B: registry and work orders
 

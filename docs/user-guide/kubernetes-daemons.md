@@ -35,6 +35,13 @@ pod's loopback, a POSIX shell, what installing the AI CLIs needs, a non-root use
 credential. An image that does not is reported on start (see [When it does not
 start](#when-it-does-not-start)). A private image needs **the registry credentials** allowed.
 
+The daemon image of the orchestrator's chart (`Dockerfile.orchestrator`, `--target daemon`) is not the
+basic image: it runs the daemon itself and holds the programs the daemon starts by name, `git` and
+`gh`. A smoke test checks that: `scripts/image-smoke.sh` runs `--version` for every program listed in
+`scripts/image-binaries.list` inside the image and fails naming the one that is missing, so an image
+without `gh` is caught when it is built and not when someone lists issues. If you build your own
+daemon image, run the same script against it.
+
 ## What happens when it starts
 
 The row shows **Starting** and, under it, the step it is in: checking the kubeconfig and your

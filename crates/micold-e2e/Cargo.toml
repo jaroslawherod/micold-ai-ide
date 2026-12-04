@@ -10,6 +10,9 @@ publish = false
 # One cargo test target per suite directory under tests/ (FR-013): `--test ops` runs tests/ops.
 autotests = false
 
+[lints]
+workspace = true
+
 [lib]
 path = "src/lib.rs"
 
@@ -38,5 +41,14 @@ name = "network"
 path = "tests/network/main.rs"
 
 [[test]]
+name = "tokens"
+path = "tests/tokens/main.rs"
+
+[[test]]
 name = "ui"
 path = "tests/ui/main.rs"
+
+# The fake GitHub of the local stack and the kind e2e (#2126, FR-021): tests only, std and serde_json.
+[[bin]]
+name = "micold-fake-github"
+path = "src/bin/micold-fake-github.rs"

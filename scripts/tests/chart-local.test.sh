@@ -56,9 +56,12 @@ def envs(f):
 fakes, plain = envs(sys.argv[1]), envs(sys.argv[2])
 e = fakes["daemon-0"]
 assert e["PATH"].startswith("/tmp/fake-bin:"), e
-assert e["GIT_CONFIG_KEY_0"] == "url.file:///tmp/fake-github/.insteadOf" and e["GIT_CONFIG_VALUE_0"] == "https://github.com/", e
+assert e["GIT_CONFIG_KEY_0"] == "url.http://fake-github:8080/.insteadOf" and e["GIT_CONFIG_VALUE_0"] == "https://github.com/", e
 assert e["MICOLD_LOG_STDERR"] == "1", e
 assert "PATH" not in fakes["orchestrator"], fakes["orchestrator"]
+# #2126: the orchestrator reads GitHub's API from the fake, and only with the fakes on.
+assert fakes["orchestrator"]["MICOLD_GITHUB_API_URL"] == "http://fake-github:8080", fakes["orchestrator"]
+assert "MICOLD_GITHUB_API_URL" not in plain["orchestrator"], plain["orchestrator"]
 assert "PATH" not in plain["daemon-0"] and "GIT_CONFIG_COUNT" not in plain["daemon-0"], plain["daemon-0"]
 PY6
 doc "$tmp/local.yaml" ConfigMap micold-seed >"$tmp/seed"

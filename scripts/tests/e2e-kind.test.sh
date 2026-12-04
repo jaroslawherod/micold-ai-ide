@@ -28,7 +28,8 @@ $2
 EOF
   chmod +x "$stubs/$1"
 }
-stub docker 'exit 0'
+stub docker 'case "$1" in run) exit "${STUB_RUN_RC:-0}" ;; esac
+exit 0'
 stub kind 'exit 0'
 # The helm stub records the seeded breakage in force (the state file) and fails an install the way
 # STUB_HELM_RC says; the cargo stub fails while a breakage is in force with STUB_BREAK_CARGO_RC
@@ -90,6 +91,12 @@ check "refusal runs after the other suites, after a reinstall with ci/corrupt-re
 check "the corrupt-registry install does not wait for Ready" '! grep "^helm upgrade .*ci/corrupt-registry.yaml" "$calls" | grep -q -- "--wait"'
 check "the matrix installs each of the five breakages" \
   '[ "$(grep -c "^helm upgrade .*--set testing.breakage=" "$calls")" -eq 5 ] && for b in command user volume dataDir opsPort; do grep -q "^helm upgrade .*--set testing.breakage=$b " "$calls" || exit 1; done'
+check "tokens (#2126) runs after link and before refusal, after an upgrade with ci/tokens.yaml" \
+  '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helm upgrade .*ci/tokens.yaml")" ] && [ "$(line_of "^helm upgrade .*ci/tokens.yaml")" -lt "$(line_of "^cargo test -p micold-e2e --test tokens")" ] && [ "$(line_of "^cargo test -p micold-e2e --test tokens")" -lt "$(line_of "^helm upgrade .*ci/corrupt-registry.yaml")" ]'
+check "the tokens install waits for Ready" 'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q -- "--wait"'
+check "the daemon and fake GitHub images are built, smoke-tested (gh among them) and loaded for tokens" \
+  'grep -q "^docker build -f .*Dockerfile.orchestrator --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 3 ]'
+check "the fake GitHub manifest is applied with the e2e image" 'grep -q "^kubectl .*apply -f -" "$calls" && grep -q "^kubectl .*wait pod/fake-github --for=condition=Ready" "$calls"'
 check "the matrix runs after refusal" '[ "$(line_of "^cargo test -p micold-e2e --test refusal")" -lt "$(line_of "^helm upgrade .*--set testing.breakage=")" ]'
 check "the PVC is deleted before every breakage" \
   '[ "$(grep -c "^helm uninstall micold" "$calls")" -eq 5 ] && [ "$(grep -c "^kubectl .*delete pvc --all" "$calls")" -eq 5 ]'
@@ -157,6 +164,12 @@ check "every suite the harness lists is a cargo test target with a main.rs" \
 
 run MICOLD_E2E_SUITES=nosuch
 check "an unknown suite is refused before cluster work" '[ "$rc" -eq 2 ] && grep -q nosuch <<<"$out" && ! grep -q "^kind create" "$calls"'
+
+run MICOLD_E2E_SUITES=ops
+check "without tokens selected no extra image is built and ci/tokens.yaml is not installed" '! grep -q "ci/tokens.yaml\|--target daemon\|--target fake-github\|^docker run" "$calls"'
+
+run STUB_RUN_RC=1 MICOLD_E2E_SUITES=tokens
+check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helm upgrade" "$calls"'
 
 echo
 if [ "$failures" -ne 0 ]; then

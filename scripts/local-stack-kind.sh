@@ -212,7 +212,17 @@ done
 # MICOLD_LOCAL_DEMO=1: the chart seeds the demo project (tests only, BUG-2093).
 # MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub for scripts/local-stack-session-probe.sh (tests only, #2115).
 FAKES_VALUES=""
-[ "${MICOLD_LOCAL_FAKES:-}" != 1 ] || FAKES_VALUES="$CHART/ci/local-fakes.yaml"
+if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
+  FAKES_VALUES="$CHART/ci/local-fakes.yaml"
+  # The fake GitHub (#2126): REST, GraphQL and git over HTTP as Service fake-github:8080, which
+  # ci/local-fakes.yaml points the orchestrator and the daemon at. Up before the release, so the
+  # first clone finds it.
+  "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
+  kind_load_image "$CLUSTER" micold-fake-github:local 9>&-
+  kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
+  kubectl --context "$CONTEXT" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
+  kubectl --context "$CONTEXT" -n "$NS" wait pod/fake-github --for=condition=Ready --timeout=120s 9>&-
+fi
 DEMO_SET=""
 [ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \

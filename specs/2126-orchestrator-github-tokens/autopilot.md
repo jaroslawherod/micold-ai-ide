@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M2 scoped re-review of A on the fix diff (orchestrator), then CI and merge of the M2 PR
+- **Next step**: milestone M3 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -20,15 +20,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2131 | Design | merged | 3de3c6054 |
 | #2136 | M1 | merged | fb5877c1b |
-| #2138 | M2 | open (draft) | |
+| #2138 | M2 | merged | c6c21ad95 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
-| M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | pr |
-| M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
+| M3 | T022–T027 | full | e2e of A, image smoke test | | implemented, part 1 pushed (reviews and PR pending) |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
@@ -90,6 +90,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CHANGES F1 MAJOR repo from identity only (override, SSH alias, origin off GitHub): fixed, ProjectSnapshot.github_repo; F2 MINOR 404 latch: fixed, last request's status; F3 MINOR base_url duplicate: fixed, ApiBase::as_str; scoped round 2 pending (orchestrator) |
 | B conformance | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CLEAN F1 MINOR no gh on PATH: test daemon's GitHub source injected None (PATH is process-wide) |
 | code-review-A | 2 | 2138 | 6ba998a4af315c8221b595c316b77c37e92b2d0e | c590581386..6ba998a4a | CLEAN: scoped (sonnet), A F1 MAJOR and F2-F3 MINOR resolved, B F1 MINOR resolved |
+| A code-review | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES A1 daemon log "command not found" (SC-008), A2 client replies hold no value, A3 haystacks non-empty, A5 identity from snapshot: fixed; A4 FR-021 rest recorded as follow-up (T058, T074, T075) |
+| B conformance | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES B1 MAJOR fake-github manifest moved from helm ci/ (chart-check feeds ci/*.yaml as values) to deploy/e2e/, references updated; B2 fake request size cap 64 MiB and 30 s read timeout; B3 image-smoke keeps stderr; B4 image_binaries tolerates whitespace: all fixed; round 2 pending (orchestrator) |
 
 ## Declined review findings
 
@@ -98,7 +100,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M3 part 1 (unit, 2026-12-04): T022-T027 implemented and ticked, pushed to claude/project-thread-umujsi; no review run, no PR. Done: `scripts/image-binaries.list`, `scripts/image-smoke.sh` (+ `scripts/tests/image-smoke.test.sh`), `crates/micold-daemon/tests/image_binaries.rs`, `gh` in the daemon stage and a `fake-github` target of `Dockerfile.orchestrator`, `micold-fake-github` (REST, POST /graphql, git smart-HTTP via `git http-backend`, `GET /__requests` log), chart value `orchestrator.env` (+ schema), `deploy/e2e/fake-github.yaml` (raw manifest), `ci/tokens.yaml`, `ci/local-fakes.yaml` (API URL, `insteadOf` to the fake over HTTP), `local-stack-kind.sh` loads the fake under MICOLD_LOCAL_FAKES=1, `e2e-kind.sh` `tokens` suite (after link, before refusal: builds daemon and fake images, smoke test, upgrade with `ci/tokens.yaml`), `crates/micold-e2e` `ws` client and `tests/tokens`, session probe now clones `octo/repo` from the fake, docs (kube-e2e.md, kubernetes-daemons.md). Unverified locally (needs CI): the kind run itself (`tokens` suite, image builds, `gh` from Debian bookworm apt in the daemon stage and its version with the flags the daemon uses, `git http-backend` clone through the fake, helm render: no helm locally so `chart-local.test.sh` skipped), the `local-stack-kind` probe against `octo/repo`. Next: orchestrator runs reviews A (opus) and B (sonnet), part 2 fixes, gate, PR.
 
 ## Open escalation
 
@@ -106,4 +108,5 @@ None.
 
 ## Follow-ups not done
 
+- FR-021 parts not in M3 (live script issue list, worktree from an issue, cross-project token isolation): T058 (B e2e: per-project token on clone and fetch, worktree from an issue), T074 (full FR-021) and T075 (live issue-list probe) cover them; M3 asserts the A-side flow only.
 - "could not read GitHub issues: gh: command not found" is a separate bug, handled elsewhere.
