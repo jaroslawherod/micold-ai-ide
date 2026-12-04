@@ -89,6 +89,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | merge-resolution | 3 | 2136 | 2825409bfb33295a669bf3c54940f5ae32c1dd44 | 2825409bf^1..2825409bf | CLEAN: scoped (sonnet), conflict resolution in directory.rs; 1 MINOR pre-existing duplicate i18n keys |
 | A code-review | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CHANGES F1 MAJOR repo from identity only (override, SSH alias, origin off GitHub): fixed, ProjectSnapshot.github_repo; F2 MINOR 404 latch: fixed, last request's status; F3 MINOR base_url duplicate: fixed, ApiBase::as_str; scoped round 2 pending (orchestrator) |
 | B conformance | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CLEAN F1 MINOR no gh on PATH: test daemon's GitHub source injected None (PATH is process-wide) |
+| code-review-A | 2 | 2138 | 6ba998a4af315c8221b595c316b77c37e92b2d0e | c590581386..6ba998a4a | CLEAN: scoped (sonnet), A F1 MAJOR and F2-F3 MINOR resolved, B F1 MINOR resolved |
 
 ## Declined review findings
 
