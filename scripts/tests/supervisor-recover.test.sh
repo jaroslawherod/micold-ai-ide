@@ -103,6 +103,8 @@ check "foreign parent without --me is not checked" 0 '^none healthy$' \
 list noparent.json "$(sess s-1 running working '')"
 check "no parent field: not foreign" 0 '^none healthy$' cls run.json noparent.json
 check "dead-no-ledger within Grace: none grace" 0 '^none grace$' cls dnl.json live.json --started $((NOW - 100))
+check "dead-no-ledger at exactly Grace: none grace" 0 '^none grace$' cls dnl.json live.json --started $((NOW - 600))
+check "dead-no-ledger at Grace + 1: report lost-grace" 0 '^report lost-grace$' cls dnl.json live.json --started $((NOW - 601))
 check "dead-no-ledger past Grace: report lost-grace" 0 '^report lost-grace$' cls dnl.json live.json --started $((NOW - 700))
 check "dead-no-ledger: --grace overrides the ledger's" 0 '^report lost-grace$' cls dnl.json live.json --started $((NOW - 100)) --grace 50
 check "dead-no-ledger: before an unreadable list" 0 '^report lost-grace$' cls dnl.json bad.json --started $((NOW - 700))
@@ -209,6 +211,10 @@ check "ladder: a second episode escalates again" 0 '^escalate stalled-spent$' cb
 iv l7 $((NOW - 3000)) nudge
 list idle3.json "$(sess s-1 running waiting sup-a $((NOW - 2970)))"
 check "ladder: idle answer within 60 s of our row stays in the episode" 0 '^interrupt-resume stalled-nudged$' cb l7 run.json idle3.json
+list idle3b.json "$(sess s-1 running waiting sup-a $((NOW - 2940)))"
+check "ladder: idle answer exactly 60 s after our row stays" 0 '^interrupt-resume stalled-nudged$' cb l7 run.json idle3b.json
+list idle3c.json "$(sess s-1 running waiting sup-a $((NOW - 2939)))"
+check "ladder: idle answer 61 s after our row resets" 0 '^nudge stalled-first$' cb l7 run.json idle3c.json
 list idle4.json "$(sess s-1 running waiting sup-a $((NOW - 1900)))"
 check "ladder: later activity resets the episode" 0 '^nudge stalled-first$' cb l7 run.json idle4.json
 check "ladder: over the cap while stalled takes clear-resume at once" 0 '^clear-resume over-cap$' cb l8 st.json over.json
@@ -368,9 +374,9 @@ list sc6.json "$(sess s-1 running working sup-a '' 200000)"
 wake 23 sc6 sc1.json sc6.json "$T0"
 wake 23 sc6 sc1.json sc6.json $((T0 + 600))
 check "SC-006: one clear-resume, 0 restarts" 0 '^1 0$' echo "$(rows sc6 clear-resume) $(rows sc6 restart)"
-# SC-004: every row is an action and every action a row.
-check "SC-004: Interventions rows equal the actions" 0 '^ok$' \
-  bash -c 'diff <(sed -nE "s/^\| ([^ |]+) \| [0-9]+ \| ([a-z-]+) \|$/\1 \2/p" "$0" | sort) <(sort "$1") && echo ok' "$L3" "$ACTS"
+# SC-004: every row is an action and every action a row, against literal expected rows.
+check "SC-004: Interventions rows equal the expected actions" 0 '^ok$' \
+  bash -c 'diff <(sed -nE "s/^\| ([^ |]+) \| [0-9]+ \| ([a-z-]+) \|$/\1 \2/p" "$0" | sort) <(printf "%s\n" "sc1 restart" "sc2 nudge" "sc2 interrupt-resume" "sc2 escalate" "sc6 clear-resume" | sort) && echo ok' "$L3"
 
 echo "supervisor-recover: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

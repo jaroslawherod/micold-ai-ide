@@ -92,3 +92,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `scripts/tests/supervisor-recover.test.sh && scripts/tests/supervisor.test.sh` (quickstart A, B)
 - **Depends on**: M2
 - **Tier**: full
+
+## Phase 5: TDD remediation
+
+Verdict FAIL (tdd/verification.md): T024-T027 cleared at close (SC-004 literal rows, M1/M2 red recorded, Grace and 60 s edge cases, both mutants now killed); T028 (test-helper tidy, no behaviour) left as a follow-up. Finding numbers refer to that report.
+
+- [x] T024 [US6] Finding 1 (HIGH): in `scripts/tests/supervisor-recover.test.sh:307-373`, replace the SC-004 `diff` of rows against `$ACTS` by literal expected rows per scenario (sc1 `restart`; sc2 `nudge`, `interrupt-resume`, `escalate`; sc6 `clear-resume`) that do not come from `wake()`'s own variable. Proof: `bash scripts/tests/supervisor-recover.test.sh` is green, and a mutant that makes `classify` return `nudge` for a dead run fails SC-001/SC-004.
+- [x] T025 Findings 2 and 6 (TEST_AFTER, no M1 log entry): write the missing red evidence. Replay `scripts/tests/supervisor-recover.test.sh` as of `088525a5c` against the `supervisor-recover.sh` of `c31aa13e0` and the M1 test file against a tree without `recover`, and add `# TDD cycle log, M1` and the real M2 red counts to `specs/1814-supervisor-watch-recovery/tdd/cycle-log.md`. Proof: the log has an M1 and an M2 entry with command and failure counts.
+- [x] T026 Finding 3: add cases at age == Grace (`none grace`) and Grace + 1 (`report lost-grace`) near `scripts/tests/supervisor-recover.test.sh:105-107`. Proof: mutant `supervisor-recover.sh:121` `-le` to `-lt` now fails the suite.
+- [x] T027 Finding 4: add cases at the 60 s reaction-window edge (activity exactly 60 s after our row stays, 61 s resets) near `scripts/tests/supervisor-recover.test.sh:209-213`. Proof: mutant `supervisor-recover.sh:144` `last - 60` to `last - 59` now fails.
+- [ ] T028 Finding 7: fold `rss` into `rs` (default `since`) and drop `cb` in favor of `cls --branch` in `scripts/tests/supervisor-recover.test.sh:16,166-167`. Proof: `bash scripts/tests/supervisor-recover.test.sh` still reports 0 failures and `mise run duplication` does not worsen.
