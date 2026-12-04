@@ -903,6 +903,40 @@ with the six placeholders named under it and a **Save prompt template** button. 
 as written (`update_settings` with `default_prompt_template`) and the field shows what the daemon
 answered; a refused save says why and leaves the daemon's text. An empty text means no template.
 
+## M6c2 design (T254, 2026-12-04)
+
+What is left of M6c (the table above), judged for value and size. `PROTOCOL_VERSION` is 97 on `main`
+(checked before this pass); #2152 adds an `/api/ws` message only.
+
+| Item | Finding | Cut |
+|---|---|---|
+| Plan usage | The daemon's `Welcome` already carries `plan_usage` (`UsageReading`) and the settings with `plan_usage_enabled` and `plan_usage_warn_percent`. The orchestrator reads a daemon's settings this way (`Conversation::welcome_settings`), so the same read gives the usage: no daemon wire change, no `PROTOCOL_VERSION` bump. Only the web client API gains a message | **M6c2** (this PR): the most valuable slice that is one coherent PR: a read relay, the status bar label, the warning look |
+| Template prefill | `PromptTemplate::render` is in `micold-core`, which the orchestrator links. The orchestrator can answer a `render_prompt_template` request itself from the template its daemon's `Welcome` carries and the dialog's facts | M6c3 T260: a client API message, no daemon wire change |
+| Raw events | The daemon keeps no raw event lines for the web: a daemon wire request, so `PROTOCOL_VERSION` moves (check `main` first) | M6c3 T261 |
+| Spawn tree | `SubagentStart` and `SubagentStop` carry no parent id; the parent is the transcript's parent tool call. Needs its own design pass from the transcript's shape | M6c3 T262 (design), T263 (build) |
+
+**Why not push.** The daemon pushes `PlanUsageChanged` to its own clients, but the orchestrator holds
+no standing connection to a daemon for the web: it opens a short conversation per request. A
+standing subscription per daemon is a larger change (reconnect, fan-out), so M6c2 reads: the status
+bar asks each online daemon every 60 seconds. A reading changes only when a session reports (its
+status line or a plan-limit event), and the daemon keeps an unchanged reading for a minute
+(`PLAN_USAGE_UNCHANGED_SECS`), so a faster poll shows little more. Push is a follow-up if the lag
+matters.
+
+**Wire** (`contracts/plan-usage-ws.md`). `get_plan_usage { daemon }` is a read request answered
+`plan_usage { usage? }`. The orchestrator drops windows that have reset (`UsageReading::current`),
+picks the headline as the desktop does (highest used percentage, then earliest reset), and sends
+none while the daemon's plan usage setting is off. The warning threshold travels with the reading
+so the client needs no second call.
+
+**Status bar.** One label per online daemon after the counts: `Plan <window>: <percent>% · resets
+<time>` for the headline window, the daemon's name before it while several daemons are online. A
+window at or over the threshold makes the label bold and in the error colour and adds "near the
+limit" to its line, so the warning does not rest on colour. The accessible label lists every window.
+The label is absent while the daemon answers none, is offline, or the client is not connected
+(a stale reading would look current). Window names for `five_hour` and `seven_day` are translated;
+another key keeps the daemon's name.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

@@ -22,6 +22,7 @@ import {
   type DaemonDetail,
   type DaemonSettings,
   type DaemonStartup,
+  type PlanUsage,
   type StartupRun,
   type GithubTokensState,
   type GithubTokenEntry,
@@ -466,6 +467,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "get_settings", daemon });
     if (reply.type !== "settings") throw new ApiError("internal");
     return settingsFromWire(reply.settings);
+  }
+
+  async getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null> {
+    const reply = await this.request({ type: "get_plan_usage", daemon });
+    if (reply.type !== "plan_usage") throw new ApiError("internal");
+    const usage = reply.usage;
+    if (!usage) return null;
+    return {
+      windows: usage.windows.map((w) => (w.resets_at == null ? { key: w.key, name: w.name, usedTenths: w.used_tenths } : { key: w.key, name: w.name, usedTenths: w.used_tenths, resetsAt: w.resets_at })),
+      headline: usage.headline,
+      warnPercent: usage.warn_percent,
+      obtainedAt: usage.obtained_at,
+    };
   }
 
   async updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings> {

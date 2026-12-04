@@ -79,6 +79,8 @@ export interface OrchestratorApi {
   sendReview(daemon: DaemonId, project: ProjectId, location: LocationId, pr?: number): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
+  /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
+  getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
   /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
@@ -160,6 +162,27 @@ export interface RegistryPatch {
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
+
+/** One limit window of the Claude plan (`five_hour`, `seven_day`, ...), with the name the daemon gives it. */
+export interface PlanWindow {
+  key: string;
+  name: string;
+  /** The used percentage times ten, rounded; above 1000 when the plan is over its limit. */
+  usedTenths: number;
+  /** When the window resets, in Unix seconds; absent when the source gave none. */
+  resetsAt?: number;
+}
+
+/** A daemon's Claude plan usage: its current windows, the one to show, and the percentage at which a window warns (#2061 M6c2). */
+export interface PlanUsage {
+  windows: PlanWindow[];
+  /** Index into `windows` of the window the status bar shows. */
+  headline: number;
+  /** The daemon's warning threshold, a whole percent from 50 to 100. */
+  warnPercent: number;
+  /** When the daemon accepted the reading, in Unix seconds. */
+  obtainedAt: number;
+}
 
 /** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */
 export interface DaemonSettings {

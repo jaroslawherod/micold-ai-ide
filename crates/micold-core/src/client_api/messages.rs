@@ -362,6 +362,11 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// The Claude plan usage a daemon holds, as of now; answered `plan_usage` (#2061 M6c2).
+    GetPlanUsage {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Change the named settings of a daemon, leaving the absent ones; answered `settings` with
     /// the daemon's settings after the change (#2061 M5c).
     UpdateSettings {
@@ -621,6 +626,34 @@ pub struct Settings {
     pub env_include_script_path: String,
     /// How long it may run, in seconds, as the daemon keeps it (`env_include_timeout_secs`).
     pub env_include_timeout_secs: u64,
+}
+
+/// The Claude plan's usage a daemon holds, the windows still current (#2061 M6c2,
+/// contracts/plan-usage-ws.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlanUsage {
+    /// Non-empty, in the source's key order.
+    pub windows: Vec<PlanWindow>,
+    /// Index into `windows` of the window the status bar shows.
+    pub headline: usize,
+    /// The percentage at which a window warns (50 to 100), from the daemon's setting.
+    pub warn_percent: u8,
+    /// When the daemon accepted the reading, in Unix seconds.
+    pub obtained_at: i64,
+}
+
+/// One limit window of a [`PlanUsage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlanWindow {
+    /// The source's key (`five_hour`, `seven_day`, ...).
+    pub key: String,
+    /// The window's name as the user reads it (`5-hour`, `Weekly`).
+    pub name: String,
+    /// The used percentage times ten, rounded; above 1000 when the plan is over its limit.
+    pub used_tenths: u32,
+    /// When the window resets, in Unix seconds; absent when the source gave no time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<i64>,
 }
 
 /// The settings an `update_settings` changes; `None` leaves one as it is (#2061 M5c).
@@ -1107,6 +1140,7 @@ impl RequestBody {
             | Self::SendReview { daemon, .. }
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
+            | Self::GetPlanUsage { daemon }
             | Self::GetStartup { daemon }
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
@@ -1472,6 +1506,12 @@ pub enum ServerBody {
     Settings {
         /// The daemon's settings.
         settings: Settings,
+    },
+    /// The answer to `get_plan_usage` (#2061 M6c2).
+    PlanUsage {
+        /// The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<PlanUsage>,
     },
     /// The answer to `get_startup` (#2061 M6a3).
     Startup {
@@ -2458,6 +2498,20 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #2061 T255: each JSON example of contracts/plan-usage-ws.md parses and serializes exactly.
+    #[test]
+    fn the_plan_usage_contract_round_trips() {
+        let value = json!({"id":1,"type":"get_plan_usage","daemon":"d1"});
+        let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        assert_eq!(request.body.daemon(), Some("d1"));
+        round_trips_server(json!({"id":1,"type":"plan_usage"}));
+        round_trips_server(json!({"id":2,"type":"plan_usage","usage":{"windows":[
+            {"key":"five_hour","name":"5-hour","used_tenths":420,"resets_at":1_800_000_000},
+            {"key":"seven_day","name":"Weekly","used_tenths":835}],
+            "headline":1,"warn_percent":80,"obtained_at":1_799_990_000}}));
     }
 
     /// #2061 T093: each JSON example of contracts/settings-ws.md parses and serializes exactly.

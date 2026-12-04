@@ -715,12 +715,21 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M6b
 - **Tier**: full
 
-### M6c2: raw events, new-worktree prefill, spawn tree, plan usage (next cut)
+### M6c2: Claude plan usage in the status bar
 
-- **Tasks**: T251–T254
-- **Deliverable**: raw event view, the new-worktree dialog's first prompt prefilled from the default template, the spawn tree of subagent runs, and the Claude plan usage in the status bar; each needs a daemon or wire change; en and pl
-- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Tasks**: T254–T259
+- **Deliverable**: each online daemon's Claude plan usage in the web status bar: its headline window and when it resets, refreshed every minute, in the error colour with a note once a window reaches the daemon's warning threshold; nothing while plan usage is off or no reading is held; en and pl; no daemon wire change
+- **Satisfies**: FR-040 (status bar extras, #2061 inventory M3); ledger D16 item 3
+- **Verify**: `pnpm --filter @micold/client exec jest tests/navigation/planUsage`; `pnpm --filter @micold/protocol test -- tests/real/planUsage`; `cargo test -p micold-daemon --test orchestrator ws_plan_usage`
 - **Depends on**: M6c1
+- **Tier**: full
+
+### M6c3: raw events, new-worktree prefill, spawn tree
+
+- **Tasks**: T260–T265
+- **Deliverable**: the new-worktree dialog's first prompt prefilled from the default template, a raw event view in the transcript, and the spawn tree of subagent runs; each needs a daemon or client API change (the render request needs none on the daemon wire); en and pl
+- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Depends on**: M6c2
 - **Tier**: full
 
 ### M6b: large editor and commands fallback
@@ -744,9 +753,23 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T240 [US3] Superseded, moved to T254: Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
 - [ ] T250 [US3] Reviews A and B for M6c1, findings fixed
 
-### M6c2: what M6c1 left (T251 onward, not built)
+### M6c2: Claude plan usage (cut by plan.md *M6c2 design*)
 
-- [ ] T251 [US3] Raw events (T237): daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
-- [ ] T252 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a daemon render request over `PromptTemplate` (`micold-core/src/prompt_template.rs`) with the dialog's issue, branch, type and name facts; en + pl
-- [ ] T253 [US3] Spawn tree (T239): the `SubagentStart` hook carries no parent id, so the parent must come from the session transcript's parent tool call (desktop `insights.rs`); design first, then `AgentRow` parent id on the wire, mock, real, nested rows, en + pl
-- [ ] T254 [US3] Plan usage (T240): the daemon holds `UsageReading` (`state.rs` `welcome_plan_usage`, `PlanUsageChanged`) but the orchestrator relays none of it; add a client API type and push, the status-bar label and the warning look, en + pl
+- [x] T251 [US3] Superseded, moved to T261: Raw events
+- [x] T252 [US3] Superseded, moved to T260: Prefill of the new-worktree dialog's first prompt
+- [x] T253 [US3] Superseded, moved to T262 and T263: Spawn tree
+- [x] T254 [US3] Design pass for M6c2: plan.md *M6c2 design* (cut: plan usage here, the rest M6c3; the usage is read from the daemon's own `Welcome`, so no daemon wire change and `PROTOCOL_VERSION` stays 97)
+- [x] T255 [US3] Red then green, daemon relay: `get_plan_usage` and `plan_usage` in the client API (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs`), answered by the orchestrator from the daemon's `Welcome` (`crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/list.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`; `crates/micold-daemon/tests/orchestrator/ws_plan_usage.rs`, `crates/micold-daemon/tests/orchestrator/main.rs`); contract `specs/2061-web-desktop-parity/contracts/plan-usage-ws.md`
+- [x] T256 [US3] Red then green, API: `getPlanUsage` on the real client and the mock with `control.setPlanUsage` (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts`; `packages/protocol/tests/real/planUsage.test.ts`); the schema and generated types regenerated (`packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`)
+- [x] T257 [US3] Red then green, status bar: `PlanUsageStatus.tsx` per online daemon, refreshed every minute, warning look and words (`apps/client/src/features/navigation/PlanUsageStatus.tsx`, `apps/client/src/features/navigation/StatusBar.tsx`; `apps/client/tests/navigation/planUsage.test.tsx`)
+- [x] T258 [US3] en + pl for every M6c2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` (status bar)
+- [x] T259 [US3] Reviews A and B for M6c2, findings fixed (round 1 of both done; fixes in the "M6c2 review round 1 fixes" commit)
+
+### M6c3: what M6c2 left (T260 onward, not built)
+
+- [ ] T260 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a `render_prompt_template` client API request the orchestrator answers with `PromptTemplate::render` (`crates/micold-core/src/prompt_template.rs`) over the template its daemon's `Welcome` carries and the dialog's issue, branch, type and name facts (no daemon wire change; see plan.md *M6c2 design*); client call in the dialog; en + pl
+- [ ] T261 [US3] Raw events (T237): daemon read of a session's raw event lines (a daemon wire request: bump `PROTOCOL_VERSION`, check main first), `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [ ] T262 [US3] Spawn tree design (T239): the `SubagentStart` hook carries no parent id, so the parent comes from the session transcript's parent tool call (desktop `insights.rs`); write plan.md *M6c3 design* from the transcript's shape before any code
+- [ ] T263 [US3] Spawn tree build: `AgentRow` parent id on the wire, mock, real, nested rows in the transcript header, en + pl
+- [ ] T264 [US3] User guide `docs/user-guide/web-client.md` for the three items
+- [ ] T265 [US3] Reviews A and B for M6c3, findings fixed
