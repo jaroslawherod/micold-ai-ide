@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-856zcd
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g2 terminal extras and M5g3 daemon connections (each its own design pass) once jaro answers Q-M5g-1..3 (decision cards in the thread, 2026-12-04); then M5g4 SC-006 sign-off (no code).
+- **Next step**: M5g2 terminal extras (two-pane layout D13; file drop dropped D11) with its own design pass; then M5g3 daemon connections incl. add by enrollment (D12, fit #2126); then M5g4 SC-006 sign-off.
 
 ## Pull requests
 
@@ -113,6 +113,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D10 | M5g | How does the web report what it has in view without a daemon change? | `report_view` over `/api/ws`; the orchestrator keeps one conversation per socket that sends `WindowView {focused: true, in_view}` after `Welcome` and stays open (the daemon keys views by connection); no protocol bump | unit | plan.md *M5g design*; `crates/micold-daemon/src/attention.rs` |
 | D11 | M5g | Q-M5g-1: carry over dropping files onto a terminal? | Drop it (SC-006 sign-off): browsers give no file path; pasting text already works | user | decision card 2026-12-04 11:04Z |
 | D12 | M5g | Q-M5g-2: how does the web manage daemon connections? | Also add by enrollment: list, forget, reconnect, plus orchestrator-side enrollment tokens so a new daemon is added from the web; M5g3 design must fit #2126 (orchestrator-owned registry, stateless daemon) | user | decision card 2026-12-04 11:04Z |
+| D13 | M5g | Q-M5g-3: keep terminal split panes? | Two-pane layout, client only, no backend change | user | decision card 2026-12-04 11:05Z |
 
 ## Review rounds
 
@@ -237,6 +238,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: jaro answered Q-M5g-1..3 (D11 drop file drop, D12 add daemons by enrollment, D13 two-pane terminal). Next: M5g2 in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5g1 merged #2134 20a366f (CI green; mutants advisory cancelled). Review A r1 1 MAJOR (relay stole desktop notices) + B r1 2 MAJOR fixed; stack e2e US3-3 race fixed in the test; r2 scoped CLEAN. Q-M5g-1..3 asked as decision cards (recommended: drop file drop, list/forget/reconnect daemons only, two-pane terminal). Next: M5g2/M5g3 in a fresh thread with /speckit-autopilot resume once answered.
 
 - 2026-12-04: M5g1 review round 1 fixed (see *Review rounds*), pushed to #2134. Next: the orchestrator runs scoped round 2 (A and B, sonnet) on `review-snapshot.sh diff d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e`, records verdicts, CI, merge.
@@ -265,13 +267,7 @@ None.
 
 ## Open escalation
 
-Category 1 (product or scope, SC-006 sign-off). Not blocking M5g1; blocks M5g2, M5g3 (scope) and M5g4. The unit returned `DONE` for M5g1 and asks the orchestrator to put these to jaro.
-
-- **Q-M5g-1**: files dropped on a terminal. The desktop typed a dropped file's path. A browser never gives the page a path, only the file's name and bytes. Options: (a) **Drop it** from the inventory and keep pasted text (text paste with Ctrl+V and Ctrl+Shift+V already works) (Recommended: no honest equivalent exists; uploading files to a daemon host is a new feature the desktop never had, spec *Out of Scope*); (b) type the dropped file's name only; (c) upload to the daemon (new feature, needs a design). Evidence: spec.md inventory "drop/paste paths"; `TerminalView.web.tsx` already has paste.
-- **Q-M5g-2**: adding a daemon from the web. The desktop dialed a daemon by address or SSH. Web daemons dial the orchestrator, and the orchestrator has no enrollment redemption path (the store holds `enrollments`, nothing redeems them), so a web "Add daemon" cannot mint a working token. Options: (a) deliver **list, forget (offline), reconnect and connect instructions** (the `[orchestrator]` snippet) and **drop "add by address/SSH"** (Recommended: matches how daemons connect; no new credential path); (b) also build enrollment minting and redemption (new auth surface, own spec); (c) drop daemon management altogether. Evidence: `crates/micold-daemon/src/orchestrator/link.rs` (announcement only), `docs/user-guide/daemon-configuration.md` O4/O5, PR #2131 owns registration and migration on first link.
-- **Q-M5g-3**: terminal split panes. The desktop showed two terminals side by side. Options: (a) **deliver** a two-pane layout in the content pane, client only (Recommended: the inventory lists it and it needs no backend); (b) drop it, since browser tabs and windows each open their own session. Evidence: spec.md inventory "split panes".
-
-No other inventory item is proposed for dropping: M5g4 audits every line and will list any more it finds here first.
+None (Q-M5g-1..3 answered: D11-D13).
 
 ## Follow-ups not done
 
