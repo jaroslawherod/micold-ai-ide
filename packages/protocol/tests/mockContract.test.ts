@@ -1,0 +1,69 @@
+// #2121: the mock's fixtures keep the shape of the real API contract. Each fixture is encoded as the
+// daemon's wire reply (typed by the generated contract, so a field the contract drops or renames fails
+// the typecheck), decoded by the real client, and must come out equal to what the mock returns.
+import type { ChangedFile as WireChangedFile, FileDiff as WireFileDiff, Hunk as WireHunk } from "../src/generated/client-api";
+import type { FileDiff, Hunk } from "../src/api";
+import { mockChanges, mockDiff, mockPrChanges } from "../src/mock/fixture";
+import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
+import { daemonId, locationId, projectId } from "../src/types";
+import { FakeClock, FakeTransport } from "./fakes";
+
+const d1 = daemonId("d1");
+const p1 = projectId("d1:p1");
+const loc = locationId("d1:p1#fix");
+
+async function connected() {
+  const transport = new FakeTransport();
+  const api = new RealOrchestratorApi(transport, new FakeClock(), { random: () => 1 });
+  const snap = api.getSnapshot();
+  transport.accept();
+  transport.deliver({ id: 1, type: "subscribed", epoch: 7, seq: 1, snapshot: { epoch: 7, seq: 1, daemons: [], projects: [], locations: [], sessions: [] } });
+  await snap;
+  return { transport, api, lastId: () => transport.sent.at(-1)!.id as number };
+}
+
+const wireHunk = (h: Hunk): WireHunk => ({
+  old_start: h.oldStart,
+  old_len: h.oldLen,
+  new_start: h.newStart,
+  new_len: h.newLen,
+  section: h.section,
+  lines: h.lines,
+  old_no_newline: h.oldNoNewline,
+  new_no_newline: h.newNoNewline,
+});
+const wireDiff = (d: FileDiff): WireFileDiff => (d.kind === "text" ? { kind: "text", hunks: d.hunks.map(wireHunk) } : d);
+
+describe("the mock keeps the real API contract's shapes (#2121)", () => {
+  it.each([
+    ["the project root", true],
+    ["a worktree", false],
+  ])("%s: the change list decodes to the mock's list", async (_name, isRoot) => {
+    const { api, transport, lastId } = await connected();
+    const mock = mockChanges(isRoot);
+    const listing = api.listChanges(d1, p1, loc);
+    const files: WireChangedFile[] = mock.files;
+    transport.deliver({ id: lastId(), type: "change_list", ...mock, files });
+    await expect(listing).resolves.toEqual(mock);
+  });
+
+  it("the pull request's files decode to the mock's list", async () => {
+    const { api, transport, lastId } = await connected();
+    const mock = mockPrChanges();
+    const listing = api.listPrChanges(d1, p1, 7);
+    const files: WireChangedFile[] = mock.files;
+    transport.deliver({ id: lastId(), type: "pr_change_list", ...mock, files });
+    await expect(listing).resolves.toEqual(mock);
+  });
+
+  it.each([true, false])("every listed file's diff (forceLarge %s) decodes to the mock's diff", async (forceLarge) => {
+    const { api, transport, lastId } = await connected();
+    const paths = [...mockChanges(true).files, ...mockChanges(false).files, { path: "unlisted.txt" }].map((f) => f.path);
+    for (const path of paths) {
+      const mock = mockDiff(path, forceLarge);
+      const diff = api.fileDiff(d1, p1, loc, { path }, { forceLarge });
+      transport.deliver({ id: lastId(), type: "file_diff", diff: wireDiff(mock) });
+      await expect(diff).resolves.toEqual(mock);
+    }
+  });
+});

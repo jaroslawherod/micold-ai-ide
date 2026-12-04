@@ -1,8 +1,8 @@
-// The Changes view end to end against the real stack (#2098 T031, US1 and US2 independent tests): add a
-// repository whose project root has uncommitted, untracked, renamed, deleted and binary changes, open
-// Changes from its row, read the header, the file rows and the diff of a text, an untracked and a binary
-// file, then again in Polish, with the keyboard only, and at a narrow viewport. Chromium, Firefox and
-// WebKit (playwright.stack.config.ts).
+// The Changes view wired to the real stack (#2098 T031, US1 and US2): add a repository whose project root
+// has uncommitted, untracked, renamed, deleted and binary changes, open Changes from its row, read the
+// header, the rows and the diffs, then Refresh and the daemon offline. A thin wiring smoke: the keyboard,
+// Polish and narrow-viewport behaviour run on the mock (e2e/changes.spec.ts, #2121). Chromium, Firefox
+// and WebKit (playwright.stack.config.ts).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,25 +92,6 @@ test("US1, US2: the project root's changes, header, rows and diffs", async ({ pa
   await expect(page.getByTestId("diff-line-added")).toHaveCount(3);
   await page.getByTestId("changed-file").filter({ hasText: "logo.bin" }).click();
   await expect(page.getByTestId("diff-note")).toHaveText("Binary file: no content is shown.");
-});
-
-test("US1: Polish, the keyboard only, and a narrow viewport", async ({ page }) => {
-  await page.setViewportSize({ width: 420, height: 800 });
-  await openChanges(page);
-  await expectFiveRows(page);
-  // The arrow keys move the selection from a focused row; the diff follows.
-  await page.getByTestId("changed-file").first().focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("changed-file").first()).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByTestId("changed-file").nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("changed-file").nth(1)).toBeFocused();
-  await expect(page.getByTestId("changes-diff")).not.toContainText("Select a file");
-  await page.getByTestId("locale-pl").click();
-  await expect(page.getByTestId("changes-base")).toHaveText("niezatwierdzone zmiany względem HEAD");
-  await expect(page.getByTestId("changes-close")).toHaveText("Zamknij zmiany");
-  await page.getByTestId("changes-close").click();
-  await expect(page.getByTestId("changes-view")).toHaveCount(0);
 });
 
 // US3 (T036): an edit shows after Refresh; with the daemon stopped, Refresh keeps the last list marked

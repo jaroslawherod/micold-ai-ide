@@ -1,0 +1,64 @@
+// The Changes view against the mock (#2121, #2098 US1 and US2): the UI behaviour the real-stack suite used
+// to assert, here with no daemon: the header, the rows, the keyboard, Polish and a narrow viewport. The
+// mock's worktree is compared with `main` and the project root with HEAD (packages/protocol/src/mock/fixture.ts).
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+const rows = (page: Page) => page.getByTestId("changed-file");
+
+/** Opens Changes from the first project's default location (the root) or its second worktree. */
+async function openChanges(page: Page, root: boolean): Promise<void> {
+  await signIn(page);
+  const name = root ? "main" : "feature-2";
+  await page.getByTestId("project-section").first().getByRole("button", { name: `Show changes of ${name}` }).click();
+  await expect(page.getByTestId("changes-view")).toBeVisible();
+}
+
+test("a worktree: the header against its base, the rows and the diff of each kind of file", async ({ page }) => {
+  await openChanges(page, false);
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.getByTestId("changes-base")).toContainText("main");
+  await expect(page.getByTestId("changes-ahead-behind")).toBeVisible();
+  await expect(rows(page).filter({ hasText: "docs/guide.md" })).toContainText("untracked");
+  await expect(rows(page).filter({ hasText: "lib/old.ts → lib/renamed.ts" })).toBeVisible();
+  await expect(rows(page).filter({ hasText: "assets/logo.png" })).toContainText("binary");
+
+  await rows(page).filter({ hasText: "src/app.ts" }).click();
+  await expect(page.getByTestId("diff-line-removed")).toContainText("run(1);");
+  await expect(page.getByTestId("diff-line-added")).toContainText("run(2);");
+  await rows(page).filter({ hasText: "docs/guide.md" }).click();
+  await expect(page.getByTestId("diff-line-added")).toHaveCount(3);
+  await rows(page).filter({ hasText: "assets/logo.png" }).click();
+  await expect(page.getByTestId("diff-note")).toHaveText("Binary file: no content is shown.");
+});
+
+test("the project root is compared with HEAD: no base branch, no ahead or behind", async ({ page }) => {
+  await openChanges(page, true);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByTestId("changes-base")).toHaveText("uncommitted changes against HEAD");
+  await expect(page.getByTestId("changes-ahead-behind")).toHaveCount(0);
+});
+
+test("a row is selected with Enter and the arrow keys move the selection, the diff following", async ({ page }) => {
+  await openChanges(page, false);
+  await expect(rows(page)).toHaveCount(6);
+  await rows(page).first().focus();
+  await page.keyboard.press("Enter");
+  await expect(rows(page).first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(rows(page).nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(rows(page).nth(1)).toBeFocused();
+  await expect(rows(page).first()).toHaveAttribute("aria-selected", "false");
+  await expect(page.getByTestId("changes-diff")).not.toContainText("Select a file");
+});
+
+test("Polish at a narrow viewport: the header and the close button are translated and reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 });
+  await openChanges(page, true);
+  await page.getByTestId("locale-pl").click();
+  await expect(page.getByTestId("changes-base")).toHaveText("niezatwierdzone zmiany względem HEAD");
+  await expect(page.getByTestId("changes-close")).toHaveText("Zamknij zmiany");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByTestId("changes-close").click();
+  await expect(page.getByTestId("changes-view")).toHaveCount(0);
+});
