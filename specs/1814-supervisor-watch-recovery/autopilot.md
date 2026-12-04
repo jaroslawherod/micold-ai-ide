@@ -18,13 +18,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2148 | design (spec, plan, tasks) | merged | dff2f011c |
+| #2149 | M1 pure classifier (T001–T008) | draft, reviews pending | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
-| M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | - | in progress |
+| M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | review pending |
 | M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | - | planned |
 | M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | - | planned |
 
