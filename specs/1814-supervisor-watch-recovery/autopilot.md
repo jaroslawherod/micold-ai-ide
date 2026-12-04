@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-kymhvk
 - **Started**: 2026-12-04
-- **Phase**: M3 implemented, review A and B pending (orchestrator dispatches)
+- **Phase**: M3 in review, PR open
 - **Next step**: reviews A and B of M3, open the M3 PR, merge; then close
 
 ## Pull requests
@@ -51,6 +51,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
 | Review A | 1 | M2 | 286840c2c17499924e8a2e9381146410ec772002 | 1de14556f7884f89c6e5818182be8895d2d351a9:088525a5c03acbf9c576c2a6e3754d82f27d4cf2 | CLEAN: 2 MINOR (1 fixed, 1 declined) |
 | Review B | 1 | M2 | 286840c2c17499924e8a2e9381146410ec772002 | 1de14556f7884f89c6e5818182be8895d2d351a9:088525a5c03acbf9c576c2a6e3754d82f27d4cf2 | CHANGES: 2 MAJOR (fixed: drift-M2.md, cycle-log.md) |
+| Review A | 1 | M3 | 22930b12f4928bafdd38e5a97377413653538314 | 12a2ebd78af34e112b76234f565db6b49794c07f:22930b12f4928bafdd38e5a97377413653538314 | CHANGES: 1 MAJOR (fixed: empty-Session row mapped) |
+| Review B | 1 | M3 | 22930b12f4928bafdd38e5a97377413653538314 | 12a2ebd78af34e112b76234f565db6b49794c07f:22930b12f4928bafdd38e5a97377413653538314 | CLEAN: 2 MINOR (drift-M3.md added, fixture limitation noted) |
+| Review A | 2 | M3 | 40de2bfc24bde1fe34232fbac86f92455241381b | 5b8e64065d5dc134f93dd755ea291df54c8a50f8:40de2bfc24bde1fe34232fbac86f92455241381b | CLEAN |
+| Review B | 2 | M3 | 40de2bfc24bde1fe34232fbac86f92455241381b | 55d6dd21a9def43c0e1389067d1b16ab3db4223f:40de2bfc24bde1fe34232fbac86f92455241381b | CLEAN: fix diff is one line, covered by A round 2 |
 
 ## Declined review findings
 
