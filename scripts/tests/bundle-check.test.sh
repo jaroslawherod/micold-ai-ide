@@ -27,7 +27,7 @@ echo 'var s="__MICOLD_MOCK__";' >"$tmp/dirty/_expo/static/js/web/mock-chunk.js"
 
 printf 'packages:\n\n  react@19.3.1:\n    resolution: {integrity: sha512-x}\n' >"$tmp/clean.yaml"
 cp "$tmp/clean.yaml" "$tmp/xterm.yaml"
-printf "\n  '@xterm/xterm@6.0.0':\n    resolution: {integrity: sha512-y}\n  '@xterm/addon-fit@0.11.0':\n    resolution: {integrity: sha512-y}\n" >>"$tmp/xterm.yaml"
+printf "\n  '@xterm/xterm@6.0.0':\n    resolution: {integrity: sha512-y}\n  '@xterm/addon-fit@0.11.0':\n    resolution: {integrity: sha512-y}\n  '@xterm/addon-web-links@0.12.0':\n    resolution: {integrity: sha512-y}\n" >>"$tmp/xterm.yaml"
 cp "$tmp/clean.yaml" "$tmp/oldxterm.yaml"
 printf '\n  xterm@5.3.0:\n    resolution: {integrity: sha512-y}\n' >>"$tmp/oldxterm.yaml"
 cp "$tmp/clean.yaml" "$tmp/otheraddon.yaml"

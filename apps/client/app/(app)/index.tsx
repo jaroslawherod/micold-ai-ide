@@ -101,7 +101,7 @@ function Home() {
           <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
             {t("overview.title")}
           </Button>
-          <SessionContent sessionId={open} focus={!history.fromHistory} onEnded={() => history.replace(undefined)} />
+          <SessionContent sessionId={open} focus={!history.fromHistory} onEnded={() => history.replace(undefined)} onOpenSession={openSession} />
         </View>
       ) : (
         <Overview wide={wide} estimatedWidth={estimatedWidth} />

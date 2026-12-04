@@ -12,7 +12,7 @@ import { join, relative } from "node:path";
 const SENTINEL = "__MICOLD_MOCK__";
 const TERMINAL = ["node-pty", "hterm", "term.js", "xterm (unscoped)", "@xterm/* beyond the reviewed set"];
 // The xterm.js packages the web client may ship (#2061 T017), each a reviewed exact pin.
-const ALLOWED = new Set(["@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-unicode11"]);
+const ALLOWED = new Set(["@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-unicode11", "@xterm/addon-web-links"]);
 // A script, stylesheet or page of the export naming another terminal emulator, as a whole word:
 // `node-pty`, `hterm`, not `shterm`. xterm.js itself is allowed in the export (its CSS classes).
 const SCANNED = /\.(?:js|css|html)$/;

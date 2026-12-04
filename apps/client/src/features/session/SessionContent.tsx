@@ -9,12 +9,12 @@ import { spacing } from "../../theme/tokens.generated";
 import { useViewReport } from "../attention/useViewReport";
 import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { TerminalView } from "../terminal/TerminalView";
 import { TranscriptView } from "../transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
 import { type KeptTerminal, showTerminal } from "./keptTerminals";
 import { sessionLabel } from "./label";
 import { RenameDialog } from "./RenameDialog";
+import { companionOf, SideBySideAction, sessionDaemon, TerminalPanes, usePanePair } from "./TerminalPanes";
 
 /** The session header's "End session" action and its confirmation (#2061 US1 scenario 6). */
 export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?: DaemonId; sessionId: SessionId; name: string; onEnded?: () => void }) {
@@ -60,13 +60,26 @@ export function RenameAction({ daemon, sessionId, current }: { daemon?: DaemonId
   );
 }
 
-export function SessionContent({ sessionId, onEnded, focus = true }: { sessionId: SessionId; onEnded?: () => void; focus?: boolean }) {
+export function SessionContent({
+  sessionId,
+  onEnded,
+  onOpenSession,
+  focus = true,
+}: {
+  sessionId: SessionId;
+  onEnded?: () => void;
+  /** Opens another session the usual way: the other of two panes, when it takes focus (M5g2). */
+  onOpenSession?: (id: SessionId) => void;
+  focus?: boolean;
+}) {
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since this view opened stay mounted, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [visited, setVisited] = useState<KeptTerminal[]>([]);
+  // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
+  const { pair, setPair } = usePanePair();
 
   const sessions = snapshot?.sessions;
   const session = sessions?.find((s) => s.id === sessionId);
@@ -79,15 +92,23 @@ export function SessionContent({ sessionId, onEnded, focus = true }: { sessionId
   const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
   const online = status === "online";
   useViewReport(daemon, sessionId, online);
+  const companion = companionOf(pair, sessionId, sessions);
+  const companionDaemon = companion ? sessionDaemon(snapshot, companion.id) : undefined;
 
   useEffect(() => {
     if (!terminal || !daemon) return;
     const live = new Set(sessions?.map((s) => s.id));
-    setVisited((v) => showTerminal(v, sessionId, daemon, (id) => live.has(id)));
+    const isLive = (id: SessionId) => live.has(id);
+    setVisited((v) => {
+      // The companion is kept too, before the open one, so the open one stays the most recent.
+      const next = companionDaemon && companion ? showTerminal(v, companion.id, companionDaemon, isLive) : v;
+      return showTerminal(next, sessionId, daemon, isLive);
+    });
     // Pruned when another session is shown; until then a gone one is only left out at render.
-  }, [terminal, daemon, sessionId]);
+  }, [terminal, daemon, sessionId, companion?.id, companionDaemon]);
   const place = snapshot && session ? breadcrumb(snapshot, sessionId) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
+  const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
 
   return (
     <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
@@ -105,19 +126,19 @@ export function SessionContent({ sessionId, onEnded, focus = true }: { sessionId
             {t("session.unreachable")}
           </Text>
         ) : null}
+        {terminal ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
         {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
-      {kept.map((v) => (
-        <TerminalView
-          key={v.id}
-          daemon={v.daemon}
-          sessionId={v.id}
-          active={terminal && v.id === sessionId}
-          focus={focus}
-          online={snapshot?.daemons.find((d) => d.id === v.daemon)?.status === "online"}
-        />
-      ))}
+      <TerminalPanes
+        kept={kept}
+        active={terminal ? sessionId : undefined}
+        companion={companion}
+        sessions={sessions}
+        online={(d) => snapshot?.daemons.find((x) => x.id === d)?.status === "online"}
+        focus={focus}
+        {...(onOpenSession ? { onOpenSession } : {})}
+      />
       {!terminal && daemon && projectId && session ? (
         online ? (
           <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.effort ? { effort: session.effort } : {})} {...(session.agents ? { agents: session.agents } : {})} />

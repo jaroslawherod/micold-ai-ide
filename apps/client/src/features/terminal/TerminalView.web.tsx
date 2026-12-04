@@ -36,7 +36,7 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-export function TerminalView({ daemon, sessionId, active = true, online = true, focus = true }: TerminalViewProps) {
+export function TerminalView({ daemon, sessionId, active = true, online = true, focus = true, onFocusIn }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
@@ -52,6 +52,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   const activeRef = useRef(active);
   const focusRef = useRef(focus);
   focusRef.current = focus;
+  const focusInRef = useRef(onFocusIn);
+  focusInRef.current = onFocusIn;
   // The stream is open only while shown and the daemon is online.
   const streaming = active && online;
   const streamingRef = useRef(streaming);
@@ -82,6 +84,9 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
       term.open(container.current);
       exposeTerminal(container.current, term);
     }
+    // xterm takes the keyboard through its textarea: a click into the terminal focuses it.
+    const focusIn = () => focusInRef.current?.();
+    term.textarea?.addEventListener("focus", focusIn);
 
     let state: StreamState = initialStream();
     let handle: TerminalHandle | null = null;
@@ -205,6 +210,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     return () => {
       shown.current = () => undefined;
       disposed = true;
+      term.textarea?.removeEventListener("focus", focusIn);
       observer?.disconnect();
       offConnection();
       typed.dispose();

@@ -617,9 +617,10 @@ daemon change.
   report (M5g1) act on it unchanged; it is outlined in the primary colour and takes the keyboard.
   Clicking into the other pane (or its **Switch to** button) opens that session the usual way
   (`onOpenSession`, a history entry), so it becomes the active one and the panes stay where they
-  are. **One pane** goes back to one. The pair lives in `SessionContent` state beside the kept
-  terminals; both members are kept terminals, mounted in one row in kept order, so no xterm moves
-  or remounts when the active pane changes. The pair shows only while the route session is in it and
+  are. **One pane** goes back to one. The pair lives in a small store (`usePanePair`), not in
+  `SessionContent` state: opening a session pushes a route that mounts the content pane anew (found
+  by the e2e; the kept terminals of T063 do not survive that either, ledger *Follow-ups*). Both
+  members are kept terminals, mounted in one row in kept order, so no xterm moves within a mount. The pair shows only while the route session is in it and
   both are listed terminal sessions; opening any other session shows that one alone, and coming back
   to a member shows the pair again. Both panes' streams are open (`active` on `TerminalView` means
   shown); only the active one has `focus`. Rejected: an independent second route parameter (two

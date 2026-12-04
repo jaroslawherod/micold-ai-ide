@@ -170,6 +170,16 @@ report their own session.
 - **Paste**: paste with the browser's own paste (Ctrl+V, the context menu), Ctrl+Shift+V, or
   **Paste** in the session's header. The pasted text reaches the session as one write; programs that
   ask for bracketed paste get it bracketed. If the browser refuses clipboard access, the client says so.
+- **Links**: a web address (`http://` or `https://`) in a terminal's output is a link: click it to
+  open it in a new browser tab. The page opened gets no access back to the client.
+- **Side by side**: on a terminal session, choose **Side by side** and pick another terminal
+  session to show both in two columns. The session you opened is the active pane (outlined, and
+  the one the header's name and actions belong to); click into the other pane, or its **Switch
+  to** button, to make it the active one. **One pane** goes back to one terminal. Opening any other
+  session shows it alone; coming back to one of the two shows both again.
+- **Dropping files**: unlike the desktop app, dropping a file onto a terminal does not paste its
+  path, because a browser does not tell the page where a dropped file lives. Paste a path as text
+  instead.
 - **Switching sessions**: choosing another session in the list shows it at once; a session you
   return to continues from where it was, with no output repeated. The last eight terminals you
   viewed are kept ready; an older one is opened again from the daemon's retained output.

@@ -194,8 +194,8 @@ Each pair below is red then green: the test task is committed and run failing be
 
 - [x] T151 [US4] Design pass for M5g2: plan.md *M5g2 design* (links through `@xterm/addon-web-links` 0.12.0 with a `noopener` handler; two panes side by side, active pane = the route's session; file drop and pasted paths dropped, D11)
 - [x] T152 [P] [US4] Red then green: `openLink` (`apps/client/src/platform/openLink.ts`) and the web-links addon loaded by `TerminalView.web.tsx`; `apps/client/tests/platform/openLink.test.ts`, `apps/client/tests/session/TerminalView.test.tsx`
-- [ ] T153 [US4] Red then green: two panes in `SessionContent` (`apps/client/src/features/session/TerminalPanes.tsx`: **Side by side** menu, **One pane**, **Switch to**, focus-in opens the other pane's session; `onFocusIn` on `TerminalView`; `onOpenSession` from `app/(app)/index.tsx`); `apps/client/tests/session/TerminalPanes.test.tsx`
-- [ ] T154 [US4] en + pl for every M5g2 string (`apps/client/src/i18n/en.json`, `pl.json`); mock e2e `apps/client/e2e/terminal.spec.ts` (a typed URL opens a new tab without an opener; two panes, clicking the other makes it active); user guide `docs/user-guide/web-client.md` *Starting, typing in and ending sessions*
+- [x] T153 [US4] Red then green: two panes in `SessionContent` (`apps/client/src/features/session/TerminalPanes.tsx`: **Side by side** menu, **One pane**, **Switch to**, focus-in opens the other pane's session; `onFocusIn` on `TerminalView`; `onOpenSession` from `app/(app)/index.tsx`; the pair in a store so a remount keeps it); `apps/client/tests/session/Switching.test.tsx`; `scripts/client/bundle-check.mjs` allows the addon
+- [x] T154 [US4] en + pl for every M5g2 string (`apps/client/src/i18n/en.json`, `pl.json`); mock e2e `apps/client/e2e/terminal.spec.ts` (a typed URL opens a new tab without an opener; two panes, clicking the other makes it active); user guide `docs/user-guide/web-client.md` *Starting, typing in and ending sessions*
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 
