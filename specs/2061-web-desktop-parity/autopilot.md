@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-sx9puv
+- **Worktree branch**: claude/project-thread-xuj4z1
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M5g3 daemon connections incl. add by enrollment (D12; re-read #2126's merged contracts first) with its own design pass, in a fresh thread with /speckit-autopilot resume; then M5g4 SC-006 sign-off.
