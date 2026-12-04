@@ -864,6 +864,39 @@ Decisions:
   the setup command on *New worktree*'s own form (it runs in each new worktree once saved, as on the
   desktop).
 
+## M6a3 design (T220, 2026-12-04)
+
+The desktop (`ui/daemon_details_dialog.rs` before #2048, feature 1533) showed the daemon's last
+`StartupReport` as one line (outcome, reason, time) and, for `Failed` and `Warned`, the end of the
+script's output; it never rendered the output of a run that went well (FR-029: it may echo what the
+script read). The script and its run policy were edited in Settings -> Daemons and **delivered** by the
+application: it wrote the daemon's configuration file (`DaemonEntry.file.startup`, `core/daemons.rs`)
+on the machine it spawned the daemon on.
+
+What exists for the web: the daemon wire answers `ConfigRequest` with `ConfigStatus`: `resolved` (every
+resolved value, with a `startup: script ..., shell ..., timeout ... s, on_failure ..., run ...,
+export_env ...` line), `startup: Option<StartupReport>` and `restart_needed`. The client API has none
+of it. What does not exist: any message that changes a daemon's configuration. The daemon reads its file
+(`config_watch`); `startup` is a restart-only key; nothing in the daemon, orchestrator or client API
+writes the file. The web orchestrator does not spawn daemons (they link to it), so it has no delivery.
+
+Cut:
+
+- **M6a3 (this PR): read side.** `get_startup` -> `startup {configured, policy?, restart_needed, last?}`,
+  relayed from `ConfigRequest` (no daemon wire change, no protocol bump). `policy` is the daemon's own
+  resolved line, passed on as text (no secret: `env_file` is a separate line that is not sent);
+  `last` is the report with `reason {kind, detail?}` structured so the client translates it, and
+  `output` only for `warned` and `failed`. A daemon with no configuration file, or no `[startup]` table
+  and no report, is `configured: false`. Read access (like `get_settings`). Client: a **Start script**
+  group in each daemon's settings, with a Refresh button (the report is this start's, it does not
+  push), en + pl, user guide.
+- **M6a3b (provisional): edit.** Needs a new daemon wire message that writes the `[startup]` table
+  and, for an inline script, a file in the daemon's data directory, then the daemon's restart-only
+  flag (`restart_needed`) tells the user to restart. That is a protocol bump, a write to a file that
+  makes the daemon run a script as its user, and an authorization rule (who may write it: the
+  orchestrator's owner, as for token writes, is the likely answer). Its own design pass decides these.
+  Until then the group says the script is a file on the daemon's machine.
+
 ## M6b design (T230, 2026-12-04)
 
 Decision D16 item 3 asks to check *Open for jaro* 3 (transcript selection and raw events, composer

@@ -15,6 +15,7 @@ import { GithubTokens } from "./GithubTokens";
 import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
 import { PromptTemplateField } from "./PromptTemplateField";
+import { StartupScript } from "./StartupScript";
 
 type Switches = Exclude<keyof SettingsChange, "defaultPromptTemplate" | "envIncludeEnabled" | "envIncludeScriptPath" | "envIncludeTimeoutSecs">;
 const SWITCHES: readonly (readonly [Switches, MessageId])[] = [
@@ -81,6 +82,7 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
       ) : null}
       {settings ? <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={setSettings} /> : null}
       {settings ? <EnvIncludeSettings daemon={daemon.id} settings={settings} onSaved={setSettings} /> : null}
+      <StartupScript daemon={daemon.id} />
       <GithubTokens daemon={daemon.id} />
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}

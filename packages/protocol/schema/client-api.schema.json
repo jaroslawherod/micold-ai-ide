@@ -1508,6 +1508,24 @@
           "type": "object"
         },
         {
+          "description": "The daemon's start script as its configuration resolved it and how its last run went;\nanswered `startup` (#2061 M6a3).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_startup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Whether the project's Jira API token is stored on its daemon's machine; answered\n`jira_token` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -5154,6 +5172,28 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_startup` (#2061 M6a3).",
+          "properties": {
+            "startup": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StartupState"
+                }
+              ],
+              "description": "The daemon's start script and last run."
+            },
+            "type": {
+              "const": "startup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "startup"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).",
           "properties": {
             "saved": {
@@ -5838,6 +5878,163 @@
         "projects",
         "locations",
         "sessions"
+      ],
+      "type": "object"
+    },
+    "StartupRun": {
+      "description": "How a run of a daemon's start script ended (#2061 M6a3).",
+      "properties": {
+        "finished_at": {
+          "description": "Unix seconds when it ended.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StartupRunOutcome"
+            }
+          ],
+          "description": "How it ended."
+        },
+        "output": {
+          "description": "The end of its output, only for `warned` and `failed`: a script that went well may have\nechoed what it read, so none of it is sent (as the desktop showed none).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StartupRunReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it counts as a failure; absent for `ok` and `skipped`."
+        }
+      },
+      "required": [
+        "outcome",
+        "finished_at"
+      ],
+      "type": "object"
+    },
+    "StartupRunOutcome": {
+      "description": "See [`StartupRun::outcome`].",
+      "oneOf": [
+        {
+          "const": "ok",
+          "description": "It exited 0.",
+          "type": "string"
+        },
+        {
+          "const": "skipped",
+          "description": "`run = once_per_container` and nothing it reads changed.",
+          "type": "string"
+        },
+        {
+          "const": "warned",
+          "description": "It failed and the daemon serves (`on_failure = warn`).",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It failed and the daemon refused to start (`on_failure = refuse`).",
+          "type": "string"
+        }
+      ]
+    },
+    "StartupRunReason": {
+      "description": "See [`StartupRun::reason`].",
+      "properties": {
+        "detail": {
+          "description": "The exit status, signal number, error text or path the kind has; absent for `timeout`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StartupRunReasonKind"
+            }
+          ],
+          "description": "What kind of failure."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "StartupRunReasonKind": {
+      "description": "See [`StartupRunReason::kind`].",
+      "oneOf": [
+        {
+          "const": "exit",
+          "description": "A non-zero exit status.",
+          "type": "string"
+        },
+        {
+          "const": "signal",
+          "description": "A signal ended it.",
+          "type": "string"
+        },
+        {
+          "const": "timeout",
+          "description": "`timeout_secs` ran out.",
+          "type": "string"
+        },
+        {
+          "const": "spawn",
+          "description": "The shell could not be started.",
+          "type": "string"
+        },
+        {
+          "const": "file_missing",
+          "description": "The script or its env file could not be read.",
+          "type": "string"
+        }
+      ]
+    },
+    "StartupState": {
+      "description": "A daemon's start script as its configuration file resolved it, and how the last run went\n(#2061 M6a3, contracts/settings-ws.md). Read-only: the script is a file on the daemon's machine.",
+      "properties": {
+        "configured": {
+          "description": "The daemon's configuration file has a `[startup]` table.",
+          "type": "boolean"
+        },
+        "last": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StartupRun"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How this start's run of the script went; absent when it ran none."
+        },
+        "policy": {
+          "description": "The daemon's own resolved line for it (script, shell, timeout, `on_failure`, `run`,\n`export_env`); never a secret. Absent when not `configured`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restart_needed": {
+          "description": "A restart-only key (this one included) changed since the daemon started.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "configured",
+        "restart_needed"
       ],
       "type": "object"
     },

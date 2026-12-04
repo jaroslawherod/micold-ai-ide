@@ -15,7 +15,8 @@ use micold_core::client_api::messages::{
     ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview,
     LocationStatus, NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment,
     ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
-    SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
+    SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
+    StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -323,6 +324,12 @@ pub trait LinkDirectory: Send + Sync {
         change: &'a SettingsChange,
     ) -> BoxFuture<'a, Result<Settings, ApiError>> {
         let _ = (daemon, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s start script as its configuration resolved it and how its last run went (#2061
+    /// M6a3).
+    fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
+        let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
     /// Whether `project`'s Jira token is stored on its daemon's machine (#2061 M5c2). `token`:
@@ -1477,6 +1484,23 @@ impl InProcess {
         Ok(web_settings(&settings))
     }
 
+    /// The start script of online `daemon`, from its `config` section (#2061 M6a3).
+    async fn startup(&self, daemon: &str) -> Result<StartupState, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        conversation
+            .send(&ClientMsg::ConfigRequest { req: REQ })
+            .map_err(missing)?;
+        let status = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::Config { req: REQ, status } => Some(status),
+                _ => None,
+            }),
+        )
+        .await?;
+        Ok(startup_state(status.as_ref()))
+    }
+
     /// One `SettingsSet` with the named changes, then the settings a fresh `Welcome` carries.
     async fn update(&self, daemon: &str, change: &SettingsChange) -> Result<Settings, ApiError> {
         if *change == SettingsChange::default() {
@@ -2616,6 +2640,10 @@ impl LinkDirectory for InProcess {
         self.update(daemon, change).boxed()
     }
 
+    fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
+        self.startup(daemon).boxed()
+    }
+
     fn jira_token<'a>(
         &'a self,
         daemon: &'a str,
@@ -2665,6 +2693,67 @@ fn web_settings(settings: &DaemonSettings) -> Settings {
         env_include_enabled: settings.env_include_enabled,
         env_include_script_path: settings.env_include_script_path.clone(),
         env_include_timeout_secs: settings.env_include_timeout_secs,
+    }
+}
+
+/// The start script of a daemon's `config` section by the web's names (contracts/settings-ws.md
+/// *M6a3*): the daemon's own resolved `startup:` line, the last run, and the output of a run that
+/// went wrong only.
+fn startup_state(status: Option<&micold_core::protocol::messages::ConfigStatus>) -> StartupState {
+    use micold_core::protocol::messages::{StartupOutcome, StartupReason};
+    let Some(status) = status else {
+        return StartupState {
+            configured: false,
+            policy: None,
+            restart_needed: false,
+            last: None,
+        };
+    };
+    let policy = status
+        .resolved
+        .lines()
+        .find_map(|line| line.strip_prefix("startup: "))
+        .map(str::to_owned);
+    let last = status.startup.as_ref().map(|report| {
+        let wrong = matches!(
+            report.outcome,
+            StartupOutcome::Warned | StartupOutcome::Failed
+        );
+        let (kind, detail) = match &report.reason {
+            None => (None, None),
+            Some(StartupReason::Exit(code)) => {
+                (Some(StartupRunReasonKind::Exit), Some(code.to_string()))
+            }
+            Some(StartupReason::Signal(n)) => {
+                (Some(StartupRunReasonKind::Signal), Some(n.to_string()))
+            }
+            Some(StartupReason::Timeout) => (Some(StartupRunReasonKind::Timeout), None),
+            Some(StartupReason::Spawn(e)) => (Some(StartupRunReasonKind::Spawn), Some(e.clone())),
+            Some(StartupReason::FileMissing(f)) => {
+                (Some(StartupRunReasonKind::FileMissing), Some(f.clone()))
+            }
+        };
+        StartupRun {
+            outcome: match report.outcome {
+                StartupOutcome::Ok => StartupRunOutcome::Ok,
+                StartupOutcome::Skipped => StartupRunOutcome::Skipped,
+                StartupOutcome::Warned => StartupRunOutcome::Warned,
+                StartupOutcome::Failed => StartupRunOutcome::Failed,
+            },
+            reason: kind.map(|kind| StartupRunReason { kind, detail }),
+            finished_at: report.finished_at_secs,
+            output: if wrong {
+                report.tail.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    });
+    StartupState {
+        configured: policy.is_some() || last.is_some(),
+        policy,
+        restart_needed: status.restart_needed,
+        last,
     }
 }
 
