@@ -816,3 +816,50 @@ fn every_shipped_version_upgrades_to_the_newest_with_its_data_intact() {
         }
     }
 }
+
+/// #1729 (research R10): upgrading a version 2 database gives every existing enrollment, pending
+/// ones included, its own non-null `token_id`, and leaves the rest of the row as it was.
+#[test]
+fn the_enrollment_ca_migration_backfills_distinct_token_ids_for_pending_enrollments() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("orchestrator");
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        target
+            .run_migrations(migration_dir(dialect, 2, &[]).path())
+            .unwrap();
+        target.execute(&std::fs::read_to_string(fixtures.join(dialect).join("v0002.sql")).unwrap());
+        target.execute(
+            "INSERT INTO enrollments VALUES ('default','p1','u1',120,9999999990,NULL,NULL);\
+             INSERT INTO enrollments VALUES ('default','p2','u1',121,9999999991,NULL,NULL);",
+        );
+        drop(target.open().unwrap());
+        assert_eq!(
+            target.int("SELECT count(*) FROM enrollments"),
+            3,
+            "{dialect}"
+        );
+        assert_eq!(
+            target
+                .int("SELECT count(DISTINCT token_id) FROM enrollments WHERE token_id IS NOT NULL"),
+            3,
+            "{dialect}: distinct, non-null"
+        );
+        assert_eq!(
+            target.int(
+                "SELECT count(*) FROM enrollments WHERE token_hash IN ('p1','p2') \
+                 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > 9999999000"
+            ),
+            2,
+            "{dialect}: pending rows keep their state"
+        );
+    }
+}

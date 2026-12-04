@@ -10,31 +10,31 @@ dependency on an unfinished task).
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `rcgen` 0.14.11 (`pem`, `x509-parser`, `ring`), `x509-parser` 0.18.1, `rustls` 0.23.48, `tokio-rustls` 0.26.6 (ring provider) to the workspace and to `micold-core` / `micold-daemon` `Cargo.toml`; add feature `test-support` to `micold-core` (dev-dependency only, research R5)
-- [ ] T002 [P] Create empty modules `crates/micold-core/src/orchestrator/ca.rs` and `enroll.rs`, wired into `orchestrator/mod.rs`
+- [x] T001 Add `rcgen` 0.14.11 (`pem`, `x509-parser`, `ring`), `x509-parser` 0.18.1, `rustls` 0.23.48, `tokio-rustls` 0.26.6 (ring provider) to the workspace and to `micold-core` / `micold-daemon` `Cargo.toml`; add feature `test-support` to `micold-core` (dev-dependency only, research R5)
+- [x] T002 [P] Create empty modules `crates/micold-core/src/orchestrator/ca.rs` and `enroll.rs`, wired into `orchestrator/mod.rs`
 
 ## Phase 2: Foundational (CA and store, blocks every story)
 
-- [ ] T003 [P] Failing unit tests in `crates/micold-core/src/orchestrator/ca.rs`: P-256/P-384/Ed25519 CSR signs into a cert chaining to the CA with exactly one `urn:micold:daemon:<wire id>` URI SAN (optional `urn:micold:tenant:<id>` SAN when a tenant is set) and a unique 128-bit serial; RSA CSR → `unsupported_key`; tampered CSR → `bad_csr_signature`; garbage → `malformed_csr`; not_before = now − 60 s; `CertLifetime` refuses < 1 h and > 7 d, default 24 h (FR-001, FR-002, R2–R5)
-- [ ] T004 Implement `CertificateAuthority`, `BuiltinCa`, `ValidCsr::parse`, `CertLifetime` (+ `unchecked_for_tests` behind `test-support`), `Issued`, `CaError` in `crates/micold-core/src/orchestrator/ca.rs` per contracts/ca.md
-- [ ] T005 Failing test (after T004, same file): `FakeCa` (fixed serial sequence) swapped in for `BuiltinCa` leaves service behaviour unchanged (FR-001) in `crates/micold-core/src/orchestrator/ca.rs` tests
-- [ ] T006 [P] Failing daemon integration test `crates/micold-daemon/tests/ca_files.rs`: first start creates `<data_dir>/ca/` 0700 with `ca.key` 0600 and `ca.crt`; second start loads the same CA (same `ca_sha256`); server cert reissued within last third of lifetime (FR-004)
-- [ ] T007 Implement `crates/micold-daemon/src/orchestrator/ca_files.rs` (load/create CA and server cert, modes, fingerprint)
-- [ ] T008 Failing store tests (before T009's migration) (both `MemoryAuthStore` and SQL, sqlite + postgres) for `enrollments`, `revoke_enrollment`, `redeem_enrollment_issuing`, `enrolled_daemon(s)`, `revoke_daemon`, `revoked_since`, `record_renewal` in `crates/micold-daemon/tests/orchestrator_store_enroll.rs` and core `auth.rs` tests
-- [ ] T009 Migration `NNNN_enrollment_ca.sql` for sqlite and postgres in `crates/micold-daemon/migrations/{sqlite,postgres}/` (enrollments: token_id backfill + label, bound_daemon_id, revoked_at; new `enrolled_daemons`; index `cert_revocations(tenant_id, revoked_at)`), numbered by research R10; upgrade fixture `tests/fixtures/orchestrator/{sqlite,postgres}/v<NNNN-1>.sql`; update migration-count tests
-- [ ] T010 Extend `AuthStore`, `NewEnrollment`, `EnrollmentRow`, `MemoryAuthStore` in `crates/micold-core/src/orchestrator/auth.rs` and the SQL impl in `crates/micold-daemon/src/orchestrator/db/auth.rs`
+- [x] T003 [P] Failing unit tests in `crates/micold-core/src/orchestrator/ca.rs`: P-256/P-384/Ed25519 CSR signs into a cert chaining to the CA with exactly one `urn:micold:daemon:<wire id>` URI SAN (optional `urn:micold:tenant:<id>` SAN when a tenant is set) and a unique 128-bit serial; RSA CSR → `unsupported_key`; tampered CSR → `bad_csr_signature`; garbage → `malformed_csr`; not_before = now − 60 s; `CertLifetime` refuses < 1 h and > 7 d, default 24 h (FR-001, FR-002, R2–R5)
+- [x] T004 Implement `CertificateAuthority`, `BuiltinCa`, `ValidCsr::parse`, `CertLifetime` (+ `unchecked_for_tests` behind `test-support`), `Issued`, `CaError` in `crates/micold-core/src/orchestrator/ca.rs` per contracts/ca.md
+- [x] T005 Failing test (after T004, same file): `FakeCa` (fixed serial sequence) swapped in for `BuiltinCa` leaves service behaviour unchanged (FR-001) in `crates/micold-core/src/orchestrator/ca.rs` tests
+- [x] T006 [P] Failing daemon integration test `crates/micold-daemon/tests/ca_files.rs`: first start creates `<data_dir>/ca/` 0700 with `ca.key` 0600 and `ca.crt`; second start loads the same CA (same `ca_sha256`); server cert reissued within last third of lifetime (FR-004)
+- [x] T007 Implement `crates/micold-daemon/src/orchestrator/ca_files.rs` (load/create CA and server cert, modes, fingerprint)
+- [x] T008 Failing store tests (before T009's migration) (both `MemoryAuthStore` and SQL, sqlite + postgres) for `enrollments`, `revoke_enrollment`, `redeem_enrollment_issuing`, `enrolled_daemon(s)`, `revoke_daemon`, `revoked_since`, `record_renewal` in `crates/micold-daemon/tests/orchestrator_store_enroll.rs` and core `auth.rs` tests
+- [x] T009 Migration `NNNN_enrollment_ca.sql` for sqlite and postgres in `crates/micold-daemon/migrations/{sqlite,postgres}/` (enrollments: token_id backfill + label, bound_daemon_id, revoked_at; new `enrolled_daemons`; index `cert_revocations(tenant_id, revoked_at)`), numbered by research R10; upgrade fixture `tests/fixtures/orchestrator/{sqlite,postgres}/v<NNNN-1>.sql`; update migration-count tests
+- [x] T010 Extend `AuthStore`, `NewEnrollment`, `EnrollmentRow`, `MemoryAuthStore` in `crates/micold-core/src/orchestrator/auth.rs` and the SQL impl in `crates/micold-daemon/src/orchestrator/db/auth.rs`
 
 ## Phase 3: User Story 1 — Enroll a daemon with a one-time token (P1) 🎯 MVP
 
-- [ ] T011 [P] [US1] Failing core tests for `EnrollmentService::{create, list, revoke_token, enroll}` over `MemoryAuthStore` + fake clock: secret ≥ 128 bits stored as hash only, ttl 300..=86400 default 3600, spent/expired/revoked/unknown refused distinctly, bound id vs CSR subject (`id_mismatch`), fresh id when unbound, `used_by_daemon` recorded, weak CSR leaves token unspent, audit rows without the token (FR-005..FR-009) in `crates/micold-core/src/orchestrator/enroll.rs`
-- [ ] T012 [US1] Implement `EnrollmentService` create/list/revoke_token/enroll and `EnrollRefusal` in `crates/micold-core/src/orchestrator/enroll.rs`
-- [ ] T013 [P] [US1] Failing daemon integration test: 100 concurrent redeems of one token → exactly 1 success, on sqlite and postgres (FR-007, SC-004) in `crates/micold-daemon/tests/enroll_race.rs`
-- [ ] T014 [P] [US1] Failing integration test `crates/micold-daemon/tests/enroll_http.rs`: real rustls on loopback, `POST /v1/enroll` 200 shape, 400/403/409 mapping, 16 KiB body cap, 10 failures/IP/min → 429, reply never echoes token (contracts/enroll-http.md)
-- [ ] T015 [US1] Implement HTTPS listener `crates/micold-daemon/src/orchestrator/enroll_http.rs` and config keys `--enroll-listen`, `--public-url`, `--cert-lifetime` in `src/orchestrator/config.rs`
-- [ ] T016 [P] [US1] Failing tests for `micold-daemon enroll`: key generated locally 0600, only CSR sent, `--ca-sha256` pins and stores `ca_pem` after hash check, server from another CA refused (FR-003, FR-010, FR-017, SC-006 enroll) in `crates/micold-daemon/tests/enroll_cli.rs`; config parsing of `ca_file`/`ca_sha256`/`key_file`/`cert_file`/`token_file`/`enroll_url` paths in `config_wiring` (FR-018)
-- [ ] T017 [US1] Implement `crates/micold-daemon/src/enroll.rs` subcommand and the daemon config keys
-- [ ] T018 [P] [US1] Scan test: API replies after create, captured logs and audit rows contain no `mce_` token or `PRIVATE KEY` (FR-004, SC-005) in `crates/micold-daemon/tests/enroll_secret_scan.rs`
-- [ ] T019 [US1] User guide: enrollment section in `docs/user-guide/remote-daemons.md` and new keys in `docs/user-guide/daemon-configuration.md`
+- [x] T011 [P] [US1] Failing core tests for `EnrollmentService::{create, list, revoke_token, enroll}` over `MemoryAuthStore` + fake clock: secret ≥ 128 bits stored as hash only, ttl 300..=86400 default 3600, spent/expired/revoked/unknown refused distinctly, bound id vs CSR subject (`id_mismatch`), fresh id when unbound, `used_by_daemon` recorded, weak CSR leaves token unspent, audit rows without the token (FR-005..FR-009) in `crates/micold-core/src/orchestrator/enroll.rs`
+- [x] T012 [US1] Implement `EnrollmentService` create/list/revoke_token/enroll and `EnrollRefusal` in `crates/micold-core/src/orchestrator/enroll.rs`
+- [x] T013 [P] [US1] Failing daemon integration test: 100 concurrent redeems of one token → exactly 1 success, on sqlite and postgres (FR-007, SC-004) in `crates/micold-daemon/tests/enroll_race.rs`
+- [x] T014 [P] [US1] Failing integration test `crates/micold-daemon/tests/enroll_http.rs`: real rustls on loopback, `POST /v1/enroll` 200 shape, 400/403/409 mapping, 16 KiB body cap, 10 failures/IP/min → 429, reply never echoes token (contracts/enroll-http.md)
+- [x] T015 [US1] Implement HTTPS listener `crates/micold-daemon/src/orchestrator/enroll_http.rs` and config keys `--enroll-listen`, `--public-url`, `--cert-lifetime` in `src/orchestrator/config.rs`
+- [x] T016 [P] [US1] Failing tests for `micold-daemon enroll`: key generated locally 0600, only CSR sent, `--ca-sha256` pins and stores `ca_pem` after hash check, server from another CA refused (FR-003, FR-010, FR-017, SC-006 enroll) in `crates/micold-daemon/tests/enroll_cli.rs`; config parsing of `ca_file`/`ca_sha256`/`key_file`/`cert_file`/`token_file`/`enroll_url` paths in `config_wiring` (FR-018)
+- [x] T017 [US1] Implement `crates/micold-daemon/src/enroll.rs` subcommand and the daemon config keys
+- [x] T018 [P] [US1] Scan test: API replies after create, captured logs and audit rows contain no `mce_` token or `PRIVATE KEY` (FR-004, SC-005) in `crates/micold-daemon/tests/enroll_secret_scan.rs`
+- [x] T019 [US1] User guide: enrollment section in `docs/user-guide/remote-daemons.md` and new keys in `docs/user-guide/daemon-configuration.md`
 
 ## Phase 4: User Story 2 — Certificates renew without a restart (P1)
 
