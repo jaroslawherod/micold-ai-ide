@@ -2045,8 +2045,11 @@ impl LinkDirectory for InProcess {
     fn reconnect_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         async move {
             let id = self.known(daemon)?;
-            // An offline daemon has no link to end: it dials by itself.
-            self.shared.hub().reset_link(&id);
+            // An offline daemon has no link to end: it dials by itself. A daemon just confirmed
+            // but not yet registered with the hub has none to reset either; that window is
+            // accepted (the answer is `ok`, the user presses Reconnect again), as the request
+            // never promises a link existed.
+            let _ = self.shared.hub().reset_link(&id);
             Ok(())
         }
         .boxed()

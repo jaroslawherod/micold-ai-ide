@@ -600,3 +600,21 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `pnpm --filter @micold/client test -- tests/session tests/platform`; `pnpm --filter @micold/client e2e -- terminal.spec.ts`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M5g1
 - **Tier**: full
+
+### M5g3a: list, forget and reconnect daemons
+
+- **Tasks**: T155–T161
+- **Deliverable**: in the web client's settings a **Daemons** section lists each daemon with its status, kind, protocol version, last seen and capabilities, forgets an offline daemon (an online one is refused `daemon_online`) and reconnects a linked one (its link ends and it dials again); no daemon wire change; en and pl
+- **Satisfies**: FR-040 (daemon connections, #2061 inventory M5); ledger D12, D14
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_daemons`; `pnpm --filter @micold/client test -- tests/settings/daemons`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`; `pnpm --filter @micold/client e2e -- daemons.spec.ts`
+- **Depends on**: M5g2
+- **Tier**: full
+
+### M5g3b: add a daemon by enrollment
+
+- **Tasks**: (own design pass; tasks added when it starts)
+- **Deliverable**: a daemon is added from the web client by an orchestrator-issued enrollment token redeemed on its first link (D12)
+- **Satisfies**: FR-040 (daemon connections); ledger D12, D14
+- **Verify**: set by M5g3b's design pass
+- **Depends on**: M5g3a
+- **Tier**: full

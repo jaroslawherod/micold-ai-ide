@@ -307,12 +307,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, ...(d.status === "offline" ? {} : { lastSeen: MOCK_LAST_SEEN }), capabilities: [] }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [] }));
       },
       async forgetDaemon(daemon) {
         const found = snap.daemons.find((d) => d.id === daemon);
         if (!found) throw new ApiError("refused", "not_permitted");
-        if (found.status !== "offline") throw new ApiError("refused", "daemon_online");
+        if (found.status === "online") throw new ApiError("refused", "daemon_online");
         const projects = new Set(snap.projects.filter((p) => p.daemonId === daemon).map((p) => p.id));
         const locations = new Set(snap.locations.filter((l) => projects.has(l.projectId)).map((l) => l.id));
         const sessions = snap.sessions.filter((s) => locations.has(s.locationId));

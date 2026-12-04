@@ -60,7 +60,8 @@ async fn reconnect_ends_the_link_and_the_daemon_dials_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_offline_daemon_is_forgotten_and_leaves_the_list() {
     let api = Api::start().await;
-    let _silent = FakeDaemon::link(&api.orchestrator, &announcement("a")).await;
+    // The daemon's transport ends, so its link is unhooked; once silent it is listed offline.
+    drop(FakeDaemon::link(&api.orchestrator, &announcement("a")).await);
     api.orchestrator
         .clock
         .advance(LIVENESS_DEADLINE + Duration::from_secs(1));
