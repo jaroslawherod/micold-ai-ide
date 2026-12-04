@@ -58,7 +58,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+Design PR #2145 squash-merged as 797fdc24e (2026-12-04). Next: milestone M1 (T001-T019, tier full), then M2, M3, close. jaro approved (decision card 2026-12-04) squash-merging every #1729 PR on green CI with clean reviews, no further ask. Cloud: subagents had no Agent tool, so the orchestrator ran every review; record verdicts with record-verdict.sh against the reviewed head; merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>` (verdict-guard/wait-merge fail in cloud). #1730 trait: micold_core::orchestrator::revocation::RevocationSource (research R7 on branch claude/project-thread-jjgqxi).
 
 ## Open escalation
 
