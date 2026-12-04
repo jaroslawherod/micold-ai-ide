@@ -281,6 +281,20 @@ GitHub remote, GitHub issues off) until the project's worktrees change.
 No files on disk are removed: the repository and its worktrees stay where they are, and you can add
 the project again later.
 
+### Project setup
+
+**Setup** beside a project opens its setup dialog. The **Setup command** is a shell command that
+prepares a worktree, for example `mise trust && mise install`. **Save** keeps it, **Clear** removes
+it. Once saved, the daemon runs it in every new worktree you create, in the background, and each
+worktree in the dialog lists its state: *Not run*, *Setting up…*, *Set up*, *Setup failed*, *Setup
+stopped* or *Setup interrupted* (the daemon stopped while it ran).
+
+**Run** runs the command in that worktree (or the project folder) now; it is refused while a run is
+already going there. **Stop** ends the run and everything it started. **Output** shows the latest
+run's output as it arrives, ending with how the run ended; a run that failed also shows an alert on
+its worktree. The command is held by the orchestrator, so restarting the orchestrator forgets it:
+open the dialog and save it again.
+
 ### Checking a repository's changes
 
 **Changes** beside a worktree row, and beside the project's root row ("Default"), opens that location's

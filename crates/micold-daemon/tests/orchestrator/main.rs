@@ -57,6 +57,7 @@ mod ws_review;
 mod ws_review_pr;
 mod ws_session_control;
 mod ws_settings;
+mod ws_setup;
 mod ws_structured;
 mod ws_terminal;
 mod ws_view;

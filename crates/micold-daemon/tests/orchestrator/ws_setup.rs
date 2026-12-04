@@ -1,0 +1,150 @@
+//! #2061 M6a2 (contracts/setup-ws.md): over `/api/ws` a signed-in client sets a project's setup
+//! command, runs and stops it at a location and follows the latest run's state and output; a
+//! client that opens later sees the ended run, relayed from the daemon's own `SetupOutputWatch`.
+// unix-only: the fixtures run `git` and a shell on temporary repositories.
+#![cfg(unix)]
+
+use serde_json::{json, Value};
+
+use crate::history::catalog;
+use crate::mcp::init_repo;
+use crate::ws_session_control::project_and_root;
+use crate::ws_support::{Api, Ws};
+
+/// Unsolicited messages until one satisfies `want`, with every `setup_output` line read on the way.
+async fn until(ws: &mut Ws, lines: &mut Vec<String>, want: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let message = ws.next().await;
+        if message["type"] == "setup_output" {
+            lines.extend(
+                message["lines"]
+                    .as_array()
+                    .expect("lines")
+                    .iter()
+                    .map(|l| l.as_str().expect("a line").to_owned()),
+            );
+        }
+        if want(&message) {
+            return message;
+        }
+    }
+}
+
+fn at(id: u64, kind: &str, project: &str, location: &str) -> Value {
+    json!({"id":id,"type":kind,"daemon":"d1","project":project,"location":location})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_command_is_set_run_followed_and_read_by_a_later_client() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    let none = ws
+        .ask(json!({"id":1,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(none["type"], "project_setup", "{none}");
+    assert_eq!(none["command"], Value::Null, "{none}");
+    let unset = ws.ask(at(2, "run_setup", &project, &root)).await;
+    assert_eq!(unset["reason"], "invalid_input", "no command yet: {unset}");
+
+    let set = ws
+        .ask(
+            json!({"id":3,"type":"set_project_setup","daemon":"d1","project":project,
+        "command":"  echo hello; echo world  "}),
+        )
+        .await;
+    assert_eq!(set["command"], "echo hello; echo world", "trimmed: {set}");
+    let read = ws
+        .ask(json!({"id":4,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(read["command"], "echo hello; echo world", "{read}");
+
+    let opened = ws.ask(at(5, "open_setup", &project, &root)).await;
+    assert_eq!(opened["type"], "setup_opened", "{opened}");
+    assert_eq!(opened["run"], Value::Null, "no run yet: {opened}");
+
+    let started = ws.ask(at(6, "run_setup", &project, &root)).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    let mut lines = Vec::new();
+    let ended = until(&mut ws, &mut lines, |m| {
+        m["type"] == "setup_changed" && m["run"]["state"] == "succeeded"
+    })
+    .await;
+    assert_eq!(ended["location"], root.as_str(), "{ended}");
+    assert_eq!(ended["run"]["reason"], "Exited with status 0.", "{ended}");
+    // The last batch may follow the end.
+    while !lines.contains(&"Exited with status 0.".to_owned()) {
+        let mut seen = Vec::new();
+        until(&mut ws, &mut seen, |m| m["type"] == "setup_output").await;
+        lines.extend(seen);
+    }
+    assert_eq!(lines[..2], ["hello", "world"], "{lines:?}");
+
+    let nothing = ws.ask(at(7, "stop_setup", &project, &root)).await;
+    assert_eq!(nothing["reason"], "not_found", "nothing runs: {nothing}");
+
+    let mut later = api.client().await;
+    let seen = later.ask(at(8, "open_setup", &project, &root)).await;
+    assert_eq!(seen["run"]["state"], "succeeded", "{seen}");
+    assert_eq!(
+        seen["lines"],
+        json!(["hello", "world", "Exited with status 0."]),
+        "{seen}"
+    );
+    assert_eq!(seen["first_line"], 0, "{seen}");
+
+    ws.send(json!({"id":9,"type":"close_setup","location":root}))
+        .await;
+    let again = ws
+        .ask(json!({"id":10,"type":"close_setup","location":root}))
+        .await;
+    assert_eq!(again["code"], "not_found", "closed once: {again}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_setup_is_stopped_and_a_second_run_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    ws.ask(
+        json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+        "command":"echo started; sleep 30"}),
+    )
+    .await;
+    ws.ask(at(2, "open_setup", &project, &root)).await;
+    assert_eq!(
+        ws.ask(at(3, "run_setup", &project, &root)).await["type"],
+        "ok"
+    );
+    let mut lines = Vec::new();
+    until(&mut ws, &mut lines, |m| {
+        m["type"] == "setup_changed" && m["run"]["state"] == "running"
+    })
+    .await;
+
+    let busy = ws.ask(at(4, "run_setup", &project, &root)).await;
+    assert_eq!(busy["reason"], "busy", "{busy}");
+    assert_eq!(
+        ws.ask(at(5, "stop_setup", &project, &root)).await["type"],
+        "ok"
+    );
+    let stopped = until(&mut ws, &mut lines, |m| {
+        m["type"] == "setup_changed" && m["run"]["state"] == "stopped"
+    })
+    .await;
+    assert_eq!(stopped["run"]["reason"], "Stopped.", "{stopped}");
+
+    let foreign = ws
+        .ask(json!({"id":6,"type":"run_setup","daemon":"d9","project":project,"location":root}))
+        .await;
+    assert_eq!(foreign["reason"], "not_permitted", "{foreign}");
+    let elsewhere = ws.ask(at(7, "open_setup", &project, "other#x")).await;
+    assert_eq!(elsewhere["code"], "not_found", "{elsewhere}");
+}

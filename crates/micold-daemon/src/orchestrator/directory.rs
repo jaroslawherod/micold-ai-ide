@@ -34,6 +34,7 @@ use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
 use super::review_relay;
+use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
@@ -87,6 +88,9 @@ pub type OpenedTerminal = (ServerBody, TerminalHandle);
 
 /// The answer to `open_transcript` and the handle that keeps its relay running.
 pub type OpenedTranscript = (ServerBody, TranscriptHandle);
+
+/// The answer to `open_setup` and the handle that keeps its relay running (#2061 M6a2).
+pub type OpenedSetup = (ServerBody, SetupHandle);
 
 /// What a web client changes about a daemon's stored GitHub token (#2061 M5d2).
 #[derive(Clone, Copy)]
@@ -459,6 +463,41 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, branch, from);
         async { Err(unsupported()) }.boxed()
     }
+    /// `project`'s setup command, after replacing it when `change` is given: `Some(None)` clears
+    /// it (#2061 M6a2).
+    fn project_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        change: Option<Option<&'a str>>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        let _ = (daemon, project, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Run `project`'s setup command at `location`, or end the run there when `stop` (#2061
+    /// M6a2).
+    fn drive_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        stop: bool,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, project, location, stop);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Follow `location`'s latest setup run; its later changes and output go to `sink` until the
+    /// handle drops (#2061 M6a2).
+    fn open_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedSetup, ApiError>> {
+        let _ = (daemon, project, location, sink);
+        async { Err(unsupported()) }.boxed()
+    }
 }
 
 /// The answer to `list_issues`: the issues, GitHub's count, and whether every open issue is held.
@@ -609,6 +648,9 @@ pub struct InProcess {
     tokens: Option<Arc<super::tokens::TokenService>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
+    /// Each project's setup command, by daemon and project id (#2061 M6a2): the daemon holds it
+    /// in memory only, so it is sent again before a run or a worktree's creation.
+    setup_commands: Mutex<std::collections::HashMap<(String, String), String>>,
 }
 
 impl InProcess {
@@ -620,6 +662,7 @@ impl InProcess {
             serials: Mutex::default(),
             tokens: None,
             github_api: super::github_api::base_url(),
+            setup_commands: Mutex::default(),
         }
     }
 
@@ -1978,6 +2021,8 @@ impl InProcess {
             ));
         }
         let (mut conversation, path) = self.project(daemon, project).await?;
+        self.send_setup(&mut conversation, daemon, project, &path)
+            .await?;
         let mode = match from {
             BranchSource::New => CreateMode::NewBranch,
             BranchSource::Local => CreateMode::ReuseLocal,
@@ -1999,6 +2044,134 @@ impl InProcess {
             return Err(ApiError::new(ErrorCode::Internal, "no worktree created"));
         };
         Ok(location_id(project, Some(&dir_name)))
+    }
+
+    /// The setup command held for `project`.
+    fn held_setup(&self, daemon: &str, project: &str) -> Option<String> {
+        self.setup_commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(daemon.to_owned(), project.to_owned()))
+            .cloned()
+    }
+
+    /// Give the daemon the command held for `project`, so a run or a new worktree finds it after
+    /// the daemon restarted.
+    async fn send_setup(
+        &self,
+        conversation: &mut Conversation,
+        daemon: &str,
+        project: &str,
+        path: &std::path::Path,
+    ) -> Result<(), ApiError> {
+        let command = self
+            .held_setup(daemon, project)
+            .and_then(|text| micold_core::setup::SetupCommand::parse(&text));
+        let set = ClientMsg::ProjectSetupSet {
+            req: REQ,
+            project: path.to_path_buf(),
+            command,
+        };
+        Self::operation(conversation, &set, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    async fn setup_of(
+        &self,
+        daemon: &str,
+        project: &str,
+        change: Option<Option<&str>>,
+    ) -> Result<Option<String>, ApiError> {
+        if let Some(command) = change {
+            let command = command.and_then(micold_core::setup::SetupCommand::parse);
+            let (mut conversation, path) = self.project(daemon, project).await?;
+            let set = ClientMsg::ProjectSetupSet {
+                req: REQ,
+                project: path,
+                command: command.clone(),
+            };
+            Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+            let mut held = self
+                .setup_commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let key = (daemon.to_owned(), project.to_owned());
+            match command {
+                Some(command) => held.insert(key, command.as_str().to_owned()),
+                None => held.remove(&key),
+            };
+        }
+        Ok(self.held_setup(daemon, project))
+    }
+
+    async fn drive_setup_at(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        stop: bool,
+    ) -> Result<(), ApiError> {
+        let location = setup::location_of(project, location)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?;
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let request = if stop {
+            ClientMsg::SetupStop {
+                req: REQ,
+                project: path,
+                location,
+            }
+        } else {
+            self.send_setup(&mut conversation, daemon, project, &path)
+                .await?;
+            ClientMsg::SetupRun {
+                req: REQ,
+                project: path,
+                location,
+            }
+        };
+        Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    async fn setup_follow(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> Result<OpenedSetup, ApiError> {
+        let name = location;
+        let location = setup::location_of(project, location)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?;
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        conversation
+            .send(&ClientMsg::SetupOutputWatch {
+                project: path.clone(),
+                location: location.clone(),
+                from_line: 0,
+            })
+            .map_err(missing)?;
+        let opening = within(
+            LIST_DEADLINE,
+            setup::opening(&mut conversation, &path, &location),
+        )
+        .await?;
+        let handle = setup::Relay {
+            conversation,
+            project: path,
+            location,
+            name: name.to_owned(),
+            sink,
+        }
+        .spawn();
+        let opened = ServerBody::SetupOpened {
+            location: name.to_owned(),
+            run: opening.run,
+            first_line: opening.first_line,
+            lines: opening.lines,
+            dropped: opening.dropped,
+        };
+        Ok((opened, handle))
     }
 
     async fn read(
@@ -2293,6 +2466,35 @@ impl LinkDirectory for InProcess {
         from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         self.worktree(daemon, project, branch, from).boxed()
+    }
+
+    fn project_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        change: Option<Option<&'a str>>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        self.setup_of(daemon, project, change).boxed()
+    }
+
+    fn drive_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        stop: bool,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.drive_setup_at(daemon, project, location, stop).boxed()
+    }
+
+    fn open_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedSetup, ApiError>> {
+        self.setup_follow(daemon, project, location, sink).boxed()
     }
 
     fn list_issues<'a>(
@@ -2810,5 +3012,7 @@ mod tests {
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,
         );
+        assert_unsupported(d.project_setup("d", "p", None).await);
+        assert_unsupported(d.drive_setup("d", "p", "p#", false).await);
     }
 }

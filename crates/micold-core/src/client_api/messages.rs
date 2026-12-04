@@ -465,6 +465,60 @@ pub enum RequestBody {
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
     },
+    /// A project's setup command as this orchestrator holds it; answered `project_setup`
+    /// (#2061 M6a2).
+    GetProjectSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+    },
+    /// Set (or, with `command` absent or blank, clear) a project's setup command; answered
+    /// `project_setup` with what is kept. Never starts a run (#2061 M6a2).
+    SetProjectSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The shell command line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+    },
+    /// Run the project's setup command at a location; answered `ok`, or refused `invalid_input`
+    /// (no command), `busy` (already running) or `not_found` (#2061 M6a2).
+    RunSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
+    /// End the setup run at a location and what it started; answered `ok`, or refused
+    /// `not_found` when none runs there (#2061 M6a2).
+    StopSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
+    /// Follow a location's latest setup run: answered `setup_opened` with its state and output so
+    /// far, then `setup_changed` and `setup_output` as it goes (#2061 M6a2).
+    OpenSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
+    /// Stop following a location's setup run. No reply on success.
+    CloseSetup {
+        /// The location's id.
+        location: String,
+    },
     /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
     CreateWorktree {
         /// The daemon's id.
@@ -476,6 +530,43 @@ pub enum RequestBody {
         /// Where the branch comes from.
         from: BranchSource,
     },
+}
+
+/// Where a project's setup run is (#2061 M6a2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupRunState {
+    /// Still going.
+    Running,
+    /// Exited with status 0.
+    Succeeded,
+    /// Exited non-zero, was ended by a signal, or could not start.
+    Failed,
+    /// Ended by **Stop setup**.
+    Stopped,
+    /// The daemon stopped while it ran.
+    Interrupted,
+}
+
+/// A location's latest setup run as the client sees it (#2061 M6a2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SetupRunView {
+    /// The run's id, unique on its daemon.
+    pub id: u64,
+    /// The command line it ran.
+    pub command: String,
+    /// Where it is.
+    pub state: SetupRunState,
+    /// Why it ended, in the daemon's words (the last line of its output); absent while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// When it started, seconds since the epoch.
+    pub started_at: u64,
+    /// When it ended, seconds since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
+    /// The index one past its last output line.
+    pub output_lines: u64,
 }
 
 /// Where a new worktree's branch comes from (#2061 M4a).
@@ -1018,6 +1109,11 @@ impl RequestBody {
             | Self::SetGithubToken { daemon, .. }
             | Self::GetLabelMapping { daemon }
             | Self::SetLabelMapping { daemon, .. }
+            | Self::GetProjectSetup { daemon, .. }
+            | Self::SetProjectSetup { daemon, .. }
+            | Self::RunSetup { daemon, .. }
+            | Self::StopSetup { daemon, .. }
+            | Self::OpenSetup { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::ReportView { daemon, .. } => daemon.as_deref(),
             Self::ListGithubTokens
@@ -1033,7 +1129,8 @@ impl RequestBody {
             | Self::CloseTerminal { .. }
             | Self::TerminalInput { .. }
             | Self::TerminalResize { .. }
-            | Self::CloseTranscript { .. } => None,
+            | Self::CloseTranscript { .. }
+            | Self::CloseSetup { .. } => None,
         }
     }
 }
@@ -1390,6 +1487,46 @@ pub enum ServerBody {
     LabelMapping {
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
+    },
+    /// A project's setup command, `None` when it has none (#2061 M6a2).
+    ProjectSetup {
+        /// The command line.
+        command: Option<String>,
+    },
+    /// The answer to `open_setup`: the latest run's state (none when there is no record) and the
+    /// output lines it keeps from `first_line` (#2061 M6a2).
+    SetupOpened {
+        /// The location's id.
+        location: String,
+        /// The latest run, `None` when the location has no record.
+        run: Option<SetupRunView>,
+        /// The index of `lines[0]`.
+        first_line: u64,
+        /// The output lines kept, oldest first.
+        lines: Vec<String>,
+        /// How many of the run's earliest lines the daemon no longer keeps.
+        dropped: u64,
+    },
+    /// A followed location's setup run changed state, unsolicited (#2061 M6a2).
+    SetupChanged {
+        /// The location's id.
+        location: String,
+        /// The run, `None` when its record went away.
+        run: Option<SetupRunView>,
+    },
+    /// A batch of a followed run's output, unsolicited; a gap from the lines held means lines
+    /// were dropped (#2061 M6a2).
+    SetupOutput {
+        /// The location's id.
+        location: String,
+        /// The run the lines belong to.
+        run: u64,
+        /// The index of `lines[0]`.
+        first_line: u64,
+        /// The lines, oldest first.
+        lines: Vec<String>,
+        /// How many of the run's earliest lines the daemon no longer keeps.
+        dropped: u64,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {

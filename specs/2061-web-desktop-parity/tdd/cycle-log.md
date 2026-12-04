@@ -300,3 +300,16 @@ request wording; the one that passed is "offers no switch where the location has
 | M6b A r1 F3 | Enter on an open palette is consumed and picks; after Escape Enter is not consumed so it adds a line break (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
 
 Note: the M6b red runs (T231-T233) were not committed separately; the evidence for them is the failure messages logged above.
+
+## M6a2 (project setup command)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T210 | design pass | n/a (docs) | n/a |
+| T211 | a watch answers with the location's `SetupChanged` first (none without a record; an ended run's state) | written with the change in `setup.rs`: no separate red run recorded | daemon `setup` lib tests 27 passed |
+| T212 | `ws_setup`: set and trimmed, read back, run without a command `invalid_input`, open with no run, run, state and lines pushed, a later client reads the ended run, stop with nothing running `not_found`, stop a sleeping run, second run `busy`, foreign daemon `not_permitted`, foreign location `not_found`, close twice | written with the relay: no separate red run recorded (the request kinds did not exist, so a red run would only have failed to parse) | `ws_setup` 2 passed; `classify` and `client_api` core tests 54 passed |
+| T213 | real client: get/set/run/stop requests and refusal reason, follow events for that location only, refused open; mock: command, run, follow, stop | written with the code: no separate red run recorded | protocol jest 188 passed (19 suites) |
+| T214 | reducer (open replaces, repeat dropped, hole flagged, new run restarts output, tail kept, refusal, lost); dialog: save, reopen, clear, run disabled without a command, success, failed alert, stop, Polish | written with the code: no separate red run recorded | client jest 96 suites, 783 tests passed; eslint and tsc clean |
+| T215 | en and pl strings, user guide | n/a (copy) | pseudo-locale and catalog tests passed |
+
+Note: M6a2's tests were written together with the code, so none has a recorded red run; the evidence is the green runs above and a review of what each test would catch.

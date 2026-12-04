@@ -1800,6 +1800,161 @@
           "type": "object"
         },
         {
+          "description": "A project's setup command as this orchestrator holds it; answered `project_setup`\n(#2061 M6a2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_project_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set (or, with `command` absent or blank, clear) a project's setup command; answered\n`project_setup` with what is kept. Never starts a run (#2061 M6a2).",
+          "properties": {
+            "command": {
+              "description": "The shell command line.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_project_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run the project's setup command at a location; answered `ok`, or refused `invalid_input`\n(no command), `busy` (already running) or `not_found` (#2061 M6a2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "run_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "End the setup run at a location and what it started; answered `ok`, or refused\n`not_found` when none runs there (#2061 M6a2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "stop_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Follow a location's latest setup run: answered `setup_opened` with its state and output so\nfar, then `setup_changed` and `setup_output` as it goes (#2061 M6a2).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "open_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop following a location's setup run. No reply on success.",
+          "properties": {
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "close_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).",
           "properties": {
             "branch": {
@@ -4873,6 +5028,153 @@
           "type": "object"
         },
         {
+          "description": "A project's setup command, `None` when it has none (#2061 M6a2).",
+          "properties": {
+            "command": {
+              "description": "The command line.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "project_setup",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `open_setup`: the latest run's state (none when there is no record) and the\noutput lines it keeps from `first_line` (#2061 M6a2).",
+          "properties": {
+            "dropped": {
+              "description": "How many of the run's earliest lines the daemon no longer keeps.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "first_line": {
+              "description": "The index of `lines[0]`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "lines": {
+              "description": "The output lines kept, oldest first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "run": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SetupRunView"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The latest run, `None` when the location has no record."
+            },
+            "type": {
+              "const": "setup_opened",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "location",
+            "first_line",
+            "lines",
+            "dropped"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A followed location's setup run changed state, unsolicited (#2061 M6a2).",
+          "properties": {
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "run": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SetupRunView"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The run, `None` when its record went away."
+            },
+            "type": {
+              "const": "setup_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A batch of a followed run's output, unsolicited; a gap from the lines held means lines\nwere dropped (#2061 M6a2).",
+          "properties": {
+            "dropped": {
+              "description": "How many of the run's earliest lines the daemon no longer keeps.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "first_line": {
+              "description": "The index of `lines[0]`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "lines": {
+              "description": "The lines, oldest first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "location": {
+              "description": "The location's id.",
+              "type": "string"
+            },
+            "run": {
+              "description": "The run the lines belong to.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "setup_output",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "location",
+            "run",
+            "first_line",
+            "lines",
+            "dropped"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `create_worktree`: the new location's id (#2061 M4a).",
           "properties": {
             "location": {
@@ -5119,6 +5421,95 @@
         "env_include_enabled",
         "env_include_script_path",
         "env_include_timeout_secs"
+      ],
+      "type": "object"
+    },
+    "SetupRunState": {
+      "description": "Where a project's setup run is (#2061 M6a2).",
+      "oneOf": [
+        {
+          "const": "running",
+          "description": "Still going.",
+          "type": "string"
+        },
+        {
+          "const": "succeeded",
+          "description": "Exited with status 0.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Exited non-zero, was ended by a signal, or could not start.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "Ended by **Stop setup**.",
+          "type": "string"
+        },
+        {
+          "const": "interrupted",
+          "description": "The daemon stopped while it ran.",
+          "type": "string"
+        }
+      ]
+    },
+    "SetupRunView": {
+      "description": "A location's latest setup run as the client sees it (#2061 M6a2).",
+      "properties": {
+        "command": {
+          "description": "The command line it ran.",
+          "type": "string"
+        },
+        "ended_at": {
+          "description": "When it ended, seconds since the epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The run's id, unique on its daemon.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_lines": {
+          "description": "The index one past its last output line.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Why it ended, in the daemon's words (the last line of its output); absent while it runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "description": "When it started, seconds since the epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SetupRunState"
+            }
+          ],
+          "description": "Where it is."
+        }
+      },
+      "required": [
+        "id",
+        "command",
+        "state",
+        "started_at",
+        "output_lines"
       ],
       "type": "object"
     },
