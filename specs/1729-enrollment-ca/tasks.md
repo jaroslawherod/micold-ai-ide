@@ -41,18 +41,18 @@ dependency on an unfinished task).
 - [ ] T020 [P] [US2] Failing core tests for `renew`: new serial same id, expired cert → `cert_expired`, `LinkIdentity` only from check calls; 10-min `unchecked_for_tests` cycle on fake clock (FR-011, FR-012, SC-002) in `enroll.rs`
 - [ ] T021 [US2] Implement `EnrollmentService::renew` and `record_renewal` use in `crates/micold-core/src/orchestrator/enroll.rs`
 - [ ] T022 [P] [US2] Failing integration test over the local-socket link: `RenewRequest`/`RenewReply` frames behind capability `cert-renew`, scheduler renews at 2/3 lifetime with backoff while orchestrator down, cert files swapped, link and sessions kept (SC-002) in `crates/micold-daemon/tests/link_renew.rs`
-- [ ] T023 [US2] Link frames in the orchestrator link protocol (`src/orchestrator/link.rs`) and scheduler `crates/micold-daemon/src/orchestrator_link/renew.rs`
+- [ ] T023 [US2] Link frames in the orchestrator link protocol (`crates/micold-daemon/src/orchestrator/link.rs`) and scheduler `crates/micold-daemon/src/orchestrator_link/renew.rs`
 
 ## Phase 5: User Story 3 — Revoke a daemon (P1)
 
 - [ ] T024 [P] [US3] Failing core tests in `crates/micold-core/src/orchestrator/enroll.rs`: `revoke_daemon` revokes every unexpired serial and sets revoked_at atomically, audited with reason; revoked id/serial refused at connect and renew; single revoked serial while another valid; new enrollment gets a new id (FR-013..FR-015)
-- [ ] T025 [US3] Implement `revoke_daemon`, `RevocationWatch` and #1730's revocation-source trait on `EnrollmentService` (broadcast + 2 s `revoked_since` poll) in `enroll.rs`
+- [ ] T025 [US3] Implement `revoke_daemon`, `RevocationWatch` and `RevocationSource` on `EnrollmentService` (micold_core::orchestrator::revocation::RevocationSource, see contracts/link-renew.md) (broadcast + 2 s `revoked_since` poll) in `enroll.rs`
 - [ ] T026 [P] [US3] Failing integration test: two orchestrator instances on one SQLite file; revoke on A closes the local-socket link on B within 5 s and later connect/renew refused (SC-003) in `crates/micold-daemon/tests/revoke_disconnect.rs`
-- [ ] T027 [US3] Hub subscribes to `RevocationWatch` and closes the link (`src/orchestrator/hub.rs`); user guide revoke section in `docs/user-guide/remote-daemons.md`
+- [ ] T027 [US3] Hub subscribes to `RevocationWatch` and closes the link (`crates/micold-daemon/src/orchestrator/hub.rs`); user guide revoke section in `docs/user-guide/remote-daemons.md`
 
 ## Phase 6: User Story 4 — The daemon pins the CA; the certificate decides identity (P1)
 
-- [ ] T028 [P] [US4] Failing core tests in `crates/micold-core/src/orchestrator/enroll.rs` for `check_connect` (R12): chain, expiry, exactly one `urn:micold:daemon:` URI SAN, optional tenant SAN must match, known unrevoked serial, wrong-key signature / replayed nonce / nonce older than 30 s refused, `bad_identity` for wrong or missing SAN; `check_connect_tls` and the revocation-source trait for #1730
+- [ ] T028 [P] [US4] Failing core tests in `crates/micold-core/src/orchestrator/enroll.rs` for `check_connect` (R12): chain, expiry, exactly one `urn:micold:daemon:` URI SAN, optional tenant SAN must match, known unrevoked serial, wrong-key signature / replayed nonce / nonce older than 30 s refused, `bad_identity` for wrong or missing SAN; `check_connect_tls` and `RevocationSource::is_revoked` (revoked daemon or hex serial → true)
 - [ ] T029 [US4] Implement `check_connect`, `check_connect_tls`, `LinkIdentity` in `enroll.rs`
 - [ ] T030 [P] [US4] Failing integration test: `CertChallenge`/`CertProof` at connect on the local socket; announcement as `d2` from cert `d1` ignored, logged and audited; daemon refuses renewal/link to a server of another CA (FR-016, FR-017, SC-006) in `crates/micold-daemon/tests/link_identity.rs`
 - [ ] T031 [US4] Wire challenge frames and identity-from-cert into `src/orchestrator/link.rs` / `hub.rs` and daemon side
@@ -66,8 +66,8 @@ dependency on an unfinished task).
 - [ ] T033 [P] [US5] Failing daemon client-API tests (Owner/Operator/Viewer) for `createEnrollmentToken`, `listEnrollmentTokens`, `revokeEnrollmentToken` (`not_pending`), `revokeDaemon`, `listDaemonDetails.cert`; create reply fields `url`, `enroll_url`, `ca_sha256`, `command`, `config_line` (FR-019, FR-020, FR-022) in `crates/micold-daemon/tests/client_enroll_api.rs`
 - [ ] T034 [US5] Implement in `src/orchestrator/client.rs`, `may_manage_enrollment` in `authz.rs`; protocol types in `packages/protocol/src/api.ts`
 - [ ] T035 [P] [US5] Failing vitest (FR-021) in `apps/client/tests/components/CopyField.test.tsx` and `apps/client/tests/settings/EnrollmentTokens.test.tsx` for `CopyField` (clipboard + fallback) and `EnrollmentTokens` (token once, states, revoke, non-Owner sees no controls, cert state + renewing hint)
-- [ ] T036 [US5] (FR-021) Implement `apps/client/src/components/CopyField.tsx` and `apps/client/src/features/settings/EnrollmentTokens.tsx` in the DaemonConnections section, dialog slot for #2142; strings in `apps/client/src/i18n/{en,pl}.json`
 - [ ] T037 [P] [US5] Failing mock Playwright spec, written before T036, (Chromium, Firefox, WebKit) for the token flow and Polish strings in `e2e/`
+- [ ] T036 [US5] (FR-021) Implement `apps/client/src/components/CopyField.tsx` and `apps/client/src/features/settings/EnrollmentTokens.tsx` in the DaemonConnections section, dialog slot for #2142; strings in `apps/client/src/i18n/{en,pl}.json`
 - [ ] T038 [US5] Stack/kind e2e spec (written failing with T037, passes after T036): create token, enroll a daemon, it appears ≤ 10 s (SC-001, SC-007) in `e2e/`
 - [ ] T039 [US5] User guide: web token management in `docs/user-guide/remote-daemons.md`
 

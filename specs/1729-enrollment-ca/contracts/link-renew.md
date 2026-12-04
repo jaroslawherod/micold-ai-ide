@@ -9,7 +9,7 @@ Core calls every link uses (local socket now, #1730 TLS WebSocket later):
   returned identity is the link's identity; announcement ids are ignored (mismatch logged and audited).
 - `renew(&LinkIdentity, csr) -> Result<Issued, EnrollRefusal>`; `LinkIdentity` is only built by
   the check calls, so no caller can supply an id or serial.
-- `EnrollmentService` implements #1730's revocation-source trait (FR-009 there: daemon id and serial, consulted after the TLS handshake and before `Welcome`), replacing its empty default; `check_connect_tls` uses the same lookup.
+- `EnrollmentService` implements `micold_core::orchestrator::revocation::RevocationSource` (`fn is_revoked(&self, daemon: &WireDaemonId, serial: &str) -> bool`, serial as hex; default `NoRevocations`; defined by M2 at that path with that signature if #1730 has not merged); #1730 checks it in `link::serve_connection` after the announcement and before `Welcome`, refusing with `RefuseReason::Revoked`, replacing its empty default; `check_connect_tls` uses the same lookup.
 - `RevocationWatch::subscribe() -> broadcast::Receiver<Revoked { daemon_id, serials }>`; fires
   within 5 s on every replica.
 
