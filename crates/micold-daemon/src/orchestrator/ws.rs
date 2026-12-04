@@ -39,9 +39,12 @@ use super::directory::{
 };
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::terminal::{Control, Sent, TerminalHandle};
+use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
+use micold_core::client_api::messages::GithubTokenRow;
+use micold_core::orchestrator::Role;
 use micold_core::session::SessionId;
 
 /// The only path served.
@@ -68,6 +71,10 @@ pub struct ApiOptions {
     pub max_sockets: usize,
     /// Batches a subscriber may fall behind before it reads the feed's log instead.
     pub backlog: usize,
+    /// The role every connection acts as (#2126, FR-004). The API has no sign-in yet and listens
+    /// on loopback only, so whoever connects is the orchestrator's owner; tests serve as another
+    /// role to check the settings-write rule.
+    pub role: Role,
 }
 
 impl Default for ApiOptions {
@@ -78,6 +85,7 @@ impl Default for ApiOptions {
             handshake: HANDSHAKE,
             max_sockets: MAX_SOCKETS,
             backlog: BACKLOG,
+            role: Role::Owner,
         }
     }
 }
@@ -112,6 +120,7 @@ pub async fn serve(
             directory: Arc::clone(&directory),
             feed: Arc::clone(&feed),
             idle: options.idle,
+            role: options.role,
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
@@ -170,6 +179,7 @@ struct Connection {
     directory: Arc<dyn LinkDirectory>,
     feed: Arc<Feed>,
     idle: Duration,
+    role: Role,
 }
 
 /// Why a connection ends.
@@ -347,9 +357,21 @@ impl Connection {
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
-        if classify(&request) == Access::Write {
-            if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
-                return Err(Box::new(refusal));
+        match classify(&request) {
+            Access::Read => {}
+            Access::Write => {
+                if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
+                    return Err(Box::new(refusal));
+                }
+            }
+            Access::SettingsWrite => {
+                if !authz::may_write_settings(self.role) {
+                    return Err(Box::new(ServerMessage::error(
+                        Some(id),
+                        ErrorCode::Forbidden,
+                        "only the orchestrator's owner may change its settings",
+                    )));
+                }
             }
         }
         let body = match request.body {
@@ -678,6 +700,33 @@ impl Connection {
                 )
                 .await?
             }
+            RequestBody::ListGithubTokens => self.tokens(id, |s| s.list()).await?,
+            RequestBody::AddGithubToken { name, value, owner } => {
+                let actor = self.actor();
+                self.tokens(id, move |s| s.add(&actor, &name, &value, owner.as_deref()))
+                    .await?
+            }
+            RequestBody::ReplaceGithubToken {
+                token,
+                value,
+                owner,
+            } => {
+                let actor = self.actor();
+                self.tokens(id, move |s| {
+                    s.replace(&actor, &token, &value, owner.as_deref())
+                })
+                .await?
+            }
+            RequestBody::RemoveGithubToken { token, confirm } => {
+                let actor = self.actor();
+                self.tokens(id, move |s| s.remove(&actor, &token, confirm))
+                    .await?
+            }
+            RequestBody::MapProjectToken { project, token } => {
+                let actor = self.actor();
+                self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
+                    .await?
+            }
             RequestBody::GetLabelMapping { daemon } => ServerBody::LabelMapping {
                 entries: self
                     .directory
@@ -949,6 +998,44 @@ impl Connection {
                 "this daemon's sessions may not be driven from here",
             )
         }))
+    }
+
+    /// Who the audit trail names for this connection's changes: its role, until sign-in names a
+    /// user (#2126, FR-016).
+    fn actor(&self) -> String {
+        format!("client:{}", self.role.as_str())
+    }
+
+    /// Run `call` on the GitHub token store on a blocking thread (#2126): the token list, or the
+    /// typed error; `confirm_required` is a reply, not an error.
+    async fn tokens(
+        &self,
+        id: u64,
+        call: impl FnOnce(&TokenService) -> Result<Vec<GithubTokenRow>, TokenFailure> + Send + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        let Some(store) = self.directory.github_token_store() else {
+            return Err(Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator keeps no GitHub tokens",
+            )));
+        };
+        let done = tokio::task::spawn_blocking(move || call(&store))
+            .await
+            .map_err(|_| {
+                Box::new(ServerMessage::error(
+                    Some(id),
+                    ErrorCode::Internal,
+                    "the token store failed",
+                ))
+            })?;
+        match done {
+            Ok(tokens) => Ok(ServerBody::GithubTokenList { tokens }),
+            Err(TokenFailure::ConfirmRequired(projects)) => {
+                Ok(ServerBody::ConfirmRequired { projects })
+            }
+            Err(failure) => Err(Box::new(failure.to_message(id))),
+        }
     }
 
     /// The directory's list, on its own task so a panic there is an internal failure.

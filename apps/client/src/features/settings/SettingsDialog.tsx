@@ -1,5 +1,6 @@
 // The settings dialog (#2061 M5d, US4): each online daemon's switches, issue label mapping and Jira
-// tokens, read from and saved to that daemon over `/api/ws` (contracts/settings-ws.md).
+// tokens, read from and saved to that daemon over `/api/ws` (contracts/settings-ws.md); after
+// them, the orchestrator's own named GitHub tokens (#2126).
 import React from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Portal, Text } from "react-native-paper";
@@ -8,6 +9,7 @@ import { IntlProvider, useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { DaemonSettingsSection } from "./DaemonSettingsSection";
+import { OrchestratorGithubTokens } from "./OrchestratorGithubTokens";
 
 export function SettingsDialog({ visible, onDismiss }: { visible: boolean; onDismiss(): void }) {
   const t = useT();
@@ -28,6 +30,7 @@ export function SettingsDialog({ visible, onDismiss }: { visible: boolean; onDis
                   {daemons.map((d) => (
                     <DaemonSettingsSection key={d.id} daemon={d} projects={(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
                   ))}
+                  <OrchestratorGithubTokens />
                 </View>
               </ScrollView>
             </ApiProvider>

@@ -1,0 +1,177 @@
+// The orchestrator's named GitHub tokens (#2126, US1, contracts/client-api.md): list names, owners
+// and whether each value is saved; add, replace and remove. A value goes one way: its field is
+// cleared once saved, and no answer carries it back. Removing a token projects are mapped to asks
+// first, naming them. Mapping projects to tokens is M4.
+import React, { useEffect, useState } from "react";
+import { View } from "react-native";
+import { Button, Text, TextInput } from "react-native-paper";
+import type { GithubTokenEntry } from "@micold/protocol";
+import { useApi } from "../../api/ApiProvider";
+import { SecretInput } from "../../components/SecretInput";
+import { useT } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
+import { errorKeyOf } from "../session/errors";
+import { spacing } from "../../theme/tokens.generated";
+import { useRequest } from "../projects/useRequest";
+
+type Confirm = { token: GithubTokenEntry; projects: string[] };
+
+export function OrchestratorGithubTokens() {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const [tokens, setTokens] = useState<GithubTokenEntry[] | undefined>();
+  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [owner, setOwner] = useState("");
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const [newValue, setNewValue] = useState("");
+  const [newOwner, setNewOwner] = useState("");
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const { busy, failure, run } = useRequest();
+  useEffect(() => {
+    let current = true;
+    orchestrator.listGithubTokens().then(
+      (list) => current && setTokens(list),
+      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [orchestrator]);
+  const add = () =>
+    run(
+      () => orchestrator.addGithubToken(name, value, owner.trim() === "" ? null : owner),
+      (list) => {
+        setTokens(list);
+        setName("");
+        setValue("");
+        setOwner("");
+      },
+    );
+  const startReplace = (token: GithubTokenEntry) => {
+    setReplacing(token.id);
+    setNewValue("");
+    setNewOwner(token.owner ?? "");
+  };
+  const replace = (token: GithubTokenEntry) =>
+    run(
+      () => orchestrator.replaceGithubToken(token.id, newValue, newOwner.trim() === "" ? null : newOwner),
+      (list) => {
+        setTokens(list);
+        setReplacing(null);
+        setNewValue("");
+      },
+    );
+  const remove = (token: GithubTokenEntry, confirmed: boolean) =>
+    run(
+      () => orchestrator.removeGithubToken(token.id, confirmed),
+      (removal) => {
+        if (removal.kind === "confirm") {
+          setConfirm({ token, projects: removal.projects });
+          return;
+        }
+        setConfirm(null);
+        setTokens(removal.tokens);
+      },
+    );
+  return (
+    <View testID="settings-orchestrator-tokens" style={{ gap: spacing.xs }}>
+      <Text variant="titleSmall">{t("settings.orchestratorTokens.title")}</Text>
+      <Text variant="bodySmall">{t("settings.orchestratorTokens.hint")}</Text>
+      <Text variant="bodySmall" testID="settings-orchestrator-tokens-security">
+        {t("settings.orchestratorTokens.security")}
+      </Text>
+      {tokens?.length === 0 ? <Text variant="bodyMedium">{t("settings.orchestratorTokens.empty")}</Text> : null}
+      {(tokens ?? []).map((token) => (
+        <View key={token.id} testID={`orchestrator-token-${token.name}`} style={{ gap: spacing.xs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <Text variant="bodyMedium" style={{ flex: 1 }}>
+              {token.name}
+              {token.owner ? ` · ${t("settings.orchestratorTokens.ownerOf", { owner: token.owner })}` : ""}
+              {` · ${t(token.saved ? "settings.orchestratorTokens.saved" : "settings.orchestratorTokens.missing")}`}
+            </Text>
+            <Button compact disabled={busy} onPress={() => startReplace(token)} accessibilityLabel={t("settings.orchestratorTokens.replace", { name: token.name })}>
+              {t("settings.orchestratorTokens.replaceAction")}
+            </Button>
+            <Button compact disabled={busy} onPress={() => remove(token, false)} accessibilityLabel={t("settings.orchestratorTokens.remove", { name: token.name })}>
+              {t("settings.orchestratorTokens.removeAction")}
+            </Button>
+          </View>
+          {token.mappedProjects.length > 0 ? (
+            <Text variant="labelSmall">{t("settings.orchestratorTokens.usedBy", { projects: token.mappedProjects.join(", ") })}</Text>
+          ) : null}
+          {replacing === token.id ? (
+            <View style={{ gap: spacing.xs }}>
+              <SecretInput label={t("settings.orchestratorTokens.newValue", { name: token.name })} value={newValue} onChangeText={setNewValue} disabled={busy} />
+              <TextInput
+                label={t("settings.orchestratorTokens.newOwner", { name: token.name })}
+                accessibilityLabel={t("settings.orchestratorTokens.newOwner", { name: token.name })}
+                value={newOwner}
+                onChangeText={setNewOwner}
+                autoCapitalize="none"
+                autoCorrect={false}
+                disabled={busy}
+              />
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
+                <Button compact disabled={busy} onPress={() => setReplacing(null)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button compact disabled={busy || newValue.trim() === ""} onPress={() => replace(token)} accessibilityLabel={t("settings.orchestratorTokens.saveReplace", { name: token.name })}>
+                  {t("settings.save")}
+                </Button>
+              </View>
+            </View>
+          ) : null}
+          {confirm?.token.id === token.id ? (
+            <View accessibilityRole="alert" testID="orchestrator-token-confirm" style={{ gap: spacing.xs }}>
+              <Text variant="bodySmall">{t("settings.orchestratorTokens.confirm", { name: token.name, projects: confirm.projects.join(", ") })}</Text>
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
+                <Button compact disabled={busy} onPress={() => setConfirm(null)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button compact disabled={busy} onPress={() => remove(token, true)} accessibilityLabel={t("settings.orchestratorTokens.confirmAction")}>
+                  {t("settings.orchestratorTokens.confirmAction")}
+                </Button>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ))}
+      <TextInput
+        label={t("settings.orchestratorTokens.name")}
+        accessibilityLabel={t("settings.orchestratorTokens.name")}
+        value={name}
+        onChangeText={setName}
+        autoCapitalize="none"
+        autoCorrect={false}
+        disabled={busy}
+      />
+      <SecretInput label={t("settings.orchestratorTokens.value")} value={value} onChangeText={setValue} disabled={busy} testID="orchestrator-token-value" />
+      <TextInput
+        label={t("settings.orchestratorTokens.owner")}
+        accessibilityLabel={t("settings.orchestratorTokens.owner")}
+        value={owner}
+        onChangeText={setOwner}
+        autoCapitalize="none"
+        autoCorrect={false}
+        disabled={busy}
+      />
+      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+        <Button compact disabled={busy || name.trim() === "" || value.trim() === ""} onPress={add} accessibilityLabel={t("settings.orchestratorTokens.add")}>
+          {t("settings.orchestratorTokens.add")}
+        </Button>
+      </View>
+      {loadFailure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t("settings.loadFailed", { reason: t(loadFailure) })}
+        </Text>
+      ) : null}
+      {failure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t(failure)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}

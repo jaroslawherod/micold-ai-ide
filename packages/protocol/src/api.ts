@@ -85,6 +85,14 @@ export interface OrchestratorApi {
   setGithubTokensEnabled(daemon: DaemonId, enabled: boolean): Promise<GithubTokensState>;
   /** Stores a GitHub token on the daemon's machine, or removes it with `null`; a blank one is refused `invalid_token`. */
   setGithubToken(daemon: DaemonId, token: string | null): Promise<GithubTokensState>;
+  /** The orchestrator's named GitHub tokens, in name order; a value is never read back (#2126). */
+  listGithubTokens(): Promise<GithubTokenEntry[]>;
+  /** Stores a new named token, for a repository owner or none; refused `duplicate_name`, `invalid_name`, `invalid_owner`, `invalid_token` or `forbidden`. */
+  addGithubToken(name: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
+  /** Replaces a token's value and owner, keeping its id and name. */
+  replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
+  /** Removes a token; without `confirm`, a token projects are mapped to is kept and the answer names them. */
+  removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -96,6 +104,21 @@ export interface GithubTokensState {
   enabled: boolean;
   saved: boolean;
 }
+
+/** One of the orchestrator's GitHub tokens (#2126): never its value. */
+export interface GithubTokenEntry {
+  id: string;
+  name: string;
+  /** The repository owner it is declared for; `null` never matches by owner. */
+  owner: string | null;
+  /** Its value is stored. */
+  saved: boolean;
+  /** The identities of the projects mapped to it. */
+  mappedProjects: string[];
+}
+
+/** What a removal did: removed, or kept until the user confirms that these projects lose their token. */
+export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
 
 /** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */
 export interface DaemonSettings {

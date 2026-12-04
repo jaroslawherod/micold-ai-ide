@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -88,6 +88,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const jiraTokens = new Set<ProjectId>();
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
+  // The orchestrator's named tokens (#2126): values are dropped, only "saved" is kept.
+  let tokenStore: GithubTokenEntry[] = [];
+  let tokenSerial = 0;
+  const tokenCopy = () => tokenStore.map((t) => ({ ...t, mappedProjects: [...t.mappedProjects] }));
+  const tokenValue = (value: string) => {
+    if (value.trim() === "" || /\s/.test(value.trim())) throw new ApiError("invalid_token");
+  };
   // Review comments per location, and the count that names the next comment's id.
   const reviews = new Map<LocationId, ReviewComment[]>();
   let reviewSeq = 0;
@@ -454,6 +461,32 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const next = { ...(githubTokens.get(daemon) ?? { enabled: false, saved: false }), saved: token !== null };
         githubTokens.set(daemon, next);
         return { ...next };
+      },
+      async listGithubTokens() {
+        return tokenCopy();
+      },
+      async addGithubToken(name, value, owner) {
+        tokenValue(value);
+        if (name.trim() === "") throw new ApiError("invalid_name");
+        if (tokenStore.some((t) => t.name === name.trim())) throw new ApiError("duplicate_name");
+        tokenSerial += 1;
+        tokenStore = [...tokenStore, { id: `token-${tokenSerial}`, name: name.trim(), owner: owner?.trim() || null, saved: true, mappedProjects: [] }].sort((a, b) => a.name.localeCompare(b.name));
+        return tokenCopy();
+      },
+      async replaceGithubToken(token, value, owner) {
+        tokenValue(value);
+        const found = tokenStore.find((t) => t.id === token);
+        if (!found) throw new ApiError("not_found");
+        found.owner = owner?.trim() || null;
+        found.saved = true;
+        return tokenCopy();
+      },
+      async removeGithubToken(token, confirm) {
+        const found = tokenStore.find((t) => t.id === token);
+        if (!found) throw new ApiError("not_found");
+        if (found.mappedProjects.length > 0 && !confirm) return { kind: "confirm", projects: [...found.mappedProjects] };
+        tokenStore = tokenStore.filter((t) => t.id !== token);
+        return { kind: "removed", tokens: tokenCopy() };
       },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));

@@ -21,6 +21,8 @@ import {
   type ConnectionOptions,
   type DaemonSettings,
   type GithubTokensState,
+  type GithubTokenEntry,
+  type GithubTokenRemoval,
   type LabelType,
   type SettingsChange,
   type Handle,
@@ -480,6 +482,31 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return { enabled: reply.enabled, saved: reply.saved };
   }
 
+  async listGithubTokens(): Promise<GithubTokenEntry[]> {
+    return this.tokenList({ type: "list_github_tokens" });
+  }
+
+  async addGithubToken(name: string, value: string, owner: string | null): Promise<GithubTokenEntry[]> {
+    return this.tokenList({ type: "add_github_token", name, value, ...(owner === null ? {} : { owner }) });
+  }
+
+  async replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]> {
+    return this.tokenList({ type: "replace_github_token", token, value, ...(owner === null ? {} : { owner }) });
+  }
+
+  async removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval> {
+    const reply = await this.request({ type: "remove_github_token", token, confirm });
+    if (reply.type === "confirm_required") return { kind: "confirm", projects: [...reply.projects] };
+    if (reply.type !== "github_token_list") throw new ApiError("internal");
+    return { kind: "removed", tokens: reply.tokens.map(tokenEntry) };
+  }
+
+  private async tokenList(ask: Record<string, unknown>): Promise<GithubTokenEntry[]> {
+    const reply = await this.request(ask);
+    if (reply.type !== "github_token_list") throw new ApiError("internal");
+    return reply.tokens.map(tokenEntry);
+  }
+
   async getLabelMapping(daemon: DaemonId): Promise<LabelType[]> {
     const reply = await this.request({ type: "get_label_mapping", daemon });
     if (reply.type !== "label_mapping") throw new ApiError("internal");
@@ -816,4 +843,9 @@ function diffFromWire(diff: Extract<Wire.ServerMessage, { type: "file_diff" }>["
       newNoNewline: h.new_no_newline,
     })),
   };
+}
+
+/** A wire token row as the web sees it (#2126). */
+function tokenEntry(row: Wire.GithubTokenRow): GithubTokenEntry {
+  return { id: row.id, name: row.name, owner: row.owner ?? null, saved: row.saved, mappedProjects: [...row.mapped_projects] };
 }

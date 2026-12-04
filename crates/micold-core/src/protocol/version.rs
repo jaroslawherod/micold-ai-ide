@@ -306,6 +306,12 @@
 /// `ClientMsg::PrFileDiff`, `OperationResult::PrHead`, `OperationResult::PrFileDiff`.
 pub const PROTOCOL_VERSION: u32 = 97;
 
+/// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
+/// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
+/// that range. Raised only when a wire change breaks the older side, with a test naming why; new
+/// messages go only to a peer that announced the capability for them.
+pub const MIN_COMPATIBLE_PROTOCOL_VERSION: u32 = PROTOCOL_VERSION;
+
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));
 

@@ -9,22 +9,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Supervised**: no
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
-- **Worktree branch**: claude/project-thread-btae6m
+- **Worktree branch**: claude/project-thread-729a2p
 - **Started**: 2026-12-04
-- **Phase**: tasks
-- **Next step**: milestone M1 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
+- **Phase**: implement
+- **Next step**: M1 gate, reviews A and B (run by the orchestrator: this unit has no Agent tool), PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2131 | Design (draft) | open | |
+| #2131 | Design | merged | 3de3c6054 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | token store, API, web section, version range | | pending |
+| M1 | T001–T015 | full | token store, API, web section, version range | | in progress |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
@@ -52,6 +52,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+
+- M1 (unit, 2026-12-04): `/api/ws` has no sign-in yet, so FR-004's role comes from `ApiOptions::role` (default Owner: the API is loopback-only and whoever connects is the owner); tests serve as Viewer and Operator. `may_write_settings(Role)` in `authz.rs`; new `Access::SettingsWrite` class. Audit actor is `client:<role>` until sign-in names a user.
+- M1: token id field on the wire is `token`, not `id` (the request envelope owns `id`); the reply is `github_token_list` (`github_tokens` is the per-daemon reply). contracts/client-api.md updated. Mapping table `project_tokens` keyed by project identity (migration 0002, both dialects); `map_project_token` is server side only, the client control is M4.
+- M1: T005's i18n check is a jest test in `apps/client/tests/i18n/catalog.test.ts` (the catalogs live in the client), not a Rust core test. T007's link-level check is covered by the existing `tests/orchestrator/version_mismatch.rs` (production range = PV only, so link behaviour is unchanged); the range is unit-tested on `Registry::claim_within`.
+- M1: red and green were written together per behaviour (no separate red run recorded); Playwright T014 written but not run locally: the cloud proxy blocks cdn.playwright.dev, CI runs it.
 
 ## Review rounds
 

@@ -126,6 +126,39 @@ and follow changes to the list. It cannot see a terminal session's screen. If th
 the page picks up where it left off, without missing or repeating a change; after an orchestrator
 restart it reloads the whole list instead.
 
+## GitHub tokens of the orchestrator
+
+The orchestrator can keep any number of GitHub tokens itself, each under a name you choose (for
+example one per organisation). Open **Settings** in the web client: the section *Orchestrator GitHub
+tokens* lists each token's name, the repository owner it is for (if you gave one) and whether its
+value is saved. It works with no daemon connected.
+
+- **Add**: give a name, paste the token, and optionally the repository owner it is for (a GitHub user
+  or organisation, such as `acme-org`). The value field is a password field the browser does not
+  fill in; it is emptied once the token is saved. A name may be used once (`A token of this name
+  already exists.`), and a value that is empty or has spaces in it is refused.
+- **Replace**: paste a new value (and change the owner) for a token; its name stays.
+- **Remove**: when projects use the token, the client names them and asks you to confirm; after you
+  confirm, those projects have no token.
+
+A value is never shown again: no answer of the orchestrator, log line or error text carries it.
+
+A project uses the token mapped to it; without a mapping, the one token whose owner is the
+repository's owner (letter case does not matter). A token with no owner is used only through a
+mapping. Two tokens with the same owner and no mapping: neither is used. There is no default token.
+
+Only the orchestrator's owner may add, replace or remove a token; anyone else is refused (`Only the
+orchestrator's owner may change this.`) and still sees the names. While the API has no sign-in, whoever
+connects to it on the local machine acts as the owner.
+
+**Security.** Each value is kept in its own file under `github-tokens/` in the orchestrator's data
+directory, readable only by the user the orchestrator runs as (directory mode `0700`, file mode
+`0600`); the database holds names and owners only. Whoever runs as that user, or administers its
+machine or the volume holding its data directory, can read the values. Give each token the least
+access it needs.
+
+The per-daemon *GitHub token* in each daemon's settings still works as before.
+
 ## What it will not do
 
 The orchestrator starts no session itself: a request to start one is passed to the daemon it names

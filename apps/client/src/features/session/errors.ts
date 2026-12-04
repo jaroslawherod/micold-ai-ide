@@ -16,6 +16,11 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   refused: "error.refused",
   unavailable: "error.unavailable",
   unauthenticated: "error.unauthenticated",
+  forbidden: "error.forbidden",
+  duplicate_name: "error.duplicateName",
+  invalid_name: "error.invalidName",
+  invalid_owner: "error.invalidOwner",
+  invalid_token: "error.invalidToken",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {

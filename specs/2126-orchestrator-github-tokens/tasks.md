@@ -11,21 +11,21 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M1 token store, API and web section (US1, FR-004, FR-016, compatible-version range)
 
-- [ ] T001 [US1] Red: core tests for `TokenName`/value validation, blank or whitespace value `invalid_token`, duplicate name (core/github_token_store.rs tests)
-- [ ] T002 [P] [US1] Red: daemon integration `tests/orchestrator/github_tokens.rs`: add/list/replace/remove two tokens with no orchestrator daemon connected; `no_value_in_any_reply`; log scan finds no value; owner shown, no owner never matches; each add, replace, remove and map writes one `token.*` audit row naming the token, never the value (FR-016)
-- [ ] T003 [P] [US1] Red: `viewer_is_forbidden` (writes refused `forbidden`, reader sees names) in `tests/orchestrator/github_tokens_authz.rs`; classify marks every new request a write
-- [ ] T004 [US1] Red: `packages/protocol` jest for the new requests on `RealOrchestratorApi` and the mock; `apps/client` jest for the section (add, duplicate refusal, remove-confirm naming affected projects)
-- [ ] T005 [P] [US1] Red: core test that every new i18n key of the section exists in en and pl (core/i18n tests)
-- [ ] T006 [P] [US1] Red: `choose_project_token` and `ProjectTokenChoice` (Mapped, ByOwner, Ambiguous, None; case-insensitive owner) unit tests in core/project_registry.rs
-- [ ] T007 [P] [US1] Red (D13): `registry.rs` claim takes its bounds as parameters (production wrapper passes `MIN_COMPATIBLE_PROTOCOL_VERSION`, `PROTOCOL_VERSION`): with bounds `(PROTOCOL_VERSION - 1, PROTOCOL_VERSION)` an announcement of `PROTOCOL_VERSION - 1` is accepted and `PROTOCOL_VERSION - 2` and `PROTOCOL_VERSION + 1` get `NeedsUpdate`; with the production bounds (MIN = PV, no bump) `PROTOCOL_VERSION` is accepted and `PROTOCOL_VERSION - 1` gets `NeedsUpdate`; `link.rs` test that the refusal is `VersionMismatch` only outside the range
-- [ ] T008 [US1] Implement `github_token_store.rs` (owner-only value files 0600 in a 0700 dir, reuse `SecretToken`) and export from core lib.rs
-- [ ] T009 [US1] Add `ListGithubTokens/AddGithubToken/ReplaceGithubToken/RemoveGithubToken/MapProjectToken` and replies to `client_api/{messages,classify}.rs`; regenerate TypeScript with `scripts/api-types.sh`
-- [ ] T010 [US1] Implement `orchestrator/tokens.rs` service, `db/tokens.rs` plus migration 0002 (token rows, mapping keyed by project identity), audit rows `token.*`, `may_write_settings` in `authz.rs`, routing in `ws.rs`/`hub.rs`
-- [ ] T011 [US1] Implement `choose_project_token` and `ProjectTokenChoice` in core/project_registry.rs (green for T006)
-- [ ] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check with injectable bounds in `registry.rs` claim and `link.rs` (green for T007; D13)
-- [ ] T013 [US1] Web section next to the existing per-daemon block in `apps/client/src/features/` (shared list, field, confirm dialog; new shared secret input, cleared after save, no autofill), en and pl strings, security note (FR-003, FR-014); green for T004 and T005. The mapping control is not here: it is M4 (FR-005)
-- [ ] T014 [US1] Playwright (`apps/client/e2e/`): password field, clear after save, three browsers; geometry gates for the section
-- [ ] T015 [US1] User guide `docs/user-guide/orchestrator-mode.md` (tokens, security note; mapping is documented in M4)
+- [x] T001 [US1] Red: core tests for `TokenName`/value validation, blank or whitespace value `invalid_token`, duplicate name (core/github_token_store.rs tests)
+- [x] T002 [P] [US1] Red: daemon integration `tests/orchestrator/github_tokens.rs`: add/list/replace/remove two tokens with no orchestrator daemon connected; `no_value_in_any_reply`; log scan finds no value; owner shown, no owner never matches; each add, replace, remove and map writes one `token.*` audit row naming the token, never the value (FR-016)
+- [x] T003 [P] [US1] Red: `viewer_is_forbidden` (writes refused `forbidden`, reader sees names) in `tests/orchestrator/github_tokens_authz.rs`; classify marks every new request a write
+- [x] T004 [US1] Red: `packages/protocol` jest for the new requests on `RealOrchestratorApi` and the mock; `apps/client` jest for the section (add, duplicate refusal, remove-confirm naming affected projects)
+- [x] T005 [P] [US1] Red: core test that every new i18n key of the section exists in en and pl (core/i18n tests)
+- [x] T006 [P] [US1] Red: `choose_project_token` and `ProjectTokenChoice` (Mapped, ByOwner, Ambiguous, None; case-insensitive owner) unit tests in core/project_registry.rs
+- [x] T007 [P] [US1] Red (D13): `registry.rs` claim takes its bounds as parameters (production wrapper passes `MIN_COMPATIBLE_PROTOCOL_VERSION`, `PROTOCOL_VERSION`): with bounds `(PROTOCOL_VERSION - 1, PROTOCOL_VERSION)` an announcement of `PROTOCOL_VERSION - 1` is accepted and `PROTOCOL_VERSION - 2` and `PROTOCOL_VERSION + 1` get `NeedsUpdate`; with the production bounds (MIN = PV, no bump) `PROTOCOL_VERSION` is accepted and `PROTOCOL_VERSION - 1` gets `NeedsUpdate`; `link.rs` test that the refusal is `VersionMismatch` only outside the range
+- [x] T008 [US1] Implement `github_token_store.rs` (owner-only value files 0600 in a 0700 dir, reuse `SecretToken`) and export from core lib.rs
+- [x] T009 [US1] Add `ListGithubTokens/AddGithubToken/ReplaceGithubToken/RemoveGithubToken/MapProjectToken` and replies to `client_api/{messages,classify}.rs`; regenerate TypeScript with `scripts/api-types.sh`
+- [x] T010 [US1] Implement `orchestrator/tokens.rs` service, `db/tokens.rs` plus migration 0002 (token rows, mapping keyed by project identity), audit rows `token.*`, `may_write_settings` in `authz.rs`, routing in `ws.rs`/`hub.rs`
+- [x] T011 [US1] Implement `choose_project_token` and `ProjectTokenChoice` in core/project_registry.rs (green for T006)
+- [x] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check with injectable bounds in `registry.rs` claim and `link.rs` (green for T007; D13)
+- [x] T013 [US1] Web section next to the existing per-daemon block in `apps/client/src/features/` (shared list, field, confirm dialog; new shared secret input, cleared after save, no autofill), en and pl strings, security note (FR-003, FR-014); green for T004 and T005. The mapping control is not here: it is M4 (FR-005)
+- [x] T014 [US1] Playwright (`apps/client/e2e/`): password field, clear after save, three browsers; geometry gates for the section
+- [x] T015 [US1] User guide `docs/user-guide/orchestrator-mode.md` (tokens, security note; mapping is documented in M4)
 
 ### M2 GitHub reads in the orchestrator (US6 reads, FR-018)
 

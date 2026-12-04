@@ -10,7 +10,7 @@ use super::liveness::Heartbeat;
 use super::record::{DaemonRecord, Health};
 use crate::protocol::keepalive::{KeepaliveAction, LIVENESS_DEADLINE};
 use crate::protocol::routing::WireDaemonId;
-use crate::protocol::version::PROTOCOL_VERSION;
+use crate::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
 
 /// One accepted link, in memory only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -173,8 +173,24 @@ impl Registry {
     /// link is replaced at [`Registry::confirm`]. A mismatched claim on an id with no live link is
     /// refused and the id is recorded `needs-update`; a silent link on it is closed.
     pub fn claim(&mut self, announcement: &LinkAnnouncement, now: Instant) -> Claim {
+        self.claim_within(
+            announcement,
+            now,
+            MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION,
+        )
+    }
+
+    /// [`Registry::claim`] with the accepted protocol versions given (#2126, research D13): an
+    /// announcement inside `accepted` is current, one outside it mismatched. Tests pass a wider
+    /// range than the production one to exercise it before any bump.
+    pub fn claim_within(
+        &mut self,
+        announcement: &LinkAnnouncement,
+        now: Instant,
+        accepted: std::ops::RangeInclusive<u32>,
+    ) -> Claim {
         self.expire_reservation(&announcement.id, now);
-        let mismatched = announcement.protocol_version != PROTOCOL_VERSION;
+        let mismatched = !accepted.contains(&announcement.protocol_version);
         match (self.link_state(&announcement.id), mismatched) {
             (LinkState::Reserved, _) | (LinkState::Live, false) => {
                 Claim::Refused(RefuseReason::AlreadyLinked)
@@ -704,6 +720,42 @@ mod tests {
             .into_iter()
             .find(|record| record.id.to_string() == id)
             .unwrap()
+    }
+
+    #[test]
+    fn a_claim_inside_the_accepted_range_is_reserved_and_outside_it_needs_update() {
+        let wide = PROTOCOL_VERSION - 1..=PROTOCOL_VERSION;
+        let mut registry = Registry::new();
+        assert!(matches!(
+            registry.claim_within(&old("a"), at(0), wide.clone()),
+            Claim::Reserved { .. }
+        ));
+        let older = LinkAnnouncement {
+            protocol_version: PROTOCOL_VERSION - 2,
+            ..ann("b", "b")
+        };
+        assert!(matches!(
+            registry.claim_within(&older, at(0), wide.clone()),
+            Claim::NeedsUpdate { .. }
+        ));
+        assert!(matches!(
+            registry.claim_within(&newer("c"), at(0), wide),
+            Claim::NeedsUpdate { .. }
+        ));
+    }
+
+    #[test]
+    fn the_production_range_accepts_this_version_only_until_a_bump() {
+        assert_eq!(MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION);
+        let mut registry = Registry::new();
+        assert!(matches!(
+            registry.claim(&ann("a", "a"), at(0)),
+            Claim::Reserved { .. }
+        ));
+        assert!(matches!(
+            registry.claim(&old("b"), at(0)),
+            Claim::NeedsUpdate { .. }
+        ));
     }
 
     #[test]
