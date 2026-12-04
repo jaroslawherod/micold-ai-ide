@@ -30,6 +30,7 @@ pub mod hub;
 pub mod link;
 pub mod list;
 pub mod ops;
+pub mod projects;
 pub mod query;
 mod review_relay;
 mod save;

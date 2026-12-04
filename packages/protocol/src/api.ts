@@ -101,6 +101,10 @@ export interface OrchestratorApi {
   replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
   /** Removes a token; without `confirm`, a token projects are mapped to is kept and the answer names them. */
   removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval>;
+  /** The orchestrator's project registry, in identity order, with each project's token (#2126 M4). */
+  listProjectRegistry(): Promise<RegistryProjectEntry[]>;
+  /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
+  updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -126,6 +130,35 @@ export interface GithubTokenEntry {
 }
 
 /** What a removal did: removed, or kept until the user confirms that these projects lose their token. */
+/** A daemon that may run a registry project, and the project's path there (#2126 M4). */
+export interface RegistryPlacement {
+  daemon: string;
+  path: string;
+}
+
+/** One project of the orchestrator's registry (#2126 M4, FR-005, FR-023). */
+export interface RegistryProjectEntry {
+  identity: string;
+  name: string;
+  repositoryUrl: string | null;
+  defaultBranch: string | null;
+  gitIdentity: { name: string; email: string } | null;
+  /** The id of the token it is mapped to. */
+  token: string | null;
+  /** Which token it would use: its mapping, the one token of its repository's owner, several (none chosen) or none. */
+  tokenChoice: "mapped" | "by_owner" | "ambiguous" | "none";
+  placements: RegistryPlacement[];
+}
+
+/** A change to one registry project: an absent field is kept. */
+export interface RegistryPatch {
+  token?: string | null;
+  repositoryUrl?: string;
+  defaultBranch?: string;
+  gitIdentity?: { name: string; email: string } | null;
+  placements?: RegistryPlacement[];
+}
+
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
 
 /** One limit window of the Claude plan (`five_hour`, `seven_day`, ...), with the name the daemon gives it. */

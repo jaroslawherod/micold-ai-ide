@@ -1,0 +1,20 @@
+-- Schema version 4 seed (#2126 M4): version 3's rows plus one registry project and one placement.
+-- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
+INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
+INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
+INSERT INTO sessions VALUES ('default','s1','d1','p1','u1',102);
+INSERT INTO users VALUES ('default','u1','Ada','owner',103,NULL);
+INSERT INTO identities VALUES ('default','github','42','u1','ada@example.org',1);
+INSERT INTO invites VALUES ('default','i1','ih','viewer','bob@example.org','u1',104,204,NULL,NULL);
+INSERT INTO bootstrap VALUES ('default','ch',105,106);
+INSERT INTO refresh_tokens VALUES ('default','rh','u1','f1',107,207,NULL);
+INSERT INTO cert_serials VALUES ('default','0a','d1',108,208);
+INSERT INTO cert_revocations VALUES ('default','0b',109,'superseded');
+INSERT INTO enrollments (tenant_id, token_hash, token_id, created_by, created_at, expires_at, label, bound_daemon_id, redeemed_daemon_id, redeemed_at, revoked_at) VALUES ('default','eh','t1','u1',110,210,'edge box',NULL,'d1',111,NULL);
+INSERT INTO enrolled_daemons VALUES ('default','d1',111,'t1','0a',208,NULL,NULL);
+INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) VALUES ('default',112,'u1','login','u1','{}');
+INSERT INTO imports VALUES ('default','registry.json','sha256:00',113);
+INSERT INTO github_tokens VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','acme','acme-org',114,'u1');
+INSERT INTO project_tokens VALUES ('default','remote:github.com/acme-org/app','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','u1');
+INSERT INTO project_registry VALUES ('default','remote:github.com/acme-org/tool','tool','https://github.com/acme-org/tool.git','main','Ada','ada@example.org','u1');
+INSERT INTO project_placements VALUES ('default','remote:github.com/acme-org/tool','d1','/srv/tool','u1');

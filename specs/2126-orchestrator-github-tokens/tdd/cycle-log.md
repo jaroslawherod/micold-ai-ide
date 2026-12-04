@@ -102,3 +102,15 @@ implementation.
 - Review B F1: the test daemon's GitHub source is injected as `None`, so a read relayed to it is
   refused whatever `gh` the host has. PATH is left alone: it is process-wide in a test binary
   whose other tests run `git` in parallel.
+
+## M4 — project registry and mapping control (T028–T034)
+
+- red (88482f0): `project_registry::registry_tests` (core: entry, git identity, `pick_daemon`) did
+  not compile (no `ProjectEntry`, `GitIdentity`, `Placement`, `pick_daemon`);
+  `orchestrator::project_registry::*` and `store_migrations::the_m1_mapping_moves_into_the_registry_without_loss`
+  failed (`unknown_type` for `list_project_registry`; no `project_registry` table);
+  `apps/client` `orchestratorProjects.test.tsx` failed (no `orchestrator-project-*` row).
+- green: `cargo test -p micold-core --lib project_registry` 11 passed; `cargo test -p micold-daemon
+  --test orchestrator -- project_registry github_tokens store_migrations` 35 passed; client jest
+  `tests/settings` 30 passed, protocol project 176 passed, i18n 105 passed. The Playwright SC-001
+  test could not run in the cloud container (browser download blocked); CI runs it.

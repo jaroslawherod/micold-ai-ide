@@ -43,7 +43,7 @@ use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
-use micold_core::client_api::messages::GithubTokenRow;
+use micold_core::client_api::messages::{GithubTokenRow, RegistryProject};
 use micold_core::orchestrator::Role;
 use micold_core::session::SessionId;
 
@@ -753,6 +753,12 @@ impl Connection {
                 self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
                     .await?
             }
+            RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
+            RequestBody::UpdateProject { project, patch } => {
+                let actor = self.actor();
+                self.registry(id, move |s| s.update_project(&actor, &project, &patch))
+                    .await?
+            }
             RequestBody::GetLabelMapping { daemon } => ServerBody::LabelMapping {
                 entries: self
                     .directory
@@ -1046,6 +1052,30 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<GithubTokenRow>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
+        self.token_store(id, move |s| {
+            call(s).map(|tokens| ServerBody::GithubTokenList { tokens })
+        })
+        .await
+    }
+
+    /// A registry request (#2126 M4) on the token store, answered `project_registry`.
+    async fn registry(
+        &self,
+        id: u64,
+        call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        self.token_store(id, move |s| {
+            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+        })
+        .await
+    }
+
+    /// `call` on the token store off the runtime's thread; a refusal is its typed error.
+    async fn token_store(
+        &self,
+        id: u64,
+        call: impl FnOnce(&TokenService) -> Result<ServerBody, TokenFailure> + Send + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
         let Some(store) = self.directory.github_token_store() else {
             return Err(Box::new(ServerMessage::refused(
                 id,
@@ -1063,7 +1093,7 @@ impl Connection {
                 ))
             })?;
         match done {
-            Ok(tokens) => Ok(ServerBody::GithubTokenList { tokens }),
+            Ok(body) => Ok(body),
             Err(TokenFailure::ConfirmRequired(projects)) => {
                 Ok(ServerBody::ConfirmRequired { projects })
             }

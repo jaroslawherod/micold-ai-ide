@@ -84,7 +84,21 @@ impl Api {
         options: ApiOptions,
         seed: impl FnOnce(&std::path::Path, Arc<dyn Clock>) + Send,
     ) -> Self {
-        let dir = Arc::new(tempfile::tempdir().expect("temp dir"));
+        Self::start_tokens_in(
+            Arc::new(tempfile::tempdir().expect("temp dir")),
+            options,
+            seed,
+        )
+        .await
+    }
+
+    /// [`Api::start_with_tokens`] on `dir`, which may hold an earlier orchestrator's data: a
+    /// restart (#2126 M4).
+    pub async fn start_tokens_in(
+        dir: Arc<tempfile::TempDir>,
+        options: ApiOptions,
+        seed: impl FnOnce(&std::path::Path, Arc<dyn Clock>) + Send,
+    ) -> Self {
         let socket = dir.path().join("orchestrator.sock");
         let clock = TestClock::new(1_700_000_000);
         // The store blocks: seed it off the runtime's thread.
@@ -106,6 +120,11 @@ impl Api {
         ));
         let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
         Self { orchestrator, addr }
+    }
+
+    /// Stop the orchestrator and hand back its data directory, for a restart.
+    pub async fn stop(self) -> Arc<tempfile::TempDir> {
+        self.orchestrator.stop().await
     }
 
     /// A client from [`ALLOWED`].

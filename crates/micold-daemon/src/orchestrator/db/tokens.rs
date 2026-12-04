@@ -157,41 +157,4 @@ impl SqlTokenStore {
             Ok(Removal::Removed(projects))
         })
     }
-
-    /// Map `project` to token `token`, or clear its mapping for `None`; `false` (and nothing
-    /// changed) when `token` names no token.
-    pub fn map(&self, project: &str, token: Option<&str>) -> Result<bool, StoreError> {
-        self.db.run(async {
-            let mut tx = self.db.begin_write().await?;
-            sqlx::query("DELETE FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2")
-                .bind(self.tenant())
-                .bind(project.to_owned())
-                .execute(&mut *tx)
-                .await?;
-            if let Some(token) = token {
-                let exists: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM github_tokens WHERE tenant_id = $1 AND id = $2",
-                )
-                .bind(self.tenant())
-                .bind(token.to_owned())
-                .fetch_one(&mut *tx)
-                .await?;
-                if exists == 0 {
-                    return Ok(false);
-                }
-                sqlx::query(
-                    "INSERT INTO project_tokens (tenant_id, project_identity, token_id, owner_user_id) \
-                     VALUES ($1, $2, $3, $4)",
-                )
-                .bind(self.tenant())
-                .bind(project.to_owned())
-                .bind(token.to_owned())
-                .bind(UNOWNED.to_owned())
-                .execute(&mut *tx)
-                .await?;
-            }
-            tx.commit().await?;
-            Ok(true)
-        })
-    }
 }
