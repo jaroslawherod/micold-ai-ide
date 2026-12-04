@@ -112,6 +112,26 @@ describe("A pull request in the Changes view (#2061 M5f2)", () => {
     expect(screen.getAllByTestId("changed-file")).toHaveLength(6);
   });
 
+  it("goes back to the working tree once the row's pull request is another one", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.reviewStatus.bind(mock.api.orchestrator);
+    let renumbered = false;
+    mock.api.orchestrator.reviewStatus = async (...args) => {
+      const reading = await real(...args);
+      if (!renumbered) return reading;
+      const row = reading.rows.get(worktree.id as never)!;
+      return { ...reading, rows: new Map([[worktree.id as never, { ...row, pullRequest: { ...row.pullRequest!, number: 102 } }]]) };
+    };
+    await open(mock);
+    await press("changes-source-pr");
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(5);
+    renumbered = true;
+    await press("changes-refresh");
+    expect(screen.getByTestId("changes-source-pr")).toHaveTextContent("Pull request #102");
+    expect(screen.getByTestId("changes-source-pr").props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.getAllByTestId("changed-file")).toHaveLength(6);
+  });
+
   it("says pull request status is off when the daemon refuses the read", async () => {
     const mock = createMockApi();
     mock.api.orchestrator.listPrChanges = () => Promise.reject(new ApiError("refused", "github_disabled"));

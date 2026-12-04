@@ -177,4 +177,37 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     await press("comment-save");
     expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ kind: "add", pr: { number: 101, headBranch: "feature/2", headCommit: "cd".repeat(20) } }));
   });
+
+  it("a save that answers after the user left its source leaves the other source's editor open", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.editReview.bind(mock.api.orchestrator);
+    let finish: (() => void) | undefined;
+    mock.api.orchestrator.editReview = (...args) => new Promise((resolve, reject) => (finish = () => void real(...args).then(resolve, reject)));
+    await openPr(mock);
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "on the PR");
+    await press("comment-save");
+    await press("changes-source-worktree");
+    await press(row("src/app.ts"));
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    expect(screen.getByTestId("comment-input")).toBeTruthy();
+    await act(async () => finish!());
+    await settle();
+    expect(screen.getByTestId("comment-input")).toBeTruthy();
+  });
+
+  it("does not carry a comment editor to another location's same file", async () => {
+    const other = { id: "d1-p1-l3", projectId: "d1-p1", name: "feat3", branch: "feature/3", isDefault: false } as unknown as Location;
+    const { view, rerender } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} />, createMockApi());
+    await view;
+    await settle();
+    await press(row("src/app.ts"));
+    await press(screen.getByRole("button", { name: "Comment on new line 2" }));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "here");
+    await rerender(<ChangesView project={project} location={other} onClose={jest.fn()} />);
+    await settle();
+    await press(row("src/app.ts"));
+    expect(screen.queryByTestId("comment-input")).toBeNull();
+  });
 });
+

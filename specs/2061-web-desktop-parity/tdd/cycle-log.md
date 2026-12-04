@@ -255,5 +255,8 @@ request wording; the one that passed is "offers no switch where the location has
 | A r2 F1 | a write's refusal is not shown once the source changed while it ran | with `useReview.ts` stashed to 489b4c26c: failed (`refusal.busy` shown) | passed |
 | A r2 F3 | a comment editor opened again after a Refresh read a later head anchors on that head | with `ChangesView.tsx` stashed to 489b4c26c: failed (anchored on the old head) | passed |
 | A r2 F4 | a pull request `add` without an anchor writes nothing and says why | passed on 489b4c26c too (the behaviour was there, untested) | passed |
-| A r2 F2, F5 | a stale editor update after leaving the source changes nothing; the editor is keyed by location too | not seen red (needs a slow save racing a source switch): code only | — |
+| A r2 F2, F5 | a stale editor update after leaving the source changes nothing; the editor is keyed by location too | see B r1 F1 below | — |
 | A r3 | nits only: the source recorded at commit, `review.comment.noHead` worded for both causes, the probe fixture reused | refactor, green throughout | passed |
+| B r1 F1 | a save that answers after the user left its source leaves the other source's editor open | with `ChangesView.tsx` at 489b4c26c: failed (the editor closed) | passed |
+| B r1 F1 | a comment editor does not carry to another location's same file | same: failed (the editor showed) | passed |
+| B r1 F2 | a row whose pull request is another number goes back to the working tree | passed at 489b4c26c too (covered behaviour, untested) | passed |

@@ -324,8 +324,9 @@ comments, **Send to session** and **Clear sent** work as above, on the pull requ
 and marks: each source keeps its own, and a comment is tied to the commit its line was read at.
 
 If the pull request was pushed to while a diff was loading, the view asks you to read it again
-(**Refresh**). With pull request status turned off on the daemon, the list says so. When the branch no
-longer has the pull request, the view goes back to the working tree.
+(**Refresh**). With pull request status turned off on the daemon there is no switch, and the header
+says "PR status off"; if it is turned off while a pull request is shown, the list says so. When the
+branch no longer has the pull request (or has another one), the view goes back to the working tree.
 
 ## Going to a session quickly
 
