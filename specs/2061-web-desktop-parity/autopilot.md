@@ -175,6 +175,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 round 1 (A code-review high at 20f874e7cc4aa5775bf2a88142151d650ce2c3cf:3fe23617d1e2ec8e51a976fc48fa28ec5ca66498): 3 important + 6 nit, all fixed with tests (card a11y on native, editor closed by another save, Refresh dropped an open editor, Refresh during a write skipped, no re-read while sending, busy kept across locations, stale mark not removable, count total, moved comment shown under the wrong line).
 - M5f1 round 2 (A code-review high, scoped to the fix diff, at 1814c8aede199c86fc045db561b06dabb52d1795:8784725c21c9fc5bbd4cd6bdf17da37595c3c62c): 4 important + 3 nit, all fixed with tests (editor state lifted into DiffView so a moved line or comment keeps its text, poll waits for a read in flight, CRLF quotes, reset on location only, count past listed files, Show anyway loads).
 - M5f1 round 3 (A code-review high, scoped, at 81ef99e0ba1a7a0e4a5e4755e997221ee5bc6c28:169373ad9f60c884e17c42854f490da3dd4fb1ea; last counted round): 3 important (F1, F2 declined; F3 fixed), 1 nit (F4 fixed), 3 pre-existing (F5, F6 fixed; F7 declined). Round-3 fixes not re-reviewed (round limit), as M5b; listed in Follow-ups.
+- Review B M5f1 round 1 on 22904b45:3719ce6: CHANGES (F1 MAJOR drift note, F2 MINOR heading name, F3 MINOR e2e not runnable locally: CI runs it); F1/F2 fixed.
 
 ## Declined review findings
 

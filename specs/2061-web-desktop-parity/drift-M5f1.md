@@ -12,3 +12,13 @@
 - `apps/client/src/features/changes/useChanges.ts`: `keep` on a Refresh's diff re-read.
 - `apps/client/src/components/LineComments.tsx`: the comment button, editor, card and the `Editing` state type.
 - `apps/client/src/features/review/ReviewBar.tsx`: the review bar and the mark toggle.
+- Paths below are planned: T135–T138 name them in full. `plan-drift.sh` only matches the extensions it lists (no `ts`/`tsx`), so it cannot see them as planned and they are recorded here.
+- `apps/client/src/features/review/useReview.ts` (T135): the review entry hook.
+- `apps/client/src/components/ChangedFileList.tsx` (T136): "reviewed" / "changed since review" on file rows.
+- `apps/client/src/features/changes/ChangesView.tsx` (T136, T137, T138): progress count, mark toggle, the open comment editor, the review bar.
+- `apps/client/src/components/DiffView.tsx` (T137): comment button per line, comments under their line.
+- `apps/client/tests/review/useReview.test.tsx` (T135): the hook's tests.
+- `apps/client/tests/changes/ReviewMarks.test.tsx` (T136): marks tests.
+- `apps/client/tests/changes/LineComments.test.tsx` (T137): line comment tests.
+- `apps/client/tests/changes/ReviewSend.test.tsx` (T138): send bar tests.
+- `apps/client/e2e/changes.spec.ts` (T138): the mock e2e (comment a line, mark the file, send).

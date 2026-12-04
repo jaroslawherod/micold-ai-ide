@@ -513,7 +513,7 @@ send, a pull request as a second source, the comments drawer), so it is cut by s
     (`sendReview`) is off with none, while a write runs or while `sending`; **Clear sent**
     (`clear_sent`) shows when sent comments exist.
   - en and pl for every string; jest for the hook and each tool; the mock e2e (`e2e/changes.spec.ts`)
-    comments a line, marks the file and sends; user guide *Changes and review*.
+    comments a line, marks the file and sends; user guide *Reviewing the changes*.
 - **M5f2 (own tasks): a pull request in the same view.** When the location's review row has a
   pull request, a switch picks **Working tree** or **Pull request #n**: the list from
   `listPrChanges`, a file's diff from `prFileDiff` (its `pr` head kept to anchor `add`), marks and
