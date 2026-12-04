@@ -30,9 +30,12 @@ fn token_id(list: &Value, name: &str) -> String {
         .to_owned()
 }
 
-/// The id and identity (as the subscribe snapshot gives it) of a project cloned from
-/// `https://github.com/octo/repo`, once its clone is done.
-fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> (String, String) {
+/// The identity of the project cloned from `https://github.com/octo/repo` (the snapshot's rows
+/// carry none: the daemon names it `remote:github.com/<owner>/<repo>`).
+const IDENTITY: &str = "remote:github.com/octo/repo";
+
+/// The id of a project cloned from `https://github.com/octo/repo`, once its clone is done.
+fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
     let added = ok(
         ws.ask(json!({"type":"add_project","daemon":daemon,"url":"https://github.com/octo/repo"}))
             .expect("add_project"),
@@ -40,7 +43,7 @@ fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> (String, String) {
     );
     assert_eq!(added["type"], "project_added", "{added}");
     let project = added["project"].as_str().expect("a project id").to_owned();
-    let identity = api.until("the clone to finish", Duration::from_secs(120), || {
+    api.until("the clone to finish", Duration::from_secs(120), || {
         // One subscribe per connection: a fresh one each time.
         let mut sub = api.connect();
         let reply = sub.ask(json!({"type":"subscribe"})).ok()?;
@@ -50,11 +53,9 @@ fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> (String, String) {
             .find(|p| p["id"] == json!(project))?
             .clone();
         assert_ne!(row["clone"]["state"], "failed", "the clone failed: {row}");
-        row["clone"]
-            .is_null()
-            .then(|| row["identity"].as_str().map(str::to_owned))?
+        row["clone"].is_null().then_some(())
     });
-    (project, identity)
+    project
 }
 
 fn list_issues(ws: &mut Ws, daemon: &str, project: &str) -> Value {
@@ -86,7 +87,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
             .expect("update_settings"),
         "update_settings",
     );
-    let (project, identity) = cloned_project(&api, &mut ws, &daemon);
+    let project = cloned_project(&api, &mut ws, &daemon);
 
     // No token yet: the read is refused, and says so (US6, FR-018).
     let refused = list_issues(&mut ws, &daemon, &project);
@@ -145,7 +146,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
 
     // A mapping beats the owner (FR-005): mapped to `other`, the next read carries its value.
     let mapped = ok(
-        ws.ask(json!({"type":"map_project_token","project":identity,"token":other}))
+        ws.ask(json!({"type":"map_project_token","project":IDENTITY,"token":other}))
             .expect("map"),
         "map_project_token",
     );
@@ -182,7 +183,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
 
     // Clearing the mapping falls back to the owner's token.
     ok(
-        ws.ask(json!({"type":"map_project_token","project":identity,"token":null}))
+        ws.ask(json!({"type":"map_project_token","project":IDENTITY,"token":null}))
             .expect("unmap"),
         "clear the mapping",
     );

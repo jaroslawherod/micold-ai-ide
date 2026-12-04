@@ -46,23 +46,78 @@ impl Api {
             if let Some(v) = step() {
                 return v;
             }
-            assert!(
-                started.elapsed() < within,
-                "{what} did not happen within {within:?}"
-            );
+            if started.elapsed() >= within {
+                panic!(
+                    "{what} did not happen within {within:?}\n{}",
+                    self.diagnostics()
+                );
+            }
             std::thread::sleep(Duration::from_secs(1));
         }
     }
 
-    /// The `Authorization` header of each request the fake GitHub saw on `path`, oldest first.
-    pub fn fake_authorizations(&self, path: &str) -> Vec<String> {
+    /// What explains a timeout: the daemon's and the fake GitHub's logs and the requests the fake
+    /// saw (method, path, whether it carried an `Authorization` header; never its value).
+    fn diagnostics(&self) -> String {
+        let tail = |text: String| {
+            let lines: Vec<&str> = text.lines().collect();
+            lines[lines.len().saturating_sub(40)..].join("\n")
+        };
+        let daemon = self
+            .cluster
+            .logs("daemon-0", false)
+            .map_or_else(|e| format!("unavailable: {e}"), tail);
+        let fake_log = self
+            .cluster
+            .kubectl(["logs", FAKE_TARGET, "--tail=40"])
+            .output()
+            .map_or_else(
+                |e| format!("unavailable: {e}"),
+                |o| {
+                    format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    )
+                },
+            );
+        let requests = self.fake_requests().map_or_else(
+            |e| format!("unavailable: {e}"),
+            |rows| {
+                rows.iter()
+                    .map(|r| {
+                        let auth = r["authorization"].as_str().is_some_and(|a| !a.is_empty());
+                        format!(
+                            "{} {} authorization={}",
+                            r["method"].as_str().unwrap_or("?"),
+                            r["path"].as_str().unwrap_or("?"),
+                            if auth { "present" } else { "none" }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            },
+        );
+        format!(
+            "--- daemon-0 log (tail) ---\n{daemon}\n--- fake-github log (tail) ---\n{fake_log}\n--- fake-github /__requests ---\n{requests}"
+        )
+    }
+
+    fn fake_requests(&self) -> Result<Vec<Value>, String> {
         let forward = self
             .cluster
             .port_forward(FAKE_TARGET, FAKE_PORT)
-            .expect("kubectl port-forward to the fake GitHub");
-        let (status, body) = http_get(forward.addr, "/__requests").expect("the fake's log");
-        assert_eq!(status, 200, "{body}");
-        let rows: Vec<Value> = serde_json::from_str(&body).expect("the fake's log is JSON");
+            .map_err(|e| e.to_string())?;
+        let (status, body) = http_get(forward.addr, "/__requests").map_err(|e| e.to_string())?;
+        if status != 200 {
+            return Err(format!("status {status}"));
+        }
+        serde_json::from_str(&body).map_err(|e| e.to_string())
+    }
+
+    /// The `Authorization` header of each request the fake GitHub saw on `path`, oldest first.
+    pub fn fake_authorizations(&self, path: &str) -> Vec<String> {
+        let rows = self.fake_requests().expect("the fake's log");
         rows.iter()
             .filter(|r| r["path"] == json!(path))
             .map(|r| r["authorization"].as_str().unwrap_or_default().to_owned())
