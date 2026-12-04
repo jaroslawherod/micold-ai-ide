@@ -184,8 +184,14 @@ impl Pending {
             .expect("watch");
     }
 
-    /// The id of the run that started at `location`.
-    async fn started(&mut self, term: &mut Terminal<'_>, location: &SessionLocation) -> RunId {
+    /// The id of the run that started at `location`, later than `after` (a watch begins with the
+    /// location's current state, so a held `Running` of an earlier run must not be taken for it).
+    async fn started(
+        &mut self,
+        term: &mut Terminal<'_>,
+        location: &SessionLocation,
+        after: Option<RunId>,
+    ) -> RunId {
         self.take(
             term,
             ANSWER,
@@ -195,7 +201,12 @@ impl Pending {
                     location: l,
                     run: Some(s),
                     ..
-                } if l == location && *s.run.state() == SetupState::Running => Some(s.run.id()),
+                } if l == location
+                    && *s.run.state() == SetupState::Running
+                    && after.is_none_or(|a| s.run.id() > a) =>
+                {
+                    Some(s.run.id())
+                }
                 _ => None,
             },
         )
@@ -360,7 +371,8 @@ async fn sandbox_real_mise_setup_builds_a_mise_project_and_keeps_its_toolchain()
         // 1. Stopped while the toolchain downloads, then run again.
         let first = wt("first");
         pending.create(&mut term, 3, &crate_project, "first").await;
-        let id = pending.started(&mut term, &first).await;
+        let id = pending.started(&mut term, &first, None).await;
+        let first_id = id;
         // Stop once mise or rustup reports the install under way (a `rust@` progress line or a
         // rustup one); `output_until` fails if the run ended before that.
         let begun = pending
@@ -391,7 +403,7 @@ async fn sandbox_real_mise_setup_builds_a_mise_project_and_keeps_its_toolchain()
             location: first.clone(),
         };
         pending.ack(&mut term, again, 5).await;
-        let id = pending.started(&mut term, &first).await;
+        let id = pending.started(&mut term, &first, Some(first_id)).await;
         let (state, lines) = pending
             .ended(&mut term, &first, id, INSTALL_BOUND, Vec::new())
             .await;
@@ -429,7 +441,7 @@ async fn sandbox_real_mise_setup_builds_a_mise_project_and_keeps_its_toolchain()
         let second = wt("second");
         let began = Instant::now();
         pending.create(&mut term, 6, &crate_project, "second").await;
-        let id = pending.started(&mut term, &second).await;
+        let id = pending.started(&mut term, &second, None).await;
         let (state, lines) = pending
             .ended(&mut term, &second, id, SECOND_SETUP, Vec::new())
             .await;
@@ -462,7 +474,7 @@ async fn sandbox_real_mise_setup_builds_a_mise_project_and_keeps_its_toolchain()
         // 4. A project with no mise.toml.
         let bare = wt("bare");
         pending.create(&mut term, 7, &empty_project, "bare").await;
-        let id = pending.started(&mut term, &bare).await;
+        let id = pending.started(&mut term, &bare, None).await;
         let (state, lines) = pending
             .ended(&mut term, &bare, id, ANSWER, Vec::new())
             .await;
