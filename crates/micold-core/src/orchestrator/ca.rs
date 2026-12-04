@@ -638,14 +638,17 @@ mod tests {
 
     #[test]
     fn a_tampered_csr_is_refused_as_a_bad_signature() {
-        let pem = csr_pem(&PKCS_ECDSA_P256_SHA256);
-        let mut der = x509_parser::pem::parse_x509_pem(pem.as_bytes())
-            .unwrap()
-            .1
-            .contents;
-        // Flip the last byte of the signature itself.
-        let at = der.len() - 1;
-        der[at] ^= 0x01;
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "tamper-me");
+        let mut der = params.serialize_request(&key).unwrap().der().to_vec();
+        // Change one letter of the signed subject name: the structure still parses, so only
+        // the signature check can refuse it. Tampering the signature bytes instead could
+        // break its DER encoding and flake as MalformedCsr.
+        let at = der.windows(9).position(|w| w == b"tamper-me").unwrap();
+        der[at] = b'T';
         assert_eq!(ValidCsr::parse(&der).unwrap_err(), CaError::BadCsrSignature);
     }
 
