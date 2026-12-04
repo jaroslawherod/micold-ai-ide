@@ -12,9 +12,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Started**: 2026-12-01
 - **Phase**: milestones
 - **Next step**: M5f2 (a pull request in the Changes view; own tasks from T139).
-=======
-- **Next step**: M5f1: T134–T138 done; review A, review B, gate, open the PR.
->>>>>>> origin/main
 
 ## Pull requests
 
@@ -49,11 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2118 | M5e5 | merged | 907086d |
 | #2124 | M5e6a | merged | b7f8647 |
 | #2125 | M5e6b | merged | 0d65d9a |
-<<<<<<< HEAD
 | #2127 | M5f1 | merged | 644abd5 |
-=======
-| #2127 | M5f1 | open (draft) | — |
->>>>>>> origin/main
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -91,11 +84,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
-<<<<<<< HEAD
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
-=======
-| M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | open (draft; review B owed) |
->>>>>>> origin/main
 | M5f2-M5f3 | (own tasks) | full | a pull request in the Changes view; review drawer and hand marks | — | pending |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
@@ -220,7 +209,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
-<<<<<<< HEAD
 - 2026-12-04: M5f1 merged #2127 644abd5 (CI green). Review B r1 CHANGES (drift note, task paths) fixed in 3dfc569, docs only, not re-reviewed. Next: M5f2 in a fresh thread with /speckit-autopilot resume.
 - 2026-12-03: M5e6b merged #2125 0d65d9a. Review A CLEAN (minor anchor text fixed), B CHANGES (red-run waiver, drift notes) fixed in ae4041f. CI: sidebar latency.test.tsx timing flake (257 ms > 100 ms, untouched file) passed on one re-run. Next: M5f design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-03: M5e5 merged 907086d. M5e6 split: M5e6a (#2124, daemon `PrHead`/`PrFileDiff`, protocol 97) open; M5e6b next (tasks T131–T133 written).
