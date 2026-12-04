@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2126
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
-- **Phase**: clarify
-- **Next step**: orchestrator creates sub-epic issues A, B, C under #2126 (spec.md *Milestone sizing*), then plan unit
+- **Phase**: plan
+- **Next step**: round-1 plan review (opus, orchestrator dispatches: unit has no Agent tool), then tasks unit
 
 ## Pull requests
 
@@ -25,6 +25,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Decisions
+
+- Plan D9 daemon choice: explicit request, else online placement with fewest sessions, ties by id. D10 restart: idempotent setup re-sent automatically, running session becomes interrupted with a user Restart. D8 migration: contracts/migration.md. D11 settings-write = Owner role only. None escalated.
 
 - Q5 (FR-023): everything at once. The orchestrator owns all project config incl. Jira and review settings; daemon stateless outside local mode; `projects.json` retired outside local mode; no Epic B follow-up; e2e and image smoke test inside the feature's milestones, the feature is not done until they pass (jaro 06:32).
 - Sizing: 10 milestones in 3 sub-epics (A tokens and reads M1-M3, B registry and work orders M4-M7, C stateless daemon M8-M10), each a GitHub issue under #2126, e2e inside each. Proposed to the orchestrator; issues not yet created.
@@ -40,6 +42,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Review rounds
+
+Plan: written, round 1 pending (orchestrator must run it; rubrics/plan.md).
 
 - Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). 
 - Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. 
