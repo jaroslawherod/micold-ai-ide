@@ -684,6 +684,10 @@ pub struct Settings {
     /// The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
     /// names it.
     pub default_provider: String,
+    /// The text a new worktree's first prompt starts from (`default_prompt_template`), with the
+    /// placeholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for
+    /// none (#2061 M6c).
+    pub default_prompt_template: String,
     /// The environment-include script is sourced for new sessions (`env_include_enabled`, #2061
     /// M6a1).
     pub env_include_enabled: bool,
@@ -714,6 +718,9 @@ pub struct SettingsChange {
     /// See [`Settings::save_terminal_history`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_terminal_history: Option<bool>,
+    /// See [`Settings::default_prompt_template`] (#2061 M6c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_prompt_template: Option<String>,
     /// See [`Settings::env_include_enabled`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_include_enabled: Option<bool>,
@@ -2436,8 +2443,8 @@ mod tests {
             json!({"id":1,"type":"settings","settings":{"pull_requests":false,
             "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,
             "save_terminal_history":false,"default_provider":"claude_code",
-            "env_include_enabled":true,"env_include_script_path":"/home/u/.bashrc",
-            "env_include_timeout_secs":10}}),
+            "default_prompt_template":"","env_include_enabled":true,
+            "env_include_script_path":"/home/u/.bashrc","env_include_timeout_secs":10}}),
         );
         let value = json!({"id":4,"type":"update_settings","daemon":"d1",
             "env_include_enabled":false,"env_include_script_path":"/home/u/.profile",

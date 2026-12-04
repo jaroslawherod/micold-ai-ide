@@ -19,8 +19,10 @@ The daemon side is feature 1289's contract C1 and C2 (`ProjectSetupSet`, `SetupR
   `refused` `not_permitted`, nothing changes). `close_setup` names no daemon: it closes a follow
   this socket opened, else `not_found`; no reply on success.
 - `set_project_setup`: the command is trimmed; absent or blank clears it. The orchestrator sends
-  `ProjectSetupSet` and keeps the text in memory; a run or a `create_worktree` sends it again
-  first. Answered `project_setup`.
+  `ProjectSetupSet` and keeps the text it was given; a run or a `create_worktree` sends it again
+  first only when it holds one (never a clear): the daemon's own command stands otherwise, so one
+  set elsewhere or before an orchestrator restart is run. Answered `project_setup` (the command the
+  orchestrator holds; absent after its restart until saved again).
 - `run_setup` without a command is `refused` `invalid_input`; while a run is in progress at the
   location `busy`; an unknown project or location `not_found`. `stop_setup` with nothing running is
   `not_found`. A location id is the project's id, `#`, the worktree's directory (empty for the
@@ -45,5 +47,9 @@ The daemon side is feature 1289's contract C1 and C2 (`ProjectSetupSet`, `SetupR
   gone); `setup_output` batches follow in order, one per daemon batch (at most every 250 ms). A
   `first_line` past the end of the lines held means lines were lost. A push for a run other than the
   one held starts that run's output again.
-- A lost daemon conversation ends the relay silently; the client opens again when its socket
-  reconnects.
+- A lost daemon conversation (or a socket that does not read for 10 s) ends the relay with one
+  `{"type":"setup_reset","location":"d1:p#feat-x"}`; the client drops the follow and opens it
+  again, as for `transcript_reset`. A lost client socket needs no push: it reconnects and opens.
+- Daemon version coupling: `open_setup` relies on the daemon answering a `SetupOutputWatch` first
+  with `SetupChanged` (`run` absent without a record). An older daemon that does not send it leaves
+  `open_setup` waiting for it; the orchestrator and its daemons are updated together.

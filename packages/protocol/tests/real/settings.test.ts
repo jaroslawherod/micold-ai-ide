@@ -16,7 +16,7 @@ async function connected() {
 
 const d1 = daemonId("d1");
 const p1 = projectId("d1:p1");
-const wire = { pull_requests: false, github_issues: true, jira: false, worktree_guard: true, notifications: true, save_terminal_history: false, default_provider: "claude_code", env_include_enabled: true, env_include_script_path: "/home/u/.bashrc", env_include_timeout_secs: 10 };
+const wire = { pull_requests: false, github_issues: true, jira: false, worktree_guard: true, notifications: true, save_terminal_history: false, default_provider: "claude_code", env_include_enabled: true, env_include_script_path: "/home/u/.bashrc", env_include_timeout_secs: 10, default_prompt_template: "" };
 
 describe("RealOrchestratorApi settings (#2061 M5d)", () => {
   it("reads the settings, and sends only the switches that changed", async () => {
@@ -24,11 +24,19 @@ describe("RealOrchestratorApi settings (#2061 M5d)", () => {
     const read = api.getSettings(d1);
     expect(transport.sent.at(-1)).toMatchObject({ type: "get_settings", daemon: "d1" });
     transport.deliver({ id: lastId(), type: "settings", settings: wire });
-    expect(await read).toEqual({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10 });
+    expect(await read).toEqual({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" });
     const changed = api.updateSettings(d1, { pullRequests: true, saveTerminalHistory: false });
     expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "update_settings", daemon: "d1", pull_requests: true, save_terminal_history: false });
     transport.deliver({ id: lastId(), type: "settings", settings: { ...wire, pull_requests: true } });
     expect((await changed).pullRequests).toBe(true);
+  });
+
+  it("sends the default prompt template as written and reads it back", async () => {
+    const { api, transport, lastId } = await connected();
+    const saved = api.updateSettings(d1, { defaultPromptTemplate: "Fix {issue}\n" });
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "update_settings", daemon: "d1", default_prompt_template: "Fix {issue}\n" });
+    transport.deliver({ id: lastId(), type: "settings", settings: { ...wire, default_prompt_template: "Fix {issue}\n" } });
+    expect((await saved).defaultPromptTemplate).toBe("Fix {issue}\n");
   });
 
   it("sends the environment-include fields, and reads what the daemon kept", async () => {

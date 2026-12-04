@@ -292,8 +292,9 @@ stopped* or *Setup interrupted* (the daemon stopped while it ran).
 **Run** runs the command in that worktree (or the project folder) now; it is refused while a run is
 already going there. **Stop** ends the run and everything it started. **Output** shows the latest
 run's output as it arrives, ending with how the run ended; a run that failed also shows an alert on
-its worktree. The command is held by the orchestrator, so restarting the orchestrator forgets it:
-open the dialog and save it again.
+its worktree. The daemon keeps the command, so restarting the orchestrator does not stop setup from
+running in new worktrees; the dialog, however, shows no command until you save it again, and a
+restarted daemon forgets it until the orchestrator sends it again.
 
 ### Checking a repository's changes
 
@@ -406,6 +407,10 @@ open the picked session; **Esc** closes it.
 that daemon as soon as you flip it, and shows what the daemon answered: when the daemon cannot write
 its settings file, the switch stays where it was and the dialog says it did not save.
 
+- **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
+  starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
+  and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
+  The new-worktree dialog does not fill it in yet.
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session
   and gives the session the variables the script sets (for example your version manager's `PATH`).

@@ -311,5 +311,15 @@ Note: the M6b red runs (T231-T233) were not committed separately; the evidence f
 | T213 | real client: get/set/run/stop requests and refusal reason, follow events for that location only, refused open; mock: command, run, follow, stop | written with the code: no separate red run recorded | protocol jest 188 passed (19 suites) |
 | T214 | reducer (open replaces, repeat dropped, hole flagged, new run restarts output, tail kept, refusal, lost); dialog: save, reopen, clear, run disabled without a command, success, failed alert, stop, Polish | written with the code: no separate red run recorded | client jest 96 suites, 783 tests passed; eslint and tsc clean |
 | T215 | en and pl strings, user guide | n/a (copy) | pseudo-locale and catalog tests passed |
+| T216 | a command the daemon holds is run by `run_setup` and kept by `create_worktree` | `ws_setup` `a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree` failed: `This project has no setup command.` (`invalid_input`) | passed after `send_setup` stopped sending `None` |
+| T216 | a lost daemon pushes `setup_reset` | `a_followed_setup_is_reset_when_its_daemon_is_lost` timed out after 15 s with no reset (relay returned silently) | passed with the reset push; `setup.test.ts` maps it to `disconnected` |
 
 Note: M6a2's tests were written together with the code, so none has a recorded red run; the evidence is the green runs above and a review of what each test would catch.
+
+## M6c1 (default prompt template)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| M6c1/T238 | the default prompt template is read and saved over the settings relay (`ws_settings.rs` `the_default_prompt_template_is_read_and_saved`) | written with the code, not run red separately; passed | passed |
+| M6c1/T238 | `sends the default prompt template` on the real API (`packages/protocol/tests/real/settings.test.ts`) | written with the code, not run red separately; passed | passed |
+| M6c1/T238 | Settings field for the default prompt template, 5 cases (`apps/client/tests/settings/promptTemplate.test.tsx`) | written with the code, not run red separately; passed | passed |

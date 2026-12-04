@@ -47,6 +47,47 @@ async fn settings_are_read_and_only_the_named_ones_changed() {
     assert_eq!(again["settings"], want, "{again}");
 }
 
+/// #2061 M6c (T238): the default prompt template is read, saved as written and kept apart from the
+/// switches.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_default_prompt_template_is_read_and_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+
+    let read = ws
+        .ask(json!({"id":1,"type":"get_settings","daemon":"d1"}))
+        .await;
+    assert_eq!(read["settings"]["default_prompt_template"], "", "{read}");
+
+    let template = "Fix {issue}: {issue_title}\n{issue_body}";
+    let saved = ws
+        .ask(json!({"id":2,"type":"update_settings","daemon":"d1",
+            "default_prompt_template":template}))
+        .await;
+    assert_eq!(
+        saved["settings"]["default_prompt_template"], template,
+        "{saved}"
+    );
+    assert_eq!(saved["settings"]["jira"], false, "{saved}");
+
+    let cleared = ws
+        .ask(json!({"id":3,"type":"update_settings","daemon":"d1","jira":true}))
+        .await;
+    assert_eq!(
+        cleared["settings"]["default_prompt_template"], template,
+        "an unnamed change leaves it: {cleared}"
+    );
+    let emptied = ws
+        .ask(json!({"id":4,"type":"update_settings","daemon":"d1","default_prompt_template":""}))
+        .await;
+    assert_eq!(
+        emptied["settings"]["default_prompt_template"], "",
+        "{emptied}"
+    );
+}
+
 /// #2061 T201 (M6a1): the environment-include settings are read, changed in one save, and the
 /// daemon's clamp on the timeout shows in the answer; a second client reads the same.
 #[tokio::test(flavor = "multi_thread")]
