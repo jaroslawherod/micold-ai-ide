@@ -67,7 +67,7 @@ on an unfinished task.
 ## Dependencies
 
 Setup -> Foundational -> US3 (Unix) -> US1/US2/US4 (TLS) -> Polish. Within a phase, tests before code.
-T016, T018-T021 are parallel. T032 needs T007 and T027-T030.
+T016, T018-T021 are parallel. T032 and T034 need T007 and T027-T030.
 
 ## Implementation Strategy
 
