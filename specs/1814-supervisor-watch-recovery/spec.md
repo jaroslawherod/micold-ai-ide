@@ -129,6 +129,9 @@ healthy run; assert `clear-resume`, never `restart`, and that a run under the ca
    cap but not stalled gets `clear-resume` too, and it advances no rung (the stall ladder is untouched).
 3. **Given** no context size is available for a session, **When** classified, **Then** the run is
    never treated as over the cap.
+4. **Given** a run over the cap, not stalled, already `clear-resume`d at the same `since` value (the
+   call may have failed), **When** classified again, **Then** the result is `none`; a changed `since`
+   makes it eligible again.
 
 ---
 
@@ -191,8 +194,8 @@ row per action with run, time and kind, and that a second classification continu
   started. An unreadable or empty session list is never read as "every session dead": no restart
   happens on a failed read (it is reported once, and the wake counts as `none`).
 - **Failure.** A `create_session`, `send_session_input` or `interrupt_session` that fails is
-  recorded in the run's row of the supervisor ledger runs table (`supervisor.sh ledger set <n> Note "<error>"`; the *Interventions* table has no Note column) and counts as an action taken (so a failing call is not repeated on each
-  wake); the next wake takes the next rung or escalates. A `not_found` on a send means the session is
+  recorded in the run's row of the supervisor ledger runs table (`supervisor.sh ledger set <n> Note "<error>"`; the *Interventions* table has no Note column) and its *Interventions* row is written even though the call failed, so the ladder counts it as an action taken (a failing call is not repeated on each
+  wake, including a failed `clear-resume`, which is not retried for the same `since`). The Note is a single cell that a later failure overwrites, so the *Interventions* rows are the history; the next wake takes the next rung or escalates. A `not_found` on a send means the session is
   gone: classified as dead on the next wake.
 - **Concurrency (Principle II).** Two runs stalled at the same wake are handled one at a time in
   ascending issue order, each intervention written before the next is started. A run that went
