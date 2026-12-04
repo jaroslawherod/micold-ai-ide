@@ -8,3 +8,4 @@
 pub mod cluster;
 pub mod env;
 pub mod listing;
+pub mod ws;

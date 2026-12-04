@@ -1,8 +1,14 @@
 # Added to ci/local.yaml by scripts/local-stack-kind.sh when MICOLD_LOCAL_FAKES=1 (tests only,
-# #2115): the daemon finds a stand-in `claude` first on PATH (/tmp/fake-bin, an emptyDir the black-box
-# probe fills), and git clones `https://github.com/<owner>/<repo>` from /tmp/fake-github/<owner>/<repo>
-# instead. The daemon isolates its clones from git's config files, so the rewrite is set through
+# #2115, #2126): the daemon finds a stand-in `claude` first on PATH (/tmp/fake-bin, an emptyDir the
+# black-box probe fills), git clones `https://github.com/<owner>/<repo>` from the fake GitHub
+# (ci/fake-github.yaml, Service fake-github:8080) over HTTP, so the credential helper runs and the
+# fake logs which token each clone used, and the orchestrator reads GitHub's API from it too. The
+# daemon isolates its clones from git's config files, so the rewrite is set through
 # GIT_CONFIG_COUNT, which it leaves alone.
+orchestrator:
+  env:
+    - name: MICOLD_GITHUB_API_URL
+      value: http://fake-github:8080
 daemons:
   env:
     - name: PATH
@@ -10,6 +16,6 @@ daemons:
     - name: GIT_CONFIG_COUNT
       value: "1"
     - name: GIT_CONFIG_KEY_0
-      value: url.file:///tmp/fake-github/.insteadOf
+      value: url.http://fake-github:8080/.insteadOf
     - name: GIT_CONFIG_VALUE_0
       value: https://github.com/

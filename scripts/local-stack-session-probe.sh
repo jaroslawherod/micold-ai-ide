@@ -3,8 +3,8 @@
 # repository by URL, let the daemon clone it, then start a fake Claude CLI session in it and read its
 # output, all over ws://127.0.0.1:<api>/api/ws as a client does. The stack must run with
 # MICOLD_LOCAL_FAKES=1 (deploy/helm/micold/ci/local-fakes.yaml), which puts /tmp/fake-bin first on the
-# daemon's PATH and makes git clone https://github.com/<owner>/<repo> from /tmp/fake-github/<owner>/<repo>
-# (a bare repository this script creates in the daemon's container, with `kubectl exec`).
+# daemon's PATH and makes git clone https://github.com/<owner>/<repo> from the fake GitHub
+# (ci/fake-github.yaml, which serves octo/repo over HTTP; #2126).
 #
 # #2120: the same run then drives the web client's API black-box over /api/ws (the only client API;
 # the orchestrator's HTTP side is the ops port, covered by crates/micold-e2e's `ops` suite): the
@@ -21,18 +21,10 @@ ctx="${MICOLD_LOCAL_CONTEXT:-kind-micold-local}"
 ns="${MICOLD_LOCAL_NAMESPACE:-micold}"
 release="${MICOLD_LOCAL_RELEASE:-micold}"
 
-# The fake GitHub and the fake CLI, made inside the daemon's container: its /tmp is an emptyDir, the
-# only writable place besides the daemon's own data directory.
+# The fake CLI, made inside the daemon's container: its /tmp is an emptyDir, the only writable place
+# besides the daemon's own data directory.
 kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrator" -c daemon-0 -- sh -eu -c '
-  work=$(mktemp -d)
-  git init -q -b main "$work"
-  echo "# hello from the fake GitHub" >"$work/README.md"
-  git -C "$work" add README.md
-  git -C "$work" -c user.name=fake -c user.email=fake@example.invalid commit -q -m "first commit"
-  mkdir -p /tmp/fake-github/octo /tmp/fake-bin
-  rm -rf /tmp/fake-github/octo/hello.git
-  git clone -q --bare "$work" /tmp/fake-github/octo/hello.git
-  rm -rf "$work"
+  mkdir -p /tmp/fake-bin
   cat >/tmp/fake-bin/claude <<"CLI"
 #!/bin/sh
 echo "fake-claude: ready in $(pwd)"
@@ -104,7 +96,7 @@ await until("claude_code among the providers", async () => {
 });
 say("the fake claude is found on the daemon's PATH");
 
-const added = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/octo/hello" }), "add_project");
+const added = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/octo/repo" }), "add_project");
 if (added.type !== "project_added") fail(`add_project answered ${JSON.stringify(added)}`);
 const project = added.project;
 say(`project ${project} added, cloning`);
@@ -132,9 +124,9 @@ const output = await until("the fake claude's output", async () => {
     .map((f) => Buffer.from(f.data, "base64").toString("utf8")).join("");
   return text.includes("fake-claude: readme: # hello from the fake GitHub") ? text : undefined;
 });
-if (!/fake-claude: ready in \S*\/octo\/hello\b/.test(output)) fail(`the session did not run in the clone:\n${output}`);
+if (!/fake-claude: ready in \S*\/octo\/repo\b/.test(output)) fail(`the session did not run in the clone:\n${output}`);
 say("the fake claude ran in the cloned repository and printed its README");
-const clonePath = /fake-claude: ready in (\S*\/octo\/hello)\b/.exec(output)[1];
+const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
 
 // ---- The web client's API (#2120) ----
 const expect = (cond, what) => { if (!cond) fail(`API: ${what}`); };

@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
-| M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
+| M3 | T022–T027 | full | e2e of A, image smoke test | | implemented, part 1 pushed (reviews and PR pending) |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
@@ -98,7 +98,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M2 PR #2138 squash-merged to main as c6c21ad95 (2026-12-04). Reviews run by the orchestrator (units still had no usable Agent tool): A round 1 CHANGES (F1 MAJOR: repository taken only from identity; fixed with `ProjectSnapshot.github_repo`, serde default), A round 2 scoped CLEAN on 6ba998a; B round 1 CLEAN with one MINOR (fixed). CI `ci complete` green on c62c74e; `mutants on the diff` cancelled (advisory). Branch claude/project-thread-kz4b0s has main merged back in; only this ledger differs. Next: M3 (T022–T027, e2e of sub-epic A and image smoke test). Note from M2 drift: the orchestrator reuses the gh GraphQL requests over HTTP, so M3's fake GitHub must answer POST /graphql as well as REST. Cloud: run milestone as part 1 (implement, verify, push), orchestrator runs reviews A (opus) and B (sonnet), part 2 fixes, gates and opens the PR; check `ci complete` via REST, mark ready via `pulls/<n>/ccr/ready_for_review`, squash via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`. Follow-ups: en.json/pl.json duplicate `refusal.invalidToken`/`refusal.invalidMapping` keys (pre-existing); client `mapProjectToken` lands in M4.
+M3 part 1 (unit, 2026-12-04): T022-T027 implemented and ticked, pushed to claude/project-thread-umujsi; no review run, no PR. Done: `scripts/image-binaries.list`, `scripts/image-smoke.sh` (+ `scripts/tests/image-smoke.test.sh`), `crates/micold-daemon/tests/image_binaries.rs`, `gh` in the daemon stage and a `fake-github` target of `Dockerfile.orchestrator`, `micold-fake-github` (REST, POST /graphql, git smart-HTTP via `git http-backend`, `GET /__requests` log), chart value `orchestrator.env` (+ schema), `ci/fake-github.yaml` (raw manifest), `ci/tokens.yaml`, `ci/local-fakes.yaml` (API URL, `insteadOf` to the fake over HTTP), `local-stack-kind.sh` loads the fake under MICOLD_LOCAL_FAKES=1, `e2e-kind.sh` `tokens` suite (after link, before refusal: builds daemon and fake images, smoke test, upgrade with `ci/tokens.yaml`), `crates/micold-e2e` `ws` client and `tests/tokens`, session probe now clones `octo/repo` from the fake, docs (kube-e2e.md, kubernetes-daemons.md). Unverified locally (needs CI): the kind run itself (`tokens` suite, image builds, `gh` from Debian bookworm apt in the daemon stage and its version with the flags the daemon uses, `git http-backend` clone through the fake, helm render: no helm locally so `chart-local.test.sh` skipped), the `local-stack-kind` probe against `octo/repo`. Next: orchestrator runs reviews A (opus) and B (sonnet), part 2 fixes, gate, PR.
 
 ## Open escalation
 

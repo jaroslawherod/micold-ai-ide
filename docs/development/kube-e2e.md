@@ -24,16 +24,24 @@ The script:
 4. runs `cargo test -p micold-e2e --test <suite>` once per suite, in the order `ops`, `restart`,
    `link` (`restart` expects an empty registry, so it goes before the suites that register
    daemons), with `MICOLD_E2E=1` and `MICOLD_E2E_REQUIRED=1`;
-5. runs `refusal` last: it reinstalls the chart with `ci/corrupt-registry.yaml` (an init container
+5. runs `tokens` (#2126) after them: it builds the daemon image (`--target daemon`, with `git` and
+   `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/image-smoke.sh` on the daemon
+   image (it fails naming a program of `scripts/image-binaries.list` that the image lacks), loads
+   both, applies `ci/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
+   store, the client API, one daemon sidecar). The suite adds tokens, maps a project, reads the
+   issue list, review status and a pull request's files through `/api/ws`, and checks from the
+   fake's request log which token each read used and from the logs and the daemon's `/proc` argv and
+   environment that no token value leaked (SC-003, SC-008);
+6. runs `refusal`: it reinstalls the chart with `ci/corrupt-registry.yaml` (an init container
    plants an invalid `orchestrator/registry.json`) and expects the pod never Ready and its log to
    name the file;
-6. runs the seeded-breakage matrix (SC-003): for each of `command`, `user`, `volume`, `dataDir`
+7. runs the seeded-breakage matrix (SC-003): for each of `command`, `user`, `volume`, `dataDir`
    and `opsPort` it uninstalls the release (which deletes its PVC, so the corrupt registry
    cannot leak), installs it with `--set testing.breakage=<v>` and runs `ops`, `restart` and
    `link` until one fails. A breakage no suite catches fails the run;
-7. on failure, writes pods, `describe`, events and container logs to
+8. on failure, writes pods, `describe`, events and container logs to
    `target/e2e-logs/<cluster>/` (CI uploads that directory as the `kube-e2e-logs` artifact);
-8. deletes the cluster.
+9. deletes the cluster.
 
 The `link` and `restart` suites reach the orchestrator's link socket through the chart's test
 daemon (`testDaemon.enabled`, set by `deploy/helm/micold/ci/e2e.yaml`): a second container, same image, running
@@ -121,8 +129,9 @@ binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
 the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which also runs the black-box
 session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
-(`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from a bare repository in the
-daemon's `/tmp/fake-github` and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
+(`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
+(`ci/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
+GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
 probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
 terminal session's output. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
@@ -148,3 +157,23 @@ project is cloned and the fake `claude` session runs:
   `close_transcript`, `send_prompt`, `answer_permission`, `set_effort` (a fake `claude` speaking
   stream-json); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
   operations, `send_review` and `file_diff` with `force_large`.
+
+## The fake GitHub and the missing `gh` (#2126, FR-021, FR-022)
+
+`crates/micold-e2e/src/bin/micold-fake-github.rs` is the fake GitHub of the local stack and the
+`tokens` suite: REST, `POST /graphql` (the orchestrator sends the very requests `gh api` would) and
+git smart-HTTP through `git http-backend` over the bare repository `octo/repo` it creates at start.
+It answers a bearer token starting with `fake-good`, answers `fake-<status>` with that status and
+logs every request's `Authorization` header; `GET /__requests` returns that log. It never writes a
+token value to its own log.
+
+**Why the existing tests missed the missing `gh`.** The daemon reads GitHub by running `gh`
+(`micold-core/src/github.rs`, `Command::new(&self.gh)`), so on any host with `gh` every unit and
+integration test passed; `ci/local-fakes.yaml` faked `claude` and rewrote clones to local files but
+faked no `gh`; the #2120 kind e2e never called the issue list; and the daemon image was never
+checked for the programs the daemon starts. Three things close it: `gh` is installed in the daemon
+image, `scripts/image-smoke.sh` fails naming any program of `scripts/image-binaries.list` that an
+image lacks (`scripts/tests/image-smoke.test.sh` removes `gh` and expects that), and
+`crates/micold-daemon/tests/image_binaries.rs` fails when a `Command::new("<literal>")` in the daemon
+or core sources names a program that list does not. The `tokens` suite reads the issue list
+against the fake.

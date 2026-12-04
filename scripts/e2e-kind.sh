@@ -8,6 +8,9 @@
 # chart with ci/e2e.yaml and --wait, then one `cargo test -p micold-e2e --test <suite>` per suite
 # with MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1, in KNOWN_SUITES order (restart before link: it expects an
 # empty registry). Two steps follow in the same cluster (#1985):
+#   tokens   #2126: after the other suites, `helm upgrade` with ci/tokens.yaml (postgres token store, a
+#            daemon, the fake GitHub from ci/fake-github.yaml), then `--test tokens`; the daemon image is
+#            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
 #   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
@@ -30,7 +33,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHART="$ROOT/deploy/helm/micold"
-KNOWN_SUITES="ops restart link refusal network ui"
+KNOWN_SUITES="ops restart link tokens refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
 BREAKAGES="command user volume dataDir opsPort"
@@ -130,6 +133,21 @@ run_suite() {
     "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1
 }
 
+# The tokens suite needs two more images (#2126): the daemon image (git, gh) and the fake GitHub.
+want_tokens=0
+case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
+DAEMON_IMAGE="micold-daemon:$IMAGE_TAG"
+FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
+if [ "$want_tokens" = 1 ]; then
+  say "building $DAEMON_IMAGE and $FAKE_IMAGE"
+  "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t "$DAEMON_IMAGE" "$ROOT"
+  "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t "$FAKE_IMAGE" "$ROOT"
+  # FR-020: an image without a binary the daemon starts fails here, naming it.
+  MICOLD_SMOKE_DAEMON_IMAGE="$DAEMON_IMAGE" "$ROOT/scripts/image-smoke.sh"
+  kind_load_image "$cluster" "$DAEMON_IMAGE"
+  kind_load_image "$cluster" "$FAKE_IMAGE"
+fi
+
 say "installing the chart into namespace $ns"
 if ! install_chart wait 180s; then
   say "the release did not become ready; pods:" >&2
@@ -152,8 +170,26 @@ note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 
 for s in "${suites[@]}"; do
   [ "$s" = refusal ] && continue
+  [ "$s" = tokens ] && continue
   run_suite "$s" || note_rc $?
 done
+
+if [ "$want_tokens" = 1 ]; then
+  say "upgrading with ci/tokens.yaml: token store, a daemon and the fake GitHub"
+  sed "s|micold-fake-github:local|$FAKE_IMAGE|" "$CHART/ci/fake-github.yaml" |
+    kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
+  kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
+  if install_chart wait 300s -f "$CHART/ci/tokens.yaml"; then
+    run_suite tokens || note_rc $?
+  else
+    say "the tokens release did not become ready; pods:" >&2
+    kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
+    kubectl --context "kind-$cluster" -n "$ns" describe pods >&2 || true
+    kubectl --context "kind-$cluster" -n "$ns" logs --all-containers --prefix --tail=100 \
+      -l app.kubernetes.io/instance=micold >&2 || true
+    note_rc 1
+  fi
+fi
 
 case " ${suites[*]} " in
   *" refusal "*)

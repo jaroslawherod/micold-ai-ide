@@ -20,16 +20,34 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && install -m 0755 /build/target/release/micold-daemon /micold-daemon
 
 # The daemon image (`--target daemon`, scripts/local-stack-kind.sh): the same binary on Debian 12
-# slim with git and ca-certificates, because the daemon clones GitHub projects by running `git`
-# (crates/micold-daemon/src/repo_clone.rs), which distroless does not have. Placed before the
+# slim with git, gh and ca-certificates, because the daemon clones GitHub projects by running `git`
+# (crates/micold-daemon/src/repo_clone.rs) and reads GitHub through `gh` (crates/micold-core/src/github.rs),
+# which distroless does not have. scripts/image-smoke.sh checks every binary of
+# scripts/image-binaries.list is in it (#2126, FR-020). Placed before the
 # orchestrator stage so a plain build still produces the orchestrator image.
 FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS daemon
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get install -y --no-install-recommends git ca-certificates gh \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon"]
+
+# The fake GitHub (`--target fake-github`; scripts/local-stack-kind.sh with MICOLD_LOCAL_FAKES=1 and
+# scripts/e2e-kind.sh, #2126): tests only, never a release image. `git http-backend` serves clones.
+FROM builder AS fake-github-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked -p micold-e2e --bin micold-fake-github \
+    && install -m 0755 /build/target/release/micold-fake-github /micold-fake-github
+
+FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS fake-github
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=fake-github-build /micold-fake-github /micold-fake-github
+USER 65532:65532
+ENTRYPOINT ["/micold-fake-github"]
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=builder /micold-daemon /micold-daemon
