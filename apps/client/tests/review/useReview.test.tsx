@@ -5,7 +5,7 @@ import React from "react";
 import { act } from "@testing-library/react-native";
 import { ApiError, type Location, type Project, type ReviewEntry } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { useReview, type Review } from "../../src/features/review/useReview";
+import { SENDING_POLL_MS, useReview, type Review } from "../../src/features/review/useReview";
 import { renderWithApi } from "../support/renderWithApi";
 
 const project = { id: "d1-p1", daemonId: "d1", name: "app" } as unknown as Project;
@@ -148,6 +148,62 @@ describe("useReview (#2061 M5f1)", () => {
       answer!({ comments: [], sending: false, marks: [{ path: "stale.ts", current: true }] });
     });
     expect(entry()).toEqual({ comments: [], sending: true, marks: [] });
+  });
+
+  it("reads again after a write when Refresh was pressed while it ran", async () => {
+    const mock = createMockApi();
+    let finish: (() => void) | undefined;
+    const real = mock.api.orchestrator.setReviewed.bind(mock.api.orchestrator);
+    mock.api.orchestrator.setReviewed = (...args) => new Promise((resolve, reject) => (finish = () => void real(...args).then(resolve, reject)));
+    const getReview = jest.spyOn(mock.api.orchestrator, "getReview");
+    await open(mock);
+    let first: Promise<boolean> | undefined;
+    await act(async () => {
+      first = review().setReviewed("src/app.ts", true);
+    });
+    await act(async () => review().refresh());
+    expect(getReview).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish!();
+      await first;
+    });
+    await act(async () => {});
+    expect(getReview).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets a running write when the location changes", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.sendReview = () => new Promise(() => {});
+    const { rerender } = await open(mock);
+    await act(async () => {
+      void review().send();
+    });
+    expect(review().busy).toBe(true);
+    await rerender(<Probe location={root} />);
+    await act(async () => {});
+    expect(review().busy).toBe(false);
+    await act(async () => {
+      expect(await review().setReviewed("notes.txt", true)).toBe(true);
+    });
+  });
+
+  it("reads again while a send runs, until it is done", async () => {
+    jest.useFakeTimers();
+    try {
+      const mock = createMockApi();
+      const answers = [true, true, false];
+      mock.api.orchestrator.getReview = async () => ({ comments: [], sending: answers.shift() ?? false, marks: [] });
+      await open(mock);
+      expect(entry().sending).toBe(true);
+      await act(async () => jest.advanceTimersByTime(SENDING_POLL_MS));
+      expect(answers).toHaveLength(1);
+      await act(async () => jest.advanceTimersByTime(SENDING_POLL_MS));
+      expect(entry().sending).toBe(false);
+      await act(async () => jest.advanceTimersByTime(SENDING_POLL_MS * 3));
+      expect(answers).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("re-reads the entry on refresh", async () => {

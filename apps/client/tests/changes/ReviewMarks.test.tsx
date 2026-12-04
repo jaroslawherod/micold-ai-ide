@@ -43,8 +43,9 @@ describe("Reviewed marks in the Changes view (#2061 M5f1)", () => {
     expect(within(row("src/app.ts")).getByTestId("changed-file-review")).toHaveTextContent("reviewed");
     expect(row("src/app.ts").props.accessibilityLabel).toMatch(/, reviewed$/);
     expect(screen.getByTestId("review-progress")).toHaveTextContent("1 of 6 files reviewed");
-    expect(screen.getByTestId("review-mark")).toHaveTextContent("Unmark reviewed");
-    await fireEvent.press(screen.getByTestId("review-mark"));
+    expect(screen.queryByTestId("review-mark")).toBeNull();
+    expect(screen.getByTestId("review-unmark")).toHaveTextContent("Unmark reviewed");
+    await fireEvent.press(screen.getByTestId("review-unmark"));
     await settle();
     expect(within(row("src/app.ts")).queryByTestId("changed-file-review")).toBeNull();
     expect(screen.getByTestId("review-mark")).toHaveTextContent("Mark reviewed");
@@ -63,6 +64,35 @@ describe("Reviewed marks in the Changes view (#2061 M5f1)", () => {
     await fireEvent.press(screen.getByTestId("review-mark"));
     await settle();
     expect(setReviewed).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", "src/app.ts", true);
+  });
+
+  it("removes a mark the file changed since", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.getReview = async () => ({ comments: [], sending: false, marks: [{ path: "src/app.ts", current: false }] });
+    const setReviewed = jest.spyOn(mock.api.orchestrator, "setReviewed");
+    await open(mock);
+    await select("src/app.ts");
+    await fireEvent.press(screen.getByTestId("review-unmark"));
+    await settle();
+    expect(setReviewed).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", "src/app.ts", false);
+  });
+
+  it("counts every changed file, and shows no count before the list is read", async () => {
+    const mock = createMockApi();
+    const listChanges = mock.api.orchestrator.listChanges.bind(mock.api.orchestrator);
+    mock.api.orchestrator.listChanges = async (...args) => ({ ...(await listChanges(...args)), total: 9, omitted: 3 });
+    await open(mock);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("0 of 9 files reviewed");
+  });
+
+  it("shows no count while the list cannot be read", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.listChanges = async () => {
+      throw new ApiError("timeout");
+    };
+    await open(mock);
+    expect(screen.queryByTestId("review-progress")).toBeNull();
+    expect(screen.getByTestId("review-drafts")).toBeTruthy();
   });
 
   it("ignores a pull request's mark on the same path", async () => {

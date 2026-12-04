@@ -168,6 +168,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5e2 round 1 (A code-review high at ea0a90b8:01d01d0f, B conformance): A F1-F3 MAJOR fixed (edit_review 70 s timeout, a read failure after a stored edit is `internal`, not a refused edit; mock refusals and Sent-only mark and quote length as the daemon), F4 (Sent/mark ws test), F5 (pr 0 refused), F6 (Verify via build-lock/mise) fixed. B F1 cycle-log rows added (red not possible for the Sent/mark reads, stated), F2 ws test added, F3 drift-M5e2.md, F4 this note. Round 2 pending.
 - M5e3 round 1 (snapshot 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7): A code-review high CLEAN; B conformance CHANGES: F1 drift-M5e3.md added; F2 cycle-log red-run waiver with reason (prose/evidence only, no code change).
 - M5e4 round 1 (#2114, A code-review + B conformance): A CLEAN, F1 MINOR fixed (`ids` capped with `files`). B CHANGES: F1 cycle-log M5e4 rows (compile red; `github_disabled` red waived), F2 `### M5e4` milestone block and drift-M5e4.md, F3 `map_files` visibility named in drift, F4 `github_disabled` lib test added.
+- M5f1 round 1 (A code-review high at 20f874e7cc4aa5775bf2a88142151d650ce2c3cf:3fe23617d1e2ec8e51a976fc48fa28ec5ca66498): 3 important + 6 nit, all fixed with tests (card a11y on native, editor closed by another save, Refresh dropped an open editor, Refresh during a write skipped, no re-read while sending, busy kept across locations, stale mark not removable, count total, moved comment shown under the wrong line).
 
 ## Declined review findings
 

@@ -34,9 +34,12 @@ export function commentLineOf(line: DiffLine): CommentLine | undefined {
   return line.new === undefined ? undefined : { side: "new", line: line.new, text: line.text };
 }
 
-/** Whether a comment is shown under `line`: its last line is that line on either of its sides. */
+/** Whether a comment is shown under `line`: its last line is that line on its side and still reads as
+ *  quoted. Once the file moved under it, it is listed off the diff instead of under another line. */
 export function endsOn(comment: ReviewComment, line: DiffLine): boolean {
-  return comment.side === "old" ? line.kind !== "added" && line.old === comment.end : line.kind !== "removed" && line.new === comment.end;
+  const at = comment.side === "old" ? line.kind !== "added" && line.old === comment.end : line.kind !== "removed" && line.new === comment.end;
+  const quoted = comment.quote[comment.quote.length - 1];
+  return at && (quoted === undefined || quoted === line.text);
 }
 
 const STATUS = { draft: "review.comment.status.draft", sent: "review.comment.status.sent", applied: "review.comment.status.applied", answered: "review.comment.status.answered" } as const satisfies Record<CommentStatus, MessageId>;
@@ -101,19 +104,20 @@ export function CommentCard({ comment, tools }: { comment: ReviewComment; tools:
   return (
     <View
       testID="review-comment"
-      accessible
-      accessibilityLabel={t("review.comment.label", { status, at, text: comment.text })}
       style={{ gap: spacing.xs, padding: spacing.sm, marginVertical: spacing.xs, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant }}
     >
-      <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-        {`${status} · ${at}`}
-      </Text>
-      <Text variant="bodySmall">{comment.text}</Text>
-      {comment.reply ? (
-        <Text testID="review-comment-reply" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-          {t("review.comment.reply", { reply: comment.reply })}
+      {/* One element for a screen reader; the buttons below stay reachable on their own. */}
+      <View accessible accessibilityLabel={t("review.comment.label", { status, at, text: comment.text })} style={{ gap: spacing.xs }}>
+        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          {`${status} · ${at}`}
         </Text>
-      ) : null}
+        <Text variant="bodySmall">{comment.text}</Text>
+        {comment.reply ? (
+          <Text testID="review-comment-reply" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+            {t("review.comment.reply", { reply: comment.reply })}
+          </Text>
+        ) : null}
+      </View>
       {comment.status === "draft" ? (
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           <Button mode="text" compact testID="comment-edit" disabled={tools.busy} onPress={() => setEditing(true)} accessibilityLabel={t("review.comment.editLabel", { at })}>

@@ -17,7 +17,8 @@ export function workingTreeMarks(entry: ReviewEntry): Map<string, boolean> {
   return new Map(entry.marks.filter((m) => m.pr === undefined).map((m) => [m.path, m.current !== false]));
 }
 
-export function ReviewBar({ review, files }: { review: Review; files: readonly { path: string }[] }) {
+/** `files`: the listed changed files, and `total` every changed file; absent while the list is not read. */
+export function ReviewBar({ review, files, total }: { review: Review; files?: readonly { path: string }[]; total?: number }) {
   const t = useT();
   const theme = useTheme();
   const muted = { color: theme.colors.onSurfaceVariant };
@@ -34,13 +35,15 @@ export function ReviewBar({ review, files }: { review: Review; files: readonly {
   const drafts = comments.filter((c) => c.status === "draft").length;
   const sent = comments.some((c) => c.status !== "draft");
   const marks = workingTreeMarks(state.entry);
-  const reviewed = files.filter((f) => marks.get(f.path) === true).length;
+  const reviewed = files?.filter((f) => marks.get(f.path) === true).length ?? 0;
   return (
     <View testID="review-bar" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <Text testID="review-progress" variant="bodySmall" style={muted}>
-          {t("review.marks.progress", { reviewed, total: files.length })}
-        </Text>
+        {files ? (
+          <Text testID="review-progress" variant="bodySmall" style={muted}>
+            {t("review.marks.progress", { reviewed, total: total ?? files.length })}
+          </Text>
+        ) : null}
         <Text testID="review-drafts" variant="bodySmall" style={{ flex: 1, minWidth: 120 }}>
           {drafts === 0 ? t("review.send.noDrafts") : t("review.send.drafts", { count: drafts })}
         </Text>
@@ -74,23 +77,23 @@ export function ReviewBar({ review, files }: { review: Review; files: readonly {
   );
 }
 
-/** Marks the selected file reviewed, again once it changed since, or removes its mark. */
+/** Marks the selected file reviewed, or removes its mark; a mark the file changed since can be renewed or removed. */
 export function MarkToggle({ review, path }: { review: Review; path: string }) {
   const t = useT();
   if (review.state.kind !== "ready") return null;
   const mark = workingTreeMarks(review.state.entry).get(path);
-  const unmark = mark === true;
-  return (
-    <Button
-      mode="outlined"
-      compact
-      testID="review-mark"
-      disabled={review.busy}
-      onPress={() => void review.setReviewed(path, !unmark)}
-      accessibilityLabel={t(unmark ? "review.marks.unmarkLabel" : "review.marks.markLabel", { path })}
-      style={{ alignSelf: "flex-start" }}
-    >
-      {t(unmark ? "review.marks.unmark" : mark === false ? "review.marks.markAgain" : "review.marks.mark")}
+  const unmark = (
+    <Button mode="outlined" compact testID="review-unmark" disabled={review.busy} onPress={() => void review.setReviewed(path, false)} accessibilityLabel={t("review.marks.unmarkLabel", { path })}>
+      {t("review.marks.unmark")}
     </Button>
+  );
+  if (mark === true) return <View style={{ flexDirection: "row" }}>{unmark}</View>;
+  return (
+    <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>
+      <Button mode="outlined" compact testID="review-mark" disabled={review.busy} onPress={() => void review.setReviewed(path, true)} accessibilityLabel={t("review.marks.markLabel", { path })}>
+        {t(mark === false ? "review.marks.markAgain" : "review.marks.mark")}
+      </Button>
+      {mark === false ? unmark : null}
+    </View>
   );
 }

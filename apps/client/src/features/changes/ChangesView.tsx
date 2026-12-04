@@ -121,7 +121,7 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
         </Button>
       </View>
       <Header project={project} location={location} list={list.kind === "ready" ? list.list : undefined} generation={changes.generation} />
-      <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : []} />
+      <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
       {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}
       {list.kind === "ready" && list.stale ? <Notice testID="changes-stale" id="changes.stale" alert /> : null}

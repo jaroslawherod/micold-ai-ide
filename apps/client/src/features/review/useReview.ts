@@ -29,6 +29,9 @@ export interface Review {
   refresh: () => void;
 }
 
+/** How often the entry is read again while a send runs. */
+export const SENDING_POLL_MS = 2000;
+
 export function useReview(project: Project, location: Location): Review {
   const { orchestrator } = useApi();
   const [state, setState] = useState<EntryState>({ kind: "loading" });
@@ -36,7 +39,10 @@ export function useReview(project: Project, location: Location): Review {
   const [error, setError] = useState<MessageId | undefined>(undefined);
   // The latest read or write: only its answer is applied.
   const token = useRef(0);
-  const running = useRef(false);
+  // The token of the write that runs, if one does; a location change forgets it.
+  const running = useRef<number | undefined>(undefined);
+  // A Refresh asked for while a write ran: read once it answers.
+  const pending = useRef(false);
   const { daemonId, id: projectId } = project;
   const locationId = location.id;
 
@@ -57,6 +63,9 @@ export function useReview(project: Project, location: Location): Review {
   useEffect(() => {
     setState({ kind: "loading" });
     setError(undefined);
+    setBusy(false);
+    running.current = undefined;
+    pending.current = false;
     read();
     return () => {
       token.current++;
@@ -65,11 +74,11 @@ export function useReview(project: Project, location: Location): Review {
 
   const write = useCallback(
     async (call: () => Promise<ReviewEntry>): Promise<boolean> => {
-      if (running.current) return false;
-      running.current = true;
+      if (running.current !== undefined) return false;
+      const mine = ++token.current;
+      running.current = mine;
       setBusy(true);
       setError(undefined);
-      const mine = ++token.current;
       try {
         const entry = await call();
         if (token.current === mine) setState({ kind: "ready", entry });
@@ -78,11 +87,18 @@ export function useReview(project: Project, location: Location): Review {
         if (token.current === mine) setError(errorKeyOf(err));
         return false;
       } finally {
-        running.current = false;
-        setBusy(false);
+        // A write of a location the user has left no longer owns the busy state.
+        if (running.current === mine) {
+          running.current = undefined;
+          setBusy(false);
+          if (pending.current) {
+            pending.current = false;
+            read();
+          }
+        }
       }
     },
-    [],
+    [read],
   );
 
   const edit = useCallback((change: ReviewEdit) => write(() => orchestrator.editReview(daemonId, projectId, locationId, change)), [write, orchestrator, daemonId, projectId, locationId]);
@@ -96,8 +112,19 @@ export function useReview(project: Project, location: Location): Review {
   );
   const send = useCallback(() => write(() => orchestrator.sendReview(daemonId, projectId, locationId)), [write, orchestrator, daemonId, projectId, locationId]);
   const refresh = useCallback(() => {
-    // A read started while a write runs would replace the write's answer with an older one.
-    if (!running.current) read();
+    // A read started while a write runs would replace the write's answer with an older one: it
+    // waits for the write instead.
+    if (running.current === undefined) read();
+    else pending.current = true;
   }, [read]);
+  // While the daemon types a send (this client's or another's), read again until it is done.
+  const sending = state.kind === "ready" && state.entry.sending;
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(() => {
+      if (running.current === undefined) read();
+    }, SENDING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [sending, read]);
   return { state, busy, error, add, setText, remove, setReviewed, send, clearSent, refresh };
 }

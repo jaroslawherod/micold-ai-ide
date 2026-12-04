@@ -107,6 +107,46 @@ describe("Line comments in the Changes view (#2061 M5f1)", () => {
     expect(screen.getAllByTestId("review-comment")).toHaveLength(1);
   });
 
+  it("lists a comment whose line now reads otherwise off the diff, not under that line", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.getReview = async () => ({ comments: [comment({ quote: ["run(9);"], text: "moved" })], sending: false, marks: [] });
+    await open(mock);
+    expect(within(screen.getByTestId("comments-off-diff")).getByTestId("review-comment")).toHaveTextContent(/moved/);
+  });
+
+  it("keeps an editor open, with its text, while a Refresh re-reads the diff", async () => {
+    const mock = await open();
+    const real = mock.api.orchestrator.fileDiff.bind(mock.api.orchestrator);
+    let finish: (() => void) | undefined;
+    mock.api.orchestrator.fileDiff = (...args) => new Promise((resolve, reject) => (finish = () => void real(...args).then(resolve, reject)));
+    await fireEvent.press(screen.getByLabelText("Comment on new line 2"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "half written");
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await settle();
+    expect(finish).toBeDefined();
+    expect(screen.getByTestId("comment-input").props.value).toBe("half written");
+    await act(async () => finish!());
+    await settle();
+    expect(screen.getByTestId("comment-input").props.value).toBe("half written");
+  });
+
+  it("closes only the editor whose comment was saved", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.editReview.bind(mock.api.orchestrator);
+    let finish: (() => void) | undefined;
+    mock.api.orchestrator.editReview = (...args) => new Promise((resolve, reject) => (finish = () => void real(...args).then(resolve, reject)));
+    await open(mock);
+    await fireEvent.press(screen.getByLabelText("Comment on new line 2"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "first");
+    await fireEvent.press(screen.getByTestId("comment-save"));
+    await fireEvent.press(screen.getByLabelText("Comment on new line 1"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "second, unsaved");
+    await act(async () => finish!());
+    await settle();
+    expect(screen.getByTestId("comment-input").props.value).toBe("second, unsaved");
+    expect(screen.getByTestId("review-comment")).toHaveTextContent(/first/);
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await open();

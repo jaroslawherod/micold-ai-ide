@@ -208,3 +208,15 @@ M5e6b red-run waiver (review round 1): T131 and T132 were written with their cod
 | T136 | rows say "reviewed" / "changed since review"; "n of m files reviewed"; mark, mark again, unmark; a pull request's mark ignored; `not_changed` in words; pl | `jest tests/changes/Review* tests/changes/LineComments`: 19 of 20 failed, `Unable to find an element with testID: review-progress` / `review-mark` (the pull request's-mark test passed vacuously) | 5 passed |
 | T137 | comment button per line, `add` on the new or old side with its quote, blank not saved, Cancel, edit and delete a draft, a sent comment's status and reply, off-diff comments listed, other files and pull requests left out; pl | same red run: `Unable to find an element with testID: diff-comment-line` (by label "Comment on new line 2") | 7 passed |
 | T138 | send bar: no drafts off, count, send, clear sent, a pull request's drafts not counted, sending state, refused send and failed read in words, Refresh re-reads; pl; mock e2e (comment, mark, send) | same red run: `review-drafts` / `review-send` not found | 8 passed; Playwright chromium `changes.spec.ts` "review a worktree" passed |
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| A r1 F2 | saving one line's comment closes only that line's editor | with `apps/client/src` stashed to 3fe2361: failed (the line-1 editor closed) | passed |
+| A r1 F3 | a Refresh keeps the open diff, and the editor under it, until the re-read answers | same stash: failed (`comment-input` gone while the re-read ran) | passed |
+| A r1 F4 | a Refresh during a write reads once the write answers | same stash: failed (1 read, not 2) | passed |
+| A r1 F5 | the entry is read again every 2 s while `sending` | same stash: failed | passed |
+| A r1 F6 | a location change forgets the running write | same stash: failed (`busy` stayed true) | passed |
+| A r1 F7 | a mark the file changed since can be removed | same stash: failed (no `review-unmark`) | passed |
+| A r1 F8 | the count uses the list's `total`, and is hidden until the list is read | same stash: failed | passed |
+| A r1 F9 | a comment whose line no longer reads as quoted is listed off the diff | same stash: failed | passed |
+| A r1 F1 | the comment card's screen-reader label wraps the text only, not Edit and Delete (native) | not testable in jest's host tree (no screen reader): not seen red | — |

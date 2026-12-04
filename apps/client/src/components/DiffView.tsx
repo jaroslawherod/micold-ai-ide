@@ -16,7 +16,7 @@ import { AddCommentButton, CommentCard, CommentEditor, commentLineOf, endsOn, ty
 const SIGN = { context: " ", added: "+", removed: "-" } as const;
 
 /** The line whose comment editor is open: `<side>:<number>`. */
-type Writing = { open?: string; set: (key: string | undefined) => void };
+type Writing = { open?: string; set: React.Dispatch<React.SetStateAction<string | undefined>> };
 
 function HunkView({ hunk, tools, writing }: { hunk: Hunk; tools?: CommentTools; writing: Writing }) {
   const t = useT();
@@ -64,7 +64,8 @@ function HunkView({ hunk, tools, writing }: { hunk: Hunk; tools?: CommentTools; 
                 busy={tools.busy}
                 onCancel={() => writing.set(undefined)}
                 onSave={(text) => {
-                  void tools.onAdd(at, text).then((ok) => ok && writing.set(undefined));
+                  // Closes this line's editor only: another may have been opened while the save ran.
+                  void tools.onAdd(at, text).then((ok) => ok && writing.set((now) => (now === key ? undefined : now)));
                 }}
               />
             ) : null}
