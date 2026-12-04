@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# `supervisor.sh recover` (specs/1814-supervisor-watch-recovery, contracts/recover-cli.md): limits,
+# the classifier's decision order and its input handling, from fixtures. No gh, no MCP.
+set -uo pipefail
+# shellcheck source=lib/autopilot-fixtures.sh
+. "$(dirname "$0")/lib/autopilot-fixtures.sh"
+SUP="$S/supervisor.sh"
+cd "$tmp" || exit 1
+unset AUTOPILOT_SUP_DWELL AUTOPILOT_SUP_RESTART_CAP AUTOPILOT_SUP_CONTEXT_CAP
+
+L="$tmp/supervisor.md"
+"$SUP" ledger init --ledger "$L" --owner s-0 --cap 2 --grace 600 --source issues 12 >/dev/null
+NOW=100000
+
+# rs <file> <state> [since]: a run-status JSON in the shape of `run-status.sh --json`.
+rs() { jq -nc --arg s "$2" --argjson t "${3:-$((NOW - 100))}" '{state: $s, since: $t, ledger: "specs/x/autopilot.md"}' > "$1"; }
+# sess <ref> [lifecycle activity parent last_activity context_tokens]: one `list_sessions` row;
+# an empty argument leaves the field out.
+sess() {
+  jq -nc --arg r "$1" --arg l "${2-running}" --arg a "${3-working}" --arg p "${4:-}" \
+    --arg la "${5:-}" --arg ct "${6:-}" \
+    '{ref: $r, label: "x", ai_cli: "claude", worktree: "wt", is_caller: false}
+     + (if $l != "" then {lifecycle: $l} else {} end) + (if $a != "" then {activity: $a} else {} end)
+     + (if $p != "" then {parent: $p} else {} end)
+     + (if $la != "" then {last_activity: ($la | tonumber)} else {} end)
+     + (if $ct != "" then {context_tokens: ($ct | tonumber)} else {} end)'
+}
+# list <file> <row-json>...: a session list as a JSON array; wrap <file> turns it into {sessions}.
+list() { local f="$1"; shift; printf '%s\n' "$@" | jq -s . > "$f"; }
+wrap() { jq '{sessions: .}' "$1" > "$2"; }
+# iv <branch> <epoch> <kind>: an *Interventions* row in the supervisor ledger.
+iv() {
+  grep -q '^## Interventions$' "$L" || printf '\n## Interventions\n\n| Run | When | What |\n|---|---|---|\n' >> "$L"
+  echo "| $1 | $2 | $3 |" >> "$L"
+}
+# cls <run.json> <sessions.json> [more args]: classify session s-1 of branch wt as sup-a's child.
+cls() { local r="$1" s="$2"; shift 2; "$SUP" recover classify --ledger "$L" --run "$r" --sessions "$s" --session s-1 --branch wt --now "$NOW" --me sup-a "$@"; }
+# withenv <VAR=value> <cmd...>: runs a command or a function with one variable set (check runs it
+# in a subshell, so nothing leaks).
+withenv() { export "$1"; shift; "$@"; }
+
+# --- T001: the family exists ------------------------------------------------------------------
+check "recover without a subcommand exits 2" 2 'usage.*recover' "$SUP" recover
+check "recover with an unknown subcommand exits 2" 2 'usage.*recover' "$SUP" recover frobnicate
+
+# --- T003: limits (FR-015) --------------------------------------------------------------------
+check "limits: three default lines" 0 '^dwell 1800 default restart-cap 2 default context-cap 150000 default$' \
+  bash -c '"$0" recover limits | tr "\n" " " | sed "s/ $//"' "$SUP"
+check "limits: dwell from the environment" 0 '^dwell 60 env$' bash -c 'AUTOPILOT_SUP_DWELL=60 "$0" recover limits | head -1' "$SUP"
+check "limits: restart cap from the environment" 0 '^restart-cap 5 env$' bash -c 'AUTOPILOT_SUP_RESTART_CAP=5 "$0" recover limits | sed -n 2p' "$SUP"
+check "limits: context cap from the environment" 0 '^context-cap 9000 env$' bash -c 'AUTOPILOT_SUP_CONTEXT_CAP=9000 "$0" recover limits | sed -n 3p' "$SUP"
+check "limits: a non-numeric dwell exits 2 naming it" 2 'AUTOPILOT_SUP_DWELL' env AUTOPILOT_SUP_DWELL=30m "$SUP" recover limits
+check "limits: a zero restart cap exits 2 naming it" 2 'AUTOPILOT_SUP_RESTART_CAP' env AUTOPILOT_SUP_RESTART_CAP=0 "$SUP" recover limits
+check "limits: a negative context cap exits 2 naming it" 2 'AUTOPILOT_SUP_CONTEXT_CAP' env AUTOPILOT_SUP_CONTEXT_CAP=-1 "$SUP" recover limits
+check "classify: an invalid limit exits 2 too" 2 'AUTOPILOT_SUP_DWELL' env AUTOPILOT_SUP_DWELL=x "$SUP" recover classify --run - --branch wt --now 1
+
+# --- T004: arguments and input (FR-014, Edge Cases) -------------------------------------------
+rs run.json running
+list live.json "$(sess s-1 running working sup-a)"
+check "classify: missing --run exits 2" 2 '\-\-run' "$SUP" recover classify --ledger "$L" --sessions live.json --session s-1 --branch wt --now "$NOW"
+check "classify: missing --branch exits 2" 2 '\-\-branch' "$SUP" recover classify --ledger "$L" --run run.json --sessions live.json --session s-1 --now "$NOW"
+check "classify: missing --now exits 2" 2 '\-\-now' "$SUP" recover classify --ledger "$L" --run run.json --sessions live.json --session s-1 --branch wt
+check "classify: a non-numeric --now exits 2" 2 '\-\-now' cls run.json live.json --now soon
+echo '{"ledger": "x"}' > nostate.json
+check "classify: run-status without .state exits 2" 2 'state' cls nostate.json live.json
+check "classify: a missing run-status file exits 2" 2 'run-status' cls /nonexistent live.json
+check "classify: run-status from stdin" 0 '^none healthy$' bash -c '"$0" "$@" < run.json' \
+  "$SUP" recover classify --ledger "$L" --run - --sessions live.json --session s-1 --branch wt --now "$NOW" --me sup-a
+check "classify: sessions as an array" 0 '^none healthy$' cls run.json live.json
+wrap live.json wrapped.json
+check "classify: sessions as {sessions}" 0 '^none healthy$' cls run.json wrapped.json
+check "classify: sessions from stdin" 0 '^none healthy$' bash -c '"$0" "$@" < live.json' \
+  "$SUP" recover classify --ledger "$L" --run run.json --sessions - --session s-1 --branch wt --now "$NOW" --me sup-a
+check "classify: a missing session list is unreadable, not dead" 0 '^none sessions-unreadable$' cls run.json /nonexistent
+echo 'not json' > bad.json
+check "classify: invalid session JSON is unreadable" 0 '^none sessions-unreadable$' cls run.json bad.json
+echo '[]' > empty.json
+check "classify: an empty session list is unreadable" 0 '^none sessions-unreadable$' cls run.json empty.json
+echo '{"sessions": []}' > emptyw.json
+check "classify: an empty {sessions} is unreadable" 0 '^none sessions-unreadable$' cls run.json emptyw.json
+echo '{"other": 1}' > noarr.json
+check "classify: an object without sessions is unreadable" 0 '^none sessions-unreadable$' cls run.json noarr.json
+check "classify: no --sessions at all is unreadable" 0 '^none sessions-unreadable$' \
+  "$SUP" recover classify --ledger "$L" --run run.json --session s-1 --branch wt --now "$NOW"
+list future.json "$(sess s-1 running working sup-a $((NOW + 5000)))"
+check "classify: activity in the future is age 0, not idle" 0 '^none healthy$' withenv AUTOPILOT_SUP_DWELL=1 cls run.json future.json
+rs dnl.json dead-no-ledger
+check "classify: a start in the future is age 0, within Grace" 0 '^none grace$' cls dnl.json live.json --started $((NOW + 9999))
+
+# --- T005: early rules (FR-001a, FR-008, FR-013) ----------------------------------------------
+rs done.json done
+list other.json "$(sess s-9 running working sup-a)"
+check "done: none done" 0 '^none done$' cls done.json live.json
+check "done: none done even when the session is absent" 0 '^none done$' cls done.json other.json
+check "done: none done even with an unreadable list" 0 '^none done$' cls done.json bad.json
+list foreign.json "$(sess s-1 running working sup-b)"
+rs stuck.json stuck
+check "foreign parent: none foreign" 0 '^none foreign$' cls stuck.json foreign.json
+list foreigndead.json "$(sess s-1 failed ended sup-b)"
+check "foreign parent: never restarted" 0 '^none foreign$' cls run.json foreigndead.json
+check "foreign parent without --me is not checked" 0 '^none healthy$' \
+  "$SUP" recover classify --ledger "$L" --run run.json --sessions foreign.json --session s-1 --branch wt --now "$NOW"
+list noparent.json "$(sess s-1 running working '')"
+check "no parent field: not foreign" 0 '^none healthy$' cls run.json noparent.json
+check "dead-no-ledger within Grace: none grace" 0 '^none grace$' cls dnl.json live.json --started $((NOW - 100))
+check "dead-no-ledger past Grace: report lost-grace" 0 '^report lost-grace$' cls dnl.json live.json --started $((NOW - 700))
+check "dead-no-ledger: --grace overrides the ledger's" 0 '^report lost-grace$' cls dnl.json live.json --started $((NOW - 100)) --grace 50
+check "dead-no-ledger: before an unreadable list" 0 '^report lost-grace$' cls dnl.json bad.json --started $((NOW - 700))
+rs blocked.json blocked
+list dead.json "$(sess s-1 failed ended sup-a)"
+check "blocked: report blocked" 0 '^report blocked$' cls blocked.json live.json
+check "blocked: report blocked before dead" 0 '^report blocked$' cls blocked.json dead.json
+rs asking.json asking
+check "asking: route asking" 0 '^route asking$' cls asking.json live.json
+check "asking but dead: restart first" 0 '^restart dead$' cls asking.json dead.json
+
+# --- T006: the dead rule (FR-002, FR-003) -----------------------------------------------------
+check "dead: session absent from the list" 0 '^restart dead$' cls run.json other.json
+for lc in idle failed interrupted_resumable stopped; do
+  list "lc-$lc.json" "$(sess s-1 "$lc" working sup-a)"
+  check "dead: lifecycle $lc" 0 '^restart dead$' cls run.json "lc-$lc.json"
+done
+for ac in ended stopped; do
+  list "ac-$ac.json" "$(sess s-1 running "$ac" sup-a)"
+  check "dead: activity $ac" 0 '^restart dead$' cls run.json "ac-$ac.json"
+done
+for lc in starting restarting; do
+  list "lc-$lc.json" "$(sess s-1 "$lc" working sup-a)"
+  check "live: lifecycle $lc is never acted on" 0 '^none healthy$' cls run.json "lc-$lc.json"
+done
+check "dead: an empty --session" 0 '^restart dead$' \
+  "$SUP" recover classify --ledger "$L" --run run.json --sessions live.json --session "" --branch wt --now "$NOW" --me sup-a
+check "dead: no --session" 0 '^restart dead$' \
+  "$SUP" recover classify --ledger "$L" --run run.json --sessions live.json --branch wt --now "$NOW" --me sup-a
+check "dead: a stuck run with a dead session restarts" 0 '^restart dead$' cls stuck.json dead.json
+check "dead: never restart on an unreadable list" 0 '^none sessions-unreadable$' cls run.json bad.json
+check "dead: never restart on an empty list" 0 '^none sessions-unreadable$' cls run.json empty.json
+
+# --- T007: live rules with no rows (FR-004, FR-007, FR-009) -----------------------------------
+check "stuck: nudge stalled-first" 0 '^nudge stalled-first$' cls stuck.json live.json
+list idle.json "$(sess s-1 running waiting sup-a $((NOW - 1801)))"
+check "running idle past the dwell limit: nudge stalled-first" 0 '^nudge stalled-first$' cls run.json idle.json
+list fresh.json "$(sess s-1 running waiting sup-a $((NOW - 1800)))"
+check "running idle exactly the dwell limit: not yet" 0 '^none healthy$' cls run.json fresh.json
+check "idle limit follows AUTOPILOT_SUP_DWELL" 0 '^nudge stalled-first$' withenv AUTOPILOT_SUP_DWELL=60 cls run.json fresh.json
+list nolast.json "$(sess s-1 running waiting sup-a)"
+check "running without last_activity: none healthy" 0 '^none healthy$' cls run.json nolast.json
+rs ci.json waiting-ci
+check "waiting-ci idle is not stalled" 0 '^none healthy$' cls ci.json idle.json
+check "asking idle is routed, not nudged" 0 '^route asking$' cls asking.json idle.json
+list over.json "$(sess s-1 running working sup-a '' 150001)"
+check "over the context cap: clear-resume over-cap" 0 '^clear-resume over-cap$' cls run.json over.json
+check "over the cap and stuck: clear-resume first" 0 '^clear-resume over-cap$' cls stuck.json over.json
+list atcap.json "$(sess s-1 running working sup-a '' 150000)"
+check "at the context cap: not over" 0 '^none healthy$' cls run.json atcap.json
+check "context cap follows AUTOPILOT_SUP_CONTEXT_CAP" 0 '^clear-resume over-cap$' withenv AUTOPILOT_SUP_CONTEXT_CAP=1000 cls run.json atcap.json
+check "no context_tokens: never over the cap" 0 '^none healthy$' withenv AUTOPILOT_SUP_CONTEXT_CAP=1 cls run.json live.json
+check "over the cap but dead: restart, never clear-resume" 0 '^restart dead$' cls run.json \
+  "$(list overdead.json "$(sess s-1 failed ended sup-a '' 999999)"; echo overdead.json)"
+check "healthy running: none healthy" 0 '^none healthy$' cls run.json live.json
+check "healthy waiting-ci: none healthy" 0 '^none healthy$' cls ci.json live.json
+check "unknown run-status state exits 2" 2 'state' cls "$(rs odd.json sideways; echo odd.json)" live.json
+
+echo "supervisor-recover: $cases case(s), $failures failure(s)"
+[ "$failures" -eq 0 ]

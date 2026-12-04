@@ -8,22 +8,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #1814
-- **Worktree branch**: claude/project-thread-xmjcg1
+- **Worktree branch**: claude/project-thread-bx59ht
 - **Started**: 2026-12-04
-- **Phase**: tasks review clean; design PR next
-- **Next step**: open design PR
+- **Phase**: M1 implemented, review A and B pending (orchestrator dispatches)
+- **Next step**: M1 reviews (A code-review high on origin/main...HEAD, B conformance), then merge; then M2 (T009–T016)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2148 | design (spec, plan, tasks) | merged | dff2f011c |
+| #2149 | M1 pure classifier (T001–T008) | draft, reviews pending | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
-| M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | - | planned |
+| M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | review pending |
 | M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | - | planned |
 | M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | - | planned |
 
@@ -44,6 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | plan fix diff | 492af74c14b5216c45bbb5616035806e2ef3a512 | 232b188e309d621fddeefb884ec971dbf96cfbe4:7d2dbcbbbe879087c9a8c2c1470b37b57bca8e05 | CLEAN: 2 MINOR (fixed, prose only) |
 | Tasks review | 1 | tasks | aa4ea4a50841252aff523b2b9cd52375616098bd | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | pending |
 | Tasks review | 1 | tasks | a8878db218e1ff3c725b5e42fd72465f2ff88966 | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | CLEAN: 3 MINOR (fixed, prose only) |
+| Review A | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
+| Review B | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
 
 ## Declined review findings
 
@@ -52,7 +56,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+Design PR #2148 squash-merged as dff2f011c (2026-12-04), CI green. Branch merged with main; diff vs main is empty. Next: Milestone M1 (T001–T008), then M2, M3, close. jaro approved merging each PR on green CI (decision card, 2026-12-04). Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only, never rebase or force-push, squash-merge, orchestrator dispatches reviewers (units have no Agent tool).
 
 ## Open escalation
 
