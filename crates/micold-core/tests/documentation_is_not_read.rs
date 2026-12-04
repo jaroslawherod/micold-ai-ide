@@ -50,6 +50,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          repository's README.",
     ),
     (
+        "crates/micold-e2e/src/bin/micold-fake-github.rs",
+        "README.md",
+        "A filename the fake GitHub writes into the seed repository it serves, not this \
+         repository's README.",
+    ),
+    (
         "crates/micold-core/src/sandbox/agent_guide.rs",
         "CLAUDE.md",
         "Claude Code's user-level instruction file in a sandbox home (`~/.claude/CLAUDE.md`), joined \
