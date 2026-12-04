@@ -25,7 +25,10 @@ bundle on the orchestrator, each by file path.
 
 ## Clarifications
 
-_None yet._
+### Session 2026-12-04
+
+- Q: Does revoking a certificate drop a daemon that is already linked? → A: No, not in this feature: revocation is checked at each link handshake (FR-009), as expiry is (Edge Cases: the link stays up until the next reconnect). Dropping live links on revocation belongs with #1729's revocation store. _(agent-resolved: specs/1730-tls-websocket-resumable-link/spec.md#FR-009, #Edge Cases)_
+- Q: What scheme does `url` use for the WebSocket? → A: The `https` URL that #1728 rule set requires; the daemon upgrades to WebSocket over it (no `wss` scheme in config). _(agent-resolved: specs/1728-orchestrator-config-section/spec.md#FR-003; this spec, Assumptions on the pairing link)_
 
 ## User Scenarios & Testing *(mandatory)*
 

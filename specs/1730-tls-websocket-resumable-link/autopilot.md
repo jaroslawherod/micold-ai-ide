@@ -48,7 +48,11 @@ None.
 
 ## Open escalation
 
-None.
+- Category: 2 (requirement choice). Phase: clarify, round 1.
+- Q1: A daemon has both `[orchestrator]` (mTLS, #1728) and `[orchestrator_link] enabled = true` (reverse forward, #1725). Which carrier does it use?
+  - (Recommended) `config check` rejects the combination; one daemon, one link (AlreadyLinked of #1724 would refuse the second anyway). Evidence: specs/1725-daemons-dial-orchestrator/spec.md Clarifications ("[orchestrator_link] ... independent of [orchestrator]"), FR-003 of 1725.
+  - `[orchestrator]` wins; reverse forward ignored with a warning.
+  - Both are dialed; the TLS link is primary and the forward a fallback.
 
 ## Follow-ups not done
 
