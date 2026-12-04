@@ -1,0 +1,237 @@
+# Tasks: Multiple GitHub tokens owned by the orchestrator (#2126)
+
+**Input**: `specs/2126-orchestrator-github-tokens/` (spec.md, plan.md, research.md D1-D14, data-model.md, contracts/, quickstart.md)
+**Tests**: mandatory (Constitution I). Inside each milestone every red test task comes before the code that makes it pass, and must fail first; each milestone carries its own e2e or integration coverage.
+**Docs**: the user-guide task of a story sits in that story's milestone (Constitution VII).
+**Sub-epics** (GitHub issues, each Refs #2126): A [#2128](https://github.com/jaroslawherod/micold-ai-ide/issues/2128) (M1-M3), B [#2129](https://github.com/jaroslawherod/micold-ai-ide/issues/2129) (M4-M7, with M5 cut into M5a and M5b), C [#2130](https://github.com/jaroslawherod/micold-ai-ide/issues/2130) (M8-M10).
+
+Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency). Paths are in `crates/micold-core/src` (core), `crates/micold-daemon/src` (daemon), `packages/protocol`, `apps/client/src`. Daemon integration tests live in `crates/micold-daemon/tests/orchestrator/`; kind e2e tests in a new group `crates/micold-e2e/tests/tokens/`.
+
+## Sub-epic A: tokens and reads
+
+### M1 token store, API and web section (US1, FR-004, FR-016, compatible-version range)
+
+- [ ] T001 [US1] Red: core tests for `TokenName`/value validation, blank or whitespace value `invalid_token`, duplicate name (core/github_token_store.rs tests)
+- [ ] T002 [P] [US1] Red: daemon integration `tests/orchestrator/github_tokens.rs`: add/list/replace/remove two tokens with no orchestrator daemon connected; `no_value_in_any_reply`; log scan finds no value; owner shown, no owner never matches; each add, replace, remove and map writes one `token.*` audit row naming the token, never the value (FR-016)
+- [ ] T003 [P] [US1] Red: `viewer_is_forbidden` (writes refused `forbidden`, reader sees names) in `tests/orchestrator/github_tokens_authz.rs`; classify marks every new request a write
+- [ ] T004 [US1] Red: `packages/protocol` jest for the new requests on `RealOrchestratorApi` and the mock; `apps/client` jest for the section (add, duplicate refusal, remove-confirm naming affected projects)
+- [ ] T005 [P] [US1] Red: core test that every new i18n key of the section exists in en and pl (core/i18n tests)
+- [ ] T006 [P] [US1] Red: `choose_project_token` and `ProjectTokenChoice` (Mapped, ByOwner, Ambiguous, None; case-insensitive owner) unit tests in core/project_registry.rs
+- [ ] T007 [P] [US1] Red (D13): `registry.rs` claim takes its bounds as parameters (production wrapper passes `MIN_COMPATIBLE_PROTOCOL_VERSION`, `PROTOCOL_VERSION`): with bounds `(PROTOCOL_VERSION - 1, PROTOCOL_VERSION)` an announcement of `PROTOCOL_VERSION - 1` is accepted and `PROTOCOL_VERSION - 2` and `PROTOCOL_VERSION + 1` get `NeedsUpdate`; with the production bounds (MIN = PV, no bump) `PROTOCOL_VERSION` is accepted and `PROTOCOL_VERSION - 1` gets `NeedsUpdate`; `link.rs` test that the refusal is `VersionMismatch` only outside the range
+- [ ] T008 [US1] Implement `github_token_store.rs` (owner-only value files 0600 in a 0700 dir, reuse `SecretToken`) and export from core lib.rs
+- [ ] T009 [US1] Add `ListGithubTokens/AddGithubToken/ReplaceGithubToken/RemoveGithubToken/MapProjectToken` and replies to `client_api/{messages,classify}.rs`; regenerate TypeScript with `scripts/api-types.sh`
+- [ ] T010 [US1] Implement `orchestrator/tokens.rs` service, `db/tokens.rs` plus migration 0002 (token rows, mapping keyed by project identity), audit rows `token.*`, `may_write_settings` in `authz.rs`, routing in `ws.rs`/`hub.rs`
+- [ ] T011 [US1] Implement `choose_project_token` and `ProjectTokenChoice` in core/project_registry.rs (green for T006)
+- [ ] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check with injectable bounds in `registry.rs` claim and `link.rs` (green for T007; D13)
+- [ ] T013 [US1] Web section next to the existing per-daemon block in `apps/client/src/features/` (shared list, field, confirm dialog; new shared secret input, cleared after save, no autofill), en and pl strings, security note (FR-003, FR-014); green for T004 and T005. The mapping control is not here: it is M4 (FR-005)
+- [ ] T014 [US1] Playwright (`apps/client/e2e/`): password field, clear after save, three browsers; geometry gates for the section
+- [ ] T015 [US1] User guide `docs/user-guide/orchestrator-mode.md` (tokens, security note; mapping is documented in M4)
+
+### M2 GitHub reads in the orchestrator (US6 reads, FR-018)
+
+- [ ] T016 [US6] Red: integration with loopback fake GitHub and no `gh` on PATH: issue list, review status, pull request changes, head, file diff each return data using the project's mapped token; 401/403/404/429 map to `GithubRefusal` naming the token (not its value)
+- [ ] T017 [P] [US6] Characterization test (green before and after): local mode still uses `gh` through `github_reads.rs` (`crates/micold-daemon/tests/`)
+- [ ] T018 [P] [US6] Red jest in `apps/client`: ambiguity and no-token shown with a clear text, en and pl keys exist
+- [ ] T019 [US6] Implement `orchestrator/github_api.rs` (ureq REST, `MICOLD_GITHUB_API_URL` override, `Authorization: Bearer`)
+- [ ] T020 [US6] Route the five reads in orchestrator mode through `github_api.rs`, token chosen per project with `choose_project_token`; `github_reads.rs` keeps `gh` for local mode only; client texts for ambiguity and no-token, en and pl (green for T016-T018)
+- [ ] T021 [US6] User guide update (reads need no `gh` on the orchestrator) in `docs/user-guide/orchestrator-mode.md`
+
+### M3 e2e of A and the image smoke test (US7, FR-020, FR-022)
+
+- [ ] T022 [US7] Red: `scripts/image-smoke.sh` test that fails naming `gh` when it is removed from the daemon image; unit test in `crates/micold-daemon/tests/image_binaries.rs` that greps `Command::new("<lit>")` and fails on a literal absent from `scripts/image-binaries.list`
+- [ ] T023 [US7] Add `scripts/image-binaries.list` (binary, image) and install `gh` in the daemon stage of `Dockerfile.orchestrator`; documented exceptions (`ssh`, `perl`, `powershell.exe`)
+- [ ] T024 [US7] `micold-fake-github` binary in `crates/micold-e2e/src/bin/micold-fake-github.rs` (REST issues, pulls, checks, diffs; git smart-HTTP over bare repos; logs each `Authorization` header), `fake-github` target in `Dockerfile.orchestrator`
+- [ ] T025 [US7] Chart wiring: `orchestrator.env` value in `deploy/helm/micold/{values.yaml,templates/deployment.yaml}`, `deploy/helm/micold/ci/fake-github.yaml`, `ci/local-fakes.yaml` (`MICOLD_GITHUB_API_URL`, `insteadOf` to the fake), loading in `scripts/local-stack-kind.sh` under `MICOLD_LOCAL_FAKES=1`
+- [ ] T026 [US7] Kind e2e A in `crates/micold-e2e/tests/tokens/`: add tokens, map projects (through the client API), issue list and reads against the fake, no secret in any log (SC-003 log scan), SC-008 reads
+- [ ] T027 [US7] Record why existing tests missed the missing `gh` (FR-022) in `docs/development/kube-e2e.md`; user guide `docs/user-guide/kubernetes-daemons.md` note on the smoke test
+
+## Sub-epic B: registry and work orders
+
+### M4 orchestrator project registry and mapping control (US3, FR-005, FR-023 part, SC-001)
+
+- [ ] T028 [US3] Red: core tests for `ProjectEntry`, `GitIdentity`, `Placement`, identity key, `pick_daemon` (explicit wins, fewest sessions, ties by id, none online `no_daemon_online`)
+- [ ] T029 [US3] Red: integration `mapping_survives_restart` and the M1 mapping moving into the registry without loss
+- [ ] T030 [US3] Red: `apps/client` jest and Playwright for the mapping control and placement per project, en and pl; Playwright maps a project to a token with no daemon connected (SC-001)
+- [ ] T031 [US3] Implement core/project_registry.rs (entry, placement, `pick_daemon`) and `orchestrator/projects.rs`, `db/projects.rs`, migration 0003; move the M1 mapping in
+- [ ] T032 [US3] Client: mapping control and placement per project in the registry view (`apps/client/src/features/`), en and pl (green for T030)
+- [ ] T033 [US3] User guide: projects and mapping in `orchestrator-mode.md`
+- [ ] T034 [US3] e2e (integration, restart of the orchestrator process): registry, mapping and placements intact
+
+### M5a work orders and session from a work order (US2, FR-007, FR-019, FR-025 part)
+
+- [ ] T035 [US2] Red core: `WorkOrder`, `TaskId`, capability constants; `LinkVerdict::Accepted { capabilities }` serde default, both frames decode; order builder accepts only `Mapped`/`ByOwner`
+- [ ] T036 [US2] Red: with `MIN_COMPATIBLE_PROTOCOL_VERSION` kept at the pre-bump value (M1 range check), an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; old daemon starts a session the old way (D13, FR-025)
+- [ ] T037 [US2] Red integration: worktree created from a work order's issue and branch (FR-019); order carries the project, never a token (M5b)
+- [ ] T038 [US2] Implement `work_order.rs`, `protocol/{messages,version}.rs` (bump `PROTOCOL_VERSION`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at the old value, so M1-M4 daemons still link), `announce.rs` (`boot_id`, capabilities)
+- [ ] T039 [US2] Implement work-order execution in `project_clone.rs`/`repo_clone.rs`/worktree path, and the orchestrator builder in `orchestrator/projects.rs`
+- [ ] T040 [US2] User guide `docs/user-guide/remote-daemons.md`: work orders, old daemon behaviour
+- [ ] T041 [US2] e2e (integration over a real link): session start on a daemon from a work order for two projects
+
+### M5b per-task token hand-over (US2, FR-008 to FR-011, FR-016, SC-002 to SC-004)
+
+- [ ] T042 [US2] Red daemon unit `task_tokens.rs`: lease 60 s, sweep on start, per-task socket, isolation (P2's helper never answers P1's token), no value on disk (SC-004)
+- [ ] T043 [US2] Red integration: two projects on one daemon (SC-002); token never sent to a daemon without work (FR-008); revoke and update take effect on the next git command (FR-010); each hand-over writes an audit row without the value (FR-016)
+- [ ] T044 [US2] Red: extend the SC-003 scan to `/proc/*/environ` of daemon, session and shell (`tests/orchestrator/`)
+- [ ] T045 [US2] Implement `task_tokens.rs`, `git_credential.rs`, `gh_shim.rs` (`GH_TOKEN` on the one child, D14), `credential_config.rs`, session git environment; never a global token
+- [ ] T046 [US2] Orchestrator side in `orchestrator/projects.rs`: token chosen per order, delivered only with work, revoke and update messages, hand-over audit rows
+- [ ] T047 [US2] User guide `docs/user-guide/daemon-configuration.md`: per-task tokens, sweep, what a daemon holds
+- [ ] T048 [US2] e2e (integration over a real link): session on a daemon for two projects with two tokens, then release and sweep
+
+### M6 migration and retirement of the per-daemon token (US4, US5, FR-012, FR-013, FR-017, FR-024)
+
+Migration is two steps, so no milestone deletes what a later one still needs: step 1 (here, `migration/1`) uploads projects and the token and deletes only the token file; step 2 (M8, `migration/2`) uploads Jira and review settings; `projects.json` and per-project settings are deleted only in M9, when the daemon runs stateless (contracts/migration.md).
+
+- [ ] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test
+- [ ] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
+- [ ] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests answer `unsupported` only for a work-order-capable daemon, an older daemon keeps them
+- [ ] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
+- [ ] T053 [US4] Implement `migration.rs`, `orchestrator/migrate_daemon.rs`, `migrations` table, daemon `migration.pending` marker, Upload/Ack/Complete/Confirmed messages (contracts/migration.md, format 1)
+- [ ] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
+- [ ] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
+- [ ] T056 [US4] User guide migration note and `daemon-configuration.md` update
+- [ ] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept
+
+### M7 e2e of B on kind (US7, FR-015, FR-025, SC-012)
+
+- [ ] T058 [US7] Red then green: kind e2e B in `crates/micold-e2e/tests/tokens/`: token per project, worktree from an issue, clone and fetch each carry that project's own token in the fake's log, a daemon never receives another project's token
+- [ ] T059 [US7] Kind e2e (`crates/micold-e2e/tests/tokens/`): migration including two daemons on one repository, interruption and retry, sessions in flight
+- [ ] T060 [US7] Version-pair e2e both ways (old daemon + new orchestrator, new daemon + old orchestrator within the range) with the capability set varied
+- [ ] T061 [US7] Document the B e2e in `docs/development/kube-e2e.md`; quickstart §B steps verified
+
+## Sub-epic C: stateless daemon
+
+### M8 Jira and review settings in the registry (US8, FR-023, FR-026)
+
+- [ ] T062 [US8] Red: integration that an edit of a Jira or review setting reaches the next work order; migration step 2 (`migration/2`) uploads the settings, retry yields no duplicate (SC-010) and the daemon still keeps its files; `apps/client` jest and Playwright for view and edit per project
+- [ ] T063 [US8] Move Jira and review settings into the registry and the work order (core/project_registry.rs, `orchestrator/projects.rs`, `db/projects.rs` migration 0004); add migration step 2 (`migration/2` capability, format 2 upload of the settings)
+- [ ] T064 [US8] Client project page in `apps/client/src/features/` (shared primitives), en and pl, writes need settings-write (FR-004)
+- [ ] T065 [US8] User guide: project page in `orchestrator-mode.md`
+- [ ] T066 [US8] e2e (integration): settings edit, order, daemon applies it
+
+### M9 daemon stateless outside local mode (US8, FR-023, SC-011)
+
+- [ ] T067 [US8] Red: a stateless daemon with step 2 recorded confirmed deletes `projects.json` and per-project settings, none remain (SC-011); a daemon that confirmed step 2 under M8 (persisted, still holding the files) and is then upgraded to M9 deletes them at startup; a daemon that is not yet stateless keeps them after confirmation; local mode regression test keeps the daemon's own files, token file and `gh` (Constitution IV)
+- [ ] T068 [US8] Red: restart mid-task: setup phase re-sent automatically with a fresh token, running session becomes `interrupted` with a Restart action (D10)
+- [ ] T069 [US8] Red jest in `apps/client`: Restart action on an interrupted session, en and pl keys exist
+- [ ] T070 [US8] Implement the stateless daemon (`catalog.rs`, `settings.rs`, `orchestrator_link/`, deletion of `projects.json` and settings when step 2 is recorded confirmed and the daemon is stateless, checked at startup and on confirmation) and the order state machine with `boot_id` in `orchestrator/projects.rs`
+- [ ] T071 [US8] Client Restart action for interrupted sessions, en and pl
+- [ ] T072 [US8] User guide: stateless daemon and restart behaviour (`daemon-configuration.md`)
+- [ ] T073 [US8] e2e (integration): kill the daemon mid-task, both paths
+
+### M10 final e2e and release-image smoke test
+
+- [ ] T074 [US7] Full FR-021 kind e2e through the client API with the fake GitHub (`crates/micold-e2e/tests/tokens/`)
+- [ ] T075 [US7] `scripts/local-stack-kind-live.sh` issue-list probe
+- [ ] T076 [US7] Smoke test of every listed binary on the release images (SC-009, `scripts/image-smoke.sh`)
+- [ ] T077 [US7] Quickstart §B passes end to end; docs reference check
+
+## Dependencies
+
+M1 to M10 in order (M5a before M5b); within a milestone red tests, then code, then docs and e2e. Sub-epic order A, B, C.
+
+## Implementation Strategy
+
+MVP is M1 (a usable token store with the old per-daemon path untouched, and the compatible version range that later milestones need; the mapping control arrives in M4). Each milestone merges alone and leaves `main` green; no milestone retires or deletes a path before its replacement exists: M6 retires the per-daemon token only (after M5a, M5b and migration step 1), and `projects.json` and settings go only in M9, after M8 carries them.
+
+## Milestones
+
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
+
+### M1 — Token store, API and web section 🎯 MVP
+
+- **Tasks**: T001–T015
+- **Deliverable**: a user adds, replaces and removes several named GitHub tokens in the web client, with no value ever shown again; the orchestrator accepts daemons of a compatible protocol range.
+- **Satisfies**: US1 scenarios 1–7; FR-001–FR-004, FR-006, FR-014, FR-016; D13 range (no bump)
+- **Verify**: `tests/orchestrator/github_tokens.rs`, client jest and Playwright; quickstart §B token steps
+- **Depends on**: —
+- **Tier**: full
+
+### M2 — GitHub reads in the orchestrator
+
+- **Tasks**: T016–T021
+- **Deliverable**: issue list, review status and pull request reads work on an orchestrator with no `gh`, with the project's token.
+- **Satisfies**: US6 reads; FR-018, SC-008
+- **Verify**: the T016 integration test with no `gh` on PATH
+- **Depends on**: M1
+- **Tier**: full
+
+### M3 — E2E of A and image smoke test
+
+- **Tasks**: T022–T027
+- **Deliverable**: a kind e2e of tokens, mapping (through the API) and reads against a fake GitHub, and a smoke test that fails when `gh` is missing from the image.
+- **Satisfies**: US7; FR-020, FR-022, SC-009
+- **Verify**: `mise run client-e2e` kind A suite, `scripts/image-smoke.sh`
+- **Depends on**: M2
+- **Tier**: full
+
+### M4 — Orchestrator project registry and mapping control
+
+- **Tasks**: T028–T034
+- **Deliverable**: the orchestrator holds the project registry (identity, URL, branch, git identity, mapping, placement), the client maps a project to a token with no daemon connected, and the mapping survives restart.
+- **Satisfies**: US3; FR-023 (part), FR-005, SC-001
+- **Verify**: `mapping_survives_restart`; Playwright mapping with no daemon
+- **Depends on**: M1
+- **Tier**: full
+
+### M5a — Work orders and session from a work order
+
+- **Tasks**: T035–T041
+- **Deliverable**: a session on a daemon starts from a work order (project, issue, branch), a daemon one version behind still works the old way; no token travels yet.
+- **Satisfies**: US2 (part); FR-007, FR-019, FR-025 (part)
+- **Verify**: the T037 worktree-from-order test; the T036 version test
+- **Depends on**: M4
+- **Tier**: full
+
+### M5b — Per-task token hand-over
+
+- **Tasks**: T042–T048
+- **Deliverable**: a session runs with its project's token, delivered per task over a socket and swept after, no value on disk or in `environ`.
+- **Satisfies**: US2; FR-008–FR-011, FR-016, SC-002–SC-004
+- **Verify**: the T043 two-project integration test; T044 environ scan
+- **Depends on**: M5a
+- **Tier**: full
+
+### M6 — Migration and retirement of the per-daemon token
+
+- **Tasks**: T049–T057
+- **Deliverable**: existing daemon projects and tokens migrate without loss or duplicates (step 1, token file only deleted), the per-daemon token is retired for capable daemons, and the client lists a daemon's held tokens.
+- **Satisfies**: US4, US5; FR-012, FR-013, FR-017, FR-024, FR-025, SC-005, SC-007, SC-010
+- **Verify**: the T050 interrupted-link test
+- **Depends on**: M5b
+- **Tier**: full
+
+### M7 — E2E of B on kind
+
+- **Tasks**: T058–T061
+- **Deliverable**: kind e2e proving per-project tokens on clone and fetch, migration, and old/new version pairs both ways.
+- **Satisfies**: US7; FR-015, FR-021 (B), FR-025, SC-012
+- **Verify**: the kind B suite; quickstart §B
+- **Depends on**: M6
+- **Tier**: full
+
+### M8 — Jira and review settings in the registry
+
+- **Tasks**: T062–T066
+- **Deliverable**: a user views and edits every project setting in the client, the next work order carries the edit, and migration step 2 carries existing settings to the registry.
+- **Satisfies**: US8; FR-023, FR-026, SC-010
+- **Verify**: the T062 integration test and Playwright
+- **Depends on**: M7
+- **Tier**: full
+
+### M9 — Stateless daemon outside local mode
+
+- **Tasks**: T067–T073
+- **Deliverable**: a daemon outside local mode keeps no project or settings files, and a restart mid-task recovers; local mode is unchanged.
+- **Satisfies**: US8 scenario 4; FR-023, SC-011
+- **Verify**: T067 no-`projects.json` test and local-mode regression test
+- **Depends on**: M8
+- **Tier**: full
+
+### M10 — Final e2e and release-image smoke
+
+- **Tasks**: T074–T077
+- **Deliverable**: the full FR-021 e2e and the release-image smoke test pass, so the feature is done.
+- **Satisfies**: US7; FR-020, FR-021, SC-008, SC-009
+- **Verify**: kind full suite; `local-stack-kind-live.sh` probe; quickstart §B
+- **Depends on**: M9
+- **Tier**: full

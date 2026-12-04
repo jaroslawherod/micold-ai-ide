@@ -1,0 +1,92 @@
+# Autopilot ledger — #2126 orchestrator-github-tokens
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: "do youy have on road map to support multiple github tokens / it should work in way that tokens are owned by orchiestrator and it can pass it do daemon bsed on projects / the daemon is kind of worker and can get a task from diffrent projects" (jaro 2026-12-04); extra: "daemon can list github tokens". labels: enhancement, flow:feature, in-progress
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2126
+- **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
+- **Worktree branch**: claude/project-thread-btae6m
+- **Started**: 2026-12-04
+- **Phase**: tasks
+- **Next step**: tasks review round 3 (sonnet, orchestrator dispatches), then the design PR merges, then M1
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2131 | Design (draft) | open | |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001–T015 | full | token store, API, web section, version range | | pending |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
+| M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
+| M4 | T028–T034 | full | project registry, mapping control | | pending |
+| M5a | T035–T041 | full | work orders, session from a work order | | pending |
+| M5b | T042–T048 | full | per-task token hand-over | | pending |
+| M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
+| M7 | T058–T061 | full | e2e of B on kind | | pending |
+| M8 | T062–T066 | full | Jira and review settings | | pending |
+| M9 | T067–T073 | full | stateless daemon | | pending |
+| M10 | T074–T077 | full | final e2e, release smoke | | pending |
+
+## Decisions
+
+- Plan D9 daemon choice: explicit request, else online placement with fewest sessions, ties by id. D10 restart: idempotent setup re-sent automatically, running session becomes interrupted with a user Restart. D8 migration: contracts/migration.md. D11 settings-write = Owner role only. None escalated.
+
+- Q5 (FR-023): everything at once. The orchestrator owns all project config incl. Jira and review settings; daemon stateless outside local mode; `projects.json` retired outside local mode; no Epic B follow-up; e2e and image smoke test inside the feature's milestones, the feature is not done until they pass (jaro 06:32).
+- Sizing: 10 milestones in 3 sub-epics (A tokens and reads M1-M3, B registry and work orders M4-M7, C stateless daemon M8-M10), each a GitHub issue under #2126, e2e inside each. Proposed to the orchestrator; issues not yet created.
+- Q1 (FR-006): explicit mapping wins, then repo-owner match, else no token; no default (jaro 2026-12-04 06:28).
+- Q2 (FR-009): daemon holds a token per session/task, deletes at end, sweeps on restart (06:29).
+- Q3 (FR-012): auto-import the per-daemon token and map it to that daemon's projects, remove the daemon file (06:29). Widened by 06:30 into FR-024 (migrate projects plus token into the registry).
+- Q4: daemon image ships `gh` for sessions only; the gh shim gives the session's per-task token; the daemon never runs `gh` (06:29). FR-018 narrowed to web-client reads done by the orchestrator.
+- Widening (06:28): reads move to the orchestrator; worktree creation by request; e2e on kind with fake GitHub; image smoke test of every external binary (US6, US7, FR-018 to FR-022).
+- Widening (06:30): orchestrator owns the project registry and config; daemon receives work orders (FR-023, FR-024); scope Q5 escalated.
+- `KubeSettings.github_tokens` is dead (desktop app removed #2048, only its serde round trip remains): out of scope, deletion a separate chore.
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+
+## Review rounds
+
+Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 and 2 done, round 3 pending (orchestrator).
+
+- Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). 
+- Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. 
+- Spec review round 3 (sonnet, run by the orchestrator, diff of 998b199d0): CHANGES. F1 MAJOR milestone order: M1 no longer retires the per-daemon token; its retirement and the `unsupported` refusal (FR-013) moved to M6, after hand-over (M5) and migration, so no milestone regresses. F2 MAJOR: new FR-025 and US4-2/2a define older daemon with upgraded orchestrator and the reverse (capability announced in the hello, old way, no token, no migration, client notice); lockstep NOT relied on, because the daemon is the same binary and image version only for chart sidecars while daemons on other hosts connect over the same link and can lag (checked: values.yaml daemon sidecar image defaults to the orchestrator image; hello carries `protocol_version`); tested in M5 and M7, SC-012. F3 MAJOR: new US8, FR-026, FR-004 extended to project configuration, SC-010/SC-011, US4 test extended to projects and settings. F4 MAJOR: edge cases and FR-024 cover two daemons on one repository, token name collision, two paths one repository, idempotent resumable migration, sessions in flight, stateless daemon restart mid-task. F5 US3 default-rule text removed. F6 checklist updated. F7 FR-012 says outside local mode. All fixed in spec.md. Sizing re-checked: still 10 milestones in 3 sub-epics of 3, 4 and 3; M1 got smaller, M5 to M9 slightly larger but within a milestone each. Round 4 re-review not run: this unit has no Agent tool; the orchestrator must run it.
+- Spec review round 4 (sonnet, run by the orchestrator, fix diff 998b199d0..314a9474b): CHANGES. F1 MAJOR FR-013/US4-3/M6 qualified: block and per-daemon requests retired and `unsupported` only for a daemon announcing work-order capability, older daemon keeps them; FR-025 agrees. F2 MINOR FR-025 requires only that the orchestrator knows the capability from the hello, mechanism left to the plan. Fixed in spec.md. Round 5 to be run by the orchestrator.
+- Spec review round 5 (sonnet, scoped, run by the orchestrator, fix diff 314a9474b..e2f9e6d96): CLEAN, one MINOR (re-wrap FR-025 to the file's line width), applied, prose only.
+- Clarify round 1 (unit): CLEAN, no critical ambiguities; Q1-Q5 already decided by the user, not re-asked. Left to the plan (no spec change): how a daemon is chosen among a project's placements, whether a mid-task restart re-sends the order automatically or asks the user (FR-023 edge case allows either), the migration message format.
+
+- Plan review round 1 (opus, run by the orchestrator), snapshot 074d1510:211df2a9: CHANGES. F1 BLOCKER fixed (new D13: compatible protocol range replaces the exact match in `registry.rs` claim and `link.rs`, M5 red test, M7 pairs; known limit: an already shipped orchestrator still refuses a newer daemon). F2 MAJOR fixed (D7: `LinkVerdict::Accepted { capabilities }`, serde default, core tests both frames). F3 MAJOR fixed (new D14: per-call `GH_TOKEN` on the one `gh` child, residual `/proc/<pid>/environ` same-user exposure recorded in Complexity Tracking; SC-003 scan extended to environ). F4 MAJOR fixed (`gh` install in the daemon image moved to M3, `scripts/image-binaries.list` is new in M3). F5 MAJOR fixed (fake GitHub = `micold-fake-github`, REST plus git smart-HTTP, Pod and Service, `fake-github` Dockerfile target, new chart value `orchestrator.env`, daemon clones through it instead of `file://`; M7 proves per-project token on clone and fetch). F6 MINOR fixed (reuse `SecretToken`, chooser renamed `choose_project_token`/`ProjectTokenChoice`). F7 MINOR fixed (lease 60 s, Complexity Tracking). F8 MINOR fixed (FR-019 and FR-026 rows in Test strategy). All findings verified against the code and held; none declined. Round 2 to be run by the orchestrator.
+- Tasks review round 1 (opus, run by the orchestrator), head bd4a702f2: CHANGES. All seven verified against tasks.md and held. F1 BLOCKER fixed: migration is two steps (contracts/migration.md): M6 step 1 uploads projects and token and deletes only the token file; M8 step 2 (`migration/2`, format 2) uploads Jira and review settings; `projects.json` and settings are deleted only in M9 (T070). F2 MAJOR fixed by dropping the client mapping control, FR-005 and US3 from M1 (M1 stays shippable alone: server-side mapping and `choose_project_token` remain as groundwork for M2); the control and SC-001 Playwright test (no daemon connected) are M4 (T030, T032). F3 MAJOR fixed: red jest for the held-tokens view (T052) before T054, en and pl strings in T054. F4 MAJOR fixed: `MIN_COMPATIBLE_PROTOCOL_VERSION` and the range check in `registry.rs`/`link.rs` moved to M1 with a red test, no bump (T007, T012); M5a bumps (T038); research D13 and work-order contract updated. F5 MINOR fixed: red tasks split out (i18n T005, chooser T006, local-mode characterization T017, ambiguity jest T018, mapping jest T030, environ scan T044 before code, Restart jest T069); audit-row assertions in T002 and T043. F6 MINOR fixed: M5 cut into M5a (work order, capability, builder, session from an order; FR-007, FR-019) and M5b (per-task token store, helper, shim, lease, sweep; FR-008-011, SC-002-004); 11 milestones, sub-epic membership unchanged (B holds M4, M5a, M5b, M6, M7; issue bodies carry only `Refs #2126`, titles' ranges stay true, so no issue edit). F7 MINOR fixed: file paths and story labels added to the named tasks. Tasks renumbered T001-T077. Round 2 to be run by the orchestrator.
+- Tasks review round 2 (sonnet, run by the orchestrator, fix diff bd4a702f2..1846d9632): CHANGES. F1 MAJOR fixed: M1 red test can't go green with MIN = PV, so T007 uses injectable bounds `(PV-1, PV)` plus production bounds (PV accepted, PV-1 `NeedsUpdate`); PV-1 acceptance moved to M5a (T036, T038 keeps MIN at the old value); plan.md M1/M5a cells updated; research D13 false claim dropped (the M5a orchestrator accepts M1-M4 daemons; an M1-M4 orchestrator still refuses an M5a daemon). F2 MINOR fixed: M9 deletes `projects.json` and settings when step 2 is recorded confirmed (persisted) and the daemon is stateless, checked at startup and on confirmation; T067 case for a daemon confirmed under M8 then upgraded; contracts/migration.md steps 2 and 4 aligned. Round 3 to be run by the orchestrator.
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| spec | 5 | design | e2f9e6d96b2ab3ec9d08e62a4fe01def0fbc0120 | 314a9474b..e2f9e6d96 | CLEAN: one MINOR (FR-025 re-wrap) applied |
+| plan | 2 | design | 4e236238591d60dcfbe0cc7596f0aab70869066b | 211df2a90..4e2362385 | CLEAN: two MINOR applied (Round column restored, FR-002 same-user environ residual in spec) |
+| tasks | 3 | 2131 | d29805ed9e434cfb271911b394b17e2a6563fb11 | 1846d9632:d29805ed9 | CLEAN (sonnet, scoped) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- "could not read GitHub issues: gh: command not found" is a separate bug, handled elsewhere.
