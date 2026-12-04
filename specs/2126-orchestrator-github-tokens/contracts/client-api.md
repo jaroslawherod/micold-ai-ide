@@ -11,8 +11,8 @@ generated (`scripts/api-types.sh`); `classify.rs` lists each request's access cl
 | `replace_github_token {token, value, owner?}` | write | `github_token_list` | `token` is the token's id (`id` is the request's); triggers `TokenUpdate` (plan D6, M5b) |
 | `remove_github_token {token, confirm: bool}` | write | `github_token_list`, or `confirm_required {projects: [..]}` when mapped and not confirmed | triggers `TokenRevoke` (M5b) |
 | `map_project_token {project, token}` | write | `github_token_list` | M1 server side: `project` is a project identity, `token` an id or `null`; superseded in the client by `update_project` (M4) |
-| `list_projects` / `get_project {id}` | read | `projects {..}` / `project {..}` (FR-026) | adds `token_choice` (`mapped`, `by_owner`, `ambiguous`, `none`) |
-| `update_project {id, patch}` | write | `project` | patch: url, default branch, git identity, `token_id`, placements, Jira, review (M8); `token_id` alone is M1 |
+| `list_project_registry` | read | `project_registry {projects: [{identity, name, repository_url?, default_branch?, git_identity?, token?, token_choice, placements: [{daemon, path}]}]}` | M4; `token_choice` is `mapped`, `by_owner`, `ambiguous` or `none` (FR-006); `get_project` (FR-026) is M8 |
+| `update_project {project, patch}` | write | `project_registry` | M4: `project` is the identity (`id` is the request's); adds the project when new; patch: `token` (id or `null`), `repository_url`, `default_branch`, `git_identity` (`{name, email}` or `null`), `placements` (replaces all); absent fields kept; unknown token or identity `not_found`, bad git identity or placement `refused`; Jira and review are M8 |
 | `get_held_tokens {daemon}` | read | `held_tokens {tokens: [{name, project, task}]}` | `unsupported` for a daemon without `work-order/1` |
 | existing `get_github_tokens`, `set_github_tokens`, `set_github_token` | unchanged scope | `unsupported {message_key: "github_tokens.moved"}` for a capable daemon (M6); old behaviour otherwise | FR-013 |
 

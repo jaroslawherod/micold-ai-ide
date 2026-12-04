@@ -23,7 +23,8 @@ fn project<'a>(reply: &'a Value, identity: &str) -> &'a Value {
 }
 
 async fn add_token(ws: &mut Ws, id: u64, name: &str, owner: Option<&str>) -> String {
-    let mut request = json!({"id":id,"type":"add_github_token","name":name,"value":"github_pat_X1"});
+    let mut request =
+        json!({"id":id,"type":"add_github_token","name":name,"value":"github_pat_X1"});
     if let Some(owner) = owner {
         request["owner"] = json!(owner);
     }
@@ -65,7 +66,13 @@ async fn mapping_survives_restart() {
     assert!(project(&cleared, TOOL).get("token").is_none(), "{cleared}");
     assert_eq!(project(&cleared, TOOL)["token_choice"], "by_owner");
     let list = ws.ask(json!({"id":7,"type":"list_github_tokens"})).await;
-    let b_row = list["tokens"].as_array().unwrap().iter().find(|t| t["name"] == "b").unwrap().clone();
+    let b_row = list["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "b")
+        .unwrap()
+        .clone();
     assert_eq!(b_row["mapped_projects"], json!([APP]));
     drop(ws);
 
@@ -85,8 +92,16 @@ async fn an_unknown_token_or_a_bad_identity_or_git_identity_is_refused() {
     let mut ws = api.client().await;
     let id = "00000000-0000-4000-8000-000000000000";
     for (n, request, expected) in [
-        (1, json!({"type":"update_project","project":APP,"patch":{"token":id}}), "not_found"),
-        (2, json!({"type":"update_project","project":"nope","patch":{}}), "not_found"),
+        (
+            1,
+            json!({"type":"update_project","project":APP,"patch":{"token":id}}),
+            "not_found",
+        ),
+        (
+            2,
+            json!({"type":"update_project","project":"nope","patch":{}}),
+            "not_found",
+        ),
         (
             3,
             json!({"type":"update_project","project":APP,
@@ -101,7 +116,10 @@ async fn an_unknown_token_or_a_bad_identity_or_git_identity_is_refused() {
         assert_eq!(reply["code"], expected, "{reply}");
     }
     let empty = ws.ask(json!({"id":9,"type":"list_project_registry"})).await;
-    assert!(projects(&empty).is_empty(), "a refused update added nothing: {empty}");
+    assert!(
+        projects(&empty).is_empty(),
+        "a refused update added nothing: {empty}"
+    );
 }
 
 /// T034: the registry entry, its mapping, git identity and placements are intact after the
@@ -122,7 +140,10 @@ async fn registry_mapping_and_placements_survive_an_orchestrator_restart() {
         .ask(json!({"id":2,"type":"update_project","project":APP,"patch":patch}))
         .await;
     let before = project(&saved, APP).clone();
-    assert_eq!(before["placements"][0]["daemon"], "d1", "placements in daemon order: {saved}");
+    assert_eq!(
+        before["placements"][0]["daemon"], "d1",
+        "placements in daemon order: {saved}"
+    );
     drop(ws);
 
     let dir = api.stop().await;
@@ -131,9 +152,15 @@ async fn registry_mapping_and_placements_survive_an_orchestrator_restart() {
     let after = ws.ask(json!({"id":1,"type":"list_project_registry"})).await;
     let entry = project(&after, APP);
     assert_eq!(entry, &before);
-    assert_eq!(entry["repository_url"], "https://github.com/acme-org/app.git");
+    assert_eq!(
+        entry["repository_url"],
+        "https://github.com/acme-org/app.git"
+    );
     assert_eq!(entry["default_branch"], "trunk");
-    assert_eq!(entry["git_identity"], json!({"name":"Ada","email":"ada@example.org"}));
+    assert_eq!(
+        entry["git_identity"],
+        json!({"name":"Ada","email":"ada@example.org"})
+    );
     assert_eq!(
         entry["placements"],
         json!([{"daemon":"d1","path":"/work/app"},{"daemon":"d2","path":"/srv/app"}])

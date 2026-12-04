@@ -63,7 +63,9 @@ pub fn choose_project_token(
 }
 
 /// A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct GitIdentity {
     /// The author name.
     pub name: String,
@@ -102,7 +104,15 @@ impl GitIdentity {
 
 /// A daemon that may run a project's work, and the project's path there (data-model.md).
 #[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
 pub struct Placement {
     /// The daemon's id.
@@ -238,19 +248,25 @@ mod registry_tests {
 
     #[test]
     fn a_remote_identity_derives_forge_owner_repository_and_name() {
-        let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme-org/app").unwrap());
+        let entry =
+            ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme-org/app").unwrap());
         assert_eq!(entry.forge.as_deref(), Some("github.com"));
         assert_eq!(entry.repo_owner.as_deref(), Some("acme-org"));
         assert_eq!(entry.repo_name.as_deref(), Some("app"));
         assert_eq!(entry.name, "app");
         assert_eq!(entry.key(), "remote:github.com/acme-org/app");
-        assert!(entry.placements.is_empty() && entry.token.is_none() && entry.git_identity.is_none());
+        assert!(
+            entry.placements.is_empty() && entry.token.is_none() && entry.git_identity.is_none()
+        );
     }
 
     #[test]
     fn a_local_or_override_identity_has_no_forge_and_is_named_by_its_value() {
         let local = ProjectEntry::new(ProjectIdentity::new("local:d1:/srv/proj").unwrap());
-        assert_eq!((local.forge, local.repo_owner, local.repo_name), (None, None, None));
+        assert_eq!(
+            (local.forge, local.repo_owner, local.repo_name),
+            (None, None, None)
+        );
         assert_eq!(local.name, "proj");
         let over = ProjectEntry::new(ProjectIdentity::new("override:team-x").unwrap());
         assert_eq!(over.name, "team-x");
@@ -260,57 +276,99 @@ mod registry_tests {
     #[test]
     fn a_git_identity_needs_a_name_and_an_email() {
         let ok = GitIdentity::new(" Ada ", "ada@example.org").unwrap();
-        assert_eq!((ok.name.as_str(), ok.email.as_str()), ("Ada", "ada@example.org"));
+        assert_eq!(
+            (ok.name.as_str(), ok.email.as_str()),
+            ("Ada", "ada@example.org")
+        );
         assert_eq!(GitIdentity::new("", "a@b"), Err(GitIdentityError::Name));
         assert_eq!(GitIdentity::new("A\nB", "a@b"), Err(GitIdentityError::Name));
-        assert_eq!(GitIdentity::new("Ada", "nobody"), Err(GitIdentityError::Email));
-        assert_eq!(GitIdentity::new("Ada", "a b@c"), Err(GitIdentityError::Email));
+        assert_eq!(
+            GitIdentity::new("Ada", "nobody"),
+            Err(GitIdentityError::Email)
+        );
+        assert_eq!(
+            GitIdentity::new("Ada", "a b@c"),
+            Err(GitIdentityError::Email)
+        );
     }
 
     fn placed(daemons: &[&str]) -> ProjectEntry {
-        let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+        let mut entry =
+            ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
         entry.placements = daemons
             .iter()
-            .map(|d| Placement { daemon: (*d).to_owned(), path: format!("/srv/{d}") })
+            .map(|d| Placement {
+                daemon: (*d).to_owned(),
+                path: format!("/srv/{d}"),
+            })
             .collect();
         entry
     }
 
     fn load(id: &str, online: bool, sessions: usize) -> DaemonLoad<'_> {
-        DaemonLoad { id, online, sessions }
+        DaemonLoad {
+            id,
+            online,
+            sessions,
+        }
     }
 
     #[test]
     fn an_explicit_daemon_that_is_a_placement_wins() {
         let entry = placed(&["d1", "d2"]);
         let daemons = [load("d1", true, 0), load("d2", true, 9)];
-        assert_eq!(pick_daemon(&entry, Some("d2"), &daemons), Ok("d2".to_owned()));
+        assert_eq!(
+            pick_daemon(&entry, Some("d2"), &daemons),
+            Ok("d2".to_owned())
+        );
     }
 
     #[test]
     fn an_explicit_daemon_that_is_not_a_placement_is_ignored() {
         let entry = placed(&["d1"]);
         let daemons = [load("d1", true, 3), load("d9", true, 0)];
-        assert_eq!(pick_daemon(&entry, Some("d9"), &daemons), Ok("d1".to_owned()));
+        assert_eq!(
+            pick_daemon(&entry, Some("d9"), &daemons),
+            Ok("d1".to_owned())
+        );
     }
 
     #[test]
     fn the_online_placement_with_the_fewest_sessions_is_picked_and_ties_go_by_id() {
         let entry = placed(&["d3", "d1", "d2"]);
-        let daemons = [load("d1", true, 2), load("d2", false, 0), load("d3", true, 1)];
+        let daemons = [
+            load("d1", true, 2),
+            load("d2", false, 0),
+            load("d3", true, 1),
+        ];
         assert_eq!(pick_daemon(&entry, None, &daemons), Ok("d3".to_owned()));
-        let tied = [load("d3", true, 1), load("d1", true, 1), load("d2", true, 4)];
+        let tied = [
+            load("d3", true, 1),
+            load("d1", true, 1),
+            load("d2", true, 4),
+        ];
         assert_eq!(pick_daemon(&entry, None, &tied), Ok("d1".to_owned()));
     }
 
     #[test]
     fn no_placement_online_refuses_naming_the_project() {
         let entry = placed(&["d1"]);
-        let refused = Err(NoDaemonOnline { project: "app".to_owned() });
+        let refused = Err(NoDaemonOnline {
+            project: "app".to_owned(),
+        });
         assert_eq!(pick_daemon(&entry, None, &[load("d1", false, 0)]), refused);
         assert_eq!(pick_daemon(&entry, Some("d1"), &[]), refused);
-        assert_eq!(pick_daemon(&placed(&[]), None, &[load("d1", true, 0)]), refused);
-        assert_eq!(refused.unwrap_err().code(), "no_daemon_online");
+        assert_eq!(
+            pick_daemon(&placed(&[]), None, &[load("d1", true, 0)]),
+            refused
+        );
+        assert_eq!(
+            NoDaemonOnline {
+                project: String::new()
+            }
+            .code(),
+            "no_daemon_online"
+        );
     }
 }
 

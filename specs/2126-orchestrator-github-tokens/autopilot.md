@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: milestone M4 (sub-epic B #2129) part 1: implement and verify
+- **Next step**: M4 reviews A and B (orchestrator), then part 2: fixes, full gate, PR
 
 ## Pull requests
 
@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
-| M4 | T028–T034 | full | project registry, mapping control | | in progress (part 1: implement) |
+| M4 | T028–T034 | full | project registry, mapping control | | implemented, part 1 pushed (reviews and PR pending) |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
@@ -62,6 +62,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M1: red and green were written together per behaviour (no separate red run recorded); Playwright T014 written but not run locally: the cloud proxy blocks cdn.playwright.dev, CI runs it.
 - M2 (unit, 2026-12-04): the orchestrator sends the very `gh api` requests (same GraphQL documents, REST diff) over HTTP through `GhCli::over(HttpGh)` instead of hand-written REST (plan D3 drift, drift-M2.md): one set of queries and readers for both modes. M3's fake GitHub must serve `POST /graphql`. New refusal reasons `no_github_token`, `github_token_ambiguous`, `token_refused` (401); 403/404 `no_access`, 429 `rate_limited`; the message names the token. Settings (PR status, issues on) still come from the daemon's `Welcome` until M8. A JSON-registry orchestrator (no token store, tests only) still relays the reads to the daemon.
 - M2 part 2 (unit, 2026-12-04): review A F1: the daemon names each project's GitHub repository (`ProjectSnapshot.github_repo`, `choose_remote` + SSH alias resolution, cached with the identity); the orchestrator reads it and falls back to the identity's `remote:` form when absent (`serde(default)`). No protocol bump (additive JSON field; equal schema hashes are required at hello anyway). Review B F1: the test daemon's GitHub source is injected as none instead of emptying PATH (process-wide in a parallel test binary).
+- M4: registry tables are new (`project_registry`, `project_placements`, migration 0003), not columns on the existing `projects` table, which holds each daemon's reported projects keyed by daemon (`daemon_id NOT NULL`); the mapping stays in `project_tokens` (0002) and 0003 adds a registry row for every mapped identity, so the M1 mapping moves in without loss and the shipped-version chain test (no table loses rows) holds. A stored empty name is derived from the identity. Requests are `list_project_registry` and `update_project {project, patch}` (reply `project_registry`): `list_projects`/`projects` exist per daemon, and `id` is the envelope's. An invalid git identity or placement is `refused` (no new error code). Placements are entered by daemon id and path in the client; `pick_daemon` is pure in core and used from M5a. contracts/client-api.md updated.
 
 ## Review rounds
 
@@ -101,7 +102,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M3 PR #2139 squash-merged to main as 4a4ed19e8 (2026-12-04, jaro approved on a decision card). Reviews by the orchestrator: A (opus) CHANGES minor (SC-008/SC-003 assertions, non-empty haystacks, identity), B (sonnet) CHANGES (MAJOR: fake-github manifest moved out of chart ci/ to deploy/e2e/; fake request caps; image-smoke stderr; Command::new scan). All fixed. CI fixes: documentation gate ALLOWED entry for the fake's seed README.md; tokens test waited on a nonexistent `identity` field in the snapshot (now uses the identity constant; timeouts print daemon/fake logs and /__requests); the orchestrator log is empty on this path, so the SC-003 non-empty requirement applies only to the daemon log and /proc scan. `ci complete` green on 5e3ff17. Next: M4. FR-021 remaining parts (live stack issue list, worktree-from-issue, cross-project token isolation) are covered by T058, T074, T075. Cloud: same split as M2/M3; the classifier blocks the merge, so ask jaro with a decision card.
+M4 part 1 done on branch claude/project-thread-dbmvi9 (base 4a4ed19e8, main after #2139): T028-T034 implemented and ticked. Core `ProjectEntry`/`GitIdentity`/`Placement`/`pick_daemon`; migration 0003 (`project_registry`, `project_placements`, v0003 fixtures); `db/projects.rs`, `orchestrator/projects.rs`; requests `list_project_registry`, `update_project`; client `OrchestratorProjects.tsx` in the tokens section, en and pl; user guide. Scoped gate: fmt and clippy green; tests green except environment-only failures (root runs the two root_only permission tests in micold-core; `ssh-keygen` missing for `session_extras` signing test). Playwright SC-001 test not run locally (browser download blocked in the cloud); CI runs it. Next: reviews A and B on `4a4ed19e8...HEAD`, then part 2 (fixes, full gate, PR `Closes`-free, `Refs #2129`).
 
 ## Open escalation
 

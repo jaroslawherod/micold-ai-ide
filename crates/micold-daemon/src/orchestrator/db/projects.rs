@@ -83,8 +83,10 @@ impl SqlProjectStore {
             let mut out = Vec::with_capacity(rows.len());
             for row in &rows {
                 let identity: String = row.try_get("identity")?;
-                let author: (Option<String>, Option<String>) =
-                    (row.try_get("git_author_name")?, row.try_get("git_author_email")?);
+                let author: (Option<String>, Option<String>) = (
+                    row.try_get("git_author_name")?,
+                    row.try_get("git_author_email")?,
+                );
                 let mut placed = Vec::new();
                 for p in &placements {
                     if p.try_get::<String, _>("identity")? == identity {
@@ -171,11 +173,13 @@ impl SqlProjectStore {
                 }
             }
             if let Some(placements) = &change.placements {
-                sqlx::query("DELETE FROM project_placements WHERE tenant_id = $1 AND identity = $2")
-                    .bind(tenant.clone())
-                    .bind(identity.clone())
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query(
+                    "DELETE FROM project_placements WHERE tenant_id = $1 AND identity = $2",
+                )
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
                 for (daemon, path) in placements {
                     sqlx::query(
                         "INSERT INTO project_placements \

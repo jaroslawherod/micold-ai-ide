@@ -1045,8 +1045,10 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<GithubTokenRow>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| call(s).map(|tokens| ServerBody::GithubTokenList { tokens }))
-            .await
+        self.token_store(id, move |s| {
+            call(s).map(|tokens| ServerBody::GithubTokenList { tokens })
+        })
+        .await
     }
 
     /// A registry request (#2126 M4) on the token store, answered `project_registry`.
@@ -1055,8 +1057,10 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| call(s).map(|projects| ServerBody::ProjectRegistry { projects }))
-            .await
+        self.token_store(id, move |s| {
+            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+        })
+        .await
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.

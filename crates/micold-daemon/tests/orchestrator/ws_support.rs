@@ -84,7 +84,12 @@ impl Api {
         options: ApiOptions,
         seed: impl FnOnce(&std::path::Path, Arc<dyn Clock>) + Send,
     ) -> Self {
-        Self::start_tokens_in(Arc::new(tempfile::tempdir().expect("temp dir")), options, seed).await
+        Self::start_tokens_in(
+            Arc::new(tempfile::tempdir().expect("temp dir")),
+            options,
+            seed,
+        )
+        .await
     }
 
     /// [`Api::start_with_tokens`] on `dir`, which may hold an earlier orchestrator's data: a

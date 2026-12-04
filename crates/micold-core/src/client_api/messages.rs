@@ -1503,7 +1503,11 @@ pub struct RegistryProject {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectPatch {
     /// The token id to map it to; `null` clears the mapping.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub token: Option<Option<String>>,
     /// The repository URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1512,7 +1516,11 @@ pub struct ProjectPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_branch: Option<String>,
     /// The git author; `null` clears it.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub git_identity: Option<Option<crate::project_registry::GitIdentity>>,
     /// Every placement, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
