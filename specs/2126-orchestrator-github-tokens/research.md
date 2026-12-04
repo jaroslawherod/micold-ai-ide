@@ -40,7 +40,8 @@ Every decision names what was rejected. Code references were checked against the
 - **Decision**: new `ClientMsg::WorkOrder`, `TokenUpdate`, `TokenRevoke`, `ListHeldTokens` and
   `DaemonMsg::WorkOrderAck`, `HeldTokens`, `MigrationUpload` over the existing authenticated link.
   The token field is `SecretToken`, a newtype whose `Debug` and `Display` print `<redacted>` and which
-  serializes only through the wire codec, with a test that formatting a message never shows the
+  serializes only through the wire codec (the existing `SecretToken` in
+  `micold-core/src/scoped_credential/mod.rs` is reused; Display and the test are added if absent), with a test that formatting a message never shows the
   value.
 - **Rationale**: the link is mutually authenticated (`cert_serials`, `enrollments`); no new channel
   or credential. A bump of `PROTOCOL_VERSION` is required (`SCHEMA_HASH`).
@@ -64,20 +65,27 @@ Every decision names what was rejected. Code references were checked against the
 
 - **Decision**: on replace or removal the orchestrator sends `TokenUpdate` or `TokenRevoke` to every
   daemon that holds a hand-over of that token; the daemon applies it before answering the next
-  helper request. Each hand-over also carries a lease (`LEASE_SECS = 300`) renewed by link
+  helper request. Each hand-over also carries a lease (`LEASE_SECS = 60`) renewed by link
   keepalive; with the link down past the lease the helper answers with an error naming the token and
   "orchestrator unreachable" instead of a possibly stale value.
 - **Rationale**: the spec requires either the next command uses a good token or the work fails
   naming the token. The lease is the offline bound.
-- **Rejected**: no lease (a revoked token could be served indefinitely while offline).
+  Online, revocation is immediate (`TokenRevoke`); only a link down for up to the lease can serve a
+  revoked value, at most 60 s, the bound of FR-010's "same bounded delay". Recorded in Complexity Tracking.
+- **Rejected**: no lease (a revoked token could be served indefinitely while offline); 300 s (a
+  stale value for five minutes).
 
 ## D7. Capability announcement (FR-025)
 
-- **Decision**: names in the existing `LinkAnnouncement.capabilities` set: `work-order/1` (daemon),
-  `migration/1` (orchestrator, sent in the verdict preamble). Missing name means the older behaviour.
-  The orchestrator persists the set per daemon (`daemons.capabilities`, exists).
-- **Rationale**: the set is opaque, additive and already stored; older sides ignore unknown entries
-  (announce.rs: "additive-only").
+- **Decision**: daemon to orchestrator: names in the existing `LinkAnnouncement.capabilities` set
+  (`work-order/1`). Orchestrator to daemon: `LinkVerdict::Accepted` is a unit variant today
+  (`announce.rs`), so it becomes `Accepted { #[serde(default)] capabilities: BTreeSet<String> }`
+  carrying `migration/1`. Missing set means the older behaviour. The orchestrator persists the
+  daemon's set (`daemons.capabilities`, exists). Core unit tests: the old frame
+  `{"verdict":"accepted"}` parses as empty capabilities, and the new frame parses on an old
+  `Accepted` reader (serde ignores unknown fields on an internally tagged unit variant; the test
+  pins it). A new message is sent only to a peer that announced its capability.
+- **Rationale**: additive and already stored; older sides ignore unknown entries (announce.rs: "additive-only").
 - **Rejected**: a protocol version check alone (lockstep is not assumed, FR-015); a new hello field.
 
 ## D8. Migration format
@@ -115,3 +123,38 @@ Every decision names what was rejected. Code references were checked against the
 
 Recorded in plan.md; verified: `github_reads.rs` uses the host's `gh` through `micold-core/src/github.rs`;
 `ci/local-fakes.yaml` fakes `claude` and clones but not GitHub's API; #2120 did not call the issue list.
+
+## D13. Version compatibility on the link (FR-015, FR-025, SC-012)
+
+Checked in the code: `Registry::claim` (`micold-core/src/orchestrator/registry.rs`) accepts only
+`announcement.protocol_version == PROTOCOL_VERSION` and answers anything else `NeedsUpdate`, which
+`orchestrator/link.rs` turns into `RefuseReason::VersionMismatch`. Bumping `PROTOCOL_VERSION` in M5
+would therefore refuse every daemon of the previous release, and no FR-015, FR-025 or SC-012 pair could
+connect.
+
+- **Decision**: add `MIN_COMPATIBLE_PROTOCOL_VERSION` beside `PROTOCOL_VERSION` (`protocol/version.rs`);
+  `claim` accepts `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside it.
+  The minimum is raised only when a wire change breaks the older side, with a test naming why.
+  New messages go only to a peer that announced the capability, so an in-range older daemon sees none.
+  Done in M5 with the bump (red test: an announcement of `PROTOCOL_VERSION - 1` links and gets no work
+  order). Version-pair tests in M7 run the range both ways.
+- **Known limit**: an orchestrator already shipped checks exactly and refuses a newer daemon. That is
+  fixed only by upgrading the orchestrator first, as for any version bump today; the "old
+  orchestrator, new daemon" pair is tested against a stand-in orchestrator that answers the old verdict
+  (no capabilities), the only shape the daemon can meet from an older orchestrator that accepts it.
+- **Rejected**: keeping the exact match and relying on lockstep (the spec forbids it, FR-015); no bump
+  (the wire changes must be visible to `SCHEMA_HASH`).
+
+## D14. How the session's `gh` gets the token (FR-002, SC-003)
+
+`gh` has no credential-helper mode (`gh_shim.rs` header), so the shim, as today, runs `gh-token` per
+call and sets `GH_TOKEN`/`GH_HOST` on that one `gh` child only; the shim asks the per-task socket
+(D5), so the value is never in the daemon's, the session's or the shell's environment, nor in any
+argument list, nor on disk.
+
+- **Residual**: while that call runs, a process of the same OS user can read the child's
+  `/proc/<pid>/environ`. This is the same exposure as the socket in D5 and today's shim; FR-002 is read
+  as "visible to other users' processes". Recorded in Complexity Tracking.
+- **Test**: SC-003's scan covers `/proc/*/environ` of the daemon, the session process and its shell
+  (must hold no value at any sampling) besides logs and argv; only a running `gh` child may hold one.
+- **Rejected**: a per-call `hosts.yml` or `gh auth login --with-token` (writes a copy to disk, SC-004).

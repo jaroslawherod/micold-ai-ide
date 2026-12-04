@@ -3,7 +3,9 @@
 ## Capabilities (FR-025, D7)
 
 `LinkAnnouncement.capabilities`: daemon sends `work-order/1`; the orchestrator's verdict carries
-`migration/1`. Absent: the older behaviour (old daemon: orchestrator keeps its projection, starts work
+`migration/1` in `LinkVerdict::Accepted { capabilities }` (new field, `serde(default)`; D7). A peer
+whose protocol version is in `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` links (D13); a new
+message is sent to a peer only after it announced the matching capability. Absent: the older behaviour (old daemon: orchestrator keeps its projection, starts work
 the old way with no token, answers reads itself, client shows "per-project tokens need a newer
 daemon"; old orchestrator: daemon uploads nothing and keeps its files).
 
@@ -19,15 +21,16 @@ daemon"; old orchestrator: daemon uploads nothing and keeps its files).
 | `ClientMsg::ListHeldTokens` / `DaemonMsg::HeldTokens` | rows `{token_name, project, task_id}` | FR-017 |
 
 All carry `SecretToken` where a value appears; formatting any message prints `<redacted>`.
-`PROTOCOL_VERSION` is bumped with the first of these (M5); `SCHEMA_HASH` follows from the types.
+`PROTOCOL_VERSION` is bumped with the first of these (M5) together with the compatible range (D13);
+`SCHEMA_HASH` follows from the types.
 
 ## Daemon-side use (FR-011)
 
 Task environment: `MICOLD_TASK_ID`, `MICOLD_TASK_SOCK` (neither secret). The git credential helper
 (`git_credential.rs`) and the `gh` shim (`gh_shim.rs`) connect to the socket and ask for the host's
-credential; the answer is the holding for **that task**, or an error naming the missing or expired
+credential (the shim then sets `GH_TOKEN` on that one `gh` child, D14); the answer is the holding for **that task**, or an error naming the missing or expired
 token. The helper never reads another task's socket and never falls back to a global token. The
 daemon process itself never runs `gh`; session `gh` is the real `gh` of the image (Dockerfile
-`daemon` stage, M5) invoked through the shim. Add-by-URL clone uses the same path with a `clone` task.
+`daemon` stage, installed in M3) invoked through the shim. Add-by-URL clone uses the same path with a `clone` task.
 
 Sweep: on start the daemon removes `<runtime_dir>/tasks/`.

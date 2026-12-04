@@ -20,7 +20,9 @@ tasks. Seven decisions carry the design (details in [research.md](./research.md)
 4. On the daemon the token lives in memory only and is served to the task's git credential helper and
    `gh` shim over a per-task Unix socket; nothing is written to disk, so there is nothing to leave
    behind, and a lease bounds how long a stale token can be served (D5, D6).
-5. Capabilities ride in the existing `LinkAnnouncement.capabilities` set; no new handshake (D7).
+5. Capabilities ride in the existing `LinkAnnouncement.capabilities` set (daemon to orchestrator) and in
+   a new `capabilities` field of `LinkVerdict::Accepted` (orchestrator to daemon); a compatible
+   protocol range replaces the exact version match so old and new peers still link (D7, D13).
 6. Migration is one resumable `MigrationUpload` message with a migration id (D8, contracts/migration.md).
 7. The three plan-level items clarify left open are decided here: daemon choice (D9), mid-task restart
    (D10), migration message format (D8). None is escalated: each has a reversible default and the
@@ -54,8 +56,8 @@ under `src/orchestrator/`, `micold-e2e`) plus the TypeScript client (`packages/p
 **Performance Goals**: a token or mapping change reaches running work within one link round trip plus
 the lease bound (D6); the hand-over adds one message per task.
 
-**Constraints**: a token value never appears in a reply, log, error, argument list or environment
-(FR-002, SC-003); version-skew pairs both ways keep working (FR-015, FR-025); local mode needs no
+**Constraints**: a token value never appears in a reply, log, error or argument list, and in no
+environment but the one `gh` child of a call (FR-002, SC-003, D14); version-skew pairs both ways keep working (FR-015, FR-025); local mode needs no
 orchestrator (Principle IV).
 
 **Scale/Scope**: tens of tokens, hundreds of projects, tens of daemons; ten milestones in three
@@ -110,20 +112,22 @@ specs/2126-orchestrator-github-tokens/
 ```text
 crates/micold-core/src/
 ├── github_tokens.rs          # kept for local mode and old daemons; M6 gates it behind capability
-├── github_token_store.rs     # new: TokenName, SecretToken, owner-only value files, validation
+├── github_token_store.rs     # new: TokenName, owner-only value files, validation (SecretToken is reused from scoped_credential/mod.rs)
 ├── project_identity.rs       # reused: identity key of the registry
-├── project_registry.rs       # new: ProjectEntry, GitIdentity, Placement, token choice (FR-006)
+├── project_registry.rs       # new: ProjectEntry, GitIdentity, Placement, `choose_project_token` (FR-006)
 ├── work_order.rs             # new: WorkOrder, TaskId, capability constants
 ├── migration.rs              # new: MigrationUpload/Ack, merge and dedupe rules (pure)
-├── orchestrator/announce.rs  # capabilities set: new names only (no struct change)
+├── orchestrator/announce.rs  # `LinkVerdict::Accepted { capabilities }` (serde default); `boot_id` on the announcement
+├── orchestrator/registry.rs  # `claim`: accept MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION, not exact (D13)
 ├── client_api/{messages,classify}.rs   # new requests; classify marks writes
-├── protocol/{messages,version}.rs      # ClientMsg/DaemonMsg additions; PROTOCOL_VERSION bump (97 upward)
+├── protocol/{messages,version}.rs      # ClientMsg/DaemonMsg additions; PROTOCOL_VERSION bump (97 upward); new MIN_COMPATIBLE_PROTOCOL_VERSION
 crates/micold-daemon/src/
 ├── orchestrator/github_api.rs   # new: ureq REST client, base URL override, per-project token (FR-018)
 ├── orchestrator/tokens.rs       # new: store service, audit (FR-016), choice, deliveries
 ├── orchestrator/projects.rs     # new: registry service, placement, work-order builder
 ├── orchestrator/migrate_daemon.rs # new: import with ledger (FR-024)
 ├── orchestrator/{ws,directory,authz,hub}.rs  # route new requests; `may_write_settings`
+├── orchestrator/link.rs         # verdict carries capabilities; range check replaces VersionMismatch on in-range peers
 ├── orchestrator/db/{tokens,projects}.rs      # new SQL modules over migrations 0002/0003
 ├── task_tokens.rs               # new: daemon in-memory holdings, lease, per-task socket, sweep
 ├── git_credential.rs, gh_shim.rs, credential_config.rs  # read the per-task socket, never a global token
@@ -131,8 +135,10 @@ crates/micold-daemon/src/
 ├── github_reads.rs              # local mode keeps `gh`; orchestrator mode stops calling it (M2)
 ├── orchestrator_link/           # announce capabilities; upload migration; apply order
 packages/protocol/ (generated types + RealOrchestratorApi + mock), apps/client/ (sections, screens)
-Dockerfile.orchestrator          # daemon stage installs `gh` (sessions only)
-scripts/ crates/micold-e2e/ deploy/helm/micold/ci/   # smoke test, kind e2e, fake GitHub HTTP server
+Dockerfile.orchestrator          # daemon stage installs `gh` (sessions only, M3); new `fake-github` stage (local stack only)
+scripts/image-binaries.list      # new (M3): binary, image; `gh` listed from M3
+deploy/helm/micold/{values.yaml,templates/deployment.yaml}  # new `orchestrator.env` value (M3)
+scripts/ crates/micold-e2e/ deploy/helm/micold/ci/   # smoke test, kind e2e, fake GitHub (REST and smart-HTTP git)
 docs/user-guide/ docs/development/
 ```
 
@@ -152,7 +158,7 @@ daemon-side execution beside the code it replaces, client through generated type
 | FR-007, 008, 009, 011 | work-order.md; `task_tokens.rs`; D4, D5; `git_credential.rs`, `gh_shim.rs` |
 | FR-010 | D6 lease and `TokenUpdate`/`TokenRevoke` in work-order.md |
 | FR-012, 024 | migration.md; `migration.rs`, `migrate_daemon.rs`; D8 |
-| FR-013, 025, 015 | capability names in work-order.md; D7; `ws.rs` `unsupported` branch |
+| FR-013, 025, 015 | capability names in work-order.md; D7, D13; `registry.rs` range check; `ws.rs` `unsupported` branch |
 | FR-014 | `apps/client` i18n (en, pl) plus a core test that every key has both; SC-006 |
 | FR-016 | `db/audit.rs` (existing) gets `token.*` events; no value, tested by log scan |
 | FR-017 | `ClientMsg::ListHeldTokens` / `DaemonMsg::HeldTokens`; `task_tokens.rs` |
@@ -163,7 +169,8 @@ daemon-side execution beside the code it replaces, client through generated type
 
 ### Token choice (FR-006)
 
-`choose_token(project, tokens) -> TokenChoice` in `micold-core`, a pure function: `Mapped(id)` when
+`choose_project_token(project, tokens) -> ProjectTokenChoice` in `micold-core` (not `TokenChoice`,
+which clashes with `scoped_credential::token_choice`), a pure function: `Mapped(id)` when
 `project.token_id` is set and the token exists; else `ByOwner(id)` when exactly one token has an owner
 equal (ASCII case-insensitive) to the repository owner; else `Ambiguous(ids)` (two or more: none
 chosen, client shows it) or `None`. The work-order builder accepts only `Mapped` and `ByOwner`, so
@@ -199,14 +206,27 @@ makes a retry finish the rest.
 
 `github_api.rs` reads `https://api.github.com` (override `MICOLD_GITHUB_API_URL`, tests and kind
 only) with `Authorization: Bearer`, mapping 401/403/404/429 to the existing `GithubRefusal` codes
-and naming the token. The kind fake is a small HTTP server in `crates/micold-e2e` started by
-`local-stack-kind.sh` when `MICOLD_LOCAL_FAKES=1`, serving issues, pulls, checks and diffs and
-recording the Authorization header of each request, so the e2e proves a token per project.
+and naming the token.
+
+The kind fake (M3) is a small server, binary `micold-fake-github` in `crates/micold-e2e`, that
+speaks REST (issues, pulls, checks, diffs) and git smart-HTTP (`/<owner>/<repo>.git`, backed by bare
+repos it creates at start), and logs the `Authorization` header of every request. It ships as a
+`fake-github` target of `Dockerfile.orchestrator` (local stack only, never a release image), loaded
+into kind by `local-stack-kind.sh` when `MICOLD_LOCAL_FAKES=1`, and runs as a Pod with Service
+`fake-github:8080` from `deploy/helm/micold/ci/fake-github.yaml`. The orchestrator pod reaches it
+through a new chart value `orchestrator.env` (rendered like `daemons.env`), set by
+`ci/local-fakes.yaml` to `MICOLD_GITHUB_API_URL=http://fake-github:8080`. For the daemon,
+`local-fakes.yaml` stops rewriting clones to `file://` (git's `insteadOf` now points
+`https://github.com/` at `http://fake-github:8080/`), so the credential helper runs and the log shows
+which token each clone and fetch used: M7 asserts each project's clone and fetch carried its own
+token, which `file://` clones could never prove.
 
 ### Smoke test and list test (FR-020, US7)
 
 `scripts/image-smoke.sh` (run by `crates/micold-e2e`) executes `docker run <image> <bin> --version`
-for each entry of `scripts/image-binaries.list` (binary, image). A unit test in `micold-daemon`
+for each entry of `scripts/image-binaries.list` (binary, image). M3 installs `gh` in the daemon image
+stage and lists it in the same milestone, so its red test (remove `gh`, smoke test fails naming it)
+holds from M3. A unit test in `micold-daemon`
 greps `Command::new("<lit>")` over the daemon and core sources and fails on a literal absent from the
 list or its documented exceptions (`ssh`, `perl`, `powershell.exe` host-only; `gh` and agent CLIs
 are non-literal and listed explicitly).
@@ -226,9 +246,9 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 |---|---|---|
 | M1 | token store, `ListGithubTokens`/`Add`/`Replace`/`Remove`/`MapProject`, web section | `no_value_in_any_reply`, `viewer_is_forbidden` |
 | M2 | `github_api.rs` replaces the five reads in orchestrator mode | issue list with no `gh` on PATH |
-| M3 | fake GitHub HTTP server, e2e A, smoke test, list test | smoke test fails when `gh` removed |
+| M3 | fake GitHub (REST and git) and its chart wiring, `gh` in the daemon image, e2e A, smoke test, list test | smoke test fails when `gh` removed |
 | M4 | `projects` registry tables, identity key, mapping moves in | mapping survives restart |
-| M5 | work order, `task_tokens.rs`, credential helper, shim, capability | P2's helper never answers P1's token |
+| M5 | work order, `task_tokens.rs`, credential helper, shim, capability, compatible-version range (D13) | an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; P2's helper never answers P1's token |
 | M6 | migration, retire per-daemon requests on capable daemons, `HeldTokens` | retry after cut yields no duplicate |
 | M7 | e2e B, version-pair tests | old daemon + new orchestrator starts a session |
 | M8 | Jira and review settings in registry and order; project page | edit reaches next order |
@@ -246,8 +266,11 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 | FR-013, 015, 025, SC-012 | version-pair integration tests, both directions, capability set varied |
 | FR-014, SC-006 | core test: every new i18n key in `en` and `pl`; client jest |
 | FR-004, UI | `packages/protocol` jest, `apps/client` jest; Playwright for password field, clear after save, three browsers |
-| FR-020, 021, SC-003, 008, 009 | kind e2e, image smoke test, log and argv scan |
-| FR-023, 026, SC-011 | integration (stateless daemon dir empty) and local-mode regression test |
+| FR-020, 021, SC-008, 009 | kind e2e, image smoke test |
+| SC-003 | log, argv and `/proc/*/environ` scan (D14): the daemon, the session and the shim hold no value; only a live `gh` child may |
+| FR-019 | daemon integration (worktree from a work order's issue and branch) and kind e2e B |
+| FR-023, SC-011 | integration (stateless daemon dir empty) and local-mode regression test |
+| FR-026 | `apps/client` jest (view and edit per project) and Playwright; integration that the next order carries the edit |
 | Visual and geometry gates | the tokens section and project page pass the client's geometry gates and quickstart §B visual pass |
 
 ## Complexity Tracking
@@ -256,4 +279,6 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 |---|---|---|
 | Token values in files, not in the SQL store | the store may be PostgreSQL, a backup or `pg_dump` would carry secrets (FR-003); parity with M5d2 | encrypt in DB: needs a new crypto dependency and a key file anyway |
 | Daemon holds token in memory plus a per-task socket | no token on disk (SC-004) and a lease for FR-010 | per-task file: leaves a copy on a crash, needs sweep as the only defence |
+| `gh` gets the token as `GH_TOKEN` in its own process environment, for one call (D14) | `gh` has no credential-helper mode; the only other carriers are a config file holding the token or `gh auth login`, both leave a copy on disk (SC-004) | per-task `hosts.yml`: a readable copy until removed |
+| 60 s lease (D6) | with the link down, a revoked token may be served for at most the lease; online revocation is immediate | no lease: stale value served indefinitely |
 | Ten milestones in three sub-epics | Q5 (user) | none, user's decision |

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
 - **Phase**: plan
-- **Next step**: round-1 plan review (opus, orchestrator dispatches: unit has no Agent tool), then tasks unit
+- **Next step**: round-2 plan re-review (sonnet, scoped, orchestrator dispatches: unit has no Agent tool), then tasks unit
 
 ## Pull requests
 
@@ -43,7 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-Plan: written, round 1 pending (orchestrator must run it; rubrics/plan.md).
+Plan: round 1 done (below), round 2 re-review pending (orchestrator must run it on the fix diff; rubrics/plan.md).
 
 - Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). 
 - Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. 
@@ -52,7 +52,9 @@ Plan: written, round 1 pending (orchestrator must run it; rubrics/plan.md).
 - Spec review round 5 (sonnet, scoped, run by the orchestrator, fix diff 314a9474b..e2f9e6d96): CLEAN, one MINOR (re-wrap FR-025 to the file's line width), applied, prose only.
 - Clarify round 1 (unit): CLEAN, no critical ambiguities; Q1-Q5 already decided by the user, not re-asked. Left to the plan (no spec change): how a daemon is chosen among a project's placements, whether a mid-task restart re-sends the order automatically or asks the user (FR-023 edge case allows either), the migration message format.
 
-| Review | Round | Scope | Head | Snapshot | Verdict |
+- Plan review round 1 (opus, run by the orchestrator), snapshot 074d1510:211df2a9: CHANGES. F1 BLOCKER fixed (new D13: compatible protocol range replaces the exact match in `registry.rs` claim and `link.rs`, M5 red test, M7 pairs; known limit: an already shipped orchestrator still refuses a newer daemon). F2 MAJOR fixed (D7: `LinkVerdict::Accepted { capabilities }`, serde default, core tests both frames). F3 MAJOR fixed (new D14: per-call `GH_TOKEN` on the one `gh` child, residual `/proc/<pid>/environ` same-user exposure recorded in Complexity Tracking; SC-003 scan extended to environ). F4 MAJOR fixed (`gh` install in the daemon image moved to M3, `scripts/image-binaries.list` is new in M3). F5 MAJOR fixed (fake GitHub = `micold-fake-github`, REST plus git smart-HTTP, Pod and Service, `fake-github` Dockerfile target, new chart value `orchestrator.env`, daemon clones through it instead of `file://`; M7 proves per-project token on clone and fetch). F6 MINOR fixed (reuse `SecretToken`, chooser renamed `choose_project_token`/`ProjectTokenChoice`). F7 MINOR fixed (lease 60 s, Complexity Tracking). F8 MINOR fixed (FR-019 and FR-026 rows in Test strategy). All findings verified against the code and held; none declined. Round 2 to be run by the orchestrator.
+
+| Review | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | spec | 5 | design | e2f9e6d96b2ab3ec9d08e62a4fe01def0fbc0120 | 314a9474b..e2f9e6d96 | CLEAN: one MINOR (FR-025 re-wrap) applied |
 

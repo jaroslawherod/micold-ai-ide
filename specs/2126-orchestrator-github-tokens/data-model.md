@@ -35,7 +35,7 @@ A row without its file, or a file without its row, is repaired at start: row wit
 `project_placements(tenant_id, project_id, daemon_id, path)`: which daemons may run it, and the
 daemon-side path for a local-mode-origin project (one daemon, two paths: two rows).
 
-## TokenChoice (FR-006), pure, not stored
+## ProjectTokenChoice (FR-006), pure, not stored
 
 `Mapped(TokenId) | ByOwner(TokenId) | Ambiguous(Vec<TokenId>) | None`. Only the first two produce a
 hand-over.

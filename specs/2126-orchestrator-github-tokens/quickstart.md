@@ -2,14 +2,15 @@
 
 Prerequisites: `scripts/gate.sh` for unit and integration; docker or podman, kind, kubectl, helm
 (`scripts/install-kube-tools.sh kind kubectl helm`) for the kind runs; `MICOLD_LOCAL_FAKES=1` for the
-fake GitHub (`deploy/helm/micold/ci/local-fakes.yaml`).
+fake GitHub (`micold-fake-github`, REST and git smart-HTTP, Pod `fake-github`; the orchestrator reaches it
+through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/micold/ci/`).
 
 ## A. Tokens and reads (M1 to M3)
 
 1. Start the local stack with fakes: `MICOLD_LOCAL_FAKES=1 scripts/local-stack-kind.sh`.
 2. Through the client API add tokens "a" (owner `acme`) and "b"; map project P1 to "a" (contracts/client-api.md).
 3. List issues of P1 and open a pull request's changes: both return data; the fake GitHub's request log shows
-   the `Authorization` of "a" only; the daemon log has no `gh` error (SC-008).
+   the `Authorization` of "a" only (REST and, in B, every clone and fetch); the daemon log has no `gh` error (SC-008).
 4. Search replies, logs and process arguments for the token values: 0 hits (SC-003).
 5. `scripts/image-smoke.sh`: every binary of `scripts/image-binaries.list` runs in its image; remove
    `gh` and it fails naming `gh` and the image (SC-009).
@@ -17,7 +18,7 @@ fake GitHub (`deploy/helm/micold/ci/local-fakes.yaml`).
 ## B. Work orders and migration (M4 to M7)
 
 1. Start sessions for P1 ("a") and P2 ("b") on one daemon; `get_held_tokens` shows each with its project and
-   task and no value; the helper in P1's session never returns "b" (SC-002).
+   task and no value; the helper in P1's session never returns "b" (SC-002); the fake's log shows P1's clone and fetch with "a" and P2's with "b"; a `/proc/*/environ` scan finds no value outside a live `gh` call (SC-003).
 2. End the work: `get_held_tokens` is empty; no `tasks/` directory remains (SC-004).
 3. Connect a daemon of the previous release with a saved token and projects: after the first
    connection the registry holds them, the token is mapped, the daemon's files are gone, the
