@@ -26,6 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | | pending |
 | M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | | pending |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
+| close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
 ## Decisions
 
@@ -45,7 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 2 | spec.md | | | CLEAN |
 | Review plan | 1 | plan.md, research.md, data-model.md, contracts/ | | | CHANGES: 3 MAJOR, 2 MINOR (opus, via coordinator); all fixed: F1 R10 numbering rule, F2 R12 challenge proof, F3 R13 /pair on public listener (open item #2142), F4 url vs enroll_url, F5 token_id backfill |
 | Review plan | 2 | plan artifacts | | | CHANGES: F4 remained (command/config_line used url); fixed to enroll_url; no round 3 per coordinator |
-| Review tasks | 1 | tasks.md | | | NOT RUN: tasks unit had no Agent tool; speckit-analyze not run; orchestrator to run before merge |
+| Review tasks | 1 | tasks.md | | | CHANGES (opus, via coordinator): F1–F4 MAJOR, F5–F7 MINOR; all fixed. Also aligned cert profile (optional tenant SAN), daemon files and revocation-source trait to #1730 |
 | Clarify | 1 | spec.md | | | CLEAN: no NEEDS CLARIFICATION markers |
 
 ## Declined review findings

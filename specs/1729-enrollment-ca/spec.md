@@ -204,7 +204,7 @@ An operator reads how to back up and restore the CA key, and what happens on los
   daemon id, lifetime) and `fingerprint`; an external CA MUST be able to replace the built-in one without
   changing enrollment, renewal or revocation behaviour.
 - **FR-002**: Certificates MUST be short-lived: 24 h by default, configurable from 1 h to 7 days, and
-  MUST carry the daemon id as a URI SAN and a unique serial.
+  MUST carry the daemon id as exactly one URI SAN `urn:micold:daemon:<wire id>` (plus an optional `urn:micold:tenant:<id>` URI SAN, the profile #1730 reads) and a unique serial.
 - **FR-003**: The daemon's private key MUST be generated on the daemon and MUST NOT leave it; only the
   CSR travels.
 - **FR-004**: The CA key MUST be stored encrypted at rest or readable by the orchestrator process only,
