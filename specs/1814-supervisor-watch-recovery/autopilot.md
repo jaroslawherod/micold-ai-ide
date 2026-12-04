@@ -10,23 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-bx59ht
 - **Started**: 2026-12-04
-- **Phase**: M1 implemented, review A and B pending (orchestrator dispatches)
-- **Next step**: M1 reviews (A code-review high on origin/main...HEAD, B conformance), then merge; then M2 (T009–T016)
+- **Phase**: M2 implemented, review A and B pending (orchestrator dispatches)
+- **Next step**: reviews A and B of M2, then merge; then M3 (T017–T023)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2148 | design (spec, plan, tasks) | merged | dff2f011c |
-| #2149 | M1 pure classifier (T001–T008) | draft, reviews pending | - |
+| #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
-| M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | review pending |
-| M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | - | planned |
+| M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | merged |
+| M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | pending | implemented, in review |
 | M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | - | planned |
 
 ## Decisions
@@ -48,15 +48,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 1 | tasks | a8878db218e1ff3c725b5e42fd72465f2ff88966 | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | CLEAN: 3 MINOR (fixed, prose only) |
 | Review A | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
 | Review B | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
+| Review A | 1 | M2 | 286840c2c17499924e8a2e9381146410ec772002 | 1de14556f7884f89c6e5818182be8895d2d351a9:088525a5c03acbf9c576c2a6e3754d82f27d4cf2 | CLEAN: 2 MINOR (1 fixed, 1 declined) |
+| Review B | 1 | M2 | 286840c2c17499924e8a2e9381146410ec772002 | 1de14556f7884f89c6e5818182be8895d2d351a9:088525a5c03acbf9c576c2a6e3754d82f27d4cf2 | CHANGES: 2 MAJOR (fixed: drift-M2.md, cycle-log.md) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | F1 idle episode start ignores `since` | For a running run `since` is the run start, not progress; using it broke the idle-within-60 s contract test |
 
 ## Handover
 
-Design PR #2148 squash-merged as dff2f011c (2026-12-04), CI green. Branch merged with main; diff vs main is empty. Next: Milestone M1 (T001–T008), then M2, M3, close. jaro approved merging each PR on green CI (decision card, 2026-12-04). Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only, never rebase or force-push, squash-merge, orchestrator dispatches reviewers (units have no Agent tool).
+M1 (PR #2149) squash-merged as 87950d70e (2026-12-04), reviews A and B clean, CI green. Next: Milestone M2 (T009–T016), then M3, close. M1 left `recover record` and `recover escalation` stubbed (exit 2) for M2. Branch claude/project-thread-bx59ht, merge main in before starting. jaro approved merging each PR on green CI. Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only (ccr/ready_for_review, PUT pulls/N/merge squash), never rebase or force-push, orchestrator dispatches reviewers (units have no Agent tool), record verdicts with record-verdict.sh before merge.
 
 ## Open escalation
 
