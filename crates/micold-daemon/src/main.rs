@@ -63,6 +63,14 @@ fn main() {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(micold_daemon::git_credential::main(&rest));
     }
+    // `enroll --token-file F ...`: enrolls this daemon with an orchestrator (#1729). Same reasons as
+    // `status-line`: no runtime of the daemon's, no log or singleton, and stdout carries only the
+    // `[orchestrator]` table to paste into `daemon.toml`.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("enroll")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(micold_daemon::enroll::main(&rest));
+    }
     // `config check <file>`: validates a daemon configuration file (#1523). Same reasons as
     // `status-line`: no runtime, log or singleton, and stdout carries only the resolved view.
     let mut args = std::env::args_os().skip(1);

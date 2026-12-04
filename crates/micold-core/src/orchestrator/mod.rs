@@ -6,7 +6,9 @@ pub mod announce;
 pub mod audit;
 pub mod auth;
 pub mod backend;
+pub mod ca;
 pub mod dial;
+pub mod enroll;
 pub mod list_merge;
 pub mod liveness;
 pub mod record;
@@ -20,8 +22,10 @@ pub use announce::{
 };
 pub use audit::{AuditEntry, AuditStore, MemoryAuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 pub use auth::{
-    AuthStore, Bootstrap, CertSerial, Identity, Invite, MemoryAuthStore, NewEnrollment, NewInvite,
-    NewUser, Provider, RefreshToken, Revocation, Role, TokenHash, User, UserId,
+    AuthStore, Bootstrap, CertSerial, EnrolledDaemon, EnrollmentRow, EnrollmentState, Identity,
+    Invite, MemoryAuthStore, NewEnrollment, NewInvite, NewUser, Provider, RedeemError,
+    RedeemRefusal, Redemption, RefreshToken, Revocation, RevokedCert, Role, TokenHash, User,
+    UserId,
 };
 pub use backend::{choose_store, BindScope, MissingDatabase, StoreChoice};
 pub use dial::{jittered, LinkStatus, RetryPolicy};

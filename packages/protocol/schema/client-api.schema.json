@@ -1424,6 +1424,36 @@
               "description": "The daemon's id.",
               "type": "string"
             },
+            "default_prompt_template": {
+              "description": "See [`Settings::default_prompt_template`] (#2061 M6c).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "env_include_enabled": {
+              "description": "See [`Settings::env_include_enabled`].",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "env_include_script_path": {
+              "description": "See [`Settings::env_include_script_path`].",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "env_include_timeout_secs": {
+              "description": "See [`Settings::env_include_timeout_secs`]; the daemon clamps it.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "github_issues": {
               "description": "See [`Settings::github_issues`].",
               "type": [
@@ -5250,9 +5280,27 @@
     "Settings": {
       "description": "A daemon's settings as the web sees them (#2061 M5c, contracts/settings-ws.md).",
       "properties": {
+        "default_prompt_template": {
+          "description": "The text a new worktree's first prompt starts from (`default_prompt_template`), with the\nplaceholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for\nnone (#2061 M6c).",
+          "type": "string"
+        },
         "default_provider": {
           "description": "The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`\nnames it.",
           "type": "string"
+        },
+        "env_include_enabled": {
+          "description": "The environment-include script is sourced for new sessions (`env_include_enabled`, #2061\nM6a1).",
+          "type": "boolean"
+        },
+        "env_include_script_path": {
+          "description": "The script it sources (`env_include_script_path`).",
+          "type": "string"
+        },
+        "env_include_timeout_secs": {
+          "description": "How long it may run, in seconds, as the daemon keeps it (`env_include_timeout_secs`).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "github_issues": {
           "description": "The GitHub issues integration is on.",
@@ -5286,7 +5334,11 @@
         "worktree_guard",
         "notifications",
         "save_terminal_history",
-        "default_provider"
+        "default_provider",
+        "default_prompt_template",
+        "env_include_enabled",
+        "env_include_script_path",
+        "env_include_timeout_secs"
       ],
       "type": "object"
     },

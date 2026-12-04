@@ -1,5 +1,5 @@
 //! The orchestrator's project registry rows over the SQL store (#2126 M4, data-model.md, migration
-//! 0003): one row per project identity, its placements, and its token mapping (kept in
+//! 0004): one row per project identity, its placements, and its token mapping (kept in
 //! `project_tokens`, migration 0002).
 
 use std::sync::Arc;

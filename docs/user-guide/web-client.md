@@ -117,6 +117,15 @@ providers that support it (today Claude Code).
 - **Prompt**: write in the **Prompt** box under the transcript and press **Ctrl+Enter** (**Cmd+Enter**
   on a Mac) or choose **Send**. Enter alone starts a new line. The box empties once the daemon took
   the prompt; if it was refused, the text stays and the client says why.
+- **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
+  (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
+  the box as it was. Only the text is in the dialog; attached pictures stay where they are.
+- **Slash commands**: while the box holds only `/` and a name, a list shows Claude Code's own commands
+  that start with it: `/clear`, `/compact`, `/context`, `/init` and `/usage`. The arrow keys move the
+  highlight; **Enter** or **Tab** (or a click) fills `/<name> `; **Escape** closes the list. The client
+  does not know a session's own command list, so only these are offered, and any other text is sent
+  as written. Commands that need Claude Code's terminal (`/config`, `/mcp`, `/agents`, `/login`,
+  `/logout`) are listed with the reason, fill nothing, and are not sent.
 - **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
@@ -383,14 +392,23 @@ open the picked session; **Esc** closes it.
 that daemon as soon as you flip it, and shows what the daemon answered: when the daemon cannot write
 its settings file, the switch stays where it was and the dialog says it did not save.
 
+- **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
+  starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
+  and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
+  The new-worktree dialog does not fill it in yet.
+- **Environment include.** Each daemon's section has a switch, a script path and a timeout in
+  seconds. While the switch is on, the daemon sources that shell script before it starts a session
+  and gives the session the variables the script sets (for example your version manager's `PATH`).
+  **Save** applies all three at once; the daemon keeps the timeout between 1 and 60 seconds and the
+  field shows what it kept. A change affects sessions started afterwards.
 - **Daemons.** The top of the dialog lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
   and a daemon that is still running links again by itself. A linked daemon cannot be forgotten.
-  Adding a new daemon from here is not available yet; a daemon is added in its `daemon.toml`
-  (see [daemon configuration](../daemon.md)).
+  Adding a new daemon from here is not available yet (enrollment is tracked in #1729); a daemon
+  is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
 - **Switches.** Pull request status, GitHub issues, Jira, worktree guard, notifications and saving
   terminal history. While pull request status is off, the section says **PR status off** (and the
   sidebar says so under each project): nothing is wrong, the daemon just does not read pull requests.

@@ -209,3 +209,26 @@ It never dials a daemon: each daemon dials it, so a firewall or network setting 
 connections from the orchestrator's host changes nothing.
 
 Technical detail: [the daemon page](../daemon.md#orchestrator-mode-1724).
+
+## Enroll daemons with certificates (`--enroll-listen`)
+
+The orchestrator has its own certificate authority (CA). With `--enroll-listen` it serves an HTTPS
+endpoint where a daemon trades a one-time token and a certificate signing request for a short-lived
+certificate. The CA key and certificate are created on the first start under `<data dir>/ca/` (the
+directory is `0700` and `ca.key` `0600`) and loaded on every later start, so the fingerprint daemons
+pin stays the same. Back that directory up separately from the database: it is deliberately not in
+it. See [Enrolling a daemon with a token](remote-daemons.md#enrolling-a-daemon-with-a-token) for the
+daemon side.
+
+```sh
+micold-daemon orchestrator --enroll-listen 0.0.0.0:8443 --public-url https://orch.example:8443
+```
+
+| Flag | Variable | Meaning |
+|---|---|---|
+| `--enroll-listen <address:port>` | `MICOLD_ORCHESTRATOR_ENROLL_LISTEN` | Where the enrollment endpoint listens. Without it, nothing listens and no CA is created. It is TLS, so any address is accepted. |
+| `--public-url <https-url>` | `MICOLD_ORCHESTRATOR_PUBLIC_URL` | The orchestrator's public `https://` address. Its host is the name the endpoint's certificate carries, so a daemon that connects to that name verifies it. Required when `--enroll-listen` is `0.0.0.0` or `[::]`; otherwise the listen address is the name. |
+| `--cert-lifetime <duration>` | `MICOLD_ORCHESTRATOR_CERT_LIFETIME` | How long an issued certificate is valid: `1h` to `7d`, as `90m`, `24h` or `3d`. The default is `24h`. |
+
+The endpoint refuses a request body over 16 KiB and answers `429` to an address that has failed ten
+times in a minute. A token, once used, expired or revoked, is refused and issues nothing.

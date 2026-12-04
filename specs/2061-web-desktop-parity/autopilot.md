@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-xuj4z1
+- **Worktree branch**: claude/project-thread-j1tsii
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g3a PR #2137 open, round 1 fixed; scoped round 2 (A and B, sonnet), CI, merge; then M5g3b add by enrollment (own design pass, D12/D14), then M5g4 SC-006 sign-off, each in a fresh thread with /speckit-autopilot resume.
+- **Next step**: orchestrator waits on CI and merges the M5g4 PR; jaro answers the five *Open escalation* items (SC-006 sign-off); then close-out.
 
 ## Pull requests
 
@@ -51,6 +51,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2133 | M5f3 | merged | da18aeb |
 | #2134 | M5g1 | merged | 20a366f |
 | #2135 | M5g2 | merged | ba9aa6c |
+| #2137 | M5g3a | merged | f6c3a99 |
+| #2140 | M5g4 | draft | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -95,9 +97,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | merged 20a366f (review A/B r2 CLEAN) |
 | M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | #2135 | merged ba9aa6c (review A/B r2 CLEAN) |
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
-| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | — | built, PR to open |
-| M5g3b | (own pass) | full | add a daemon by enrollment: orchestrator-issued tokens, redeemed on a daemon's first link (needs a link-authentication path; see plan.md) | — | pending |
-| M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
+| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
+| M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | moved to #1729 (D15; comment issuecomment-7419949161) |
+| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
 
 ## Decisions
 
@@ -118,6 +120,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D12 | M5g | Q-M5g-2: how does the web manage daemon connections? | Also add by enrollment: list, forget, reconnect, plus orchestrator-side enrollment tokens so a new daemon is added from the web; M5g3 design must fit #2126 (orchestrator-owned registry, stateless daemon) | user | decision card 2026-12-04 11:04Z |
 | D13 | M5g | Q-M5g-3: keep terminal split panes? | Two-pane layout, client only, no backend change | user | decision card 2026-12-04 11:05Z |
 | D14 | M5g3 | Does M5g3 (daemon connections, enrollment) clash with #2126 (orchestrator-owned registry, stateless daemon)? | No. M5g3a adds nothing a daemon holds and no orchestrator project or token table; forget drops the registry record and its link (projects and sessions are listed from live links only, so none are left), and must also drop the daemon's placements in #2126's `ProjectEntry` registry write once it exists (`InProcess::forget_daemon` is the one place); reconnect only ends the link, the daemon's own dial loop relinks; enrollment (M5g3b) is checked before a link is accepted and leaves #2126's `migration/1` upload on the first link untouched; #2126's Owner-only `forbidden` replaces this feature's D1 in `authz.rs` only when its roles land; #2126's spec has no enrollment text, so M5g3b owns the token flow | unit | plan.md *M5g3 design*; specs/2126-orchestrator-github-tokens (spec Q5, plan, contracts/client-api.md, work-order.md, migration.md) |
+| D15 | milestones | How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design? | Hand it to #1729 (option 1): no code in #2061; the web part (create, list, revoke enrollment tokens in the Daemons settings, en+pl) is added to #1729 by a comment; M5g4 records it as moved. (An earlier tap on option 2 was a misclick, undone.) | user | answered 2026-12-04 |
+| D16 | milestones | SC-006 sign-off (plan.md *M5g4: SC-006 sign-off*, *Open for jaro*), category: dropping a desktop item needs jaro's sign-off (D2). Not blocking the M5g4 PR. Recommended for each: deliver what the desktop had unless noted. | Accept all recommendations: 1 accept sidebar as delivered; 2 add a milestone for start/env-include scripts and sandbox setup; 3 add a milestone for transcript selection/raw events, composer template/large editor, commands fallback, spawn tree, plan usage (check each first); 4 drop file tree; 5 drop orchestrator config, GitHub API base, container name from the web | user | answered 2026-12-04 |
 
 ## Review rounds
 
@@ -250,6 +254,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+
+- 2026-12-04: M5g4 (T162–T164) written: plan.md *M5g4: SC-006 sign-off*, tasks.md, spec.md SC-006 pointer, user guide pointer to #1729; carries the M5g3b design commits. Docs only; gate: specs-only check. No review subagent (the unit had no Agent tool): the orchestrator may run one on the PR diff. Next: merge, jaro's five sign-off items, close-out.
+- 2026-12-04: M5g3b closed without code: jaro chose to hand enrollment to #1729 (D15); web part added to #1729 by comment https://github.com/jaroslawherod/micold-ai-ide/issues/1729#issuecomment-7419949161. Design commits are on this branch, unmerged. Next: M5g4 in a fresh thread with /speckit-autopilot resume (continue on this branch; set Worktree branch).
+- 2026-12-04: M5g3b design pass (plan.md *M5g3b design*) stopped on Q-M5g3b-1/2 (*Open escalation*): no network daemon link exists (#1730) and enrollment is #1729's mTLS design. No code, no PR. Previous PR #2137 merged f6c3a99. Next: orchestrator asks jaro; then continue per the answer in a fresh unit.
+- 2026-12-04: M5g3a merged #2137 f6c3a99 (CI green; mutants advisory cancelled). Review A r1 CLEAN + 3 MINOR, B r1 2 MAJOR + 1 MINOR, all fixed in 65cc6b3e; B r2 scoped CLEAN. Next: M5g3b in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
 - 2026-12-04: M5g3a review round 1 fixed on PR #2137: A F1-F3 (mock refuses `daemon_online` only when online and always has `lastSeen`; the offline-reconnect test drops the daemon so the no-op path is reached; `reset_link`'s false is accepted, commented) and B F1-F3 (`### M5g3a` and `### M5g3b` under *Milestones* in tasks.md, `drift-M5g3a.md`, cycle-log rows with red evidence, ledger). Checks: `ws_daemons` 3 passed, jest daemons 6, protocol 172, eslint, tsc, scripts/gate.sh fmt+clippy; Rust workspace tests left to CI (cargo-nextest missing). Next: orchestrator runs scoped round 2 on the fix diff, CI, merge; then M5g3b, M5g4.
 - 2026-12-04: M5g3a (T155–T161) built: Rust `Registry::forget`/`reset`, `Hub::reset_link`, three client API requests, client Daemons section, en+pl, mock e2e (2 passed). Local: jest 718 (one i18n list updated), eslint, tsc, `ws_daemons` 3 passed, core lib tests pass, scripts/gate.sh fmt and clippy (see PR body); Rust workspace tests left to CI (cargo-nextest missing). No Agent tool here: reviews A and B are for the orchestrator. Next: orchestrator opens the PR from the body file, runs reviews A and B, CI, merge; then M5g3b (own design pass: enrollment) and M5g4.
 - 2026-12-04: M5g2 merged #2135 ba9aa6c (CI green). Review A r1 1 MAJOR (pane focus after Back) + 2 MINOR, B r1 1 MAJOR (drift note) + 1 MINOR, all fixed in bdb3afb; r2 scoped A+B CLEAN. Next: M5g3 in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
@@ -284,7 +293,7 @@ None.
 
 ## Open escalation
 
-None (Q-M5g-1..3 answered: D11-D13).
+None.
 
 ## Follow-ups not done
 

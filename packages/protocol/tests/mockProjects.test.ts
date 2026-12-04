@@ -110,6 +110,13 @@ describe("mock settings (#2061 M5d)", () => {
     expect(after).toEqual({ ...before, jira: true });
     expect(await api.orchestrator.getSettings(d1)).toEqual(after);
   });
+  it("keeps the environment-include fields per daemon, the timeout inside the daemon's range", async () => {
+    const { api } = createMockApi();
+    const after = await api.orchestrator.updateSettings(d1, { envIncludeEnabled: false, envIncludeScriptPath: "/home/u/.profile", envIncludeTimeoutSecs: 0 });
+    expect(after).toMatchObject({ envIncludeEnabled: false, envIncludeScriptPath: "/home/u/.profile" });
+    expect(after.envIncludeTimeoutSecs).toBeGreaterThanOrEqual(1);
+    expect(await api.orchestrator.getSettings(d1)).toEqual(after);
+  });
   it("refuses a save with io_failed while the control says so", async () => {
     const { api, control } = createMockApi();
     control.failSettingsSave(true);

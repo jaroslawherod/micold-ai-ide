@@ -142,6 +142,8 @@ pub struct OrchestratorView {
     pub cert_file: Option<SecretStatus>,
     pub key_file: Option<SecretStatus>,
     pub enrollment_token_file: Option<SecretStatus>,
+    pub ca_sha256: Option<String>,
+    pub enroll_url: Option<String>,
 }
 
 /// The unix permission bits of the file at `path`: `None` when it cannot be inspected,
@@ -315,6 +317,8 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
                 cert_file: status(&o.cert_file),
                 key_file: status(&o.key_file),
                 enrollment_token_file: status(&o.enrollment_token_file),
+                ca_sha256: o.ca_sha256.clone(),
+                enroll_url: o.enroll_url.clone(),
             }
         }),
         database: config.database.as_ref().map(|d| DatabaseView {
@@ -524,6 +528,11 @@ impl std::fmt::Display for ResolvedView {
         if let Some(o) = &self.orchestrator {
             if let Some(url) = &o.url {
                 writeln!(f, "orchestrator.url: {url}")?;
+            }
+            for (key, value) in [("ca_sha256", &o.ca_sha256), ("enroll_url", &o.enroll_url)] {
+                if let Some(value) = value {
+                    writeln!(f, "orchestrator.{key}: {value}")?;
+                }
             }
             for (key, file) in [
                 ("ca_file", &o.ca_file),
