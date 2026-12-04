@@ -423,7 +423,8 @@ fn csr_der(input: &[u8]) -> Result<Vec<u8>, CaError> {
         return Err(CaError::MalformedCsr);
     }
     if !text.starts_with(b"-----BEGIN") {
-        return Ok(text.to_vec());
+        // DER is binary: its last bytes may be ASCII whitespace values, so never trim it.
+        return Ok(input.to_vec());
     }
     let (_, pem) = x509_parser::pem::parse_x509_pem(text).map_err(|_| CaError::MalformedCsr)?;
     match pem.label.as_str() {
@@ -650,6 +651,18 @@ mod tests {
         let at = der.windows(9).position(|w| w == b"tamper-me").unwrap();
         der[at] = b'T';
         assert_eq!(ValidCsr::parse(&der).unwrap_err(), CaError::BadCsrSignature);
+    }
+
+    #[test]
+    fn a_der_csr_ending_in_a_whitespace_byte_is_not_trimmed() {
+        // A DER CSR ends in signature bytes, which can be 0x20, 0x0a and so on.
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        let der = (0..2000)
+            .map(|_| params.serialize_request(&key).unwrap().der().to_vec())
+            .find(|der| der.last().is_some_and(u8::is_ascii_whitespace))
+            .expect("a signature ending in a whitespace byte within 2000 tries");
+        assert!(ValidCsr::parse(&der).is_ok());
     }
 
     #[test]
