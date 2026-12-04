@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-jjgqxi
+- **Worktree branch**: claude/project-thread-djhdh2
 - **Started**: 2026-12-04
-- **Phase**: design-pr
-- **Next step**: design PR merge, then milestone M1
+- **Phase**: M1 pr
+- **Next step**: answer the M1 review-limit escalation (PR #2158); review B M1 (not dispatched: no Agent tool in the unit); CI
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2146 | design | open (draft) | — |
+| #2146 | design | merged | 4b91e3ae |
+| #2158 | M1 | open (draft) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | — | planned |
+| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | PR open |
 | M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | — | planned |
 | M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
@@ -33,6 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| 4 | M1 implement | FR-008 "unknown" gap after an orchestrator restart? | Not emitted on resume: a restarted orchestrator holds no conn, so the daemon closes its parked conns (contracts/resume.md "Orchestrator restart") and clients reconnect with the #2061 `TerminalLogCursor` (replay or `TerminalLogReset`/`TerminalLogGap`); `Gap { None, None }` stays in core for a carrier that can name the stream | agent | contracts/resume.md "Orchestrator restart"; no conn survives to carry a notice |
 | 3 | tasks | RevocationSource serial format? | lowercase hex string; #1729 EnrollmentService implements it (research R7) | coordinator | agreed with #1729 |
 | 2 | plan | Milestones? | M1 resume on Unix carrier, M2 TLS WS carrier, M3 both-carrier proof + docs | agent | plan.md Milestones |
 | 1 | clarify | Both `[orchestrator]` and `[orchestrator_link]` set? | config check rejects (FR-013) | PROVISIONAL, pending user | 1725 spec Clarifications; 1724 AlreadyLinked |
@@ -46,11 +48,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review plan | 1 | plan, research, data-model, contracts, quickstart | 1952f4d5884b71646d23639ec08c129bf7d2bb97 | dd97d22bae18ec02022caf6cf3927899f25689ce:1952f4d5884b71646d23639ec08c129bf7d2bb97 | CLEAN: minor only, fixed |
 | Review tasks | 1 | tasks.md | b985a0741f0e774692700e8de2be542d77a34083 | 35f343d129dec4f7a292fdc5f6df37931876132f:b985a0741f0e774692700e8de2be542d77a34083 | CHANGES: 4 MAJOR, 3 MINOR; all fixed (F1-F7) |
 | Review tasks | 2 | tasks.md | 5fa56489cbd3d6c7bbfe4448cbf28932a3585a13 | 35f343d129dec4f7a292fdc5f6df37931876132f:fc0fbf659f66709cb62a37da2629b485039b3b25 | CLEAN: one minor, fixed |
+| Review A M1 | 1 | origin/main...HEAD (code-review high) | 2258c47e136e9cdd2f93deb9ebf239214415e19c | c7b8d5d080580f3bde94888bb99560355a0d0361:2258c47e136e9cdd2f93deb9ebf239214415e19c | CHANGES: 7 important, 2 nit; 6 important + 1 nit fixed, F7 answered by Decision 4, F9 declined |
+| Review A M1 | 2 | 2258c47e1..e83d6b296 (code-review high, fix diff) | e83d6b296 | — | CHANGES: 4 important, 2 nit; all fixed (End resent on every attach and source drained; non-offline refusal ends a held route via the hub; silent link unhooked while parked; register_link a plain insert; stale position counted from the ack); plus a `waiting` counter race found while re-running the suite |
+| Review A M1 | 3 | e83d6b296..7f10ccbef (code-review high, fix diff) | 7f10ccbef | — | CHANGES: 4 important, 1 nit; all fixed in 7f2461c74 (silent-link unhook reverted; routes opened after a loss restart on relink; refused req answered `unknown`, conn marked ended). Round limit reached: fixes unreviewed, escalated |
+| Review A M1 | 4 | 7f10ccbef..cee793cc1 | — | — | round 4 (orchestrator re-review of 7f10ccbef..cee793cc1): pass, 2 minor fixed |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A | F9 unused deps `tokio-rustls`, `x509-parser`, `rcgen` | Moot after merging main: #1729 (merged) added the same workspace deps; M1 now adds none (T001 satisfied by #1729) |
+| M1 | A | F7 T009 "gap None" not implemented | Decision 4: no conn survives an orchestrator restart to carry it; T009 text amended |
 
 ## Handover
 
@@ -58,9 +66,16 @@ None.
 
 ## Open escalation
 
-None. (Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
+None.
 
 Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational+US3 with one deliverable, M2's stories share one carrier that cannot ship half-built.
 
 ## Follow-ups not done
 
+- M1 T001: `tokio-tungstenite` keeps `handshake` only; the `rustls` feature is not needed for the R2 byte-pipe adapter over `tokio-rustls` — M2 adds it if the dialer uses tungstenite's TLS.
+- M1 T007: the rig lives in `tests/orchestrator_resume/rig.rs` (`support` is the shared `../orchestrator/support.rs`).
+- M1 T008: the stream under test is a PTY session's terminal output at 50 lines/s; structured events ride the same conn and are not exercised separately.
+- M1 T009: orchestrator restart closes the daemon's parked conns (contracts/resume.md "Orchestrator restart"); a `StreamGap { None, None }` for a resubscribe without position is not emitted (no such path exists for socket clients: they reconnect and use `TerminalLogCursor`).
+- M1: the orchestrator acknowledges each second (its check tick), not also every 256 frames; the daemon does both.
+- M1: the web client (`RealOrchestratorApi.ts`) ignores `stream_gap` (falls to `default`); showing it in the terminal view is follow-up work.
+- M1 gate (cloud, cee793cc1): fmt, clippy and the workspace suite green (7430 passed, after installing `openssh-client` for the signing tests); `scripts/tests` red only on 7 `facts:` cases of the autopilot suite, which this diff does not touch (outside this flow).

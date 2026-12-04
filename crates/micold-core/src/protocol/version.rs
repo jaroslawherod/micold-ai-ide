@@ -304,7 +304,9 @@
 /// And 95 → 96 for a pull request's files: `ClientMsg::PrChanges`, `OperationResult::PrChanges`.
 /// And 96 → 97 for a pull request's head and one file's diff: `ClientMsg::PrHead`,
 /// `ClientMsg::PrFileDiff`, `OperationResult::PrHead`, `OperationResult::PrFileDiff`.
-pub const PROTOCOL_VERSION: u32 = 97;
+/// And 97 → 98 for #1730's resumable daemon link: `ClientMsg::LinkAck`,
+/// `DaemonMsg::{LinkAck, LinkResume, StreamGap}`, `ConnResume`, dense per-direction `seq`.
+pub const PROTOCOL_VERSION: u32 = 98;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
