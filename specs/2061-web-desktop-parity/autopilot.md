@@ -47,6 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2124 | M5e6a | merged | b7f8647 |
 | #2125 | M5e6b | merged | 0d65d9a |
 | #2127 | M5f1 | merged | 644abd5 |
+| #2132 | M5f2 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -85,7 +86,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
-| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | — | in progress |
+| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | open |
 | M5f3 | (own tasks) | full | review drawer and hand marks | — | pending |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
