@@ -529,7 +529,7 @@ mod tests {
     use super::*;
     use crate::daemon_config::Kind;
     use crate::orchestrator::record::Health;
-    use crate::protocol::version::PROTOCOL_VERSION;
+    use crate::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
 
     fn ann(id: &str, name: &str) -> LinkAnnouncement {
         LinkAnnouncement {
@@ -540,6 +540,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),
             tenant: None,
+            boot_id: None,
         }
     }
 
@@ -774,9 +775,10 @@ mod tests {
         assert_eq!(health(&registry, "b"), (Health::Online, 108));
     }
 
+    /// A daemon below the compatible range.
     fn old(id: &str) -> LinkAnnouncement {
         LinkAnnouncement {
-            protocol_version: PROTOCOL_VERSION - 1,
+            protocol_version: MIN_COMPATIBLE_PROTOCOL_VERSION - 1,
             ..ann(id, id)
         }
     }
@@ -800,8 +802,12 @@ mod tests {
     fn a_claim_inside_the_accepted_range_is_reserved_and_outside_it_needs_update() {
         let wide = PROTOCOL_VERSION - 1..=PROTOCOL_VERSION;
         let mut registry = Registry::new();
+        let previous = LinkAnnouncement {
+            protocol_version: PROTOCOL_VERSION - 1,
+            ..ann("a", "a")
+        };
         assert!(matches!(
-            registry.claim_within(&old("a"), at(0), wide.clone()),
+            registry.claim_within(&previous, at(0), wide.clone()),
             Claim::Reserved { .. }
         ));
         let older = LinkAnnouncement {
@@ -819,15 +825,25 @@ mod tests {
     }
 
     #[test]
-    fn the_production_range_accepts_this_version_only_until_a_bump() {
-        assert_eq!(MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION);
+    fn the_production_range_still_links_a_daemon_one_version_behind() {
+        // #2126 M5a (research D13): the work-order bump kept the minimum, so a daemon of M1-M4
+        // links and is driven the old way.
+        assert_eq!(MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION - 1);
         let mut registry = Registry::new();
         assert!(matches!(
             registry.claim(&ann("a", "a"), at(0)),
             Claim::Reserved { .. }
         ));
+        let previous = LinkAnnouncement {
+            protocol_version: PROTOCOL_VERSION - 1,
+            ..ann("b", "b")
+        };
         assert!(matches!(
-            registry.claim(&old("b"), at(0)),
+            registry.claim(&previous, at(0)),
+            Claim::Reserved { .. }
+        ));
+        assert!(matches!(
+            registry.claim(&old("c"), at(0)),
             Claim::NeedsUpdate { .. }
         ));
     }
@@ -1199,7 +1215,7 @@ mod tests {
         let mut saved = Registry::new();
         online(&mut saved, "a", 100);
         let mut mismatched = ann("b", "B");
-        mismatched.protocol_version = PROTOCOL_VERSION - 1;
+        mismatched.protocol_version = MIN_COMPATIBLE_PROTOCOL_VERSION - 1;
         saved.claim(&mismatched, t0());
         let before = saved.list();
         assert_eq!(before[1].health, Health::NeedsUpdate);

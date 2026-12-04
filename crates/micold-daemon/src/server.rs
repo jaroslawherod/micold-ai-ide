@@ -953,6 +953,16 @@ where
                 continue;
             }
         };
+        // #2126 M5a (FR-019): a work order is run as the worktree create it describes, so it is
+        // checked, progressed and answered exactly as one.
+        let msg = match msg {
+            ClientMsg::WorkOrder {
+                req,
+                project,
+                order,
+            } => order.worktree_create(req, project),
+            other => other,
+        };
 
         match msg {
             ClientMsg::Ping { nonce } => state.send(id, DaemonMsg::Pong { nonce }),

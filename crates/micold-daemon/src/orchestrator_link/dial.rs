@@ -76,7 +76,7 @@ where
         .map_err(|_| timed_out("no verdict"))?
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
     match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
-        LinkVerdict::Accepted => {}
+        LinkVerdict::Accepted { .. } => {}
         LinkVerdict::Refused {
             reason, message, ..
         } => return Ok(Handshake::Refused { reason, message }),

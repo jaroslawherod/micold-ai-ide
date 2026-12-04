@@ -25,7 +25,16 @@ pub mod virtual_conn;
 use dial::Handshake;
 
 /// What this daemon announces it can do.
-const CAPABILITIES: &[&str] = &["sessions"];
+/// `work-order/1` (#2126 M5a): this daemon executes `ClientMsg::WorkOrder`.
+const CAPABILITIES: &[&str] = &["sessions", micold_core::work_order::CAP_WORK_ORDER];
+
+/// This process's boot id: one fresh value per daemon process, announced on every link.
+fn boot_id() -> String {
+    static BOOT_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BOOT_ID
+        .get_or_init(|| uuid::Uuid::new_v4().to_string())
+        .clone()
+}
 
 /// What the status cell holds: the status, the orchestrator's sentence when it refused, when the
 /// status was entered and how many dials reached the endpoint.
@@ -149,6 +158,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
             .map(|c| (*c).to_owned())
             .collect::<BTreeSet<_>>(),
         tenant: None,
+        boot_id: Some(boot_id()),
     }
 }
 

@@ -149,6 +149,7 @@ fn announcement(name: &str) -> io::Result<LinkAnnouncement> {
         protocol_version: PROTOCOL_VERSION,
         capabilities: Default::default(),
         tenant: None,
+        boot_id: None,
     })
 }
 

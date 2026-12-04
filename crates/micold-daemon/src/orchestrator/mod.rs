@@ -745,6 +745,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),
             tenant: None,
+            boot_id: None,
         };
 
         let link = shared.update(

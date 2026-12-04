@@ -124,7 +124,13 @@ async fn after_claim<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let accepted = serde_json::to_vec(&LinkVerdict::Accepted).map_err(invalid)?;
+    let accepted = serde_json::to_vec(&LinkVerdict::Accepted {
+        capabilities: micold_core::work_order::ORCHESTRATOR_CAPABILITIES
+            .iter()
+            .map(|c| (*c).to_owned())
+            .collect(),
+    })
+    .map_err(invalid)?;
     // A timed-out send ends the link; `link` then releases the reservation (`Registry::closed`).
     send_bounded(&mut framed, Bytes::from(accepted)).await?;
     // From here the frames are the wire protocol's.

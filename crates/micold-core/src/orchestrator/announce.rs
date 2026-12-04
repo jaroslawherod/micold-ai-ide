@@ -41,6 +41,10 @@ pub struct LinkAnnouncement {
     /// The tenant, when the daemon has one.
     #[serde(default)]
     pub tenant: Option<String>,
+    /// A fresh id per daemon process (#2126): a changed value tells the orchestrator the daemon
+    /// restarted and holds nothing of its earlier tasks. Absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
 }
 
 /// Why the orchestrator refused a link.
@@ -73,8 +77,13 @@ pub fn refusal_message(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verdict", rename_all = "snake_case")]
 pub enum LinkVerdict {
-    /// Go on with `Hello`.
-    Accepted,
+    /// Go on with `Hello`. `capabilities` names what this orchestrator takes (#2126, research D7:
+    /// `migration/1`); an older orchestrator's `{"verdict":"accepted"}` decodes as none.
+    Accepted {
+        /// The orchestrator's capabilities.
+        #[serde(default)]
+        capabilities: BTreeSet<String>,
+    },
     /// Refused; the orchestrator closes after writing this.
     Refused {
         /// Why.
@@ -268,8 +277,11 @@ mod tests {
     #[test]
     fn the_verdicts_have_a_stable_encoding() {
         assert_eq!(
-            serde_json::to_string(&LinkVerdict::Accepted).unwrap(),
-            r#"{"verdict":"accepted"}"#
+            serde_json::to_string(&LinkVerdict::Accepted {
+                capabilities: BTreeSet::new()
+            })
+            .unwrap(),
+            r#"{"verdict":"accepted","capabilities":[]}"#
         );
         let refused = LinkVerdict::Refused {
             reason: RefuseReason::VersionMismatch,
@@ -285,6 +297,35 @@ mod tests {
             serde_json::from_str::<LinkVerdict>(&serde_json::to_string(&refused).unwrap()).unwrap(),
             refused
         );
+    }
+
+    #[test]
+    fn an_old_accepted_frame_decodes_with_no_capabilities() {
+        assert_eq!(
+            serde_json::from_str::<LinkVerdict>(r#"{"verdict":"accepted"}"#).unwrap(),
+            LinkVerdict::Accepted {
+                capabilities: BTreeSet::new()
+            }
+        );
+    }
+
+    #[test]
+    fn a_new_accepted_frame_decodes_on_an_old_reader() {
+        // The verdict as a daemon of #2126 M1-M4 decodes it: a unit `Accepted`.
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "verdict", rename_all = "snake_case")]
+        enum OldVerdict {
+            Accepted,
+        }
+        let new = LinkVerdict::Accepted {
+            capabilities: ["migration/1".to_owned()].into(),
+        };
+        let wire = serde_json::to_string(&new).unwrap();
+        assert_eq!(
+            serde_json::from_str::<OldVerdict>(&wire).unwrap(),
+            OldVerdict::Accepted
+        );
+        assert_eq!(serde_json::from_str::<LinkVerdict>(&wire).unwrap(), new);
     }
 
     #[test]

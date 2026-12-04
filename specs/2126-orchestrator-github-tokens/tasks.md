@@ -59,13 +59,13 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M5a work orders and session from a work order (US2, FR-007, FR-019, FR-025 part)
 
-- [ ] T035 [US2] Red core: `WorkOrder`, `TaskId`, capability constants; `LinkVerdict::Accepted { capabilities }` serde default, both frames decode; order builder accepts only `Mapped`/`ByOwner`
-- [ ] T036 [US2] Red: with `MIN_COMPATIBLE_PROTOCOL_VERSION` kept at the pre-bump value (M1 range check), an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; old daemon starts a session the old way (D13, FR-025)
-- [ ] T037 [US2] Red integration: worktree created from a work order's issue and branch (FR-019); order carries the project, never a token (M5b)
-- [ ] T038 [US2] Implement `work_order.rs`, `protocol/{messages,version}.rs` (bump `PROTOCOL_VERSION`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at the old value, so M1-M4 daemons still link), `announce.rs` (`boot_id`, capabilities)
-- [ ] T039 [US2] Implement work-order execution in `project_clone.rs`/`repo_clone.rs`/worktree path, and the orchestrator builder in `orchestrator/projects.rs`
-- [ ] T040 [US2] User guide `docs/user-guide/remote-daemons.md`: work orders, old daemon behaviour
-- [ ] T041 [US2] e2e (integration over a real link): session start on a daemon from a work order for two projects
+- [x] T035 [US2] Red core: `WorkOrder`, `TaskId`, capability constants; `LinkVerdict::Accepted { capabilities }` serde default, both frames decode; order builder accepts only `Mapped`/`ByOwner`
+- [x] T036 [US2] Red: with `MIN_COMPATIBLE_PROTOCOL_VERSION` kept at the pre-bump value (M1 range check), an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; old daemon starts a session the old way (D13, FR-025)
+- [x] T037 [US2] Red integration: worktree created from a work order's issue and branch (FR-019); order carries the project, never a token (M5b)
+- [x] T038 [US2] Implement `work_order.rs`, `protocol/{messages,version}.rs` (bump `PROTOCOL_VERSION`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at the old value, so M1-M4 daemons still link), `announce.rs` (`boot_id`, capabilities)
+- [x] T039 [US2] Implement work-order execution in `project_clone.rs`/`repo_clone.rs`/worktree path, and the orchestrator builder in `orchestrator/projects.rs`
+- [x] T040 [US2] User guide `docs/user-guide/remote-daemons.md`: work orders, old daemon behaviour
+- [x] T041 [US2] e2e (integration over a real link): session start on a daemon from a work order for two projects
 
 ### M5b per-task token hand-over (US2, FR-008 to FR-011, FR-016, SC-002 to SC-004)
 

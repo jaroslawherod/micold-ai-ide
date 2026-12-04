@@ -29,7 +29,7 @@ async fn link_when_free(orchestrator: &Orchestrator, name: &str) -> LinkedDaemon
     loop {
         let mut daemon = FakeDaemon::dial(orchestrator).await;
         let verdict = daemon.announce(&announced).await;
-        if verdict == LinkVerdict::Accepted {
+        if matches!(verdict, LinkVerdict::Accepted { .. }) {
             let mut linked = daemon.accepted_after_verdict();
             linked.hello().await;
             linked.expect_welcome().await;
@@ -154,7 +154,7 @@ async fn of_two_daemons_dialling_one_id_at_once_exactly_one_is_accepted() {
         let (l, r) = tokio::join!(left.announce(&announced), right.announce(&announced));
         let accepted = [&l, &r]
             .iter()
-            .filter(|v| ***v == LinkVerdict::Accepted)
+            .filter(|v| matches!(***v, LinkVerdict::Accepted { .. }))
             .count();
         assert_eq!(accepted, 1, "run {run}: {l:?} / {r:?}");
         assert!(already_linked(&l) || already_linked(&r), "run {run}");

@@ -10,10 +10,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
-- **Worktree branch**: claude/project-thread-kz4b0s
+- **Worktree branch**: claude/project-thread-7kgzi4
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M4 PR CI and merge (orchestrator)
+- **Next step**: M5a reviews A and B (orchestrator thread), then part 2 unit
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2136 | M1 | merged | fb5877c1b |
 | #2138 | M2 | merged | c6c21ad95 |
 | #2139 | M3 | merged | 4a4ed19e8 |
-| #2144 | M4 | open | |
+| #2144 | M4 | merged | 1545dc5b1 |
 
 ## Milestones
 
@@ -33,7 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
-| M5a | T035–T041 | full | work orders, session from a work order | | pending |
+| M5a | T035–T041 | full | work orders, session from a work order | | part 1 pushed |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
@@ -113,7 +113,10 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M4 PR #2144 squash-merged to main as 1545dc5b1 (2026-12-04, jaro: "merge ready PRs"). Reviews by the orchestrator: A (opus) CLEAN with minors, B (sonnet) CHANGES (MAJOR: repository_url/default_branch unvalidated, could store embedded credentials); all fixed. Main had taken migration 0003 (#1729 CA), so M4 is 0004 and T063 is 0005. Playwright SC-001 first ran in CI (green). Unsure test seen locally: mcp_lifecycle_tools::a_hangup_after_the_accept_still_runs_the_removal (green in CI). Next: M5a (T035-T041). Cloud: same split as M2-M4 (part 1 unit, reviews A opus and B sonnet by the thread, part 2 unit); check PR mergeable before waiting on CI: a conflicting PR runs no CI.
+M5a part 1 (unit, 2026-12-04) on branch claude/project-thread-7kgzi4, based on ee14a73 (main 1545dc5b1, M4 merged). T035-T041 implemented and ticked; no PR yet, no reviews run.
+Done: core `work_order.rs` (`WorkOrder`, `TaskId`, `CAP_WORK_ORDER` `work-order/1`, `CAP_MIGRATION` `migration/1`, `build_work_order`: Mapped/ByOwner name a token, None none, Ambiguous refused `github_token_ambiguous`); `ClientMsg::WorkOrder { req, project, order }`; `PROTOCOL_VERSION` 97 to 98, `MIN_COMPATIBLE_PROTOCOL_VERSION` 97; `LinkVerdict::Accepted { capabilities }` (serde default, both frames tested); `LinkAnnouncement.boot_id`; daemon announces `work-order/1` and runs an order as `WorktreeCreate`; orchestrator `create_worktree` sends an order to a capable daemon (built by `TokenService::work_order` from the registry), the old create otherwise. Drift: drift-M5a.md (no WorkOrderAck, no clone kind, no token field, T041 drives worktree orders, session order covered by T037).
+Verified: fmt, clippy -D warnings (workspace); core tests (only root-permission settings tests fail as root, environment); daemon `--test orchestrator`, `orchestrator_dial`, `orchestrator_route`, `one_session_per_worktree` green; daemon lib only `a_signed_commit_succeeds_with_the_delivered_key` fails (no ssh-keygen in container). Full gate not run.
+Next: reviews A (opus) and B (sonnet) on the diff range in the return, by the orchestrator thread; then part 2 unit: fix findings, full gate, open the PR (Closes nothing; Refs #2126, #2129).
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 

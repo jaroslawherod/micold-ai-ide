@@ -114,3 +114,14 @@ implementation.
   --test orchestrator -- project_registry github_tokens store_migrations` 35 passed; client jest
   `tests/settings` 30 passed, protocol project 176 passed, i18n 105 passed. The Playwright SC-001
   test could not run in the cloud container (browser download blocked); CI runs it.
+
+## M5a — work orders and session from a work order (T035–T041)
+
+- red/green written together per behaviour (Rust compile-red: `work_order` did not exist,
+  `LinkVerdict::Accepted` was a unit variant). Red proven for the routing: with
+  `takes_work_orders` forced false, `ws_work_orders::worktrees_come_from_work_orders_and_an_older_daemon_works_the_old_way`
+  failed (`reason` Null, the ambiguous project got `worktree_created`).
+- green: `cargo test -p micold-core --lib work_order` (8), `announce` and `registry` version tests;
+  `cargo test -p micold-daemon --test one_session_per_worktree work_order` (T037);
+  `--test orchestrator ws_work_orders` (T036/T041); dial and version-mismatch tests moved to
+  `MIN_COMPATIBLE_PROTOCOL_VERSION - 1`.

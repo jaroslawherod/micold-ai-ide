@@ -43,6 +43,7 @@ use crate::setup::{RunId, SetupCommand, SetupRunSummary};
 use crate::structured::permission::RequestKind;
 use crate::structured::SequencedEvent;
 use crate::theme::ColorScheme;
+use crate::work_order::WorkOrder;
 use crate::worktree::{BranchCandidate, BranchSituation, CreateMode, CreateStage};
 
 // ---------------------------------------------------------------------------------------------
@@ -547,6 +548,19 @@ pub enum ClientMsg {
         /// session, as before. An older frame without the field decodes as `None`.
         #[serde(default)]
         session: Option<SessionDefinition>,
+    },
+    /// Do one project's git work for the orchestrator (#2126, FR-019, contracts/work-order.md):
+    /// sent only to a daemon that announced `work-order/1`. The daemon runs it as the
+    /// [`ClientMsg::WorktreeCreate`] of [`WorkOrder::worktree_create`] on `project`, and answers
+    /// it as that: [`OperationResult::WorktreeCreated`] or an operation error. It carries the
+    /// project, never a token (the hand-over is M5b).
+    WorkOrder {
+        /// Correlation id.
+        req: u64,
+        /// The project's path on this daemon (its placement).
+        project: PathBuf,
+        /// The order.
+        order: WorkOrder,
     },
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon

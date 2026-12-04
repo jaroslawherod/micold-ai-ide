@@ -7,7 +7,9 @@ use std::time::Duration;
 use micold_core::orchestrator::{LinkVerdict, RefuseReason};
 use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
-use micold_core::protocol::version::{PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH};
+use micold_core::protocol::version::{
+    MIN_COMPATIBLE_PROTOCOL_VERSION, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
+};
 
 use crate::support::{announcement, record_when, FakeDaemon, LinkedDaemon, Orchestrator};
 
@@ -30,7 +32,7 @@ async fn refused_older() -> (Orchestrator, LinkedDaemon, LinkVerdict) {
     let orchestrator = Orchestrator::start().await;
     let current = FakeDaemon::link(&orchestrator, &announcement("current")).await;
     let mut older = announcement("older");
-    older.protocol_version = PROTOCOL_VERSION - 1;
+    older.protocol_version = MIN_COMPATIBLE_PROTOCOL_VERSION - 1;
     let verdict = FakeDaemon::dial(&orchestrator).await.announce(&older).await;
     (orchestrator, current, verdict)
 }
@@ -49,10 +51,10 @@ async fn version_mismatch_an_older_daemon_is_refused_naming_both_versions() {
     };
     assert_eq!(reason, RefuseReason::VersionMismatch);
     assert_eq!(orchestrator_version, PROTOCOL_VERSION);
-    assert_eq!(daemon_version, PROTOCOL_VERSION - 1);
+    assert_eq!(daemon_version, MIN_COMPATIBLE_PROTOCOL_VERSION - 1);
     assert!(
         message.contains(&PROTOCOL_VERSION.to_string())
-            && message.contains(&(PROTOCOL_VERSION - 1).to_string()),
+            && message.contains(&(MIN_COMPATIBLE_PROTOCOL_VERSION - 1).to_string()),
         "{message}"
     );
 }
@@ -62,7 +64,10 @@ async fn version_mismatch_an_older_daemon_is_listed_needs_update_with_both_versi
     let (orchestrator, _current, _verdict) = refused_older().await;
     let record = record_of(&orchestrator, "older").await.expect("listed");
     assert_eq!(record["health"], "needs-update");
-    assert_eq!(record["protocol_version"], PROTOCOL_VERSION - 1);
+    assert_eq!(
+        record["protocol_version"],
+        MIN_COMPATIBLE_PROTOCOL_VERSION - 1
+    );
     assert_eq!(record["orchestrator_version"], PROTOCOL_VERSION);
 }
 
@@ -97,7 +102,7 @@ async fn version_mismatch_an_old_format_preamble_is_still_refused_and_listed() {
     let body = format!(
         r#"{{"format":1,"id":"box","kind":"container","name":"Box","protocol_version":{},
         "capabilities":["b","a"],"tenant":"acme","retired_field":true}}"#,
-        PROTOCOL_VERSION - 1
+        MIN_COMPATIBLE_PROTOCOL_VERSION - 1
     );
     let verdict = FakeDaemon::dial(&orchestrator)
         .await
@@ -116,7 +121,7 @@ async fn version_mismatch_a_live_daemon_is_never_overwritten() {
     let before = record_of(&orchestrator, "a").await.unwrap();
 
     let mut older = announcement("a");
-    older.protocol_version = PROTOCOL_VERSION - 1;
+    older.protocol_version = MIN_COMPATIBLE_PROTOCOL_VERSION - 1;
     let verdict = FakeDaemon::dial(&orchestrator).await.announce(&older).await;
     assert!(matches!(
         verdict,
@@ -140,7 +145,7 @@ async fn version_mismatch_a_live_daemon_is_never_overwritten() {
 async fn version_mismatch_a_current_version_relink_turns_needs_update_online() {
     let orchestrator = Orchestrator::start().await;
     let mut older = announcement("a");
-    older.protocol_version = PROTOCOL_VERSION - 1;
+    older.protocol_version = MIN_COMPATIBLE_PROTOCOL_VERSION - 1;
     FakeDaemon::dial(&orchestrator).await.announce(&older).await;
     assert_eq!(health_of(&orchestrator, "a").await.unwrap(), "needs-update");
 
@@ -201,7 +206,11 @@ async fn version_mismatch_a_hello_on_another_version_lists_the_version_it_named(
         .accepted(&announcement("a"))
         .await;
     linked
-        .hello_at(PROTOCOL_VERSION - 1, SCHEMA_HASH, PACKAGE_VERSION)
+        .hello_at(
+            MIN_COMPATIBLE_PROTOCOL_VERSION - 1,
+            SCHEMA_HASH,
+            PACKAGE_VERSION,
+        )
         .await;
     assert!(matches!(
         linked.next().await,
@@ -211,7 +220,10 @@ async fn version_mismatch_a_hello_on_another_version_lists_the_version_it_named(
     ));
     let record = record_of(&orchestrator, "a").await.unwrap();
     assert_eq!(record["health"], "needs-update");
-    assert_eq!(record["protocol_version"], PROTOCOL_VERSION - 1);
+    assert_eq!(
+        record["protocol_version"],
+        MIN_COMPATIBLE_PROTOCOL_VERSION - 1
+    );
     assert_eq!(record["orchestrator_version"], PROTOCOL_VERSION);
 }
 
@@ -223,7 +235,7 @@ async fn version_mismatch_a_silent_link_is_closed_and_the_id_listed_needs_update
     record_when(&orchestrator, "a", |a| a["health"] == "offline").await;
 
     let mut older = announcement("a");
-    older.protocol_version = PROTOCOL_VERSION - 1;
+    older.protocol_version = MIN_COMPATIBLE_PROTOCOL_VERSION - 1;
     let verdict = FakeDaemon::dial(&orchestrator).await.announce(&older).await;
     assert!(matches!(
         verdict,
