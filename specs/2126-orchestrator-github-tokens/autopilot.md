@@ -8,10 +8,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2126
+- **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7), C #2130 (M8-M10)
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
-- **Phase**: plan
-- **Next step**: round-2 plan re-review (sonnet, scoped, orchestrator dispatches: unit has no Agent tool), then tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review round 1 (opus, orchestrator dispatches: unit has no Agent tool), then the design PR merges, then M1
 
 ## Pull requests
 
@@ -23,6 +24,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T011 | full | token store, API, web section | | pending |
+| M2 | T012–T016 | full | GitHub reads in orchestrator | | pending |
+| M3 | T017–T022 | full | e2e of A, image smoke test | | pending |
+| M4 | T023–T028 | full | project registry | | pending |
+| M5 | T029–T038 | full | work orders, per-task hand-over | | pending |
+| M6 | T039–T046 | full | migration, per-daemon retirement | | pending |
+| M7 | T047–T050 | full | e2e of B on kind | | pending |
+| M8 | T051–T055 | full | Jira and review settings | | pending |
+| M9 | T056–T061 | full | stateless daemon | | pending |
+| M10 | T062–T065 | full | final e2e, release smoke | | pending |
 
 ## Decisions
 
@@ -43,7 +54,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-Plan: round 1 done (below), round 2 re-review pending (orchestrator must run it on the fix diff; rubrics/plan.md).
+Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review round 1 pending (orchestrator).
 
 - Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). 
 - Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. 
@@ -54,9 +65,10 @@ Plan: round 1 done (below), round 2 re-review pending (orchestrator must run it 
 
 - Plan review round 1 (opus, run by the orchestrator), snapshot 074d1510:211df2a9: CHANGES. F1 BLOCKER fixed (new D13: compatible protocol range replaces the exact match in `registry.rs` claim and `link.rs`, M5 red test, M7 pairs; known limit: an already shipped orchestrator still refuses a newer daemon). F2 MAJOR fixed (D7: `LinkVerdict::Accepted { capabilities }`, serde default, core tests both frames). F3 MAJOR fixed (new D14: per-call `GH_TOKEN` on the one `gh` child, residual `/proc/<pid>/environ` same-user exposure recorded in Complexity Tracking; SC-003 scan extended to environ). F4 MAJOR fixed (`gh` install in the daemon image moved to M3, `scripts/image-binaries.list` is new in M3). F5 MAJOR fixed (fake GitHub = `micold-fake-github`, REST plus git smart-HTTP, Pod and Service, `fake-github` Dockerfile target, new chart value `orchestrator.env`, daemon clones through it instead of `file://`; M7 proves per-project token on clone and fetch). F6 MINOR fixed (reuse `SecretToken`, chooser renamed `choose_project_token`/`ProjectTokenChoice`). F7 MINOR fixed (lease 60 s, Complexity Tracking). F8 MINOR fixed (FR-019 and FR-026 rows in Test strategy). All findings verified against the code and held; none declined. Round 2 to be run by the orchestrator.
 
-| Review | Scope | Head | Snapshot | Verdict |
+| Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | spec | 5 | design | e2f9e6d96b2ab3ec9d08e62a4fe01def0fbc0120 | 314a9474b..e2f9e6d96 | CLEAN: one MINOR (FR-025 re-wrap) applied |
+| plan | 2 | design | 4e236238591d60dcfbe0cc7596f0aab70869066b | 211df2a90..4e2362385 | CLEAN: two MINOR applied (Round column restored, FR-002 same-user environ residual in spec) |
 
 ## Declined review findings
 

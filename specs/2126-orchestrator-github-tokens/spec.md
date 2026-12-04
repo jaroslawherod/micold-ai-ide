@@ -305,7 +305,10 @@ per-project settings file.
   user-chosen name and an optional owner, and list (name, owner, saved), add, replace and remove them
   through the client API.
 - **FR-002**: A token's value MUST never be returned to a client, written to a log, put in an error
-  text, or passed in a command-line argument or an environment variable visible to other processes.
+  text, or passed in a command-line argument or an environment variable visible to other users'
+  processes. Residual: while one `gh` call runs, a process of the same OS user can read that child's
+  `/proc/<pid>/environ` (research.md D14, Complexity Tracking); no file, log, argument or long-lived
+  environment holds a value.
 - **FR-003**: Tokens MUST be kept at rest so that only the orchestrator's own user can read them, and
   the web client MUST say so, and who else can read the orchestrator's data, in a security note.
 - **FR-004**: Only users with the settings-write permission MAY change the token store, a mapping or any project
