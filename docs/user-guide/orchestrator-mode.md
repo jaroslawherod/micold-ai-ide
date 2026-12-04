@@ -159,6 +159,23 @@ access it needs.
 
 The per-daemon *GitHub token* in each daemon's settings still works as before.
 
+### Projects and their tokens
+
+Below the tokens, *Projects* lists the orchestrator's project registry: each project by name and
+identity (`remote:github.com/<owner>/<repository>`, `override:<value>` or `local:<daemon>:<path>`)
+with the token it uses: *Token: <name>* for a mapping, *Token of the repository's owner* when the
+owner rule picks one, *Several tokens match its owner; choose one*, or *No token*. No daemon needs
+to be connected: the registry, the mappings and the tokens are the orchestrator's.
+
+- **Map**: press a token's name under the project; *None* clears the mapping, and the owner rule
+  applies again. The token's *Used by* line names the project.
+- **Add a project**: type its identity under *Project identity* and press *Add project*.
+- **Placements**: the daemons that may run the project's work, each with the project's path on it.
+  Type a daemon's id and the path, press *Add placement*; *Remove* drops one.
+
+The registry, its mappings and placements are kept in the orchestrator's database and survive a
+restart. A mapping made before this version is in the registry after the upgrade.
+
 ### GitHub reads need no `gh`
 
 The web client's GitHub reads are done by the orchestrator itself, with the project's token: the

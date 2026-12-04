@@ -49,13 +49,13 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M4 orchestrator project registry and mapping control (US3, FR-005, FR-023 part, SC-001)
 
-- [ ] T028 [US3] Red: core tests for `ProjectEntry`, `GitIdentity`, `Placement`, identity key, `pick_daemon` (explicit wins, fewest sessions, ties by id, none online `no_daemon_online`)
-- [ ] T029 [US3] Red: integration `mapping_survives_restart` and the M1 mapping moving into the registry without loss
-- [ ] T030 [US3] Red: `apps/client` jest and Playwright for the mapping control and placement per project, en and pl; Playwright maps a project to a token with no daemon connected (SC-001)
-- [ ] T031 [US3] Implement core/project_registry.rs (entry, placement, `pick_daemon`) and `orchestrator/projects.rs`, `db/projects.rs`, migration 0003; move the M1 mapping in
-- [ ] T032 [US3] Client: mapping control and placement per project in the registry view (`apps/client/src/features/`), en and pl (green for T030)
-- [ ] T033 [US3] User guide: projects and mapping in `orchestrator-mode.md`
-- [ ] T034 [US3] e2e (integration, restart of the orchestrator process): registry, mapping and placements intact
+- [x] T028 [US3] Red: core tests for `ProjectEntry`, `GitIdentity`, `Placement`, identity key, `pick_daemon` (explicit wins, fewest sessions, ties by id, none online `no_daemon_online`)
+- [x] T029 [US3] Red: integration `mapping_survives_restart` and the M1 mapping moving into the registry without loss
+- [x] T030 [US3] Red: `apps/client` jest and Playwright for the mapping control and placement per project, en and pl; Playwright maps a project to a token with no daemon connected (SC-001)
+- [x] T031 [US3] Implement core/project_registry.rs (entry, placement, `pick_daemon`) and `orchestrator/projects.rs`, `db/projects.rs`, migration 0003; move the M1 mapping in
+- [x] T032 [US3] Client: mapping control and placement per project in the registry view (`apps/client/src/features/`), en and pl (green for T030)
+- [x] T033 [US3] User guide: projects and mapping in `orchestrator-mode.md`
+- [x] T034 [US3] e2e (integration, restart of the orchestrator process): registry, mapping and placements intact
 
 ### M5a work orders and session from a work order (US2, FR-007, FR-019, FR-025 part)
 
