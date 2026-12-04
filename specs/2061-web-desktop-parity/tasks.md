@@ -181,7 +181,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
-- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass)
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass); M6b large editor and commands fallback (T230–T236), M6c raw events, template, spawn tree, plan usage (T237–T240)
 
 ### M5g1: the web view report
 
@@ -679,3 +679,37 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: set by its design pass
 - **Depends on**: M6a1
 - **Tier**: full
+
+### M6b: large editor and commands fallback
+
+- **Tasks**: T230–T236
+- **Deliverable**: in the web client's composer a **Large editor** button opens a modal copy of the draft (Done or Ctrl/Cmd+Enter writes it back, Cancel or Escape drops it, pictures untouched), and a draft of `/` and a name lists Claude Code's fallback commands (arrows, Enter/Tab/press fill `/<name> `, Escape closes; terminal-only commands show why, fill nothing and are not sent); en and pl; client only
+- **Satisfies**: FR-040 (composer extras, #2061 inventory M3); ledger D16 item 3
+- **Verify**: `pnpm --filter @micold/client test -- tests/transcript`; `pnpm --filter @micold/client typecheck`; `pnpm --filter @micold/client lint`
+- **Depends on**: M5g4
+- **Tier**: full
+
+### M6c: raw events, default template, spawn tree, plan usage (next cut)
+
+- **Tasks**: T237–T240
+- **Deliverable**: raw event view, the composer's default prompt template in settings and the new-worktree dialog, the spawn tree of subagent runs, and the Claude plan usage in the status bar; each needs a daemon or wire change; en and pl
+- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Depends on**: M6b
+- **Tier**: full
+
+### M6b: large editor and commands fallback
+
+- [x] T230 [US3] Design pass for M6b: plan.md *M6b design* (each *Open for jaro* 3 item against the web client and the desktop at `f2deb55ff^`; cut M6b client-only, M6c next)
+- [x] T231 [US3] Red then green: `apps/client/src/features/transcript/commands.ts`: the fallback list, `paletteQuery`, `narrow`, `terminalOnlyOf` (`apps/client/tests/transcript/commands.test.ts`)
+- [x] T232 [US3] Red then green: the palette in the composer: open on `/name`, arrows, Enter/Tab/press accept, Escape closes, terminal-only row fills nothing, a terminal-only draft is refused, other drafts sent as written (`apps/client/src/features/transcript/CommandPalette.tsx`, `apps/client/src/features/transcript/Composer.tsx`; `apps/client/tests/transcript/commandPalette.test.tsx`)
+- [x] T233 [US3] Red then green: large editor dialog (`apps/client/src/features/transcript/LargeEditor.tsx`): Done and Ctrl/Cmd+Enter write back, Cancel and Escape drop, text only, pictures kept (`apps/client/tests/transcript/largeEditor.test.tsx`)
+- [x] T234 [US3] en + pl for every M6b string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`; palette note, rows' reasons, large editor); pseudo-locale and catalog tests stay green
+- [x] T235 [US3] User guide `docs/user-guide/web-client.md` (slash commands, large editor); plan.md *M5g4* table rows for the large editor and commands fallback updated; ledger notes in the return
+- [ ] T236 [US3] Reviews A and B, findings fixed
+
+### M6c: raw events, default template, spawn tree, plan usage (next cut, not built)
+
+- [ ] T237 [US3] Raw events: daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [ ] T238 [US3] Composer default template: settings relay field, Settings field with placeholder help, prefill of the new-worktree dialog's first prompt (render by the daemon's `PromptTemplate`), en + pl
+- [ ] T239 [US3] Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
+- [ ] T240 [US3] Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl

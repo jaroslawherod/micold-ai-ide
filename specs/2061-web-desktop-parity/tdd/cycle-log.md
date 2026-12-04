@@ -291,3 +291,12 @@ request wording; the one that passed is "offers no switch where the location has
 | T203 | Environment include group: values, save together, clamped timeout shown, invalid timeout not sent, refusal shown (`envInclude.test.tsx`) | written with the component, after the code (as T160); red not observed | passed |
 | M6a1 A r1 F1 | a disabled include saves with an invalid timeout, sending the last valid one (`envInclude.test.tsx`) | written with the fix; red not observed | passed |
 | T204 | en + pl strings; user guide *Settings*; contract M6a1 | docs, no test | i18n key parity test passed |
+
+| T231 | `paletteQuery`, `narrow`, `terminalOnlyOf`, the fallback list (`commands.test.ts`) | red first: `Cannot find module '../../src/features/transcript/commands'` | passed |
+| T232 | palette in the composer: open and narrow, empty note, arrows and wrap, Enter/Tab/press accept, Escape, terminal-only row fills nothing, terminal-only draft refused, other slash text sent, Polish (`commandPalette.test.tsx`) | red first: 7 of 7 failed (`Unable to find an element with testID: command-row-...`), before `Composer.tsx` held the palette | passed |
+| T233 | large editor: copy, Done, Cancel, Ctrl/Cmd+Enter, Escape, pictures kept, disabled, Polish (`largeEditor.test.tsx`) | red first: 6 of 6 failed (`Unable to find an element with testID: composer-expand`) | passed |
+| M6b A r1 F1 | `commands.none` says Ctrl+Enter or Cmd+Enter sends (en + pl, asserted in `commandPalette.test.tsx`) | written with the fix | passed |
+| M6b A r1 F2 | Enter/Tab/press on a terminal-only row shows the refusal alert and fills nothing (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
+| M6b A r1 F3 | Enter on an open palette is consumed and picks; after Escape Enter is not consumed so it adds a line break (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
+
+Note: the M6b red runs (T231-T233) were not committed separately; the evidence for them is the failure messages logged above.
