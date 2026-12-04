@@ -17,6 +17,7 @@ const MASK: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
 pub struct Ws {
     stream: BufReader<TcpStream>,
     next_id: u64,
+    replies: Vec<String>,
 }
 
 impl Ws {
@@ -48,6 +49,7 @@ impl Ws {
         Ok(Self {
             stream: reader,
             next_id: 1,
+            replies: Vec::new(),
         })
     }
 
@@ -62,9 +64,15 @@ impl Ws {
             let value: Value = serde_json::from_str(&frame)
                 .map_err(|e| std::io::Error::other(format!("not JSON: {e}: {frame}")))?;
             if value["id"] == json!(id) {
+                self.replies.push(frame);
                 return Ok(value);
             }
         }
+    }
+
+    /// Every reply [`Ws::ask`] returned on this connection, as received.
+    pub fn replies(&self) -> &[String] {
+        &self.replies
     }
 
     fn send_text(&mut self, text: &str) -> std::io::Result<()> {

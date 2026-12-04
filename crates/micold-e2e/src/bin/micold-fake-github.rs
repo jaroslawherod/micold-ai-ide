@@ -190,7 +190,12 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>) {
     let _ = stream.write_all(&reply.body);
 }
 
+/// The largest request body the fake reads; a bigger `Content-Length` is dropped.
+const MAX_BODY: usize = 64 * 1024 * 1024;
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn read_request(stream: &mut TcpStream) -> Option<Request> {
+    stream.set_read_timeout(Some(READ_TIMEOUT)).ok()?;
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
@@ -219,6 +224,9 @@ fn read_request(stream: &mut TcpStream) -> Option<Request> {
         let length: usize = find("content-length")
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
+        if length > MAX_BODY {
+            return None;
+        }
         let mut body = vec![0u8; length];
         reader.read_exact(&mut body).ok()?;
         body
@@ -237,6 +245,9 @@ fn read_chunked(reader: &mut impl BufRead) -> Option<Vec<u8>> {
         let mut size = String::new();
         reader.read_line(&mut size).ok()?;
         let size = usize::from_str_radix(size.trim().split(';').next()?, 16).ok()?;
+        if size > MAX_BODY || body.len() + size > MAX_BODY {
+            return None;
+        }
         if size == 0 {
             let mut end = String::new();
             let _ = reader.read_line(&mut end);

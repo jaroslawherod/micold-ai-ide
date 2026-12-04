@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 
 /// The literal binary names of `Command::new("...")` calls in `source`.
 fn literals(source: &str) -> Vec<String> {
-    const CALL: &str = "Command::new(\"";
+    const CALL: &str = "Command::new(";
     source
         .match_indices(CALL)
         .filter_map(|(at, _)| {
-            let rest = &source[at + CALL.len()..];
+            let rest = source[at + CALL.len()..].trim_start().strip_prefix('"')?;
             rest.find('"').map(|end| rest[..end].to_owned())
         })
         .collect()

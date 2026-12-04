@@ -4,7 +4,7 @@
 # output, all over ws://127.0.0.1:<api>/api/ws as a client does. The stack must run with
 # MICOLD_LOCAL_FAKES=1 (deploy/helm/micold/ci/local-fakes.yaml), which puts /tmp/fake-bin first on the
 # daemon's PATH and makes git clone https://github.com/<owner>/<repo> from the fake GitHub
-# (ci/fake-github.yaml, which serves octo/repo over HTTP; #2126).
+# (deploy/e2e/fake-github.yaml, which serves octo/repo over HTTP; #2126).
 #
 # #2120: the same run then drives the web client's API black-box over /api/ws (the only client API;
 # the orchestrator's HTTP side is the ops port, covered by crates/micold-e2e's `ops` suite): the

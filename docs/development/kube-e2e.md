@@ -27,7 +27,7 @@ The script:
 5. runs `tokens` (#2126) after them: it builds the daemon image (`--target daemon`, with `git` and
    `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/image-smoke.sh` on the daemon
    image (it fails naming a program of `scripts/image-binaries.list` that the image lacks), loads
-   both, applies `ci/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
+   both, applies `deploy/e2e/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
    store, the client API, one daemon sidecar). The suite adds tokens, maps a project, reads the
    issue list, review status and a pull request's files through `/api/ws`, and checks from the
    fake's request log which token each read used and from the logs and the daemon's `/proc` argv and
@@ -130,7 +130,7 @@ binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 the `local-stack-kind` CI job (`scripts/local-stack-kind-live.sh`), which also runs the black-box
 session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
-(`ci/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
+(`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
 probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
 terminal session's output. User guide:

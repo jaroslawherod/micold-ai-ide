@@ -220,7 +220,7 @@ if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
   "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
   kind_load_image "$CLUSTER" micold-fake-github:local 9>&-
   kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
-  kubectl --context "$CONTEXT" -n "$NS" apply -f "$CHART/ci/fake-github.yaml" 9>&-
+  kubectl --context "$CONTEXT" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
   kubectl --context "$CONTEXT" -n "$NS" wait pod/fake-github --for=condition=Ready --timeout=120s 9>&-
 fi
 DEMO_SET=""

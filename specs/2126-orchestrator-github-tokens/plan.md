@@ -213,7 +213,7 @@ speaks REST (issues, pulls, checks, diffs) and git smart-HTTP (`/<owner>/<repo>.
 repos it creates at start), and logs the `Authorization` header of every request. It ships as a
 `fake-github` target of `Dockerfile.orchestrator` (local stack only, never a release image), loaded
 into kind by `local-stack-kind.sh` when `MICOLD_LOCAL_FAKES=1`, and runs as a Pod with Service
-`fake-github:8080` from `deploy/helm/micold/ci/fake-github.yaml`. The orchestrator pod reaches it
+`fake-github:8080` from `deploy/e2e/fake-github.yaml`. The orchestrator pod reaches it
 through a new chart value `orchestrator.env` (rendered like `daemons.env`), set by
 `ci/local-fakes.yaml` to `MICOLD_GITHUB_API_URL=http://fake-github:8080`. For the daemon,
 `local-fakes.yaml` stops rewriting clones to `file://` (git's `insteadOf` now points

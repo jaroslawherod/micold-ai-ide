@@ -12,8 +12,6 @@ const WORK: &str = "fake-good-work-0123456789";
 const OTHER: &str = "fake-good-other-9876543210";
 /// A value the fake answers 401 to.
 const REVOKED: &str = "fake-401";
-/// The identity the daemon gives the clone of `https://github.com/octo/repo`.
-const IDENTITY: &str = "remote:github.com/octo/repo";
 
 fn ok(reply: Value, what: &str) -> Value {
     assert_ne!(reply["type"], "error", "{what} was refused: {reply}");
@@ -32,8 +30,9 @@ fn token_id(list: &Value, name: &str) -> String {
         .to_owned()
 }
 
-/// The id of a project cloned from `https://github.com/octo/repo`, once its clone is done.
-fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
+/// The id and identity (as the subscribe snapshot gives it) of a project cloned from
+/// `https://github.com/octo/repo`, once its clone is done.
+fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> (String, String) {
     let added = ok(
         ws.ask(json!({"type":"add_project","daemon":daemon,"url":"https://github.com/octo/repo"}))
             .expect("add_project"),
@@ -41,7 +40,7 @@ fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
     );
     assert_eq!(added["type"], "project_added", "{added}");
     let project = added["project"].as_str().expect("a project id").to_owned();
-    api.until("the clone to finish", Duration::from_secs(120), || {
+    let identity = api.until("the clone to finish", Duration::from_secs(120), || {
         // One subscribe per connection: a fresh one each time.
         let mut sub = api.connect();
         let reply = sub.ask(json!({"type":"subscribe"})).ok()?;
@@ -51,9 +50,11 @@ fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
             .find(|p| p["id"] == json!(project))?
             .clone();
         assert_ne!(row["clone"]["state"], "failed", "the clone failed: {row}");
-        row["clone"].is_null().then_some(())
+        row["clone"]
+            .is_null()
+            .then(|| row["identity"].as_str().map(str::to_owned))?
     });
-    project
+    (project, identity)
 }
 
 fn list_issues(ws: &mut Ws, daemon: &str, project: &str) -> Value {
@@ -85,7 +86,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
             .expect("update_settings"),
         "update_settings",
     );
-    let project = cloned_project(&api, &mut ws, &daemon);
+    let (project, identity) = cloned_project(&api, &mut ws, &daemon);
 
     // No token yet: the read is refused, and says so (US6, FR-018).
     let refused = list_issues(&mut ws, &daemon, &project);
@@ -144,7 +145,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
 
     // A mapping beats the owner (FR-005): mapped to `other`, the next read carries its value.
     let mapped = ok(
-        ws.ask(json!({"type":"map_project_token","project":IDENTITY,"token":other}))
+        ws.ask(json!({"type":"map_project_token","project":identity,"token":other}))
             .expect("map"),
         "map_project_token",
     );
@@ -181,7 +182,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
 
     // Clearing the mapping falls back to the owner's token.
     ok(
-        ws.ask(json!({"type":"map_project_token","project":IDENTITY,"token":null}))
+        ws.ask(json!({"type":"map_project_token","project":identity,"token":null}))
             .expect("unmap"),
         "clear the mapping",
     );
@@ -189,6 +190,16 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
         list_issues(&mut ws, &daemon, &project),
         "list_issues unmapped",
     );
+
+    // No reply to the client held a token value (FR-001, FR-016).
+    for reply in ws.replies() {
+        for value in [WORK, OTHER, REVOKED] {
+            assert!(
+                !reply.contains(value),
+                "a client reply held a token value: {reply}"
+            );
+        }
+    }
 
     // SC-003: no value in any log, nor in the argv and environment of the daemon's processes.
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
@@ -215,12 +226,18 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
         String::from_utf8_lossy(&scan.stdout).into_owned(),
     ));
     for (what, text) in &haystacks {
+        assert!(
+            !text.is_empty(),
+            "the {what} is empty: the scan proves nothing"
+        );
         for value in [WORK, OTHER, REVOKED] {
             assert!(!text.contains(value), "{what} holds a token value");
         }
-        assert!(
-            !text.is_empty() || *what != "daemon log",
-            "the {what} is empty: the scan proves nothing"
-        );
     }
+    // SC-008: the daemon never shelled out to a `gh` it does not have.
+    let daemon_log = &haystacks[1].1;
+    assert!(
+        !daemon_log.contains("command not found"),
+        "the daemon log reports a missing command"
+    );
 }

@@ -36,10 +36,10 @@ while read -r binary image _; do
   image_ref="${ref[$image]:-}"
   [ -n "$image_ref" ] || { say "$binary: no image named '$image' (known: ${!ref[*]})" >&2; exit 2; }
   checked=$((checked + 1))
-  if "$CONTAINER_RT" run --rm --entrypoint "$binary" "$image_ref" --version >/dev/null 2>&1; then
+  if err="$("$CONTAINER_RT" run --rm --entrypoint "$binary" "$image_ref" --version 2>&1 >/dev/null)"; then
     say "ok: $binary in $image_ref"
   else
-    say "MISSING: $binary is not in the $image image ($image_ref)" >&2
+    say "MISSING: $binary is not in the $image image ($image_ref): $(printf '%s' "$err" | tail -n 1)" >&2
     missing+=("$binary")
   fi
 done <"$LIST"

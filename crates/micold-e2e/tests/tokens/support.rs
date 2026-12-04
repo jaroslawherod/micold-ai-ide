@@ -11,7 +11,7 @@ pub const API_TARGET: &str = "deployment/micold-orchestrator";
 pub const API_PORT: u16 = 8730;
 /// An origin `ci/tokens.yaml` allows.
 pub const ORIGIN: &str = "http://127.0.0.1:8081";
-/// The fake GitHub's Pod (`ci/fake-github.yaml`).
+/// The fake GitHub's Pod (`deploy/e2e/fake-github.yaml`).
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
 

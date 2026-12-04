@@ -9,7 +9,7 @@
 # with MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1, in KNOWN_SUITES order (restart before link: it expects an
 # empty registry). Two steps follow in the same cluster (#1985):
 #   tokens   #2126: after the other suites, `helm upgrade` with ci/tokens.yaml (postgres token store, a
-#            daemon, the fake GitHub from ci/fake-github.yaml), then `--test tokens`; the daemon image is
+#            daemon, the fake GitHub from deploy/e2e/fake-github.yaml), then `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
 #   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
@@ -176,7 +176,7 @@ done
 
 if [ "$want_tokens" = 1 ]; then
   say "upgrading with ci/tokens.yaml: token store, a daemon and the fake GitHub"
-  sed "s|micold-fake-github:local|$FAKE_IMAGE|" "$CHART/ci/fake-github.yaml" |
+  sed "s|micold-fake-github:local|$FAKE_IMAGE|" "$ROOT/deploy/e2e/fake-github.yaml" |
     kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
   kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
   if install_chart wait 300s -f "$CHART/ci/tokens.yaml"; then
