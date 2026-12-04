@@ -127,7 +127,7 @@ A user sees each project with its token, picks a named token for it, or clears i
 come from the repository's owner (FR-006).
 
 **Why this priority**: Without the mapping the orchestrator cannot choose; it can ship after US1 and
-US2 if a default rule exists.
+US2 (until it does, a project has no token unless the owner rule of FR-006 matches).
 
 **Independent Test**: Map P1 to "a", change it to "b": the next session for P1 uses "b".
 
@@ -149,16 +149,22 @@ working outside the new model unnoticed.
 
 **Why this priority**: Without it, upgrading breaks working setups or leaves two token systems.
 
-**Independent Test**: A daemon with a stored token connects to an upgraded orchestrator; the token is
-imported, mapped to that daemon's projects, and the daemon's file is gone.
+**Independent Test**: A daemon with a stored token connects to an upgraded orchestrator; the token, the
+daemon's projects and their Jira and review settings are imported with unchanged values, the token is
+mapped to those projects, and the daemon's token file, `projects.json` and settings files are gone.
 
 **Acceptance Scenarios**:
 
 1. **Given** a daemon with a stored token, **When** the upgraded pair connects, **Then** the token is
    imported, mapped and removed from the daemon per FR-012, and the user is told once.
-2. **Given** an upgraded orchestrator and an older daemon (or the reverse), **When** they connect,
-   **Then** neither fails: the older side keeps the behaviour of its version, and the web client says
-   per-project tokens need the newer daemon.
+2. **Given** an upgraded orchestrator and an older daemon (one that announces no work-order
+   capability: it keeps `projects.json`, takes no work orders and no per-task token), **When** they
+   connect, **Then** the link works: the orchestrator keeps its projection of that daemon's projects,
+   starts work the old way with no token handed over (the daemon keeps using its own per-daemon token
+   file, as before), still answers GitHub reads itself (US6-5), and the web client shows "per-project
+   tokens need a newer daemon" on that daemon. Nothing is migrated or removed on it (FR-025).
+2a. **Given** an upgraded daemon and an older orchestrator, **When** they connect, **Then** the daemon
+   behaves as its previous version: it keeps its own files, uploads no migration and removes nothing.
 3. **Given** an old client sends `get_github_tokens` or `set_github_tokens` (the per-daemon requests),
    **When** the upgraded orchestrator receives it, **Then** it replies `unsupported` with a translated
    message that points to the orchestrator's GitHub tokens section, and changes nothing.
@@ -237,6 +243,32 @@ detected".
 
 ---
 
+### User Story 8 - See and edit project configuration in the orchestrator (Priority: P1)
+
+A signed-in user opens a project in the orchestrator's client and sees its repository URL, default
+branch, git identity, token, daemon placement, and Jira and review settings, and a user with the
+settings-write permission edits them. A daemon outside local mode keeps none of it.
+
+**Why this priority**: Q5: the orchestrator owns all project configuration; without a place to
+view and edit it, the daemon's files cannot be retired.
+
+**Independent Test**: After migration, change a project's default branch and git identity in the
+client; the next work order carries the new values, and the daemon has no `projects.json` and no
+per-project settings file.
+
+**Acceptance Scenarios**:
+
+1. **Given** a migrated project, **When** the user opens it, **Then** every setting of FR-023 is
+   shown, including Jira and review settings, as it was on the daemon.
+2. **Given** a user with the settings-write permission, **When** they edit the branch, git identity,
+   Jira or review settings, **Then** the change is stored and the next work order carries it.
+3. **Given** a user without it, **When** they edit, **Then** the request is refused `forbidden` and
+   nothing changes (FR-004); they can still view.
+4. **Given** a daemon outside local mode, **When** its data directory is inspected after migration,
+   **Then** it holds no `projects.json` and no per-project settings file.
+
+---
+
 ### Edge Cases
 
 - **Empty**: no tokens stored; a project with none; an orchestrator that never stored a token. Work
@@ -254,7 +286,14 @@ detected".
   browser autofill or history, and is cleared from the page after saving, in every supported browser.
 - **Daemon restart or crash** during work: the daemon sweeps any token file left from that work on
   start, so none is left readable on disk after it recovers.
-- **Orchestrator restart**: stored tokens survive; mappings survive.
+- **Orchestrator restart**: stored tokens survive; mappings survive; the registry survives.
+- **Migration edge cases (FR-024)**: two daemons serving one repository; one daemon with two paths of
+  one repository; a token name collision; an interrupted migration that is retried; sessions in
+  flight at the moment of migration.
+- **Stateless daemon restart mid-task**: the daemon, holding no registry and sweeping its token on
+  start, loses the work order of a task in flight; the orchestrator notices the lost link, marks the
+  task interrupted, and re-sends the work order with a fresh token on reconnect (or tells the user
+  which task needs a restart); no token is left on disk.
 
 ## Requirements *(mandatory)*
 
@@ -267,9 +306,10 @@ detected".
   text, or passed in a command-line argument or an environment variable visible to other processes.
 - **FR-003**: Tokens MUST be kept at rest so that only the orchestrator's own user can read them, and
   the web client MUST say so, and who else can read the orchestrator's data, in a security note.
-- **FR-004**: Only users with the settings-write permission MAY change the token store or a mapping;
-  every other user's add, replace, remove or map request MUST be refused `forbidden` and change
-  nothing. Listing names and mappings is open to every signed-in user.
+- **FR-004**: Only users with the settings-write permission MAY change the token store, a mapping or any project
+  configuration of the registry (FR-023);
+  every other user's add, replace, remove, map or edit request MUST be refused `forbidden` and change
+  nothing. Listing names, mappings and project configuration (never a value) is open to every signed-in user.
 - **FR-005**: A project MUST be mappable to at most one token, or to none, and the client MUST show
   and change the mapping.
 - **FR-006**: The orchestrator MUST choose a project's token in this order: the explicit mapping;
@@ -292,7 +332,7 @@ detected".
   and MUST NOT fall back to another project's token. A session's `gh` is a real `gh` shipped in the
   daemon image for sessions only; the `gh` shim MUST give it the session's project token, per task.
   The daemon process itself MUST NOT run `gh`.
-- **FR-012**: The token stored on a daemon by M5d2 MUST be migrated as part of FR-024's single
+- **FR-012**: Outside local mode, the token stored on a daemon by M5d2 MUST be migrated as part of FR-024's single
   migration (one upload over the authenticated link, not a separate step): imported into the
   orchestrator as a named token, mapped to the projects that daemon served, and then removed from the
   daemon. The user MUST be told once. If import fails, the daemon's file stays and the failure is
@@ -303,7 +343,9 @@ detected".
   pointing to the orchestrator's GitHub tokens section, and change nothing.
 - **FR-014**: All new texts, including errors and the security note, MUST exist in English and Polish.
 - **FR-015**: An orchestrator and a daemon of different versions MUST keep working: the side that
-  lacks the feature behaves as it did.
+  lacks the feature behaves as it did. Lockstep upgrade is not assumed: the chart's sidecar daemons
+  share the orchestrator image version, but a daemon on another host connects over the same link and
+  can lag or lead. FR-025 defines the behaviour.
 - **FR-016**: A token request, hand-over and removal MUST leave an audit record naming the token and
   project, never the value.
 
@@ -342,7 +384,28 @@ detected".
   orchestrator imports all of it into its registry (the token named, mapped to those projects), and
   only after it confirms does the daemon remove `projects.json`, the per-project settings and the
   token file (outside local mode). No project, session or setting is lost; if import fails the
-  daemon's files stay and the failure is reported.
+  daemon's files stay and the failure is reported. The migration MUST be idempotent and resumable:
+  each daemon's upload carries a migration id, the orchestrator imports a project at most once, and a
+  retry after an interruption (either side down, link cut) finishes the rest and never duplicates; the
+  daemon removes its files only after the final confirmation. Two projects are the same when their
+  identity (forge, owner, repository) matches: two daemons serving the same repository yield one
+  registry entry with both daemons as placements, and a token name already taken is kept
+  unchanged when its value is equal and otherwise imported under a unique name
+  (`<name>-<daemon>`), the user told. One daemon with two paths of the same repository yields one
+  entry and keeps both paths as that daemon's worktrees of it. Sessions running during the migration
+  continue on the old files until the confirmation; the daemon then adopts the registry's data
+  without ending them.
+- **FR-025**: The daemon MUST announce in its hello whether it supports work orders and per-task
+  tokens, and the orchestrator MUST announce whether it supports migration (the protocol version
+  already exchanged in the hello decides; a new capability field is added only if the version cannot
+  tell). Older daemon with an upgraded orchestrator: the orchestrator keeps projecting that
+  daemon's projects, starts its work the old way with no token handed over and no migration, answers
+  reads itself, and the client shows that per-project tokens need a newer daemon. Upgraded daemon
+  with an older orchestrator: the daemon keeps its own files and per-daemon behaviour and uploads
+  nothing. The per-daemon token block (FR-013) stays for a daemon that cannot take a hand-over.
+- **FR-026**: The client MUST let a user view and edit, per project in the orchestrator, the
+  repository URL, default branch, git identity, token mapping, daemon placement, and the Jira and
+  review settings; edits are subject to FR-004 and reach a daemon in its next work order (FR-023).
 
 ### Key Entities
 
@@ -370,6 +433,13 @@ detected".
 - **SC-008**: On the kind stack the issue list, review status and pull request reads succeed with no
   `gh` in the daemon image's path for them, and the daemon log has 0 `gh: command not found`.
 - **SC-009**: The image smoke test fails in CI when any listed binary is removed from its image.
+- **SC-010**: After migration, 100% of pre-existing projects and their Jira and review settings are
+  present in the registry with unchanged values, and 0 of them are lost or duplicated, also after an
+  interrupted and retried migration.
+- **SC-011**: A daemon outside local mode holds 0 project or settings files after migration; local
+  mode keeps its own.
+- **SC-012**: An older daemon with an upgraded orchestrator (and the reverse) completes a session
+  start with the older side's behaviour and no error, in the version-pair tests.
 
 ## Out of Scope
 
@@ -417,17 +487,17 @@ sub-epics, each its own GitHub issue under #2126 with three or four milestones a
 order is fixed (A, then B, then C); each sub-epic ships working software.
 
 **Sub-epic A, tokens and reads (3 milestones)**
-- M1 token store, API, web section, permissions, per-project mapping keyed by project identity, old per-daemon requests refused (US1, US3, FR-004, FR-013).
+- M1 token store, API, web section next to the existing per-daemon block, permissions, per-project mapping keyed by project identity (US1, US3, FR-004). The per-daemon token, its requests and its block stay and keep working: they are retired only in M6, after hand-over (M5) and migration exist, so no milestone leaves a user without a working token path. Until M5 a mapped token serves the orchestrator's own reads (M2).
 - M2 GitHub reads in the orchestrator: issue list, review status, pull request changes, head, file diff (US6 reads, FR-018).
 - M3 e2e of A on kind with the fake GitHub (tokens, mapping, reads, no secret in logs) and the image smoke test with its `Command::new` list test (US7, FR-020, FR-022).
 
 **Sub-epic B, registry and work orders (4 milestones)**
 - M4 orchestrator project registry (identity, URL, branch, git identity, mapping, placement); the mapping of M1 moves into it (FR-023, part).
-- M5 work orders and per-task hand-over: worktree creation from an issue, git credential helper, session git environment, `gh` shim, sweep on start (US2, FR-007 to FR-011, FR-019).
-- M6 migration of daemon projects, settings and token, old and new version pairs, daemon token list (US4, US5, FR-012, FR-015, FR-017, FR-024).
-- M7 e2e of B on kind: token per project, worktree from an issue, a daemon never receiving another project's token, migration, version pairs.
+- M5 work orders and per-task hand-over: worktree creation from an issue, git credential helper, session git environment, `gh` shim, sweep on start (US2, FR-007 to FR-011, FR-019); the capability announcement of FR-025 and the old-daemon path (work started the old way).
+- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), then retirement of the per-daemon token block and requests (`unsupported` message, FR-013), daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
+- M7 e2e of B on kind: token per project, worktree from an issue, a daemon never receiving another project's token, migration (including two daemons on one repository, interruption and retry, sessions in flight), old and new version pairs both ways (FR-015, FR-025, SC-012).
 
 **Sub-epic C, stateless daemon (3 milestones)**
-- M8 Jira and review settings move to the registry and ride in the work order (FR-023, settings).
-- M9 daemon stateless outside local mode: no `projects.json`, no per-project settings; local mode unchanged (FR-023, Constitution IV).
+- M8 Jira and review settings move to the registry and ride in the work order; the client view and edit of every project setting (US8, FR-023, FR-026, settings).
+- M9 daemon stateless outside local mode: no `projects.json`, no per-project settings; restart mid-task re-sends the work order; local mode unchanged (US8-4, FR-023, SC-011, Constitution IV).
 - M10 final e2e on kind (the full FR-021 list, `local-stack-kind-live.sh` issue-list probe) and the smoke test on the release images; the feature is done when this passes.

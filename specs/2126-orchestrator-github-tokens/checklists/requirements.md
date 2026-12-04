@@ -9,5 +9,6 @@
 - [x] Success criteria are measurable and technology-agnostic
 - [x] Acceptance scenarios defined for each story
 - [x] Edge cases include empty, failure, concurrency, browsers
-- [x] Scope bounded (Out of Scope)
+- [x] Scope bounded (Out of Scope); Q5 (everything at once) applied, sizing in ten milestones
+- [x] Version skew, migration edge cases and project configuration have stories, FRs and success criteria (round 3)
 - [x] Assumptions listed
