@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: milestone M3 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
+- **Next step**: milestone M4 (sub-epic B #2129) part 1: implement and verify
 
 ## Pull requests
 
@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2131 | Design | merged | 3de3c6054 |
 | #2136 | M1 | merged | fb5877c1b |
 | #2138 | M2 | merged | c6c21ad95 |
+| #2139 | M3 | merged | 4a4ed19e8 |
 
 ## Milestones
 
@@ -28,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
-| M3 | T022–T027 | full | e2e of A, image smoke test | | implemented, part 1 pushed (reviews and PR pending) |
-| M4 | T028–T034 | full | project registry, mapping control | | pending |
+| M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
+| M4 | T028–T034 | full | project registry, mapping control | | in progress (part 1: implement) |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |

@@ -816,3 +816,28 @@ fn every_shipped_version_upgrades_to_the_newest_with_its_data_intact() {
         }
     }
 }
+
+/// #2126 M4 (T029): a database at schema 2 holding an M1 mapping in `project_tokens` upgrades with
+/// a registry entry for the mapped project, its mapping intact.
+#[test]
+fn the_m1_mapping_moves_into_the_registry_without_loss() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("orchestrator");
+    let target = Target::sqlite();
+    target
+        .run_migrations(migration_dir("sqlite", 2, &[]).path())
+        .unwrap();
+    target.execute(&std::fs::read_to_string(fixtures.join("sqlite").join("v0002.sql")).unwrap());
+    drop(target.open().unwrap());
+    assert_eq!(
+        target.int(
+            "SELECT count(*) FROM project_registry r JOIN project_tokens m \
+             ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
+             WHERE r.identity = 'remote:github.com/acme-org/app' AND r.name = 'app' \
+             AND m.token_id = '8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f'"
+        ),
+        1
+    );
+}
