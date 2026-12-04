@@ -12,20 +12,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-729a2p
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M1 review B round 2 (sonnet, fix diff 3043115105..35fdfbad7) by the orchestrator; review A needs no new round (MINOR only); then CI green and mark PR #2136 ready
+- **Next step**: milestone M2 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2131 | Design | merged | 3de3c6054 |
-| #2136 | M1 (draft until reviews are clean) | open | |
+| #2136 | M1 | merged | fb5877c1b |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | token store, API, web section, version range | #2136 | in review |
+| M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
@@ -83,6 +83,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | B conformance | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CHANGES F1 drift-M1.md, F2 cycle-log red proven (Rust compile-red exception), F3 T005/T007 edited: fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13; F4 Playwright left to CI; round 2 pending |
 | code-review-A | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), A F1-F3 MINOR resolved |
 | conformance-B | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), B F1-F3 resolved, F4 Playwright left to CI |
+| merge-resolution | 3 | 2136 | 2825409bfb33295a669bf3c54940f5ae32c1dd44 | 2825409bf^1..2825409bf | CLEAN: scoped (sonnet), conflict resolution in directory.rs; 1 MINOR pre-existing duplicate i18n keys |
 
 ## Declined review findings
 
@@ -91,7 +92,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M1 PR #2136 squash-merged to main as fb5877c1b (2026-12-04). Reviews run by the orchestrator (units had no Agent tool): A round 1 CLEAN with 3 MINOR (fixed), B round 1 CHANGES (fixed), round 2 scoped CLEAN on 35fdfbad7, round 3 scoped CLEAN on merge 2825409bf (main merged in; directory.rs conflict, both sides kept). CI green on 2825409bf; `mutants on the diff` failed on 8e0763a2a (advisory, not in `ci complete`). Branch claude/project-thread-729a2p has main merged back in; only this ledger differs. Next: M2 (T016–T021). Cloud: milestone units lack the Agent tool, so the orchestrator runs reviews A and B and hands findings to a part-2 unit; check `ci complete` via REST and squash via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`. Follow-ups noticed in review: en.json/pl.json carry duplicate `refusal.invalidToken`/`refusal.invalidMapping` keys (pre-existing, later value wins); client `mapProjectToken` lands with the mapping control in M4.
 
 ## Open escalation
 
