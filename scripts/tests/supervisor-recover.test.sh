@@ -64,12 +64,12 @@ check "classify: a non-numeric --now exits 2" 2 '\-\-now' cls run.json live.json
 echo '{"ledger": "x"}' > nostate.json
 check "classify: run-status without .state exits 2" 2 'state' cls nostate.json live.json
 check "classify: a missing run-status file exits 2" 2 'run-status' cls /nonexistent live.json
-check "classify: run-status from stdin" 0 '^none healthy$' bash -c '"$0" < run.json' \
+check "classify: run-status from stdin" 0 '^none healthy$' bash -c '"$0" "$@" < run.json' \
   "$SUP" recover classify --ledger "$L" --run - --sessions live.json --session s-1 --branch wt --now "$NOW" --me sup-a
 check "classify: sessions as an array" 0 '^none healthy$' cls run.json live.json
 wrap live.json wrapped.json
 check "classify: sessions as {sessions}" 0 '^none healthy$' cls run.json wrapped.json
-check "classify: sessions from stdin" 0 '^none healthy$' bash -c '"$0" < live.json' \
+check "classify: sessions from stdin" 0 '^none healthy$' bash -c '"$0" "$@" < live.json' \
   "$SUP" recover classify --ledger "$L" --run run.json --sessions - --session s-1 --branch wt --now "$NOW" --me sup-a
 check "classify: a missing session list is unreadable, not dead" 0 '^none sessions-unreadable$' cls run.json /nonexistent
 echo 'not json' > bad.json

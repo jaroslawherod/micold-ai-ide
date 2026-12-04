@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-bx59ht
 - **Started**: 2026-12-04
-- **Phase**: M1 implementing
-- **Next step**: Milestone M1 (T001–T008)
+- **Phase**: M1 implemented, review A and B pending (orchestrator dispatches)
+- **Next step**: M1 reviews (A code-review high on origin/main...HEAD, B conformance), then merge; then M2 (T009–T016)
 
 ## Pull requests
 
