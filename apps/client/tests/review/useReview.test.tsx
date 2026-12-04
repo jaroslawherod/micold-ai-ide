@@ -206,6 +206,25 @@ describe("useReview (#2061 M5f1)", () => {
     }
   });
 
+  it("lets a slow read answer while a send runs, rather than replacing it each tick", async () => {
+    jest.useFakeTimers();
+    try {
+      const mock = createMockApi();
+      let calls = 0;
+      mock.api.orchestrator.getReview = () => {
+        calls++;
+        const sending = calls === 1;
+        return new Promise((resolve) => (sending ? resolve({ comments: [], sending, marks: [] }) : setTimeout(() => resolve({ comments: [], sending, marks: [] }), SENDING_POLL_MS * 1.5)));
+      };
+      await open(mock);
+      expect(entry().sending).toBe(true);
+      for (let i = 0; i < 4; i++) await act(async () => jest.advanceTimersByTime(SENDING_POLL_MS));
+      expect(entry().sending).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("re-reads the entry on refresh", async () => {
     const mock = createMockApi();
     await open(mock);

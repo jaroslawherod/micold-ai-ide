@@ -169,6 +169,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5e3 round 1 (snapshot 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7): A code-review high CLEAN; B conformance CHANGES: F1 drift-M5e3.md added; F2 cycle-log red-run waiver with reason (prose/evidence only, no code change).
 - M5e4 round 1 (#2114, A code-review + B conformance): A CLEAN, F1 MINOR fixed (`ids` capped with `files`). B CHANGES: F1 cycle-log M5e4 rows (compile red; `github_disabled` red waived), F2 `### M5e4` milestone block and drift-M5e4.md, F3 `map_files` visibility named in drift, F4 `github_disabled` lib test added.
 - M5f1 round 1 (A code-review high at 20f874e7cc4aa5775bf2a88142151d650ce2c3cf:3fe23617d1e2ec8e51a976fc48fa28ec5ca66498): 3 important + 6 nit, all fixed with tests (card a11y on native, editor closed by another save, Refresh dropped an open editor, Refresh during a write skipped, no re-read while sending, busy kept across locations, stale mark not removable, count total, moved comment shown under the wrong line).
+- M5f1 round 2 (A code-review high, scoped to the fix diff, at 1814c8aede199c86fc045db561b06dabb52d1795:8784725c21c9fc5bbd4cd6bdf17da37595c3c62c): 4 important + 3 nit, all fixed with tests (editor state lifted into DiffView so a moved line or comment keeps its text, poll waits for a read in flight, CRLF quotes, reset on location only, count past listed files, Show anyway loads).
 
 ## Declined review findings
 

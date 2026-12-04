@@ -46,29 +46,39 @@ export function useReview(project: Project, location: Location): Review {
   const { daemonId, id: projectId } = project;
   const locationId = location.id;
 
+  // A read is on its way: the sending poll waits for it rather than replacing it.
+  const reading = useRef(false);
   const read = useCallback(() => {
     const mine = ++token.current;
+    reading.current = true;
     orchestrator.getReview(daemonId, projectId, locationId).then(
       (entry) => {
-        if (token.current === mine) setState({ kind: "ready", entry });
+        if (token.current !== mine) return;
+        reading.current = false;
+        setState({ kind: "ready", entry });
       },
       (err: unknown) => {
         if (token.current !== mine) return;
+        reading.current = false;
         // A failed Refresh keeps the entry read before it on screen.
         setState((was) => (was.kind === "ready" ? was : { kind: "failed", reason: errorKeyOf(err) }));
       },
     );
   }, [orchestrator, daemonId, projectId, locationId]);
 
+  // A location change starts afresh: a write still running there no longer owns the busy state.
   useEffect(() => {
     setState({ kind: "loading" });
     setError(undefined);
     setBusy(false);
     running.current = undefined;
     pending.current = false;
+  }, [daemonId, projectId, locationId]);
+  useEffect(() => {
     read();
     return () => {
       token.current++;
+      reading.current = false;
     };
   }, [read]);
 
@@ -76,6 +86,8 @@ export function useReview(project: Project, location: Location): Review {
     async (call: () => Promise<ReviewEntry>): Promise<boolean> => {
       if (running.current !== undefined) return false;
       const mine = ++token.current;
+      // A read on its way is dropped by this write's token: it no longer holds the sending poll back.
+      reading.current = false;
       running.current = mine;
       setBusy(true);
       setError(undefined);
@@ -122,7 +134,7 @@ export function useReview(project: Project, location: Location): Review {
   useEffect(() => {
     if (!sending) return;
     const timer = setInterval(() => {
-      if (running.current === undefined) read();
+      if (running.current === undefined && !reading.current) read();
     }, SENDING_POLL_MS);
     return () => clearInterval(timer);
   }, [sending, read]);

@@ -147,6 +147,57 @@ describe("Line comments in the Changes view (#2061 M5f1)", () => {
     expect(screen.getByTestId("review-comment")).toHaveTextContent(/first/);
   });
 
+  it("keeps a new comment's editor, with its text, when a Refresh moves its line, and saves it on the line it was opened on", async () => {
+    const mock = await open();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    await fireEvent.press(screen.getByLabelText("Comment on new line 2"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "still here");
+    mock.api.orchestrator.fileDiff = async () => ({
+      kind: "text",
+      hunks: [{ oldStart: 1, oldLen: 1, newStart: 1, newLen: 2, section: "", lines: [{ kind: "added", new: 1, text: "// header" }, { kind: "added", new: 2, text: "run(3);" }], oldNoNewline: false, newNoNewline: false }],
+    });
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await settle();
+    const off = screen.getByTestId("comments-off-diff");
+    expect(within(off).getByTestId("comment-input").props.value).toBe("still here");
+    await fireEvent.press(within(off).getByTestId("comment-save"));
+    await settle();
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ kind: "add", start: 2, quote: ["run(2);"], text: "still here" }));
+    expect(screen.queryByTestId("comment-input")).toBeNull();
+  });
+
+  it("keeps a draft's edit, with its text, when a re-read moves the comment off the diff", async () => {
+    const mock = createMockApi();
+    let quote = "run(2);";
+    mock.api.orchestrator.getReview = async () => ({ comments: [comment({ quote: [quote], text: "old" })], sending: false, marks: [] });
+    await open(mock);
+    await fireEvent.press(screen.getByTestId("comment-edit"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "being edited");
+    quote = "run(9);";
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await settle();
+    expect(within(screen.getByTestId("comments-off-diff")).getByTestId("comment-input").props.value).toBe("being edited");
+  });
+
+  it("still shows the diff loading after Show anyway: only a Refresh keeps the open diff", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.fileDiff.bind(mock.api.orchestrator);
+    mock.api.orchestrator.fileDiff = (d, p, l, f, o) => (o?.forceLarge ? new Promise(() => {}) : real(d, p, l, f, o));
+    await open(mock, "data/big.json");
+    await fireEvent.press(screen.getByTestId("diff-show-anyway"));
+    await settle();
+    expect(screen.getByText("Loading the diff…")).toBeTruthy();
+    expect(screen.queryByTestId("diff-show-anyway")).toBeNull();
+  });
+
+  it("matches a CRLF file's quote to its line", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.getReview = async () => ({ comments: [comment({ quote: ["run(2);\r"] })], sending: false, marks: [] });
+    await open(mock);
+    expect(screen.queryByTestId("comments-off-diff")).toBeNull();
+    expect(screen.getByTestId("review-comment")).toBeTruthy();
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await open();

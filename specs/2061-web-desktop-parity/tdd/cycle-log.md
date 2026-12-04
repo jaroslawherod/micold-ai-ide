@@ -220,3 +220,10 @@ M5e6b red-run waiver (review round 1): T131 and T132 were written with their cod
 | A r1 F8 | the count uses the list's `total`, and is hidden until the list is read | same stash: failed | passed |
 | A r1 F9 | a comment whose line no longer reads as quoted is listed off the diff | same stash: failed | passed |
 | A r1 F1 | the comment card's screen-reader label wraps the text only, not Edit and Delete (native) | not testable in jest's host tree (no screen reader): not seen red | — |
+| A r2 F1 | a new comment's editor keeps its text when a Refresh moves its line (listed off the diff) and saves on the line it was opened on | with `apps/client/src` stashed to 8784725: failed | passed |
+| A r2 F2 | a slow read is not replaced by each sending-poll tick | same stash: failed (`sending` stayed true) | passed |
+| A r2 F3 | a draft's edit keeps its text when a re-read moves the comment off the diff | same stash: failed | passed |
+| A r2 F4 | a CRLF quote matches its line (`\r` stripped, as `anchor::bare`) | same stash: failed | passed |
+| A r2 F6 | the count includes current marks on files past the listed ones, up to `total` | same stash: failed | passed |
+| A r2 F7 | Show anyway shows the diff loading again (only a Refresh keeps the open diff) | same stash: failed | passed |
+| A r2 F5 | the location reset runs on a location change only, not on a new `orchestrator` | not testable (the provider's api is fixed for its life): not seen red | — |

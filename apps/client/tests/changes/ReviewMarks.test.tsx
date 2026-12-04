@@ -85,6 +85,15 @@ describe("Reviewed marks in the Changes view (#2061 M5f1)", () => {
     expect(screen.getByTestId("review-progress")).toHaveTextContent("0 of 9 files reviewed");
   });
 
+  it("counts marks on files past the listed ones", async () => {
+    const mock = createMockApi();
+    const listChanges = mock.api.orchestrator.listChanges.bind(mock.api.orchestrator);
+    mock.api.orchestrator.listChanges = async (...args) => ({ ...(await listChanges(...args)), total: 8, omitted: 2 });
+    mock.api.orchestrator.getReview = async () => ({ comments: [], sending: false, marks: [{ path: "src/app.ts", current: true }, { path: "unlisted/a.ts", current: true }, { path: "unlisted/b.ts", current: false }] });
+    await open(mock);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("2 of 8 files reviewed");
+  });
+
   it("shows no count while the list cannot be read", async () => {
     const mock = createMockApi();
     mock.api.orchestrator.listChanges = async () => {

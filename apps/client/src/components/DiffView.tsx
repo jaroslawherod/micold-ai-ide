@@ -11,14 +11,11 @@ import { assertNever } from "@micold/protocol";
 import type { MessageId } from "../i18n/catalog";
 import { useT } from "../i18n/IntlProvider";
 import { spacing } from "../theme/tokens.generated";
-import { AddCommentButton, CommentCard, CommentEditor, commentLineOf, endsOn, type CommentTools } from "./LineComments";
+import { AddCommentButton, CommentCard, EditorFor, commentLineOf, endsOn, sameLine, type CommentTools, type Editing, type EditorControl } from "./LineComments";
 
 const SIGN = { context: " ", added: "+", removed: "-" } as const;
 
-/** The line whose comment editor is open: `<side>:<number>`. */
-type Writing = { open?: string; set: React.Dispatch<React.SetStateAction<string | undefined>> };
-
-function HunkView({ hunk, tools, writing }: { hunk: Hunk; tools?: CommentTools; writing: Writing }) {
+function HunkView({ hunk, tools, control }: { hunk: Hunk; tools?: CommentTools; control: EditorControl }) {
   const t = useT();
   const theme = useTheme();
   const tint = { context: undefined, added: theme.colors.tertiaryContainer, removed: theme.colors.errorContainer } as const;
@@ -32,11 +29,10 @@ function HunkView({ hunk, tools, writing }: { hunk: Hunk; tools?: CommentTools; 
       {hunk.lines.map((line, i) => {
         const noNewline = i === last && (line.kind === "removed" ? hunk.oldNoNewline : line.kind === "added" ? hunk.newNoNewline : hunk.oldNoNewline || hunk.newNoNewline);
         const at = tools ? commentLineOf(line) : undefined;
-        const key = at ? `${at.side}:${at.line}` : undefined;
         return (
           <View key={i}>
             <View testID={`diff-line-${line.kind}`} style={{ flexDirection: "row", gap: spacing.sm, backgroundColor: tint[line.kind] }}>
-              {tools ? at ? <AddCommentButton at={at} onPress={() => writing.set(key)} /> : <View style={{ width: 24 }} /> : null}
+              {tools ? at ? <AddCommentButton at={at} onPress={() => control.set({ kind: "add", at, draft: "" })} /> : <View style={{ width: 24 }} /> : null}
               <Text testID="diff-old" variant="labelSmall" style={{ width: 48, textAlign: "end", color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
                 {line.old ?? ""}
               </Text>
@@ -56,19 +52,8 @@ function HunkView({ hunk, tools, writing }: { hunk: Hunk; tools?: CommentTools; 
                 {t("changes.diff.noNewline")}
               </Text>
             ) : null}
-            {tools
-              ? tools.comments.filter((c) => endsOn(c, line)).map((c) => <CommentCard key={c.id} comment={c} tools={tools} />)
-              : null}
-            {tools && at && writing.open === key ? (
-              <CommentEditor
-                busy={tools.busy}
-                onCancel={() => writing.set(undefined)}
-                onSave={(text) => {
-                  // Closes this line's editor only: another may have been opened while the save ran.
-                  void tools.onAdd(at, text).then((ok) => ok && writing.set((now) => (now === key ? undefined : now)));
-                }}
-              />
-            ) : null}
+            {tools ? tools.comments.filter((c) => endsOn(c, line)).map((c) => <CommentCard key={c.id} comment={c} tools={tools} control={control} />) : null}
+            {tools && at ? <EditorFor target={at} control={control} busy={tools.busy} save={(draft) => tools.onAdd(at, draft)} /> : null}
           </View>
         );
       })}
@@ -93,39 +78,50 @@ function Note({ id, values }: { id: MessageId; values?: Record<string, number> }
   );
 }
 
-/** The comments whose line no hunk of `diff` shows. */
-function offDiff(diff: FileDiff, tools: CommentTools) {
-  const lines = diff.kind === "text" ? diff.hunks.flatMap((h) => h.lines) : [];
-  return tools.comments.filter((c) => !lines.some((l) => endsOn(c, l)));
-}
+/** The lines of `diff` a comment can be under. */
+const linesOf = (diff: FileDiff) => (diff.kind === "text" ? diff.hunks.flatMap((h) => h.lines) : []);
 
 export function DiffView({ diff, onShowAnyway, comments }: DiffViewProps) {
   const t = useT();
   const theme = useTheme();
-  const [open, set] = useState<string | undefined>(undefined);
-  const off = comments ? offDiff(diff, comments) : [];
+  const [editing, set] = useState<Editing | undefined>(undefined);
+  const control: EditorControl = { editing, set };
+  const lines = linesOf(diff);
+  const off = comments ? comments.comments.filter((c) => !lines.some((l) => endsOn(c, l))) : [];
+  // A new comment's editor whose line a re-read moved or removed stays open here, with its text; it
+  // saves on the line as it read when the editor opened.
+  const lost = editing?.kind === "add" && !lines.some((l) => {
+    const at = commentLineOf(l);
+    return at !== undefined && sameLine(at, editing.at);
+  }) ? editing.at : undefined;
   return (
     <View style={{ gap: spacing.sm }}>
-      {comments && off.length > 0 ? (
+      {comments && (off.length > 0 || lost) ? (
         <View testID="comments-off-diff" style={{ gap: spacing.xs }}>
           <Text variant="labelMedium" style={{ color: theme.colors.onSurfaceVariant }}>
             {t("review.comment.offDiff")}
           </Text>
           {off.map((c) => (
-            <CommentCard key={c.id} comment={c} tools={comments} />
+            <CommentCard key={c.id} comment={c} tools={comments} control={control} />
           ))}
+          {lost ? (
+            <>
+              <Text variant="labelSmall">{t("review.comment.at", { side: lost.side, line: lost.line })}</Text>
+              <EditorFor target={lost} control={control} busy={comments.busy} save={(draft) => comments.onAdd(lost, draft)} />
+            </>
+          ) : null}
         </View>
       ) : null}
-      <DiffBody diff={diff} onShowAnyway={onShowAnyway} tools={comments} writing={{ open, set }} />
+      <DiffBody diff={diff} onShowAnyway={onShowAnyway} tools={comments} control={control} />
     </View>
   );
 }
 
-function DiffBody({ diff, onShowAnyway, tools, writing }: { diff: FileDiff; onShowAnyway?: () => void; tools?: CommentTools; writing: Writing }) {
+function DiffBody({ diff, onShowAnyway, tools, control }: { diff: FileDiff; onShowAnyway?: () => void; tools?: CommentTools; control: EditorControl }) {
   const t = useT();
   switch (diff.kind) {
     case "text":
-      return diff.hunks.length === 0 ? <Note id="changes.diff.unchanged" /> : <View style={{ gap: spacing.sm }}>{diff.hunks.map((h, i) => <HunkView key={i} hunk={h} tools={tools} writing={writing} />)}</View>;
+      return diff.hunks.length === 0 ? <Note id="changes.diff.unchanged" /> : <View style={{ gap: spacing.sm }}>{diff.hunks.map((h, i) => <HunkView key={i} hunk={h} tools={tools} control={control} />)}</View>;
     case "binary":
       return <Note id="changes.diff.binary" />;
     case "not_utf8":

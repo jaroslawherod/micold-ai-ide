@@ -35,7 +35,10 @@ export function ReviewBar({ review, files, total }: { review: Review; files?: re
   const drafts = comments.filter((c) => c.status === "draft").length;
   const sent = comments.some((c) => c.status !== "draft");
   const marks = workingTreeMarks(state.entry);
-  const reviewed = files?.filter((f) => marks.get(f.path) === true).length ?? 0;
+  // Files past the listed ones can be marked too (by another client): count every current mark, up to
+  // the number of changed files.
+  const listed = files?.filter((f) => marks.get(f.path) === true).length ?? 0;
+  const reviewed = total !== undefined && files && total > files.length ? Math.min(total, [...marks.values()].filter(Boolean).length) : listed;
   return (
     <View testID="review-bar" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
