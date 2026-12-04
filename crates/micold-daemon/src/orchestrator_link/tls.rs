@@ -141,7 +141,11 @@ pub async fn dial_tls_ws(target: &TlsTarget) -> Result<WsStream<TlsStream<TcpStr
         Some(failure) => DialError::Tls(failure),
         None => DialError::Unreachable(e),
     })?;
-    let url = format!("wss://{}:{}{LINK_PATH}", authority_host(&target.host), target.port);
+    let url = format!(
+        "wss://{}:{}{LINK_PATH}",
+        authority_host(&target.host),
+        target.port
+    );
     let mut request = url
         .into_client_request()
         .map_err(|e| DialError::Tls(TlsFailure::Other(e.to_string())))?;
@@ -149,20 +153,20 @@ pub async fn dial_tls_ws(target: &TlsTarget) -> Result<WsStream<TlsStream<TcpStr
         "Sec-WebSocket-Protocol",
         HeaderValue::from_static(LINK_SUBPROTOCOL),
     );
-    let (socket, _) = tokio::time::timeout(
-        DIAL_TIMEOUT,
-        tokio_tungstenite::client_async(request, tls),
-    )
-    .await
-    .map_err(|_| DialError::Unreachable(timed_out()))?
-    .map_err(|e| match e {
-        // Our certificate refused by the server shows on the first read after the handshake.
-        tokio_tungstenite::tungstenite::Error::Io(io) => match classify_io(&io) {
-            Some(failure) => DialError::Tls(failure),
-            None => DialError::Unreachable(io),
-        },
-        other => DialError::Tls(TlsFailure::Other(other.to_string())),
-    })?;
+    let (socket, _) =
+        tokio::time::timeout(DIAL_TIMEOUT, tokio_tungstenite::client_async(request, tls))
+            .await
+            .map_err(|_| DialError::Unreachable(timed_out()))?
+            .map_err(|e| match e {
+                // Our certificate refused by the server shows on the first read after the handshake.
+                tokio_tungstenite::tungstenite::Error::Io(io) => match classify_io(&io) {
+                    Some(failure) => DialError::Tls(failure),
+                    None => DialError::Unreachable(io),
+                },
+                // An HTTP refusal, a missing subprotocol or a peer gone mid-upgrade: not a certificate
+                // failure (FR-011), so the connect backoff applies.
+                other => DialError::Unreachable(io::Error::other(other.to_string())),
+            })?;
     Ok(WsStream::new(socket))
 }
 
@@ -232,7 +236,9 @@ mod tests {
             assert_eq!(classify_tls(&error), failure, "{error:?}");
         }
         assert!(matches!(
-            classify_tls(&rustls::Error::AlertReceived(AlertDescription::BadCertificate)),
+            classify_tls(&rustls::Error::AlertReceived(
+                AlertDescription::BadCertificate
+            )),
             TlsFailure::Other(_)
         ));
         let wrapped = io::Error::new(
@@ -240,9 +246,14 @@ mod tests {
             rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer),
         );
         assert_eq!(classify_io(&wrapped), Some(TlsFailure::UnknownCa));
-        assert_eq!(classify_io(&io::Error::from(io::ErrorKind::ConnectionReset)), None);
         assert_eq!(
-            classify_tls(&rustls::Error::InvalidCertificate(CertificateError::BadSignature)),
+            classify_io(&io::Error::from(io::ErrorKind::ConnectionReset)),
+            None
+        );
+        assert_eq!(
+            classify_tls(&rustls::Error::InvalidCertificate(
+                CertificateError::BadSignature
+            )),
             TlsFailure::UnknownCa
         );
     }

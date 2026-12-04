@@ -41,11 +41,11 @@ pub use registry::{
     Claim, ClaimFailure, ConfirmRefused, Confirmed, Forgotten, LinkAction, LinkToken, Registry,
     Snapshot,
 };
-pub use revocation::{NoRevocations, RevocationSource};
 pub use resume::{
     Accept, Backlog, BacklogBound, ConnPosition, ConnResume, Gap, Receiver, Replay, ACK_EVERY,
     ACK_INTERVAL, RESUME_WINDOW,
 };
+pub use revocation::{NoRevocations, RevocationSource};
 pub use store::{
     JsonRegistryStore, MemoryRegistryStore, RegistrySaver, RegistryStore, SchemaError, StoreError,
 };

@@ -1565,9 +1565,8 @@ fn orchestrator_link_l1_an_empty_socket_is_refused_at_the_key() {
 fn orchestrator_link_is_independent_of_the_orchestrator_rules() {
     // A valid link beside an invalid `[orchestrator]` reports O-rules only; a valid
     // `[orchestrator]` beside a bad link reports L1 only.
-    let bad_orch = host(
-        "[orchestrator_link]\nsocket = \"/run/o.sock\"\n[orchestrator]\nurl = \"http://o\"\n",
-    );
+    let bad_orch =
+        host("[orchestrator_link]\nsocket = \"/run/o.sock\"\n[orchestrator]\nurl = \"http://o\"\n");
     let orch_errors = errors(&bad_orch);
     assert!(!orch_errors.is_empty() && orch_errors.iter().all(|e| e.rule.starts_with('O')));
     let bad_link = host(&format!("{ORCH_PAIR}[orchestrator_link]\nsocket = \"\"\n"));
@@ -1584,12 +1583,14 @@ fn orchestrator_link_l2_both_carriers_are_refused_naming_both_tables() {
     assert!(l2[0].message.contains("[orchestrator]"), "{}", l2[0]);
     assert!(l2[0].message.contains("[orchestrator_link]"), "{}", l2[0]);
     // A disabled link table beside `[orchestrator]` is one carrier.
-    let off = host(&format!("{ORCH_PAIR}[orchestrator_link]\nenabled = false\n"));
+    let off = host(&format!(
+        "{ORCH_PAIR}[orchestrator_link]\nenabled = false\n"
+    ));
     ok(&off);
 }
 
 #[test]
-fn link_listener_l3_every_key_is_required_and_listen_is_an_address() {
+fn link_listener_l3_the_files_are_required_and_listen_is_an_address() {
     let full = "[link_listener]\nlisten = \"0.0.0.0:8443\"\ncert_file = \"/s/c\"\n\
                 key_file = \"/s/k\"\nclient_ca_file = \"/s/ca\"\n";
     let config = ok(&host(full));
@@ -1598,9 +1599,14 @@ fn link_listener_l3_every_key_is_required_and_listen_is_an_address() {
     let found = errors(&host("[link_listener]\nlisten = \"0.0.0.0:8443\"\n"));
     let l3: Vec<_> = found.iter().filter(|e| e.rule == "L3").collect();
     assert_eq!(l3.len(), 3, "{found:?}");
+    // `listen` may come from `--link-listen` instead.
+    let no_listen = full.replace("listen = \"0.0.0.0:8443\"\n", "");
+    assert_eq!(ok(&host(&no_listen)).link_listener.unwrap().listen, None);
     assert!(l3.iter().any(|e| e.message.contains("client_ca_file")));
     let bad = full.replace("0.0.0.0:8443", "nowhere");
-    assert!(errors(&host(&bad)).iter().any(|e| e.rule == "L3" && e.message.contains("nowhere")));
+    assert!(errors(&host(&bad))
+        .iter()
+        .any(|e| e.rule == "L3" && e.message.contains("nowhere")));
     assert_eq!(ok(&host("")).link_listener, None);
 }
 

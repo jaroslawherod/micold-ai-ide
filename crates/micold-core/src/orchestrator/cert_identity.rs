@@ -48,11 +48,17 @@ impl fmt::Display for IdentityError {
             Self::NotParsable => f.write_str("the certificate cannot be parsed"),
             Self::NoDaemonUri => write!(f, "the certificate has no {DAEMON_URN_PREFIX} URI"),
             Self::SeveralDaemonUris => {
-                write!(f, "the certificate has more than one {DAEMON_URN_PREFIX} URI")
+                write!(
+                    f,
+                    "the certificate has more than one {DAEMON_URN_PREFIX} URI"
+                )
             }
             Self::BadDaemonId(id) => write!(f, "the certificate's daemon id {id:?} is not valid"),
             Self::SeveralTenantUris => {
-                write!(f, "the certificate has more than one {TENANT_URN_PREFIX} URI")
+                write!(
+                    f,
+                    "the certificate has more than one {TENANT_URN_PREFIX} URI"
+                )
             }
         }
     }
@@ -75,7 +81,9 @@ pub fn identity_of(der: &[u8]) -> Result<CertIdentity, IdentityError> {
         Err(_) => return Err(IdentityError::NotParsable),
     };
     let daemon = match only(&uris, DAEMON_URN_PREFIX) {
-        Ok(Some(id)) => WireDaemonId::new(id).map_err(|_| IdentityError::BadDaemonId(id.to_owned()))?,
+        Ok(Some(id)) => {
+            WireDaemonId::new(id).map_err(|_| IdentityError::BadDaemonId(id.to_owned()))?
+        }
         Ok(None) => return Err(IdentityError::NoDaemonUri),
         Err(()) => return Err(IdentityError::SeveralDaemonUris),
     };
@@ -171,11 +179,13 @@ pub fn check_link_certificate(
             certificate: identity.daemon,
         });
     }
-    let certificate_tenant = identity.tenant.as_ref().map(TenantId::as_str);
-    if let Some(tenant) = announced_tenant.filter(|t| Some(*t) != certificate_tenant) {
+    // Compared as the registry files them: trimmed, blank or absent meaning the default tenant.
+    let certificate_tenant = identity.tenant.clone().unwrap_or_default();
+    if let Some(tenant) = announced_tenant.filter(|t| TenantId::new(Some(t)) != certificate_tenant)
+    {
         return Err(CertificateRefusal::TenantMismatch {
             announced: tenant.to_owned(),
-            certificate: certificate_tenant.map(str::to_owned),
+            certificate: identity.tenant.as_ref().map(|t| t.as_str().to_owned()),
         });
     }
     if revocations.is_revoked(&identity.daemon, &identity.serial) {
@@ -217,7 +227,11 @@ mod tests {
     #[test]
     fn the_daemon_uri_tenant_uri_and_serial_are_read() {
         let cert = der(
-            &["urn:micold:daemon:box-1", "urn:micold:tenant:acme", "https://other"],
+            &[
+                "urn:micold:daemon:box-1",
+                "urn:micold:tenant:acme",
+                "https://other",
+            ],
             &[0x00, 0x1f, 0xa0],
         );
         let identity = identity_of(&cert).unwrap();
@@ -239,7 +253,10 @@ mod tests {
             identity_of(&der(&["urn:micold:tenant:a"], &[1])),
             Err(IdentityError::NoDaemonUri)
         );
-        assert_eq!(identity_of(&der(&[], &[1])), Err(IdentityError::NoDaemonUri));
+        assert_eq!(
+            identity_of(&der(&[], &[1])),
+            Err(IdentityError::NoDaemonUri)
+        );
         assert_eq!(
             identity_of(&der(&["urn:micold:daemon:a", "urn:micold:daemon:b"], &[1])),
             Err(IdentityError::SeveralDaemonUris)
@@ -250,7 +267,11 @@ mod tests {
     fn two_tenant_uris_and_a_bad_id_are_refused() {
         assert_eq!(
             identity_of(&der(
-                &["urn:micold:daemon:a", "urn:micold:tenant:x", "urn:micold:tenant:y"],
+                &[
+                    "urn:micold:daemon:a",
+                    "urn:micold:tenant:x",
+                    "urn:micold:tenant:y"
+                ],
                 &[1]
             )),
             Err(IdentityError::SeveralTenantUris)
@@ -275,11 +296,17 @@ mod tests {
 
     #[test]
     fn the_link_checks_refuse_each_case_with_its_reason_and_sentence() {
-        let cert = der(&["urn:micold:daemon:box", "urn:micold:tenant:acme"], &[0x2a]);
+        let cert = der(
+            &["urn:micold:daemon:box", "urn:micold:tenant:acme"],
+            &[0x2a],
+        );
         let none = super::super::revocation::NoRevocations;
         let ok = check_link_certificate(&cert, &id("box"), Some("acme"), &none).unwrap();
         assert_eq!(ok.daemon, id("box"));
         assert!(check_link_certificate(&cert, &id("box"), None, &none).is_ok());
+        assert!(check_link_certificate(&cert, &id("box"), Some(" acme"), &none).is_ok());
+        let untenanted = der(&["urn:micold:daemon:box"], &[0x2b]);
+        assert!(check_link_certificate(&untenanted, &id("box"), Some("default"), &none).is_ok());
 
         let mismatch = check_link_certificate(&cert, &id("other"), None, &none).unwrap_err();
         assert_eq!(mismatch.reason(), RefuseReason::IdentityMismatch);

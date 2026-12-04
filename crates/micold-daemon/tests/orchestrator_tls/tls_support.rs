@@ -16,8 +16,8 @@ use micold_core::orchestrator::{
 use micold_core::protocol::routing::WireDaemonId;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator::config::LinkListenerSettings;
-use micold_daemon::orchestrator::Clock;
 use micold_daemon::orchestrator::link_listener::LinkListener;
+use micold_daemon::orchestrator::Clock;
 use micold_daemon::orchestrator_link::{announcement, LinkHandle};
 use micold_daemon::state::DaemonState;
 
@@ -54,7 +54,11 @@ impl Pki {
         let dir = tempfile::tempdir().unwrap();
         let (ca, _) = BuiltinCa::generate(unix_now()).unwrap();
         let ca_file = dir.path().join("ca.pem");
-        std::fs::write(&ca_file, micold_core::orchestrator::ca::CertificateAuthority::ca_certificate(&ca)).unwrap();
+        std::fs::write(
+            &ca_file,
+            micold_core::orchestrator::ca::CertificateAuthority::ca_certificate(&ca),
+        )
+        .unwrap();
         Self {
             dir,
             ca,
@@ -121,7 +125,11 @@ impl Pki {
     pub fn server_at(&self, name: &str, host: &str, now: u64) -> Pair {
         let (cert, key) = self
             .ca
-            .issue_server(host, CertLifetime::unchecked_for_tests(Duration::from_secs(DAY)), now)
+            .issue_server(
+                host,
+                CertLifetime::unchecked_for_tests(Duration::from_secs(DAY)),
+                now,
+            )
             .unwrap();
         let (cert, key) = self.write(name, &cert, &key);
         Pair {
@@ -231,7 +239,11 @@ impl TlsDaemon {
     }
 
     /// Wait (up to `wait`) for a status `ready` accepts, and return it.
-    pub async fn status_when(&self, wait: Duration, ready: impl Fn(&LinkStatus) -> bool) -> LinkStatus {
+    pub async fn status_when(
+        &self,
+        wait: Duration,
+        ready: impl Fn(&LinkStatus) -> bool,
+    ) -> LinkStatus {
         let started = std::time::Instant::now();
         loop {
             let status = self.link.status();

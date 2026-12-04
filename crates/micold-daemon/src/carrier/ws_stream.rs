@@ -152,7 +152,10 @@ mod tests {
     async fn a_close_reads_as_the_end_of_the_stream() {
         let (mut client, server) = pair().await;
         let mut reader = WsStream::new(server);
-        client.send(Message::Binary(Bytes::from_static(b"ab"))).await.unwrap();
+        client
+            .send(Message::Binary(Bytes::from_static(b"ab")))
+            .await
+            .unwrap();
         client.close(None).await.unwrap();
         let mut all = Vec::new();
         reader.read_to_end(&mut all).await.unwrap();

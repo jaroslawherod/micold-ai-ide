@@ -372,7 +372,10 @@ mod tests {
             let text = serde_json::to_string(&reason).unwrap();
             assert_eq!(serde_json::from_str::<RefuseReason>(&text).unwrap(), reason);
         }
-        assert_eq!(serde_json::to_string(&RefuseReason::Revoked).unwrap(), "\"revoked\"");
+        assert_eq!(
+            serde_json::to_string(&RefuseReason::Revoked).unwrap(),
+            "\"revoked\""
+        );
         let words: std::collections::BTreeSet<_> = all.iter().map(|r| r.word()).collect();
         assert_eq!(words.len(), all.len());
     }

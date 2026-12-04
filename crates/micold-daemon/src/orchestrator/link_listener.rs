@@ -57,14 +57,20 @@ impl ServerConfigCache {
     /// The configuration for the files as they are now on disk.
     pub fn current(&self) -> io::Result<Arc<rustls::ServerConfig>> {
         let stamps = self.files.each_ref().map(|path| stamp(path));
-        let mut cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((seen, config)) = cached.as_ref() {
+        if let Some((seen, config)) = self
+            .cached
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
             if *seen == stamps {
                 return Ok(Arc::clone(config));
             }
         }
+        // Built outside the lock: a burst of handshakes after a renewal does not queue on it.
         let config = Arc::new(self.build()?);
-        *cached = Some((stamps, Arc::clone(&config)));
+        *self.cached.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((stamps, Arc::clone(&config)));
         Ok(config)
     }
 
@@ -96,9 +102,9 @@ impl LinkListener {
     /// Bind `settings.listen`; the files must load now, so a bad one fails the start.
     pub async fn bind(settings: &LinkListenerSettings) -> io::Result<Self> {
         let configs = Arc::new(ServerConfigCache::new(settings));
-        configs.current().map_err(|e| {
-            io::Error::new(e.kind(), format!("the link listener's TLS files: {e}"))
-        })?;
+        configs
+            .current()
+            .map_err(|e| io::Error::new(e.kind(), format!("the link listener's TLS files: {e}")))?;
         let listener = TcpListener::bind(settings.listen).await.map_err(|e| {
             io::Error::new(
                 e.kind(),
@@ -200,7 +206,9 @@ async fn connection(
             .peer_certificates()
             .and_then(|chain| chain.first())
             .map(|der| der.as_ref().to_vec())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "no client certificate"))?;
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::PermissionDenied, "no client certificate")
+            })?;
         Ok::<_, io::Error>((tls, certificate))
     })
     .await
@@ -224,9 +232,10 @@ mod tests {
     fn request(path: &str, protocol: Option<&str>) -> Request {
         let mut request = format!("wss://o{path}").into_client_request().unwrap();
         if let Some(protocol) = protocol {
-            request
-                .headers_mut()
-                .insert("sec-websocket-protocol", HeaderValue::from_str(protocol).unwrap());
+            request.headers_mut().insert(
+                "sec-websocket-protocol",
+                HeaderValue::from_str(protocol).unwrap(),
+            );
         }
         request.map(|_| ())
     }

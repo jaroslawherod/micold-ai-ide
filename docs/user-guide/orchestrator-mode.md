@@ -266,10 +266,12 @@ key_file = "/etc/micold/link-server.key"    # its private key (PEM)
 client_ca_file = "/etc/micold/daemon-ca.pem" # daemon certificates must chain to this
 ```
 
-`--link-listen <address:port>` overrides `listen`; the three files come only from the file, and all
-four keys are required (rule L3). A peer with no certificate, one from another CA or an expired one
+`--link-listen <address:port>` overrides `listen` (or gives it when the table has none; with
+neither, nothing listens); the three files come only from the file and are required (rule L3). A peer with no certificate, one from another CA or an expired one
 fails the TLS handshake before any link message is read. The daemon's identity is taken from its
 certificate (a `urn:micold:daemon:<id>` name, see [the daemon docs](../daemon.md#the-tls-websocket-carrier-1730)):
 a daemon that announces another id is refused, naming both, and no registry entry appears. The
 files are read again when they change on disk, so a renewed certificate is served at the next
-connection without a restart. Daemons dial `https://<host>:<port>` from their `[orchestrator] url`.
+connection without a restart. Daemons dial `https://<host>:<port>` from their `[orchestrator] url`, which must name this
+listener's port: `micold-daemon enroll` prints the enrollment endpoint's address as `url`, so when the
+link listener uses another port, change the port in the pasted table.

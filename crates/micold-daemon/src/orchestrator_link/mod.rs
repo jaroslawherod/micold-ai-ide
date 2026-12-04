@@ -156,14 +156,16 @@ impl Carrier {
 fn carrier_of(config: &DaemonConfig) -> Option<Carrier> {
     let unix = config.orchestrator_link.as_ref().filter(|l| l.enabled);
     if let Some(orchestrator) = &config.orchestrator {
-        if unix.is_some() {
-            tracing::warn!(
-                "both [orchestrator] and [orchestrator_link] are set (config check rule L2): \
-                 dialling [orchestrator]"
-            );
-        }
         return match tls::TlsTarget::of(orchestrator) {
-            Some(target) => Some(Carrier::Tls(target)),
+            Some(target) => {
+                if unix.is_some() {
+                    tracing::warn!(
+                        "both [orchestrator] and [orchestrator_link] are set (config check rule \
+                         L2): dialling [orchestrator]"
+                    );
+                }
+                Some(Carrier::Tls(target))
+            }
             None if orchestrator.cert_file.is_none() || orchestrator.key_file.is_none() => {
                 tracing::info!("orchestrator link awaiting enrollment: no certificate yet");
                 None

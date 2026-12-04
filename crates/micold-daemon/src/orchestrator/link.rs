@@ -7,9 +7,9 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::orchestrator::{
-    check_link_certificate, decode_first_frame, identity_of, refusal_message, Claim, ClaimFailure, ConfirmRefused, FirstFrame,
-    LinkAction, LinkAnnouncement, LinkToken, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
-    RESUME_WINDOW,
+    check_link_certificate, decode_first_frame, identity_of, refusal_message, Claim, ClaimFailure,
+    ConfirmRefused, FirstFrame, LinkAction, LinkAnnouncement, LinkToken, LinkVerdict, RefuseReason,
+    MAX_PREAMBLE_FRAME, RESUME_WINDOW,
 };
 use micold_core::protocol::codec::{raw_frame_codec, DaemonCodec, Frame};
 use micold_core::protocol::envelope::{EnvelopeHeader, Kind, HEADER_LEN};
@@ -126,7 +126,9 @@ where
             link(shared, framed, announcement).await
         }
         Err(refusal) => {
-            let serial = identity_of(certificate).map(|i| i.serial).unwrap_or_default();
+            let serial = identity_of(certificate)
+                .map(|i| i.serial)
+                .unwrap_or_default();
             tracing::warn!(
                 daemon = %announcement.id,
                 serial,
@@ -134,7 +136,13 @@ where
                 "daemon link refused: {}",
                 refusal.message()
             );
-            send_refusal(&mut framed, refusal.reason(), refusal.message(), &announcement).await
+            send_refusal(
+                &mut framed,
+                refusal.reason(),
+                refusal.message(),
+                &announcement,
+            )
+            .await
         }
     }
 }

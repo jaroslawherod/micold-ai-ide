@@ -75,7 +75,10 @@ async fn us1_1_a_daemon_links_over_mtls_and_a_session_is_routed_to_it() {
     let daemon = rig.daemon("alpha", &pair);
     daemon.linked().await;
     record_when(&rig.orchestrator, "alpha", |r| r["health"] == "online").await;
-    assert_eq!(daemon.link.state().report().carrier.as_deref(), Some("tls-websocket"));
+    assert_eq!(
+        daemon.link.state().report().carrier.as_deref(),
+        Some("tls-websocket")
+    );
 
     // A session on the daemon, read by a client of the orchestrator over the routed link.
     let session = SessionId::new();
@@ -102,7 +105,10 @@ async fn us1_2_an_announced_id_other_than_the_certificates_is_refused_naming_bot
         .await;
     assert_eq!(status, LinkStatus::Refused(RefuseReason::IdentityMismatch));
     let detail = daemon.link.state().detail;
-    assert!(detail.contains("alpha") && detail.contains("beta"), "{detail}");
+    assert!(
+        detail.contains("alpha") && detail.contains("beta"),
+        "{detail}"
+    );
     not_listed(&rig.orchestrator, "beta").await;
     not_listed(&rig.orchestrator, "alpha").await;
 }
@@ -245,7 +251,9 @@ async fn sc004_a_mismatched_announced_id_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sc004_a_mismatched_announced_tenant_is_refused() {
     let rig = setup().await;
-    let pair = rig.pki.daemon_at("alpha", "alpha", Some("acme"), unix_now());
+    let pair = rig
+        .pki
+        .daemon_at("alpha", "alpha", Some("acme"), unix_now());
     let config = daemon_config("alpha", rig.port, &rig.pki.ca_file, &pair);
     let announced = micold_core::orchestrator::LinkAnnouncement {
         tenant: Some("other".into()),
@@ -285,7 +293,9 @@ async fn us4_an_unreachable_orchestrator_backs_off_leaves_sessions_alone_and_rel
     let server = pki.server("server");
     let (orchestrator, _) =
         tls_orchestrator(addr, &server, &pki.ca_file, Arc::new(Revoked::default())).await;
-    daemon.status_when(REDIAL, |s| *s == LinkStatus::Linked).await;
+    daemon
+        .status_when(REDIAL, |s| *s == LinkStatus::Linked)
+        .await;
     record_when(&orchestrator, "alpha", |r| r["health"] == "online").await;
     assert_eq!(daemon.state.live_session_count(), live);
 }
@@ -299,7 +309,9 @@ async fn fr010_a_daemon_certificate_renewed_on_disk_is_used_at_the_next_dial() {
         .status_when(WITHIN, |s| matches!(s, LinkStatus::TlsFailed(_)))
         .await;
     replace(&pair, &rig.pki.daemon("fresh", "alpha"));
-    daemon.status_when(REDIAL, |s| *s == LinkStatus::Linked).await;
+    daemon
+        .status_when(REDIAL, |s| *s == LinkStatus::Linked)
+        .await;
     record_when(&rig.orchestrator, "alpha", |r| r["health"] == "online").await;
 }
 
@@ -307,8 +319,13 @@ async fn fr010_a_daemon_certificate_renewed_on_disk_is_used_at_the_next_dial() {
 async fn fr010_a_server_certificate_replaced_on_disk_is_used_at_the_next_accept() {
     let pki = Pki::new();
     let server = pki.server("server");
-    let (orchestrator, addr) =
-        tls_orchestrator(free_port(), &server, &pki.ca_file, Arc::new(Revoked::default())).await;
+    let (orchestrator, addr) = tls_orchestrator(
+        free_port(),
+        &server,
+        &pki.ca_file,
+        Arc::new(Revoked::default()),
+    )
+    .await;
     replace(
         &server,
         &pki.server_at("old", "localhost", unix_now() - 10 * 24 * 3600),

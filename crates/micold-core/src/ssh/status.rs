@@ -287,13 +287,14 @@ mod tests {
     #[test]
     fn a_tls_failure_reports_its_carrier_and_reason() {
         use crate::orchestrator::{LinkStatus, TlsFailure};
-        let report =
-            LinkStatusReport::new(&LinkStatus::TlsFailed(TlsFailure::Expired), 3, "").on("tls-websocket");
+        let report = LinkStatusReport::new(&LinkStatus::TlsFailed(TlsFailure::Expired), 3, "")
+            .on("tls-websocket");
         let value = serde_json::to_value(&report).unwrap();
         assert_eq!(value["state"], "tls-failed");
         assert_eq!(value["reason"], "expired");
         assert_eq!(value["carrier"], "tls-websocket");
-        let plain = serde_json::to_value(LinkStatusReport::new(&LinkStatus::Linked, 3, "")).unwrap();
+        let plain =
+            serde_json::to_value(LinkStatusReport::new(&LinkStatus::Linked, 3, "")).unwrap();
         assert!(plain.get("reason").is_none() && plain.get("carrier").is_none());
     }
 

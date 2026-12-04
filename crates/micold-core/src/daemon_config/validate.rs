@@ -1131,13 +1131,13 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// L3 (#1730): `[link_listener]` names every key, and `listen` is an address.
+    /// L3 (#1730): `[link_listener]` names its three files, and `listen`, when given (else
+    /// `--link-listen` gives it), is an address.
     fn link_listener(&mut self) {
         let Some(listener) = &self.config.link_listener else {
             return;
         };
         let missing = [
-            ("listen", listener.listen.is_none()),
             ("cert_file", listener.cert_file.is_none()),
             ("key_file", listener.key_file.is_none()),
             ("client_ca_file", listener.client_ca_file.is_none()),
@@ -1156,7 +1156,9 @@ impl Checker<'_, '_> {
                 self.at(
                     "L3",
                     "link_listener.listen",
-                    format!("`link_listener.listen` {listen:?} is not an address like 0.0.0.0:8443"),
+                    format!(
+                        "`link_listener.listen` {listen:?} is not an address like 0.0.0.0:8443"
+                    ),
                 );
             }
         }

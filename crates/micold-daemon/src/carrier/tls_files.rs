@@ -13,20 +13,31 @@ fn invalid(what: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
-/// Every PEM block's DER in `text`, in order; `what` names the source in an error.
-pub fn pem_blocks(text: &str, what: &str) -> io::Result<Vec<Vec<u8>>> {
+/// The DER of every PEM block in `text` whose label `wanted` accepts, in order; `what` names the
+/// source in an error. Other blocks (EC parameters, a key beside a chain) are skipped.
+pub fn pem_blocks(text: &str, what: &str, wanted: fn(&str) -> bool) -> io::Result<Vec<Vec<u8>>> {
     let mut blocks = Vec::new();
     let mut rest = text.as_bytes();
     while !rest.trim_ascii().is_empty() {
         let (tail, pem) = x509_parser::pem::parse_x509_pem(rest)
             .map_err(|_| invalid(format!("{what} is not PEM")))?;
-        blocks.push(pem.contents);
+        if wanted(&pem.label) {
+            blocks.push(pem.contents);
+        }
         rest = tail;
     }
     if blocks.is_empty() {
-        return Err(invalid(format!("{what} holds no PEM block")));
+        return Err(invalid(format!("{what} holds no usable PEM block")));
     }
     Ok(blocks)
+}
+
+fn is_certificate(label: &str) -> bool {
+    label == "CERTIFICATE"
+}
+
+fn is_private_key(label: &str) -> bool {
+    label.ends_with("PRIVATE KEY")
 }
 
 fn read(path: &Path) -> io::Result<String> {
@@ -37,7 +48,7 @@ fn read(path: &Path) -> io::Result<String> {
 /// The certificates of the PEM file at `path`.
 pub fn read_certs(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
     let what = path.display().to_string();
-    Ok(pem_blocks(&read(path)?, &what)?
+    Ok(pem_blocks(&read(path)?, &what, is_certificate)?
         .into_iter()
         .map(CertificateDer::from)
         .collect())
@@ -45,7 +56,7 @@ pub fn read_certs(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
 
 /// The private key (PKCS#8 or SEC1) in PEM text `text`; `what` names the source.
 pub fn parse_key(text: &str, what: &str) -> io::Result<PrivateKeyDer<'static>> {
-    let block = pem_blocks(text, what)?.remove(0);
+    let block = pem_blocks(text, what, is_private_key)?.remove(0);
     PrivateKeyDer::try_from(block).map_err(|_| invalid(format!("{what} is not a private key")))
 }
 
@@ -58,19 +69,26 @@ pub fn read_key(path: &Path) -> io::Result<PrivateKeyDer<'static>> {
 pub fn read_roots(path: &Path) -> io::Result<Arc<RootCertStore>> {
     let mut roots = RootCertStore::empty();
     for cert in read_certs(path)? {
-        roots
-            .add(cert)
-            .map_err(|_| invalid(format!("{} holds an unusable CA certificate", path.display())))?;
+        roots.add(cert).map_err(|_| {
+            invalid(format!(
+                "{} holds an unusable CA certificate",
+                path.display()
+            ))
+        })?;
     }
     Ok(Arc::new(roots))
 }
 
 /// A signing key and its chain, from PEM texts.
 pub fn certified_key(chain_pem: &str, key_pem: &str, what: &str) -> io::Result<Arc<CertifiedKey>> {
-    let chain = pem_blocks(chain_pem, &format!("the {what} certificate chain"))?
-        .into_iter()
-        .map(CertificateDer::from)
-        .collect();
+    let chain = pem_blocks(
+        chain_pem,
+        &format!("the {what} certificate chain"),
+        is_certificate,
+    )?
+    .into_iter()
+    .map(CertificateDer::from)
+    .collect();
     let key = parse_key(key_pem, &format!("the {what} key"))?;
     let signing = rustls::crypto::ring::sign::any_supported_type(&key)
         .map_err(|_| invalid(format!("the {what} key is not usable")))?;
@@ -83,9 +101,9 @@ mod tests {
 
     #[test]
     fn text_without_a_pem_block_is_refused_naming_its_source() {
-        let error = pem_blocks("  \n", "/etc/ca.pem").unwrap_err();
+        let error = pem_blocks("  \n", "/etc/ca.pem", is_certificate).unwrap_err();
         assert!(error.to_string().contains("/etc/ca.pem"), "{error}");
-        assert!(pem_blocks("garbage", "x").is_err());
+        assert!(pem_blocks("garbage", "x", is_certificate).is_err());
     }
 
     #[test]
@@ -102,6 +120,11 @@ mod tests {
             .self_signed(&key)
             .unwrap();
         assert!(certified_key(&cert.pem(), &key.serialize_pem(), "server").is_ok());
+        // EC parameters before the key, and a key beside the chain, are skipped by label.
+        let params =
+            "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n";
+        let combined = format!("{}{params}{}", cert.pem(), key.serialize_pem());
+        assert!(certified_key(&combined, &combined, "server").is_ok());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ca.pem");
         std::fs::write(&path, cert.pem()).unwrap();

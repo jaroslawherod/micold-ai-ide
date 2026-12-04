@@ -318,40 +318,42 @@ impl OrchestratorConfig {
     }
 
     /// The link listener `flag` (`--link-listen`) and the file's `[link_listener]` give: the flag's
-/// address wins; with neither, no listener. An address needs the table's three files.
-fn link_listener_of(
-    flag: Option<OsString>,
-    file: Option<micold_core::daemon_config::LinkListenerConfig>,
-) -> io::Result<Option<LinkListenerSettings>> {
-    let listen = match (flag, file.as_ref().and_then(|f| f.listen.as_ref())) {
-        (Some(flag), _) => socket_addr(&flag, "--link-listen")?,
-        (None, Some(listen)) => socket_addr(&OsString::from(listen), "link_listener.listen")?,
-        (None, None) => return Ok(None),
-    };
-    let path = |pick: fn(&micold_core::daemon_config::LinkListenerConfig) -> Option<&micold_core::daemon_config::SecretPath>| {
-        file.as_ref()
-            .and_then(pick)
-            .map(|p| p.path().to_path_buf())
-    };
-    match (
-        path(|f| f.cert_file.as_ref()),
-        path(|f| f.key_file.as_ref()),
-        path(|f| f.client_ca_file.as_ref()),
-    ) {
-        (Some(cert_file), Some(key_file), Some(client_ca_file)) => Ok(Some(LinkListenerSettings {
-            listen,
-            cert_file,
-            key_file,
-            client_ca_file,
-        })),
-        _ => Err(invalid(format!(
-            "the link listener on {listen} needs [link_listener] cert_file, key_file and \
+    /// address wins; with neither, no listener. An address needs the table's three files.
+    fn link_listener_of(
+        flag: Option<OsString>,
+        file: Option<micold_core::daemon_config::LinkListenerConfig>,
+    ) -> io::Result<Option<LinkListenerSettings>> {
+        let listen = match (flag, file.as_ref().and_then(|f| f.listen.as_ref())) {
+            (Some(flag), _) => socket_addr(&flag, "--link-listen")?,
+            (None, Some(listen)) => socket_addr(&OsString::from(listen), "link_listener.listen")?,
+            (None, None) => return Ok(None),
+        };
+        let path = |pick: fn(
+            &micold_core::daemon_config::LinkListenerConfig,
+        ) -> Option<&micold_core::daemon_config::SecretPath>| {
+            file.as_ref().and_then(pick).map(|p| p.path().to_path_buf())
+        };
+        match (
+            path(|f| f.cert_file.as_ref()),
+            path(|f| f.key_file.as_ref()),
+            path(|f| f.client_ca_file.as_ref()),
+        ) {
+            (Some(cert_file), Some(key_file), Some(client_ca_file)) => {
+                Ok(Some(LinkListenerSettings {
+                    listen,
+                    cert_file,
+                    key_file,
+                    client_ca_file,
+                }))
+            }
+            _ => Err(invalid(format!(
+                "the link listener on {listen} needs [link_listener] cert_file, key_file and \
              client_ca_file in the configuration file"
-        ))),
+            ))),
+        }
     }
-}
 
-/// The host the enrollment server certificate names: the public URL's, else the listen
+    /// The host the enrollment server certificate names: the public URL's, else the listen
     /// address's.
     pub fn enroll_host(&self) -> Option<String> {
         self.public_url
@@ -864,7 +866,12 @@ mod tests {
     #[test]
     fn the_link_listener_is_off_unless_the_file_or_the_flag_gives_an_address() {
         assert_eq!(resolve(&[], &[]).unwrap().link_listener, None);
-        assert_eq!(with_file(&[], Some(listener_file(None))).unwrap().link_listener, None);
+        assert_eq!(
+            with_file(&[], Some(listener_file(None)))
+                .unwrap()
+                .link_listener,
+            None
+        );
         let file = with_file(&[], Some(listener_file(Some("0.0.0.0:8443"))))
             .unwrap()
             .link_listener
@@ -890,7 +897,8 @@ mod tests {
     fn a_link_listen_address_without_the_files_or_unparsable_is_refused() {
         let error = with_file(&["--link-listen=0.0.0.0:8443"], None).unwrap_err();
         assert!(error.to_string().contains("client_ca_file"), "{error}");
-        let error = with_file(&["--link-listen", "nowhere"], Some(listener_file(None))).unwrap_err();
+        let error =
+            with_file(&["--link-listen", "nowhere"], Some(listener_file(None))).unwrap_err();
         assert!(error.to_string().contains("--link-listen"), "{error}");
     }
 }

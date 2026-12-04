@@ -407,8 +407,8 @@ Rule:
 - **L1**: `orchestrator_link.socket` is not empty. Reported at the value.
 - **L2**: `[orchestrator]` and `[orchestrator_link] enabled = true` are not both set: a daemon has
   one link carrier. Reported at `enabled`.
-- **L3** (an orchestrator's file): `[link_listener]` names `listen`, `cert_file`, `key_file` and
-  `client_ca_file`, and `listen` is an address. See
+- **L3** (an orchestrator's file): `[link_listener]` names `cert_file`, `key_file` and
+  `client_ca_file`, and `listen`, when given, is an address. See
   [Orchestrator mode](orchestrator-mode.md#accept-daemon-links-over-tls-link_listener).
 
 ```text

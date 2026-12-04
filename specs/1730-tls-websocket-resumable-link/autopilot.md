@@ -52,6 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 | 2 | 2258c47e1..e83d6b296 (code-review high, fix diff) | e83d6b296 | — | CHANGES: 4 important, 2 nit; all fixed (End resent on every attach and source drained; non-offline refusal ends a held route via the hub; silent link unhooked while parked; register_link a plain insert; stale position counted from the ack); plus a `waiting` counter race found while re-running the suite |
 | Review A M1 | 3 | e83d6b296..7f10ccbef (code-review high, fix diff) | 7f10ccbef | — | CHANGES: 4 important, 1 nit; all fixed in 7f2461c74 (silent-link unhook reverted; routes opened after a loss restart on relink; refused req answered `unknown`, conn marked ended). Round limit reached: fixes unreviewed, escalated |
 | Review A M1 | 4 | 7f10ccbef..cee793cc1 | — | — | round 4 (orchestrator re-review of 7f10ccbef..cee793cc1): pass, 2 minor fixed |
+| Review A M2 | 1 | origin/main...995ae0ffa (code-review high) | 995ae0ffa | — | CHANGES: 4 important, 4 nit; fixed: SEC1/combined PEM keys by label, non-TLS upgrade errors are unreachable, tenant compared normalized, L3 `listen` optional, lock not held across rebuild, L2 log only when TLS chosen, fmt; enroll `url` vs link port documented (follow-up) |
 
 ## Declined review findings
 
@@ -74,6 +75,7 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 
 - M2: the TLS test rig module is `tests/orchestrator_tls/tls_support.rs` (`support` is the shared `../orchestrator/support.rs`); the revocation source rides `Shared` via `LinkListener::with_revocations` (default `NoRevocations`); #1729's store is not wired to it yet.
 - M2: another CA with the same subject name fails as `BadSignature`, classified `UnknownCa` (contract table amended).
+- M2 review A F1: `micold-daemon enroll` prints the enrollment endpoint's origin as `[orchestrator] url`; the link listener may be on another port, so the user edits the port (documented in orchestrator-mode.md). Proper fix: the enrollment reply names the link URL (#1729 follow-up).
 - M2: `[link_listener]` lives in the orchestrator's `--config` file (core `DaemonConfig`), rule L3 checks its keys.
 
 - M1 T001: `tokio-tungstenite` keeps `handshake` only; the `rustls` feature is not needed for the R2 byte-pipe adapter over `tokio-rustls` — M2 adds it if the dialer uses tungstenite's TLS.
