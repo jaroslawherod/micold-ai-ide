@@ -1,0 +1,53 @@
+# Autopilot ledger — #1730 tls-websocket-resumable-link
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Spec 1730 — issue #1730 "feat: daemon link over TLS WebSocket — reconnect, resumable streams"; labels: effort:high, flow:feature (in-progress added)
+- **Kind**: feature
+- **Effort**: high
+- **Supervised**: no
+- **Issue**: #1730
+- **Worktree branch**: claude/project-thread-jjgqxi
+- **Started**: 2026-12-04
+- **Phase**: clarify
+- **Next step**: dispatch spec review round 1 (not run by spec unit: no Agent tool), then clarify
+- **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
+- **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| Review spec | 1 | spec.md | 35f343d129dec4f7a292fdc5f6df37931876132f | e7e58eab18aa62d59f56d0684d371009b5e17d63:35f343d129dec4f7a292fdc5f6df37931876132f | NOT RUN: spec unit had no Agent tool; orchestrator must dispatch review (rubrics/spec.md, model opus) |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
