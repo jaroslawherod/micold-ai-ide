@@ -675,6 +675,51 @@ accepted, the upload follows it as #2126 contracts/migration.md says. #2126's cl
 `forbidden` (Owner only) for writes; M5g3a keeps D1 of this feature (every signed-in user who sees a
 daemon may drive it) and moves to `forbidden` when #2126 M-roles land, in `authz.rs` only.
 
+## M5g3b design (2026-12-04): stopped on a scope question (Q-M5g3b-1, Q-M5g3b-2)
+
+What the code has today, read before designing the token flow:
+
+- **The only daemon transport is the local socket.** `orchestrator_link::spawn_with` dials
+  `DialAddress::Local(link_endpoint(..))` and nothing else; `DialAddress::Local` is "authenticated
+  by filesystem permission" (`crates/micold-core/src/endpoint.rs`). The chart's daemons are
+  sidecars on `/run/micold/orchestrator.sock` in a shared `emptyDir`
+  (`deploy/helm/micold/templates/deployment.yaml`, `files/seed-catalog.sh`). A daemon on another
+  machine can reach the orchestrator only through an SSH forward somebody sets up. No TLS or
+  WebSocket daemon link exists: that is #1730 (open).
+- **Enrollment already has an owner and a design.** `[orchestrator]` (#1728) parses `url`,
+  `ca_file`, `cert_file`/`key_file` or `enrollment_token_file` and validates them (O1-O5), but no code
+  reads them to dial. `specs/orchestrator/spec.md` (Q of 2026-11-05, FR-012 to FR-016, US "Daemons
+  anywhere") settles mTLS: the token binds the daemon's first certificate request, the daemon id
+  comes from the certificate, never from the announcement, certificates are short-lived and renewed.
+  The store's `enrollments` and `cert_serials` tables are that design's. Its issue, #1729 (built-in
+  CA, enrollment tokens and CSR, renewal, revocation), is open.
+- **#2126** has no enrollment text; its research.md calls the link "mutually authenticated
+  (`cert_serials`, `enrollments`)", which is #1729's target, not today's code.
+
+So the M5g3 sketch (a token in `LinkAnnouncement`, redeemed against the announced id) would guard
+only the local socket, which the filesystem already guards, would let no new machine join, and
+contradicts #1729's rule that the id comes from the certificate: #1729 would replace it. Building
+the real flow means #1729 and #1730 (a CA, CSR signing, a TLS WebSocket listener, renewal, a chart
+LoadBalancer), which the orchestrator spec sizes at 4 to 6 weeks: far past milestones.md rule 3.
+
+The shape under each answer to Q-M5g3b-1 (ledger *Open escalation*):
+
+1. **Hand over to #1729 (recommended).** No code in #2061. A comment on #1729 adds its web part:
+   create (Owner only, the token shown once with the `[orchestrator]` snippet), list (created by,
+   expiry, redeemed by daemon id, never the token) and revoke an unredeemed token, in the Daemons
+   section M5g3a built, en + pl. M5g4 records "add by enrollment" as moved to #1729 for the SC-006
+   sign-off.
+2. **Local-socket tokens now.** M5g3b1: `create_enrollment`, `list_enrollments`,
+   `revoke_enrollment` on `/api/ws` (Owner rule as D1 until #2126's roles; token: 32 random bytes,
+   base64url, only its hash stored; default expiry 1 h as the orchestrator spec says; an audit
+   entry with names and ids, never the token); `AuthStore::list_enrollments`/`revoke_enrollment`
+   (memory and SQL; a `revoked_at` column). M5g3b2: `LinkAnnouncement.enrollment` (additive,
+   `serde(default)`, no protocol bump); `[orchestrator_link] enrollment_token_file`; the link
+   redeems it before `claim` for an id the registry does not know, refused `not_enrolled` with a
+   sentence; the Daemons section's dialog; stack e2e (a second daemon with a token links, one
+   without is refused). Whether an unknown id without a token is refused is Q-M5g3b-2.
+3. **Build #1729 and #1730 here.** Their own design pass and several milestones; #2061 waits.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

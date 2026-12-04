@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-j1tsii
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g3b add a daemon by enrollment (own design pass, D12/D14: orchestrator-issued enrollment tokens, a link-authentication path; re-read #2126 contracts) in a fresh thread with /speckit-autopilot resume; then M5g4 SC-006 sign-off.
+- **Next step**: ask jaro Q-M5g3b-1/2 (*Open escalation*); then per the answer: M5g4 (option 1), M5g3b1/M5g3b2 (option 2, plan.md *M5g3b design*) or a design pass for #1729/#1730 (option 3).
 
 ## Pull requests
 
@@ -97,7 +97,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | #2135 | merged ba9aa6c (review A/B r2 CLEAN) |
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
 | M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
-| M5g3b | (own pass) | full | add a daemon by enrollment: orchestrator-issued tokens, redeemed on a daemon's first link (needs a link-authentication path; see plan.md) | — | pending |
+| M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | escalated Q-M5g3b-1/2 |
 | M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
 
 ## Decisions
@@ -251,6 +251,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5g3b design pass (plan.md *M5g3b design*) stopped on Q-M5g3b-1/2 (*Open escalation*): no network daemon link exists (#1730) and enrollment is #1729's mTLS design. No code, no PR. Previous PR #2137 merged f6c3a99. Next: orchestrator asks jaro; then continue per the answer in a fresh unit.
 - 2026-12-04: M5g3a merged #2137 f6c3a99 (CI green; mutants advisory cancelled). Review A r1 CLEAN + 3 MINOR, B r1 2 MAJOR + 1 MINOR, all fixed in 65cc6b3e; B r2 scoped CLEAN. Next: M5g3b in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
 - 2026-12-04: M5g3a review round 1 fixed on PR #2137: A F1-F3 (mock refuses `daemon_online` only when online and always has `lastSeen`; the offline-reconnect test drops the daemon so the no-op path is reached; `reset_link`'s false is accepted, commented) and B F1-F3 (`### M5g3a` and `### M5g3b` under *Milestones* in tasks.md, `drift-M5g3a.md`, cycle-log rows with red evidence, ledger). Checks: `ws_daemons` 3 passed, jest daemons 6, protocol 172, eslint, tsc, scripts/gate.sh fmt+clippy; Rust workspace tests left to CI (cargo-nextest missing). Next: orchestrator runs scoped round 2 on the fix diff, CI, merge; then M5g3b, M5g4.
 - 2026-12-04: M5g3a (T155–T161) built: Rust `Registry::forget`/`reset`, `Hub::reset_link`, three client API requests, client Daemons section, en+pl, mock e2e (2 passed). Local: jest 718 (one i18n list updated), eslint, tsc, `ws_daemons` 3 passed, core lib tests pass, scripts/gate.sh fmt and clippy (see PR body); Rust workspace tests left to CI (cargo-nextest missing). No Agent tool here: reviews A and B are for the orchestrator. Next: orchestrator opens the PR from the body file, runs reviews A and B, CI, merge; then M5g3b (own design pass: enrollment) and M5g4.
@@ -286,7 +287,25 @@ None.
 
 ## Open escalation
 
-None (Q-M5g-1..3 answered: D11-D13).
+- **Category**: 1 Product or scope decision the repo does not settle (and 6, the plan proved false: M5g3's sketch assumed a link a new machine could use)
+- **Banner**: in the unit's return 2026-12-04; the orchestrator asks
+
+### Q-M5g3b-1
+- **Question**: How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design?
+- **Options**:
+  1. Hand it to #1729 (Recommended) — no code here; a comment on #1729 adds the web part (create, list, revoke tokens in the Daemons settings, en + pl); M5g4 records it as moved for the SC-006 sign-off.
+  2. Local-socket tokens now — M5g3b1 client API and store (create/list/revoke, Owner only, audit), M5g3b2 token in the link announcement plus the dialog and stack e2e; only daemons that already reach the socket can use it, and #1729 replaces the check with certificate binding.
+  3. Build #1729 and #1730 inside #2061 — CA, CSR, TLS WebSocket link, renewal, chart LoadBalancer; its own design pass and several milestones (orchestrator spec: 4-6 weeks).
+- **Recommended**: Hand it to #1729 — option 2 guards only the local socket the filesystem already guards, lets no new machine join and is thrown away by #1729 (id from the certificate, not the announcement); option 3 is an epic of its own.
+- **Evidence**: `crates/micold-daemon/src/orchestrator_link/mod.rs` dials `DialAddress::Local` only; `crates/micold-core/src/endpoint.rs` "authenticated by filesystem permission"; `deploy/helm/micold/templates/deployment.yaml` sidecars on `/run/micold/orchestrator.sock`; `[orchestrator]` url/enrollment_token_file parsed but unused (`crates/micold-core/src/daemon_config/mod.rs`); `specs/orchestrator/spec.md` FR-012 to FR-016 (mTLS, token binds first CSR, id from certificate); #1729 and #1730 open (gh api); #2126 has no enrollment text.
+
+### Q-M5g3b-2 (only if Q-M5g3b-1 is option 2)
+- **Question**: Must a daemon id the orchestrator does not know present an enrollment token to link over the local socket?
+- **Options**:
+  1. No, the token is optional (Recommended) — a token is redeemed and audited when given; the host daemon and the chart's sidecars keep linking as today.
+  2. Yes, known ids grandfathered — an unknown id without a token is refused `not_enrolled`; local mode and the chart seed a token, or a `--allow-unenrolled` switch keeps today's behaviour.
+- **Recommended**: No, optional — the socket is already authenticated by filesystem permission, and refusing would break the chart sidecars and every host daemon at upgrade for no gain until #1730.
+- **Evidence**: as Q-M5g3b-1; `deploy/helm/micold/files/seed-catalog.sh` writes `[orchestrator_link]` with no secret.
 
 ## Follow-ups not done
 
