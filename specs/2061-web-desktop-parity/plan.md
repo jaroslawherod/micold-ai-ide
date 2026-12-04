@@ -486,6 +486,46 @@ web relay, the anchor, the send and the client strings.
   orchestrator reads `PrHead`, then `ReviewSend {pr}`); real and mock `OrchestratorApi`; en and
   pl text for `pr_not_found` and `not_in_pr`.
 
+## M5f design (T134, 2026-12-04)
+
+M5f is the review client on the M5e2..M5e6b relay. The Changes view of #2098 (a location's changed
+files and one file's diff) is already the desktop's review tab without the review, so M5f adds the
+review to it instead of a second screen. As one PR it is well past 800 lines (marks, line comments,
+send, a pull request as a second source, the comments drawer), so it is cut by source and by tool:
+
+- **M5f1 (T134-T138): the working tree's review in the Changes view.** `features/review/useReview.ts`
+  holds the location's `ReviewEntry` (`getReview` when the view opens and on Refresh; every write
+  answers the entry read after it, which replaces the held one; an answer for a location the user
+  left is dropped by token, as `useChanges`). Writes run one at a time; a refused one keeps the
+  entry and shows its reason (`errorKeyOf`, which already words `not_changed` and the daemon's
+  kinds).
+  - **Marks**: each row of the file list says "reviewed" when the location has a working-tree mark
+    (`pr` absent) on its path and the mark is `current`, "changed since review" when `current` is
+    false; the header counts "n of m reviewed". Above the selected file's diff a toggle marks or
+    unmarks it (`setReviewed`).
+  - **Line comments**: each line of a text diff has a comment button; it opens an inline editor
+    under the line; Save sends `add` with `side` `old` for a removed line (its old number) and
+    `new` otherwise, `start` = `end` = that number, `quote` the line's text. The file's comments
+    (working tree, same path) show under the line their `end` is on, with their status (draft,
+    sent, applied, answered) and reply; a draft can be edited (`set_text`) and deleted. A comment
+    whose line is not in the diff now is listed above the hunks, so none is hidden.
+  - **Send**: a bar under the header counts the working tree's drafts; **Send to session**
+    (`sendReview`) is off with none, while a write runs or while `sending`; **Clear sent**
+    (`clear_sent`) shows when sent comments exist.
+  - en and pl for every string; jest for the hook and each tool; the mock e2e (`e2e/changes.spec.ts`)
+    comments a line, marks the file and sends; user guide *Changes and review*.
+- **M5f2 (own tasks): a pull request in the same view.** When the location's review row has a
+  pull request, a switch picks **Working tree** or **Pull request #n**: the list from
+  `listPrChanges`, a file's diff from `prFileDiff` (its `pr` head kept to anchor `add`), marks and
+  send with `pr`, and the pull request refusals (`github_disabled`, `pr_moved`, ...) in words.
+- **M5f3 (own tasks): the review drawer and hand marks.** A drawer listing every comment of the
+  location across files and sources (selecting one opens its file at its line), marking a sent
+  comment applied or answered by hand (`mark`), discarding pending drafts (`discard_pending`), and
+  a line range for one comment (Shift+click to extend).
+
+Not planned: judging comments outdated in the client (`send_review` keeps an empty `outdated`; the
+daemon relocates working-tree drafts itself, W16).
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

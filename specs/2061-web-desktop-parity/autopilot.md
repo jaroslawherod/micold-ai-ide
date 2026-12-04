@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-01yvxc
+- **Worktree branch**: claude/project-thread-n9gvg1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f (review client, own design pass).
+- **Next step**: M5f1 (working-tree review in the Changes view): implement T135–T138, gate, reviews, PR.
 
 ## Pull requests
 
@@ -46,7 +46,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2118 | M5e5 | merged | 907086d |
 | #2124 | M5e6a | merged | b7f8647 |
 | #2125 | M5e6b | merged | 0d65d9a |
-| #2125 | M5e6b | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -83,7 +82,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
 | M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
-| M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
+| M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | — | in progress |
+| M5f2-M5f3 | (own tasks) | full | a pull request in the Changes view; review drawer and hand marks | — | pending |
+| M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
 
