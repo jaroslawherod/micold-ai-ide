@@ -558,6 +558,13 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_startup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The project's id.
        */
@@ -1292,6 +1299,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The daemon's start script and last run.
+       */
+      startup: StartupState;
+      type: "startup";
+    }
+  | {
+      /**
        * A token is stored for the project.
        */
       saved: boolean;
@@ -1608,6 +1622,14 @@ export type DiffLineKind = "context" | "added" | "removed";
  * What a review comment's state means to the user (#2061 M5e2).
  */
 export type CommentStatus = "draft" | "sent" | "applied" | "answered";
+/**
+ * See [`StartupRun::outcome`].
+ */
+export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
+/**
+ * See [`StartupRunReason::kind`].
+ */
+export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -2448,6 +2470,64 @@ export interface Settings {
    * New sessions are guarded to their own worktree.
    */
   worktree_guard: boolean;
+}
+/**
+ * A daemon's start script as its configuration file resolved it, and how the last run went
+ * (#2061 M6a3, contracts/settings-ws.md). Read-only: the script is a file on the daemon's machine.
+ */
+export interface StartupState {
+  /**
+   * The daemon's configuration file has a `[startup]` table.
+   */
+  configured: boolean;
+  /**
+   * How this start's run of the script went; absent when it ran none.
+   */
+  last?: StartupRun | null;
+  /**
+   * The daemon's own resolved line for it (script, shell, timeout, `on_failure`, `run`,
+   * `export_env`); never a secret. Absent when not `configured`.
+   */
+  policy?: string | null;
+  /**
+   * A restart-only key (this one included) changed since the daemon started.
+   */
+  restart_needed: boolean;
+}
+/**
+ * How a run of a daemon's start script ended (#2061 M6a3).
+ */
+export interface StartupRun {
+  /**
+   * Unix seconds when it ended.
+   */
+  finished_at: number;
+  /**
+   * How it ended.
+   */
+  outcome: StartupRunOutcome;
+  /**
+   * The end of its output, only for `warned` and `failed`: a script that went well may have
+   * echoed what it read, so none of it is sent (as the desktop showed none).
+   */
+  output?: string[];
+  /**
+   * Why it counts as a failure; absent for `ok` and `skipped`.
+   */
+  reason?: StartupRunReason | null;
+}
+/**
+ * See [`StartupRun::reason`].
+ */
+export interface StartupRunReason {
+  /**
+   * The exit status, signal number, error text or path the kind has; absent for `timeout`.
+   */
+  detail?: string | null;
+  /**
+   * What kind of failure.
+   */
+  kind: StartupRunReasonKind;
 }
 /**
  * One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):

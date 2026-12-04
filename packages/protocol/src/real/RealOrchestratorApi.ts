@@ -21,6 +21,8 @@ import {
   type ConnectionOptions,
   type DaemonDetail,
   type DaemonSettings,
+  type DaemonStartup,
+  type StartupRun,
   type GithubTokensState,
   type GithubTokenEntry,
   type RegistryPatch,
@@ -481,6 +483,20 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request(ask);
     if (reply.type !== "settings") throw new ApiError("internal");
     return settingsFromWire(reply.settings);
+  }
+
+  async getStartup(daemon: DaemonId): Promise<DaemonStartup> {
+    const reply = await this.request({ type: "get_startup", daemon });
+    if (reply.type !== "startup") throw new ApiError("internal");
+    const s = reply.startup;
+    const startup: DaemonStartup = { configured: s.configured, restartNeeded: s.restart_needed };
+    if (s.policy != null) startup.policy = s.policy;
+    if (s.last != null) {
+      const last: StartupRun = { outcome: s.last.outcome, finishedAt: s.last.finished_at, output: s.last.output ?? [] };
+      if (s.last.reason != null) last.reason = s.last.reason.detail != null ? { kind: s.last.reason.kind, detail: s.last.reason.detail } : { kind: s.last.reason.kind };
+      startup.last = last;
+    }
+    return startup;
   }
 
   async getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean> {

@@ -81,6 +81,8 @@ export interface OrchestratorApi {
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
+  /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
+  getStartup(daemon: DaemonId): Promise<DaemonStartup>;
   /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
   getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
   /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
@@ -177,6 +179,33 @@ export interface DaemonSettings {
   envIncludeScriptPath: string;
   /** How long it may run, in seconds, as the daemon keeps it (the daemon clamps what is sent). */
   envIncludeTimeoutSecs: number;
+}
+
+/** How a run of a daemon's start script ended (#2061 M6a3). */
+export type StartupOutcome = "ok" | "skipped" | "warned" | "failed";
+
+/** Why a run counts as a failure: `detail` is the exit status, signal number, error text or path (none for `timeout`). */
+export interface StartupReason {
+  kind: "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+  detail?: string;
+}
+
+/** The last run of the start script. `output` holds the end of its output for `warned` and `failed` only. */
+export interface StartupRun {
+  outcome: StartupOutcome;
+  reason?: StartupReason;
+  /** Unix seconds. */
+  finishedAt: number;
+  output: string[];
+}
+
+/** A daemon's start script (#2061 M6a3). `policy` is the daemon's own resolved line (script, shell, timeout, on_failure, run); absent when `configured` is false. */
+export interface DaemonStartup {
+  configured: boolean;
+  policy?: string;
+  /** A restart-only key changed since the daemon started, so it may not run what its file now says. */
+  restartNeeded: boolean;
+  last?: StartupRun;
 }
 
 /** The settings `updateSettings` changes; an absent one is left as it is. */

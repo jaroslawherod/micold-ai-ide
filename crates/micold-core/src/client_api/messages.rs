@@ -371,6 +371,12 @@ pub enum RequestBody {
         #[serde(flatten)]
         change: SettingsChange,
     },
+    /// The daemon's start script as its configuration resolved it and how its last run went;
+    /// answered `startup` (#2061 M6a3).
+    GetStartup {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Whether the project's Jira API token is stored on its daemon's machine; answered
     /// `jira_token` (#2061 M5c2).
     GetJiraToken {
@@ -650,6 +656,79 @@ pub struct SettingsChange {
     /// See [`Settings::env_include_timeout_secs`]; the daemon clamps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_include_timeout_secs: Option<u64>,
+}
+
+/// A daemon's start script as its configuration file resolved it, and how the last run went
+/// (#2061 M6a3, contracts/settings-ws.md). Read-only: the script is a file on the daemon's machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupState {
+    /// The daemon's configuration file has a `[startup]` table.
+    pub configured: bool,
+    /// The daemon's own resolved line for it (script, shell, timeout, `on_failure`, `run`,
+    /// `export_env`); never a secret. Absent when not `configured`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    /// A restart-only key (this one included) changed since the daemon started.
+    pub restart_needed: bool,
+    /// How this start's run of the script went; absent when it ran none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<StartupRun>,
+}
+
+/// How a run of a daemon's start script ended (#2061 M6a3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupRun {
+    /// How it ended.
+    pub outcome: StartupRunOutcome,
+    /// Why it counts as a failure; absent for `ok` and `skipped`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<StartupRunReason>,
+    /// Unix seconds when it ended.
+    pub finished_at: u64,
+    /// The end of its output, only for `warned` and `failed`: a script that went well may have
+    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output: Vec<String>,
+}
+
+/// See [`StartupRun::outcome`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupRunOutcome {
+    /// It exited 0.
+    Ok,
+    /// `run = once_per_container` and nothing it reads changed.
+    Skipped,
+    /// It failed and the daemon serves (`on_failure = warn`).
+    Warned,
+    /// It failed and the daemon refused to start (`on_failure = refuse`).
+    Failed,
+}
+
+/// See [`StartupRun::reason`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupRunReason {
+    /// What kind of failure.
+    pub kind: StartupRunReasonKind,
+    /// The exit status, signal number, error text or path the kind has; absent for `timeout`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// See [`StartupRunReason::kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupRunReasonKind {
+    /// A non-zero exit status.
+    Exit,
+    /// A signal ended it.
+    Signal,
+    /// `timeout_secs` ran out.
+    Timeout,
+    /// The shell could not be started.
+    Spawn,
+    /// The script or its env file could not be read.
+    FileMissing,
 }
 
 /// One open Jira ticket (#2061 M4c3).
@@ -1028,6 +1107,7 @@ impl RequestBody {
             | Self::SendReview { daemon, .. }
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
+            | Self::GetStartup { daemon }
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
@@ -1392,6 +1472,11 @@ pub enum ServerBody {
     Settings {
         /// The daemon's settings.
         settings: Settings,
+    },
+    /// The answer to `get_startup` (#2061 M6a3).
+    Startup {
+        /// The daemon's start script and last run.
+        startup: StartupState,
     },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {

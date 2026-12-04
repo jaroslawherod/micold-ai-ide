@@ -41,6 +41,7 @@ function stubApi(): Api {
     listPrChanges: async () => ({ files: [], total: 0, omitted: 0 }),
     setReviewed: async () => ({ comments: [], sending: false, marks: [] }),
     sendReview: async () => ({ comments: [], sending: false, marks: [] }),
+    getStartup: async () => ({ configured: false, restartNeeded: false }),
     getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" }),
     updateSettings: () => Promise.reject(new ApiError("unavailable")),
     getJiraToken: async () => false,
