@@ -11,12 +11,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
 - **Phase**: implement (M2)
-- **Next step**: M2 gate, diff review, PR
+- **Next step**: M2 PR #2159: review B (conformance) not run by the unit (no subagent tool), CI, merge; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2159 | M2 | open (draft) | |
 | #2153 | M1 | merged | 04b7c66cc |
 | #2145 | design | merged | 797fdc24e |
 
@@ -25,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
-| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | | implemented |
+| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | PR open |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
