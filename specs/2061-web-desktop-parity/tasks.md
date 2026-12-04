@@ -158,6 +158,13 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T137 [US4] Red then green: line comments in `apps/client/src/components/DiffView.tsx`: a comment button per text line, an inline editor, `add` with side/line/quote, the file's working-tree comments under their line with status and reply, edit and delete of a draft, comments off the diff listed above the hunks; `apps/client/tests/changes/LineComments.test.tsx`
 - [x] T138 [US4] Red then green: the send bar (drafts count, **Send to session**, **Clear sent**, sending state); en + pl for every M5f1 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); `apps/client/tests/changes/ReviewSend.test.tsx`; mock e2e in `apps/client/e2e/changes.spec.ts` (comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Reviewing the changes*
 
+### M5f2: a pull request in the Changes view
+
+- [ ] T139 [US4] Red then green: `useChanges` with a pull request as its source (`apps/client/src/features/changes/useChanges.ts`): the list from `listPrChanges`, a file's diff from `prFileDiff` with the `pr` head it was read at kept beside it, a source change resets the selection and drops the other source's answers, the pull request refusals (`github_disabled` as pull request status off, `pr_moved`, `pr_not_found`, `not_in_pr`, `pr_too_large`) in words; `apps/client/tests/changes/PrSource.test.tsx`
+- [ ] T140 [US4] Red then green: the source switch in `apps/client/src/features/changes/ChangesView.tsx`: **Working tree** / **Pull request #n** when the location's review row has a pull request, back to the working tree once the row has none (or another number); in pull request mode the header names the pull request and the head commit its diff was read at instead of the branch and base; en + pl for every M5f2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); `apps/client/tests/changes/PrSource.test.tsx`
+- [ ] T141 [US4] Red then green: the review tools scoped to the source (`apps/client/src/features/review/useReview.ts`, `apps/client/src/features/review/ReviewBar.tsx`, `ChangesView.tsx`): marks, comments and the draft count of the shown pull request only, `add` anchored on the open diff's `pr` head, `setReviewed`, `sendReview` and `clear_sent` with `pr`; `apps/client/tests/changes/PrReview.test.tsx`
+- [ ] T142 [US4] Mock e2e in `apps/client/e2e/changes.spec.ts` (switch to the pull request, comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Reviewing the changes* (a pull request)
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -166,7 +173,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
-- M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view; M5f3 review drawer and hand marks (tasks by each pass)
+- M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (tasks by its pass)
 - M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
 
 ### M3a: structured backend (create, follow transcript, send prompt)
@@ -525,4 +532,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US4 acceptance scenario 1 (working tree); FR-040 (review)
 - **Verify**: `pnpm --filter @micold/client test -- tests/review tests/changes`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M5e6b
+- **Tier**: full
+
+### M5f2: a pull request in the Changes view
+
+- **Tasks**: T139–T142
+- **Deliverable**: in the web client's Changes view of a worktree with a pull request, a user switches to **Pull request #n**, sees its files and a file's diff, marks files reviewed, comments on a line (anchored on the head commit the diff was read at) and sends the pull request's drafts to the location's session; the pull request refusals in words; en and pl
+- **Satisfies**: US4 acceptance scenario 1 (pull request); FR-040 (review)
+- **Verify**: `pnpm --filter @micold/client test -- tests/changes tests/review`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5f1
 - **Tier**: full

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ycfqul
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f2 (a pull request in the Changes view; own tasks from T139).
+- **Next step**: M5f2 implement (T139–T142 written).
 
 ## Pull requests
 
@@ -85,7 +85,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
-| M5f2-M5f3 | (own tasks) | full | a pull request in the Changes view; review drawer and hand marks | — | pending |
+| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | — | in progress |
+| M5f3 | (own tasks) | full | review drawer and hand marks | — | pending |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
