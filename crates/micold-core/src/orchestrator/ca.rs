@@ -382,7 +382,7 @@ fn random_serial() -> Result<[u8; 16], CaError> {
 }
 
 /// Big-endian `serial` as lower-case hex without leading zeros, as parsers print an integer.
-fn serial_hex(serial: &[u8]) -> String {
+pub(crate) fn serial_hex(serial: &[u8]) -> String {
     let text = hex(serial);
     let trimmed = text.trim_start_matches('0');
     if trimmed.is_empty() { "0" } else { trimmed }.to_owned()

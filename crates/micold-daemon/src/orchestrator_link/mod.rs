@@ -1,11 +1,12 @@
 //! The daemon's side of the orchestrator link (#1725): a background task that dials the
 //! orchestrator, announces this daemon, answers its pings and dials again when the link is lost
-//! or refused. It reads only the configuration it is given and writes only its own status cell:
+//! or refused, over #1725's local socket or #1730's TLS WebSocket. It reads only the configuration it is given and writes only its own status cell:
 //! the link task itself takes no `DaemonState` lock a session waits on, so an orchestrator outage
 //! never touches a session (FR-008). The orchestrator's clients (#1726) arrive as routed `conn`s,
 //! each a virtual connection served by `server::serve_connection`: those lock state exactly as
 //! socket clients do, and an outage parks them for the next link to resume (#1730), ending them only
-//! past `RESUME_WINDOW`. A daemon with no `[orchestrator_link] enabled = true` spawns nothing.
+//! past `RESUME_WINDOW`. A daemon with neither `[orchestrator]` nor `[orchestrator_link] enabled =
+//! true` spawns nothing.
 
 use std::collections::BTreeSet;
 use std::hash::{BuildHasher, Hasher};
@@ -15,7 +16,8 @@ use micold_core::connect::dial_address;
 use micold_core::daemon_config::DaemonConfig;
 use micold_core::endpoint::{link_endpoint, DialAddress};
 use micold_core::orchestrator::{
-    jittered, BacklogBound, LinkAnnouncement, LinkStatus, RetryPolicy, RESUME_WINDOW,
+    jittered, BacklogBound, LinkAnnouncement, LinkStatus, RefuseReason, RetryPolicy, TlsFailure,
+    RESUME_WINDOW,
 };
 use micold_core::protocol::version::PROTOCOL_VERSION;
 use micold_core::ssh::status::LinkStatusReport;
@@ -24,6 +26,7 @@ use tokio::task::JoinHandle;
 
 pub mod dial;
 pub mod resend;
+pub mod tls;
 pub mod virtual_conn;
 
 use dial::Handshake;
@@ -45,12 +48,14 @@ pub struct LinkState {
     pub since: u64,
     /// Dials that reached the endpoint, each counted when it begins.
     pub attempts: u64,
+    /// The carrier: `unix` or `tls-websocket` (#1730).
+    pub carrier: &'static str,
 }
 
 impl LinkState {
     /// The `link` object of `status.json` (FR-012).
     pub fn report(&self) -> LinkStatusReport {
-        LinkStatusReport::new(&self.status, self.since, &self.detail)
+        LinkStatusReport::new(&self.status, self.since, &self.detail).on(self.carrier)
     }
 }
 
@@ -87,8 +92,9 @@ impl LinkHandle {
     }
 }
 
-/// Spawn the link task when `[orchestrator_link]` is enabled with a usable endpoint; otherwise
-/// return before spawning, opening or logging anything (FR-010). Never awaited by the caller.
+/// Spawn the link task when `[orchestrator]` holds a certificate pair (TLS WebSocket, #1730) or
+/// `[orchestrator_link]` is enabled with a usable endpoint; otherwise return before spawning or
+/// opening anything (FR-010). Never awaited by the caller.
 pub fn spawn(config: &Arc<DaemonConfig>) -> Option<LinkHandle> {
     spawn_with(config, announcement(config), None)
 }
@@ -120,7 +126,55 @@ pub fn spawn_bounded(
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
 ) -> Option<LinkHandle> {
-    let link = config.orchestrator_link.as_ref().filter(|l| l.enabled)?;
+    let carrier = carrier_of(config)?;
+    let reporter = Reporter::new(carrier.name());
+    let state = reporter.tx.subscribe();
+    let task = tokio::spawn(run(carrier, announcement, reporter, served, bound));
+    Some(LinkHandle { state, task })
+}
+
+/// What a link dials over.
+enum Carrier {
+    /// #1725's local socket.
+    Unix(DialAddress),
+    /// #1730's TLS WebSocket.
+    Tls(tls::TlsTarget),
+}
+
+impl Carrier {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Unix(_) => "unix",
+            Self::Tls(_) => "tls-websocket",
+        }
+    }
+}
+
+/// The carrier `config` selects (plan, "Carrier selection"): `[orchestrator]` with a certificate
+/// pair dials TLS WebSocket; `[orchestrator_link] enabled` the local socket; neither, nothing. An
+/// `[orchestrator]` with no certificate pair yet waits for enrollment (#1729) and dials nothing.
+fn carrier_of(config: &DaemonConfig) -> Option<Carrier> {
+    let unix = config.orchestrator_link.as_ref().filter(|l| l.enabled);
+    if let Some(orchestrator) = &config.orchestrator {
+        if unix.is_some() {
+            tracing::warn!(
+                "both [orchestrator] and [orchestrator_link] are set (config check rule L2): \
+                 dialling [orchestrator]"
+            );
+        }
+        return match tls::TlsTarget::of(orchestrator) {
+            Some(target) => Some(Carrier::Tls(target)),
+            None if orchestrator.cert_file.is_none() || orchestrator.key_file.is_none() => {
+                tracing::info!("orchestrator link awaiting enrollment: no certificate yet");
+                None
+            }
+            None => {
+                tracing::warn!("[orchestrator] needs an https url and a ca_file to dial");
+                None
+            }
+        };
+    }
+    let link = unix?;
     // An empty socket is refused by `config check` (L1); a daemon started with one does not dial.
     if link
         .socket
@@ -134,16 +188,7 @@ pub fn spawn_bounded(
             tracing::warn!(error = %e, "orchestrator link enabled but its endpoint cannot be resolved");
         })
         .ok()?;
-    let reporter = Reporter::new();
-    let state = reporter.tx.subscribe();
-    let task = tokio::spawn(run(
-        DialAddress::Local(endpoint),
-        announcement,
-        reporter,
-        served,
-        bound,
-    ));
-    Some(LinkHandle { state, task })
+    Some(Carrier::Unix(DialAddress::Local(endpoint)))
 }
 
 /// Spawn the link task for the configuration the daemon started with, if it has one.
@@ -194,12 +239,13 @@ struct Reporter {
 }
 
 impl Reporter {
-    fn new() -> Self {
+    fn new(carrier: &'static str) -> Self {
         let settled = LinkState {
             status: LinkStatus::NotLinked,
             detail: String::new(),
             since: unix_now(),
             attempts: 0,
+            carrier,
         };
         let (tx, _) = watch::channel(settled.clone());
         Self { tx, settled }
@@ -213,6 +259,7 @@ impl Reporter {
             detail: String::new(),
             since: unix_now(),
             attempts: self.settled.attempts,
+            carrier: self.settled.carrier,
         });
     }
 
@@ -239,71 +286,128 @@ impl Reporter {
             // A refused daemon whose orchestrator then went away.
             (_, LinkStatus::NotLinked) => tracing::info!("orchestrator link not linked"),
             (_, LinkStatus::Linked) => tracing::info!("orchestrator link up"),
+            (_, LinkStatus::TlsFailed(failure)) => tracing::warn!(
+                reason = failure.word(),
+                detail,
+                "orchestrator link TLS failed"
+            ),
             _ => tracing::warn!(state = status.name(), detail, "orchestrator link refused"),
         }
     }
 }
 
 async fn run(
-    address: DialAddress,
+    carrier: Carrier,
     announcement: LinkAnnouncement,
-    mut report: Reporter,
+    report: Reporter,
     state: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
 ) {
-    let mut policy = RetryPolicy::new();
-    // The conns of the last link, parked for the next one to resume (#1730), and since when.
-    let mut conns = dial::Conns::new();
-    let mut parked_since: Option<tokio::time::Instant> = None;
+    let mut link = Link {
+        announcement,
+        report,
+        policy: RetryPolicy::new(),
+        conns: dial::Conns::new(),
+        parked_since: None,
+        state,
+        bound,
+    };
     loop {
-        if parked_since.is_some_and(|since| since.elapsed() >= RESUME_WINDOW) {
+        if link
+            .parked_since
+            .is_some_and(|since| since.elapsed() >= RESUME_WINDOW)
+        {
             // The resume window is over: the conns end as a dropped socket ends a client.
-            conns.clear();
-            parked_since = None;
+            link.conns.clear();
+            link.parked_since = None;
         }
-        let delay = match dial_address(&address).await {
-            Ok(Some(stream)) => {
-                report.linking();
-                let announced = LinkAnnouncement {
-                    streams: conns.iter().map(|(id, c)| c.position(*id)).collect(),
-                    ..announcement.clone()
-                };
-                match dial::attempt(stream, &announced).await {
-                    Ok(Handshake::Linked(framed)) => {
-                        policy.on_linked();
-                        report.set(LinkStatus::Linked, "");
-                        parked_since = None;
-                        let ended = dial::steady(framed, state.clone(), &mut conns, bound).await;
-                        if let Err(e) = &ended {
-                            tracing::debug!(error = %e, "orchestrator link ended");
-                        }
-                        if !conns.is_empty() {
-                            parked_since = Some(tokio::time::Instant::now());
-                        }
-                        report.set(LinkStatus::NotLinked, "");
-                        jittered(policy.after_loss(), jitter_unit())
-                    }
-                    Ok(Handshake::Refused { reason, message }) => {
-                        report.set(LinkStatus::Refused(reason), &message);
-                        jittered(policy.after_refusal(), jitter_unit())
-                    }
-                    Ok(Handshake::HelloRefused(detail)) => {
-                        report.set(LinkStatus::HelloRefused(detail.clone()), &detail);
-                        jittered(policy.after_refusal(), jitter_unit())
-                    }
-                    Err(e) => {
-                        tracing::debug!(error = %e, "orchestrator dial failed");
-                        report.set(LinkStatus::NotLinked, "");
-                        policy.after_failure()
-                    }
+        let delay = match &carrier {
+            Carrier::Unix(address) => match dial_address(address).await {
+                Ok(Some(stream)) => link.over(stream).await,
+                // Nothing listens, or the dial failed: not an error to report.
+                Ok(None) | Err(_) => link.unreachable(),
+            },
+            Carrier::Tls(target) => match tls::dial_tls_ws(target).await {
+                Ok(stream) => link.over(stream).await,
+                Err(tls::DialError::Unreachable(e)) => {
+                    tracing::debug!(error = %e, "orchestrator unreachable");
+                    link.unreachable()
                 }
-            }
-            // Nothing listens, or the dial failed: not an error to report.
-            Ok(None) | Err(_) => {
-                report.set(LinkStatus::NotLinked, "");
-                policy.after_failure()
-            }
+                Err(tls::DialError::Tls(failure)) => {
+                    let detail = failure.detail().to_owned();
+                    link.report.set(LinkStatus::TlsFailed(failure), &detail);
+                    jittered(link.policy.after_refusal(), jitter_unit())
+                }
+            },
         };
         tokio::time::sleep(delay).await;
+    }
+}
+
+/// One link task's state across dials, whatever the carrier.
+struct Link {
+    announcement: LinkAnnouncement,
+    report: Reporter,
+    policy: RetryPolicy,
+    /// The conns of the last link, parked for the next one to resume (#1730), and since when.
+    conns: dial::Conns,
+    parked_since: Option<tokio::time::Instant>,
+    state: Option<Arc<crate::state::DaemonState>>,
+    bound: BacklogBound,
+}
+
+impl Link {
+    /// Nothing answered the dial.
+    fn unreachable(&mut self) -> std::time::Duration {
+        self.report.set(LinkStatus::NotLinked, "");
+        self.policy.after_failure()
+    }
+
+    /// Run the link over `stream` until it ends; the delay before the next dial.
+    async fn over<S>(&mut self, stream: S) -> std::time::Duration
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
+        self.report.linking();
+        let announced = LinkAnnouncement {
+            streams: self.conns.iter().map(|(id, c)| c.position(*id)).collect(),
+            ..self.announcement.clone()
+        };
+        match dial::attempt(stream, &announced).await {
+            Ok(Handshake::Linked(framed)) => {
+                self.policy.on_linked();
+                self.report.set(LinkStatus::Linked, "");
+                self.parked_since = None;
+                let ended =
+                    dial::steady(framed, self.state.clone(), &mut self.conns, self.bound).await;
+                if let Err(e) = &ended {
+                    tracing::debug!(error = %e, "orchestrator link ended");
+                }
+                if !self.conns.is_empty() {
+                    self.parked_since = Some(tokio::time::Instant::now());
+                }
+                self.report.set(LinkStatus::NotLinked, "");
+                jittered(self.policy.after_loss(), jitter_unit())
+            }
+            Ok(Handshake::Refused { reason, message }) => {
+                // A revoked certificate passes TLS: the refusal says so (FR-011).
+                let status = match reason {
+                    RefuseReason::Revoked => LinkStatus::TlsFailed(TlsFailure::Revoked),
+                    reason => LinkStatus::Refused(reason),
+                };
+                self.report.set(status, &message);
+                jittered(self.policy.after_refusal(), jitter_unit())
+            }
+            Ok(Handshake::HelloRefused(detail)) => {
+                self.report
+                    .set(LinkStatus::HelloRefused(detail.clone()), &detail);
+                jittered(self.policy.after_refusal(), jitter_unit())
+            }
+            Err(e) => {
+                tracing::debug!(error = %e, "orchestrator dial failed");
+                self.report.set(LinkStatus::NotLinked, "");
+                self.policy.after_failure()
+            }
+        }
     }
 }

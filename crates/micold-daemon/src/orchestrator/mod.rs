@@ -15,7 +15,9 @@ use std::time::Instant;
 use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::daemon_config::DatabaseConfig;
 use micold_core::endpoint::Endpoint;
-use micold_core::orchestrator::{BindScope, Registry, RegistryStore, Snapshot, TenantId};
+use micold_core::orchestrator::{
+    BindScope, NoRevocations, Registry, RegistryStore, RevocationSource, Snapshot, TenantId,
+};
 
 pub mod authz;
 pub mod ca_files;
@@ -28,6 +30,7 @@ pub mod feed;
 pub mod github_api;
 pub mod hub;
 pub mod link;
+pub mod link_listener;
 pub mod list;
 pub mod ops;
 pub mod projects;
@@ -91,6 +94,8 @@ pub struct Shared {
     hub: hub::Hub,
     /// Poked when the registry changes, so the client API's feed polls at once (research R8).
     changed: tokio::sync::Notify,
+    /// Asked at each TLS link handshake (#1730, FR-009); none set means [`NoRevocations`].
+    revocations: std::sync::OnceLock<Arc<dyn RevocationSource>>,
 }
 
 impl Shared {
@@ -101,6 +106,15 @@ impl Shared {
             saves,
             hub: hub::Hub::default(),
             changed: tokio::sync::Notify::new(),
+            revocations: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The revocation source TLS links are checked against.
+    pub(crate) fn revocations(&self) -> &dyn RevocationSource {
+        match self.revocations.get() {
+            Some(source) => source.as_ref(),
+            None => &NoRevocations,
         }
     }
 
@@ -179,8 +193,12 @@ pub async fn run(
         Some(addr) => Some(ApiListener::bind(addr, config.allow_origins).await?),
         None => None,
     };
+    let link = match &config.link_listener {
+        Some(settings) => Some(link_listener::LinkListener::bind(settings).await?),
+        None => None,
+    };
     let opened = open_store(database, config.data_dir, Arc::new(SystemClock));
-    run_ops_first(config.endpoint, ops, api, enroll, opened).await
+    run_ops_first(config.endpoint, ops, api, enroll, link, opened).await
 }
 
 /// The client API's listener (#1732), bound, and who may use it.
@@ -220,6 +238,7 @@ async fn run_ops_first(
     ops: Option<Ops>,
     api: Option<ApiListener>,
     enroll: Option<enroll_http::EnrollListener>,
+    link: Option<link_listener::LinkListener>,
     opened: impl std::future::Future<Output = io::Result<Opened>>,
 ) -> io::Result<()> {
     let running = ops.map(Ops::start);
@@ -229,13 +248,14 @@ async fn run_ops_first(
             .start(Arc::clone(&opened.handle), TenantId::default())
             .await?;
     }
-    serve(
+    serve_all(
         endpoint,
         Arc::new(SystemClock),
         opened.store,
         running,
         api,
         Some(opened.tokens),
+        link,
     )
     .await
 }
@@ -257,19 +277,28 @@ fn implicit_config(
 
 /// The configuration file's `[database]` table and data directory: the file `--config` names,
 /// else `default` (see [`implicit_config`]) when it exists, else none.
-fn configured(
-    file: Option<PathBuf>,
-    default: Option<PathBuf>,
-) -> io::Result<(Option<DatabaseConfig>, Option<PathBuf>)> {
+fn configured(file: Option<PathBuf>, default: Option<PathBuf>) -> io::Result<FileSettings> {
     let path = file.or_else(|| default.filter(|path| path.is_file()));
     let Some(path) = path else {
-        return Ok((None, None));
+        return Ok(FileSettings::default());
     };
     let config = crate::config_load::load_file(&path)
         .map_err(io::Error::other)?
         .config;
     let data_dir = micold_core::daemon_config::resolved_view(&config).data_dir;
-    Ok((config.database, data_dir))
+    Ok(FileSettings {
+        database: config.database,
+        data_dir,
+        link_listener: config.link_listener,
+    })
+}
+
+/// What the orchestrator reads of its configuration file.
+#[derive(Default)]
+struct FileSettings {
+    database: Option<DatabaseConfig>,
+    data_dir: Option<PathBuf>,
+    link_listener: Option<micold_core::daemon_config::LinkListenerConfig>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -360,14 +389,16 @@ pub async fn run_configured_with_api(
 /// (`--data-dir`, `--socket`, each also settable by environment, and `--config`). Settings, a
 /// runtime, then [`run`]. Returns only on an error.
 pub fn main(args: &[OsString]) -> io::Result<()> {
-    let args = config::OrchestratorArgs::parse(args)?;
+    let mut args = config::OrchestratorArgs::parse(args)?;
     let env_data_dir = std::env::var_os(config::DATA_DIR_ENV);
     let default = implicit_config(
         args.data_dir.as_deref().map(std::path::Path::as_os_str),
         env_data_dir.as_deref(),
         micold_core::paths::data_dir(),
     );
-    let (database, file_data_dir) = configured(args.config.clone(), default)?;
+    let file = configured(args.config.clone(), default)?;
+    args.link_listener_file = file.link_listener;
+    let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,
         &|name| std::env::var_os(name),
@@ -384,6 +415,26 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
         .enable_all()
         .build()?
         .block_on(run(config, database))
+}
+
+/// [`run_with`], accepting daemon links over TLS WebSocket on `link` too (#1730; tests bind their
+/// own).
+pub async fn run_with_link_listener(
+    socket: PathBuf,
+    clock: Arc<dyn Clock>,
+    store: Arc<dyn RegistryStore>,
+    link: link_listener::LinkListener,
+) -> io::Result<()> {
+    serve_all(
+        config::endpoint_at(socket),
+        clock,
+        store,
+        None,
+        None,
+        None,
+        Some(link),
+    )
+    .await
 }
 
 /// Run the orchestrator on `socket` with `clock` and `store` (tests pass their own).
@@ -508,6 +559,19 @@ async fn serve(
     api: Option<ApiListener>,
     tokens: Option<Arc<tokens::TokenService>>,
 ) -> io::Result<()> {
+    serve_all(endpoint, clock, store, ops, api, tokens, None).await
+}
+
+/// [`serve`], accepting daemon links over TLS WebSocket on `link` too (#1730).
+async fn serve_all(
+    endpoint: Endpoint,
+    clock: Arc<dyn Clock>,
+    store: Arc<dyn RegistryStore>,
+    ops: Option<RunningOps>,
+    api: Option<ApiListener>,
+    tokens: Option<Arc<tokens::TokenService>>,
+    link: Option<link_listener::LinkListener>,
+) -> io::Result<()> {
     // Held until this future ends, so the ops listener closes with the orchestrator.
     let readiness = ops.as_ref().map(|ops| Arc::clone(&ops.readiness));
     let _ops = ops;
@@ -538,6 +602,8 @@ async fn serve(
             api.options,
         )))
     });
+    // Served until this future ends.
+    let _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
     if let Some(readiness) = &readiness {
         readiness.set_registry_loaded();
     }
@@ -836,7 +902,7 @@ mod tests {
         let (ops, addr) = ops_on_loopback().await;
         let endpoint = config::endpoint_at(dir.path().join("o.sock"));
         let never = std::future::pending::<io::Result<Opened>>();
-        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, None, never));
+        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, None, None, never));
         assert!(ops::tests::get(addr, "/healthz")
             .await
             .starts_with("HTTP/1.1 200 "));

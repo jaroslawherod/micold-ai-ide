@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 use micold_core::orchestrator::ca::{CertLifetime, CertificateAuthority};
 use micold_core::orchestrator::enroll::{EnrollError, EnrollRefusal, EnrollmentService};
 use micold_core::orchestrator::TenantId;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
@@ -156,22 +155,7 @@ impl ResolvesServerCert for ServerCert {
 }
 
 fn certified_key(chain_pem: &str, key_pem: &str) -> io::Result<Arc<CertifiedKey>> {
-    let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_owned());
-    let mut chain = Vec::new();
-    let mut rest = chain_pem.as_bytes();
-    while !rest.trim_ascii().is_empty() {
-        let (tail, pem) = x509_parser::pem::parse_x509_pem(rest)
-            .map_err(|_| invalid("the server certificate chain is not PEM"))?;
-        chain.push(CertificateDer::from(pem.contents));
-        rest = tail;
-    }
-    let (_, key) = x509_parser::pem::parse_x509_pem(key_pem.as_bytes())
-        .map_err(|_| invalid("the server key is not PEM"))?;
-    let key = PrivateKeyDer::try_from(key.contents)
-        .map_err(|_| invalid("the server key is not PKCS#8"))?;
-    let signing = rustls::crypto::ring::sign::any_supported_type(&key)
-        .map_err(|_| invalid("the server key is not usable"))?;
-    Ok(Arc::new(CertifiedKey::new(chain, signing)))
+    crate::carrier::tls_files::certified_key(chain_pem, key_pem, "server")
 }
 
 /// The ring crypto provider, TLS 1.2 and 1.3. rustls 0.23.48 deprecates `default_provider` for its

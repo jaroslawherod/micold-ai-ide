@@ -54,6 +54,28 @@ pub enum RefuseReason {
     VersionMismatch,
     /// Another link for the same id is live or reserved.
     AlreadyLinked,
+    /// The client certificate names no usable identity (#1730, FR-003).
+    CertificateIdentity,
+    /// The announced daemon id is not the certificate's (#1730, FR-003).
+    IdentityMismatch,
+    /// The announced tenant is not the certificate's (#1730, FR-003).
+    TenantMismatch,
+    /// The certificate's serial is revoked (#1730, FR-009).
+    Revoked,
+}
+
+impl RefuseReason {
+    /// The reason's word, as `status.json` and the log show it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::VersionMismatch => "version-mismatch",
+            Self::AlreadyLinked => "already-linked",
+            Self::CertificateIdentity => "certificate-identity",
+            Self::IdentityMismatch => "identity-mismatch",
+            Self::TenantMismatch => "tenant-mismatch",
+            Self::Revoked => "revoked",
+        }
+    }
 }
 
 /// The sentence a refusal carries: a version mismatch names both numbers.
@@ -65,6 +87,11 @@ pub fn refusal_message(
 ) -> String {
     match reason {
         RefuseReason::AlreadyLinked => format!("a link for daemon {id} is already open"),
+        // The certificate refusals carry their own sentence (`cert_identity::CertificateRefusal`).
+        RefuseReason::CertificateIdentity
+        | RefuseReason::IdentityMismatch
+        | RefuseReason::TenantMismatch
+        | RefuseReason::Revoked => format!("daemon {id}'s certificate was refused"),
         RefuseReason::VersionMismatch => format!(
             "daemon {id} speaks protocol version {daemon_version}; this orchestrator speaks \
              {orchestrator_version}"
@@ -329,5 +356,24 @@ mod tests {
             serde_json::to_string(&RefuseReason::AlreadyLinked).unwrap(),
             serde_json::to_string(&RefuseReason::VersionMismatch).unwrap()
         );
+    }
+
+    #[test]
+    fn the_certificate_refusals_round_trip_with_distinct_words() {
+        let all = [
+            RefuseReason::VersionMismatch,
+            RefuseReason::AlreadyLinked,
+            RefuseReason::CertificateIdentity,
+            RefuseReason::IdentityMismatch,
+            RefuseReason::TenantMismatch,
+            RefuseReason::Revoked,
+        ];
+        for reason in all {
+            let text = serde_json::to_string(&reason).unwrap();
+            assert_eq!(serde_json::from_str::<RefuseReason>(&text).unwrap(), reason);
+        }
+        assert_eq!(serde_json::to_string(&RefuseReason::Revoked).unwrap(), "\"revoked\"");
+        let words: std::collections::BTreeSet<_> = all.iter().map(|r| r.word()).collect();
+        assert_eq!(words.len(), all.len());
     }
 }

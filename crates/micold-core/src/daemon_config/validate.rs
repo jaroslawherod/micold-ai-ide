@@ -527,6 +527,7 @@ impl Checker<'_, '_> {
         self.tokens();
         self.orchestrator();
         self.orchestrator_link();
+        self.link_listener();
         self.database();
     }
 
@@ -1130,11 +1131,52 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// L1 (#1725): `orchestrator_link.socket` is not empty. Reads nothing of `[orchestrator]`.
+    /// L3 (#1730): `[link_listener]` names every key, and `listen` is an address.
+    fn link_listener(&mut self) {
+        let Some(listener) = &self.config.link_listener else {
+            return;
+        };
+        let missing = [
+            ("listen", listener.listen.is_none()),
+            ("cert_file", listener.cert_file.is_none()),
+            ("key_file", listener.key_file.is_none()),
+            ("client_ca_file", listener.client_ca_file.is_none()),
+        ];
+        for (key, absent) in missing {
+            if absent {
+                self.at_table_header(
+                    "link_listener",
+                    "L3",
+                    format!("`[link_listener]` needs `{key}`"),
+                );
+            }
+        }
+        if let Some(listen) = &listener.listen {
+            if listen.parse::<std::net::SocketAddr>().is_err() {
+                self.at(
+                    "L3",
+                    "link_listener.listen",
+                    format!("`link_listener.listen` {listen:?} is not an address like 0.0.0.0:8443"),
+                );
+            }
+        }
+    }
+
+    /// L1 (#1725): `orchestrator_link.socket` is not empty. L2 (#1730, FR-013): a daemon has one
+    /// link carrier, so `[orchestrator]` beside `[orchestrator_link] enabled = true` is refused.
     fn orchestrator_link(&mut self) {
         let Some(link) = &self.config.orchestrator_link else {
             return;
         };
+        if link.enabled && self.config.orchestrator.is_some() {
+            self.at(
+                "L2",
+                "orchestrator_link.enabled",
+                "`[orchestrator]` and `[orchestrator_link] enabled = true` are both set: a daemon \
+                 has one link carrier, so remove one of them"
+                    .to_string(),
+            );
+        }
         if link
             .socket
             .as_ref()

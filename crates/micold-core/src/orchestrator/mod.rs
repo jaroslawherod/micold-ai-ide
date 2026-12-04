@@ -7,6 +7,7 @@ pub mod audit;
 pub mod auth;
 pub mod backend;
 pub mod ca;
+pub mod cert_identity;
 pub mod dial;
 pub mod enroll;
 pub mod list_merge;
@@ -14,6 +15,7 @@ pub mod liveness;
 pub mod record;
 pub mod registry;
 pub mod resume;
+pub mod revocation;
 pub mod route;
 pub mod store;
 
@@ -29,13 +31,17 @@ pub use auth::{
     UserId,
 };
 pub use backend::{choose_store, BindScope, MissingDatabase, StoreChoice};
-pub use dial::{jittered, LinkStatus, RetryPolicy};
+pub use cert_identity::{
+    check_link_certificate, identity_of, CertIdentity, CertificateRefusal, IdentityError,
+};
+pub use dial::{jittered, LinkStatus, RetryPolicy, TlsFailure};
 pub use liveness::Heartbeat;
 pub use record::{DaemonRecord, Health, OwnerId, TenantId, UNOWNED};
 pub use registry::{
     Claim, ClaimFailure, ConfirmRefused, Confirmed, Forgotten, LinkAction, LinkToken, Registry,
     Snapshot,
 };
+pub use revocation::{NoRevocations, RevocationSource};
 pub use resume::{
     Accept, Backlog, BacklogBound, ConnPosition, ConnResume, Gap, Receiver, Replay, ACK_EVERY,
     ACK_INTERVAL, RESUME_WINDOW,

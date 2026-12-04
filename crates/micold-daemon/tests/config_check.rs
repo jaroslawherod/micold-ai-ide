@@ -342,3 +342,15 @@ fn orchestrator_link_empty_socket_unknown_key_and_valid_table() {
     assert_eq!(unknown.status.code(), Some(2));
     assert!(text(&unknown.stderr).contains("bogus"));
 }
+
+#[test]
+fn both_link_carriers_exit_two_naming_both_tables() {
+    let both = check_text(
+        "[orchestrator]\nurl = \"https://o\"\ncert_file = \"/s/c\"\nkey_file = \"/s/k\"\n\
+         [orchestrator_link]\nenabled = true\n",
+    );
+    assert_eq!(both.status.code(), Some(2));
+    let stderr = text(&both.stderr);
+    assert!(stderr.contains("L2"), "{stderr}");
+    assert!(stderr.contains("[orchestrator]") && stderr.contains("[orchestrator_link]"), "{stderr}");
+}

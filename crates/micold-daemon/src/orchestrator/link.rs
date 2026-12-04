@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::orchestrator::{
-    decode_first_frame, refusal_message, Claim, ClaimFailure, ConfirmRefused, FirstFrame,
+    check_link_certificate, decode_first_frame, identity_of, refusal_message, Claim, ClaimFailure, ConfirmRefused, FirstFrame,
     LinkAction, LinkAnnouncement, LinkToken, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
     RESUME_WINDOW,
 };
@@ -41,8 +41,34 @@ fn invalid(why: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.to_string())
 }
 
-/// Serve one connection until it ends. An error closes it and is logged by the caller.
+/// Serve one connection of the local socket until it ends. An error closes it and is logged by
+/// the caller.
 pub async fn serve_connection<S>(shared: Arc<Shared>, stream: S) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    serve_carrier(shared, stream, None).await
+}
+
+/// Serve one daemon link of the TLS WebSocket carrier (#1730) whose verified client certificate is
+/// `certificate` (DER): only a link announcement is served, and its identity is the certificate's
+/// (FR-003, FR-009).
+pub async fn serve_tls_connection<S>(
+    shared: Arc<Shared>,
+    stream: S,
+    certificate: Vec<u8>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    serve_carrier(shared, stream, Some(certificate)).await
+}
+
+async fn serve_carrier<S>(
+    shared: Arc<Shared>,
+    stream: S,
+    certificate: Option<Vec<u8>>,
+) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -54,6 +80,15 @@ where
         Some(frame) => frame?,
         None => return Ok(()),
     };
+    if let Some(certificate) = certificate {
+        // The TLS carrier carries daemon links only: clients and listings use the local socket.
+        return match decode_first_frame(&body).map_err(invalid)? {
+            FirstFrame::Announcement(announcement) => {
+                tls_link(shared, framed, announcement, &certificate).await
+            }
+            FirstFrame::Query(_) => Err(invalid("the TLS link carrier serves daemon links only")),
+        };
+    }
     if client::is_client_first_frame(&body) {
         return client::serve(shared, framed, body.freeze()).await;
     }
@@ -64,6 +99,43 @@ where
                 .await
         }
         FirstFrame::Announcement(announcement) => link(shared, framed, announcement).await,
+    }
+}
+
+/// The identity and revocation checks of contracts/link-carrier.md, before the registry is claimed:
+/// a refusal is logged with the daemon id and serial and written as the verdict.
+async fn tls_link<S>(
+    shared: Arc<Shared>,
+    mut framed: Framed<S, LengthDelimitedCodec>,
+    mut announcement: LinkAnnouncement,
+    certificate: &[u8],
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let checked = check_link_certificate(
+        certificate,
+        &announcement.id,
+        announcement.tenant.as_deref(),
+        shared.revocations(),
+    );
+    match checked {
+        Ok(identity) => {
+            // The record's tenant is the certificate's.
+            announcement.tenant = identity.tenant.map(|t| t.as_str().to_owned());
+            link(shared, framed, announcement).await
+        }
+        Err(refusal) => {
+            let serial = identity_of(certificate).map(|i| i.serial).unwrap_or_default();
+            tracing::warn!(
+                daemon = %announcement.id,
+                serial,
+                reason = refusal.reason().word(),
+                "daemon link refused: {}",
+                refusal.message()
+            );
+            send_refusal(&mut framed, refusal.reason(), refusal.message(), &announcement).await
+        }
     }
 }
 
@@ -101,16 +173,30 @@ async fn refuse<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let message = refusal_message(
+        reason,
+        &announcement.id,
+        announcement.protocol_version,
+        PROTOCOL_VERSION,
+    );
+    send_refusal(framed, reason, message, announcement).await
+}
+
+/// Write the refusal verdict `reason` with `message`.
+async fn send_refusal<S>(
+    framed: &mut Framed<S, LengthDelimitedCodec>,
+    reason: RefuseReason,
+    message: String,
+    announcement: &LinkAnnouncement,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let verdict = LinkVerdict::Refused {
         reason,
         orchestrator_version: PROTOCOL_VERSION,
         daemon_version: announcement.protocol_version,
-        message: refusal_message(
-            reason,
-            &announcement.id,
-            announcement.protocol_version,
-            PROTOCOL_VERSION,
-        ),
+        message,
     };
     let body = Bytes::from(serde_json::to_vec(&verdict).map_err(invalid)?);
     send_bounded(framed, body).await
