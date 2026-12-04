@@ -11,39 +11,39 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M1 token store, API and web section (US1, FR-004, FR-016, compatible-version range)
 
-- [ ] T001 [US1] Red: core tests for `TokenName`/value validation, blank or whitespace value `invalid_token`, duplicate name (core/github_token_store.rs tests)
-- [ ] T002 [P] [US1] Red: daemon integration `tests/orchestrator/github_tokens.rs`: add/list/replace/remove two tokens with no orchestrator daemon connected; `no_value_in_any_reply`; log scan finds no value; owner shown, no owner never matches; each add, replace, remove and map writes one `token.*` audit row naming the token, never the value (FR-016)
-- [ ] T003 [P] [US1] Red: `viewer_is_forbidden` (writes refused `forbidden`, reader sees names) in `tests/orchestrator/github_tokens_authz.rs`; classify marks every new request a write
-- [ ] T004 [US1] Red: `packages/protocol` jest for the new requests on `RealOrchestratorApi` and the mock; `apps/client` jest for the section (add, duplicate refusal, remove-confirm naming affected projects)
-- [ ] T005 [P] [US1] Red: core test that every new i18n key of the section exists in en and pl (core/i18n tests)
-- [ ] T006 [P] [US1] Red: `choose_project_token` and `ProjectTokenChoice` (Mapped, ByOwner, Ambiguous, None; case-insensitive owner) unit tests in core/project_registry.rs
-- [ ] T007 [P] [US1] Red (D13): `registry.rs` claim takes its bounds as parameters (production wrapper passes `MIN_COMPATIBLE_PROTOCOL_VERSION`, `PROTOCOL_VERSION`): with bounds `(PROTOCOL_VERSION - 1, PROTOCOL_VERSION)` an announcement of `PROTOCOL_VERSION - 1` is accepted and `PROTOCOL_VERSION - 2` and `PROTOCOL_VERSION + 1` get `NeedsUpdate`; with the production bounds (MIN = PV, no bump) `PROTOCOL_VERSION` is accepted and `PROTOCOL_VERSION - 1` gets `NeedsUpdate`; `link.rs` test that the refusal is `VersionMismatch` only outside the range
-- [ ] T008 [US1] Implement `github_token_store.rs` (owner-only value files 0600 in a 0700 dir, reuse `SecretToken`) and export from core lib.rs
-- [ ] T009 [US1] Add `ListGithubTokens/AddGithubToken/ReplaceGithubToken/RemoveGithubToken/MapProjectToken` and replies to `client_api/{messages,classify}.rs`; regenerate TypeScript with `scripts/api-types.sh`
-- [ ] T010 [US1] Implement `orchestrator/tokens.rs` service, `db/tokens.rs` plus migration 0002 (token rows, mapping keyed by project identity), audit rows `token.*`, `may_write_settings` in `authz.rs`, routing in `ws.rs`/`hub.rs`
-- [ ] T011 [US1] Implement `choose_project_token` and `ProjectTokenChoice` in core/project_registry.rs (green for T006)
-- [ ] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check with injectable bounds in `registry.rs` claim and `link.rs` (green for T007; D13)
-- [ ] T013 [US1] Web section next to the existing per-daemon block in `apps/client/src/features/` (shared list, field, confirm dialog; new shared secret input, cleared after save, no autofill), en and pl strings, security note (FR-003, FR-014); green for T004 and T005. The mapping control is not here: it is M4 (FR-005)
-- [ ] T014 [US1] Playwright (`apps/client/e2e/`): password field, clear after save, three browsers; geometry gates for the section
-- [ ] T015 [US1] User guide `docs/user-guide/orchestrator-mode.md` (tokens, security note; mapping is documented in M4)
+- [x] T001 [US1] Red: core tests for `TokenName`/value validation, blank or whitespace value `invalid_token`, duplicate name (core/github_token_store.rs tests)
+- [x] T002 [P] [US1] Red: daemon integration `tests/orchestrator/github_tokens.rs`: add/list/replace/remove two tokens with no orchestrator daemon connected; `no_value_in_any_reply`; log scan finds no value; owner shown, no owner never matches; each add, replace, remove and map writes one `token.*` audit row naming the token, never the value (FR-016)
+- [x] T003 [P] [US1] Red: `viewer_is_forbidden` (writes refused `forbidden`, reader sees names) in `tests/orchestrator/github_tokens_authz.rs`; classify marks every new request a write
+- [x] T004 [US1] Red: `packages/protocol` jest for the new requests on `RealOrchestratorApi` and the mock; `apps/client` jest for the section (add, duplicate refusal, remove-confirm naming affected projects)
+- [x] T005 [P] [US1] Red: jest test that every new i18n key of the section exists in en and pl (`apps/client/tests/i18n/catalog.test.ts`; the catalogs are the web client's, not core's)
+- [x] T006 [P] [US1] Red: `choose_project_token` and `ProjectTokenChoice` (Mapped, ByOwner, Ambiguous, None; case-insensitive owner) unit tests in core/project_registry.rs
+- [x] T007 [P] [US1] Red (D13): `registry.rs` claim takes its bounds as parameters (production wrapper passes `MIN_COMPATIBLE_PROTOCOL_VERSION`, `PROTOCOL_VERSION`): with bounds `(PROTOCOL_VERSION - 1, PROTOCOL_VERSION)` an announcement of `PROTOCOL_VERSION - 1` is accepted and `PROTOCOL_VERSION - 2` and `PROTOCOL_VERSION + 1` get `NeedsUpdate`; with the production bounds (MIN = PV, no bump) `PROTOCOL_VERSION` is accepted and `PROTOCOL_VERSION - 1` gets `NeedsUpdate`, as unit tests on `Registry::claim_within` in `crates/micold-core/src/orchestrator/registry.rs`; the link-level refusal is the existing `tests/orchestrator/version_mismatch.rs` (production range is PV only, so link behaviour is unchanged and `link.rs` is not edited)
+- [x] T008 [US1] Implement `github_token_store.rs` (owner-only value files 0600 in a 0700 dir, reuse `SecretToken`) and export from core lib.rs
+- [x] T009 [US1] Add `ListGithubTokens/AddGithubToken/ReplaceGithubToken/RemoveGithubToken/MapProjectToken` and replies to `client_api/{messages,classify}.rs`; regenerate TypeScript with `scripts/api-types.sh`
+- [x] T010 [US1] Implement `orchestrator/tokens.rs` service, `db/tokens.rs` plus migration 0002 (token rows, mapping keyed by project identity), audit rows `token.*`, `may_write_settings` in `authz.rs`, routing in `ws.rs`/`hub.rs`
+- [x] T011 [US1] Implement `choose_project_token` and `ProjectTokenChoice` in core/project_registry.rs (green for T006)
+- [x] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check with injectable bounds in `registry.rs` claim and `link.rs` (green for T007; D13)
+- [x] T013 [US1] Web section next to the existing per-daemon block in `apps/client/src/features/` (shared list, field, confirm dialog; new shared secret input, cleared after save, no autofill), en and pl strings, security note (FR-003, FR-014); green for T004 and T005. The mapping control is not here: it is M4 (FR-005)
+- [x] T014 [US1] Playwright (`apps/client/e2e/`): password field, clear after save, three browsers; geometry gates for the section
+- [x] T015 [US1] User guide `docs/user-guide/orchestrator-mode.md` (tokens, security note; mapping is documented in M4)
 
 ### M2 GitHub reads in the orchestrator (US6 reads, FR-018)
 
-- [ ] T016 [US6] Red: integration with loopback fake GitHub and no `gh` on PATH: issue list, review status, pull request changes, head, file diff each return data using the project's mapped token; 401/403/404/429 map to `GithubRefusal` naming the token (not its value)
-- [ ] T017 [P] [US6] Characterization test (green before and after): local mode still uses `gh` through `github_reads.rs` (`crates/micold-daemon/tests/`)
-- [ ] T018 [P] [US6] Red jest in `apps/client`: ambiguity and no-token shown with a clear text, en and pl keys exist
-- [ ] T019 [US6] Implement `orchestrator/github_api.rs` (ureq REST, `MICOLD_GITHUB_API_URL` override, `Authorization: Bearer`)
-- [ ] T020 [US6] Route the five reads in orchestrator mode through `github_api.rs`, token chosen per project with `choose_project_token`; `github_reads.rs` keeps `gh` for local mode only; client texts for ambiguity and no-token, en and pl (green for T016-T018)
-- [ ] T021 [US6] User guide update (reads need no `gh` on the orchestrator) in `docs/user-guide/orchestrator-mode.md`
+- [x] T016 [US6] Red: integration with loopback fake GitHub and no `gh` on PATH: issue list, review status, pull request changes, head, file diff each return data using the project's mapped token; 401/403/404/429 map to `GithubRefusal` naming the token (not its value)
+- [x] T017 [P] [US6] Characterization test (green before and after): local mode still uses `gh` through `github_reads.rs` (`crates/micold-daemon/tests/`)
+- [x] T018 [P] [US6] Red jest in `apps/client`: ambiguity and no-token shown with a clear text, en and pl keys exist
+- [x] T019 [US6] Implement `orchestrator/github_api.rs` (ureq REST, `MICOLD_GITHUB_API_URL` override, `Authorization: Bearer`)
+- [x] T020 [US6] Route the five reads in orchestrator mode through `github_api.rs`, token chosen per project with `choose_project_token`; `github_reads.rs` keeps `gh` for local mode only; client texts for ambiguity and no-token, en and pl (green for T016-T018)
+- [x] T021 [US6] User guide update (reads need no `gh` on the orchestrator) in `docs/user-guide/orchestrator-mode.md`
 
 ### M3 e2e of A and the image smoke test (US7, FR-020, FR-022)
 
-- [ ] T022 [US7] Red: `scripts/image-smoke.sh` test that fails naming `gh` when it is removed from the daemon image; unit test in `crates/micold-daemon/tests/image_binaries.rs` that greps `Command::new("<lit>")` and fails on a literal absent from `scripts/image-binaries.list`
-- [ ] T023 [US7] Add `scripts/image-binaries.list` (binary, image) and install `gh` in the daemon stage of `Dockerfile.orchestrator`; documented exceptions (`ssh`, `perl`, `powershell.exe`)
-- [ ] T024 [US7] `micold-fake-github` binary in `crates/micold-e2e/src/bin/micold-fake-github.rs` (REST issues, pulls, checks, diffs; git smart-HTTP over bare repos; logs each `Authorization` header), `fake-github` target in `Dockerfile.orchestrator`
-- [ ] T025 [US7] Chart wiring: `orchestrator.env` value in `deploy/helm/micold/{values.yaml,templates/deployment.yaml}`, `deploy/helm/micold/ci/fake-github.yaml`, `ci/local-fakes.yaml` (`MICOLD_GITHUB_API_URL`, `insteadOf` to the fake), loading in `scripts/local-stack-kind.sh` under `MICOLD_LOCAL_FAKES=1`
-- [ ] T026 [US7] Kind e2e A in `crates/micold-e2e/tests/tokens/`: add tokens, map projects (through the client API), issue list and reads against the fake, no secret in any log (SC-003 log scan), SC-008 reads
-- [ ] T027 [US7] Record why existing tests missed the missing `gh` (FR-022) in `docs/development/kube-e2e.md`; user guide `docs/user-guide/kubernetes-daemons.md` note on the smoke test
+- [x] T022 [US7] Red: `scripts/image-smoke.sh` test that fails naming `gh` when it is removed from the daemon image; unit test in `crates/micold-daemon/tests/image_binaries.rs` that greps `Command::new("<lit>")` and fails on a literal absent from `scripts/image-binaries.list`
+- [x] T023 [US7] Add `scripts/image-binaries.list` (binary, image) and install `gh` in the daemon stage of `Dockerfile.orchestrator`; documented exceptions (`ssh`, `perl`, `powershell.exe`)
+- [x] T024 [US7] `micold-fake-github` binary in `crates/micold-e2e/src/bin/micold-fake-github.rs` (REST issues, pulls, checks, diffs; git smart-HTTP over bare repos; logs each `Authorization` header), `fake-github` target in `Dockerfile.orchestrator`
+- [x] T025 [US7] Chart wiring: `orchestrator.env` value in `deploy/helm/micold/{values.yaml,templates/deployment.yaml}`, `deploy/e2e/fake-github.yaml`, `ci/local-fakes.yaml` (`MICOLD_GITHUB_API_URL`, `insteadOf` to the fake), loading in `scripts/local-stack-kind.sh` under `MICOLD_LOCAL_FAKES=1`
+- [x] T026 [US7] Kind e2e A in `crates/micold-e2e/tests/tokens/`: add tokens, map projects (through the client API), issue list and reads against the fake, no secret in any log (SC-003 log scan), SC-008 reads
+- [x] T027 [US7] Record why existing tests missed the missing `gh` (FR-022) in `docs/development/kube-e2e.md`; user guide `docs/user-guide/kubernetes-daemons.md` note on the smoke test
 
 ## Sub-epic B: registry and work orders
 

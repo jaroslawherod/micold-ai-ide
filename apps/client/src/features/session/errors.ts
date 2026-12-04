@@ -16,6 +16,11 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   refused: "error.refused",
   unavailable: "error.unavailable",
   unauthenticated: "error.unauthenticated",
+  forbidden: "error.forbidden",
+  duplicate_name: "error.duplicateName",
+  invalid_name: "error.invalidName",
+  invalid_owner: "error.invalidOwner",
+  invalid_token: "error.invalidToken",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {
@@ -63,6 +68,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   timed_out: "refusal.timedOut",
   github_unavailable: "refusal.githubUnavailable",
   github_failed: "refusal.githubFailed",
+  // The orchestrator's own GitHub reads, with the project's token (#2126 M2).
+  no_github_token: "refusal.noGithubToken",
+  github_token_ambiguous: "refusal.githubTokenAmbiguous",
+  token_refused: "refusal.tokenRefused",
   // Settings saves (#2061 M5c2, contracts/settings-ws.md).
   invalid_token: "refusal.invalidToken",
   invalid_mapping: "refusal.invalidMapping",

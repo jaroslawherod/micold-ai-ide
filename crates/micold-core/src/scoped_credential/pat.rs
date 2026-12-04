@@ -203,6 +203,11 @@ impl ApiBase {
         }
     }
 
+    /// The base itself, with no trailing `/`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     /// The URL of the repository probe for `repo`.
     pub fn probe_url(&self, repo: &GithubRepo) -> String {
         format!("{}/repos/{}/{}", self.0, repo.owner(), repo.name())

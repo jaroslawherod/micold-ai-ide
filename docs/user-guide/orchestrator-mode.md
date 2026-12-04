@@ -126,6 +126,63 @@ and follow changes to the list. It cannot see a terminal session's screen. If th
 the page picks up where it left off, without missing or repeating a change; after an orchestrator
 restart it reloads the whole list instead.
 
+## GitHub tokens of the orchestrator
+
+The orchestrator can keep any number of GitHub tokens itself, each under a name you choose (for
+example one per organisation). Open **Settings** in the web client: the section *Orchestrator GitHub
+tokens* lists each token's name, the repository owner it is for (if you gave one) and whether its
+value is saved. It works with no daemon connected.
+
+- **Add**: give a name, paste the token, and optionally the repository owner it is for (a GitHub user
+  or organisation, such as `acme-org`). The value field is a password field the browser does not
+  fill in; it is emptied once the token is saved. A name may be used once (`A token of this name
+  already exists.`), and a value that is empty or has spaces in it is refused.
+- **Replace**: paste a new value (and change the owner) for a token; its name stays.
+- **Remove**: when projects use the token, the client names them and asks you to confirm; after you
+  confirm, those projects have no token.
+
+A value is never shown again: no answer of the orchestrator, log line or error text carries it.
+
+A project uses the token mapped to it; without a mapping, the one token whose owner is the
+repository's owner (letter case does not matter). A token with no owner is used only through a
+mapping. Two tokens with the same owner and no mapping: neither is used. There is no default token.
+
+Only the orchestrator's owner may add, replace or remove a token; anyone else is refused (`Only the
+orchestrator's owner may change this.`) and still sees the names. While the API has no sign-in, whoever
+connects to it on the local machine acts as the owner.
+
+**Security.** Each value is kept in its own file under `github-tokens/` in the orchestrator's data
+directory, readable only by the user the orchestrator runs as (directory mode `0700`, file mode
+`0600`); the database holds names and owners only. Whoever runs as that user, or administers its
+machine or the volume holding its data directory, can read the values. Give each token the least
+access it needs.
+
+The per-daemon *GitHub token* in each daemon's settings still works as before.
+
+### GitHub reads need no `gh`
+
+The web client's GitHub reads are done by the orchestrator itself, with the project's token: the
+issue list, each worktree's pull request, checks and issue state, a pull request's changed files, its
+head and a file's diff. Neither the orchestrator nor the daemon runs `gh` for them, so a daemon (or an
+orchestrator image) without the GitHub CLI shows them all, and a daemon of any version is not asked.
+The daemon's own settings still decide whether pull request status and GitHub issues are shown.
+The repository read is the one the daemon names for the project, chosen as in local mode: `origin`
+when it is on GitHub, else another GitHub remote, with SSH host aliases of github.com resolved
+(`git@gh-work:owner/repo` reads `owner/repo`). A project's `micold.projectId` does not change it.
+
+When a read cannot be made, the client says why:
+
+- *No GitHub token is mapped to this project or declared for its repository's owner.* Add a token for
+  that owner, or map one to the project.
+- *Several GitHub tokens are declared for this repository's owner.* Map one of them to the project.
+- *GitHub refused the project's token.* The token was revoked or has expired: replace its value.
+- A token without access to the repository reads as no access, and GitHub's rate limit as such; the
+  orchestrator's log names the token (never its value).
+
+The reads go to `https://api.github.com`; the environment variable `MICOLD_GITHUB_API_URL` points
+them elsewhere (for tests and the local kind stack only). In local mode, with no orchestrator, the
+daemon still reads GitHub with its own `gh` login, as before.
+
 ## What it will not do
 
 The orchestrator starts no session itself: a request to start one is passed to the daemon it names

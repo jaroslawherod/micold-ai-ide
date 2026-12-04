@@ -19,6 +19,9 @@ mod support;
 mod ws_support;
 
 mod dispatch;
+mod github_reads_local;
+mod github_tokens;
+mod github_tokens_authz;
 mod heartbeat;
 mod link;
 mod link_and_list;
@@ -41,6 +44,7 @@ mod ws_changes;
 mod ws_daemons;
 mod ws_drive;
 mod ws_github;
+mod ws_github_api;
 mod ws_jira;
 mod ws_listener;
 mod ws_liveness;

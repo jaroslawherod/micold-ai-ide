@@ -6,10 +6,11 @@ generated (`scripts/api-types.sh`); `classify.rs` lists each request's access cl
 
 | Request | Access | Reply | Notes |
 |---|---|---|---|
-| `list_github_tokens` | read | `github_tokens {tokens: [{id, name, owner?, saved, mapped_projects: [..]}]}` | never a value |
-| `add_github_token {name, value, owner?}` | write | `github_tokens` | duplicate name: `duplicate_name`; blank or whitespace value: `invalid_token` |
-| `replace_github_token {id, value, owner?}` | write | `github_tokens` | triggers `TokenUpdate` (plan D6) |
-| `remove_github_token {id, confirm: bool}` | write | `github_tokens`, or `confirm_required {projects: [..]}` when mapped and not confirmed | triggers `TokenRevoke` |
+| `list_github_tokens` | read | `github_token_list {tokens: [{id, name, owner?, saved, mapped_projects: [..]}]}` | never a value; `github_tokens` is the per-daemon reply's name |
+| `add_github_token {name, value, owner?}` | write | `github_token_list` | duplicate name: `duplicate_name`; blank or whitespace value: `invalid_token`; bad name or owner: `invalid_name`, `invalid_owner` |
+| `replace_github_token {token, value, owner?}` | write | `github_token_list` | `token` is the token's id (`id` is the request's); triggers `TokenUpdate` (plan D6, M5b) |
+| `remove_github_token {token, confirm: bool}` | write | `github_token_list`, or `confirm_required {projects: [..]}` when mapped and not confirmed | triggers `TokenRevoke` (M5b) |
+| `map_project_token {project, token}` | write | `github_token_list` | M1 server side: `project` is a project identity, `token` an id or `null`; superseded in the client by `update_project` (M4) |
 | `list_projects` / `get_project {id}` | read | `projects {..}` / `project {..}` (FR-026) | adds `token_choice` (`mapped`, `by_owner`, `ambiguous`, `none`) |
 | `update_project {id, patch}` | write | `project` | patch: url, default branch, git identity, `token_id`, placements, Jira, review (M8); `token_id` alone is M1 |
 | `get_held_tokens {daemon}` | read | `held_tokens {tokens: [{name, project, task}]}` | `unsupported` for a daemon without `work-order/1` |

@@ -593,6 +593,61 @@ export type ClientRequest1 =
       type: "set_github_token";
     }
   | {
+      type: "list_github_tokens";
+    }
+  | {
+      /**
+       * The unique name.
+       */
+      name: string;
+      /**
+       * The repository owner it is for (FR-006); absent: it never matches by owner.
+       */
+      owner?: string | null;
+      type: "add_github_token";
+      /**
+       * The token; never sent back.
+       */
+      value: SecretText;
+    }
+  | {
+      /**
+       * The new owner; absent clears it.
+       */
+      owner?: string | null;
+      /**
+       * The token's id (`token`: `id` is the request's).
+       */
+      token: string;
+      type: "replace_github_token";
+      /**
+       * The new value; never sent back.
+       */
+      value: SecretText;
+    }
+  | {
+      /**
+       * The user confirmed that the mapped projects lose their token.
+       */
+      confirm?: boolean;
+      /**
+       * The token's id (`token`: `id` is the request's).
+       */
+      token: string;
+      type: "remove_github_token";
+    }
+  | {
+      /**
+       * The project's identity (`remote:`, `override:` or `local:`).
+       */
+      project: string;
+      /**
+       * The token's id; `null` clears the mapping.
+       */
+      token?: string | null;
+      type: "map_project_token";
+    }
+  | {
       /**
        * The daemon's id.
        */
@@ -1210,6 +1265,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The tokens.
+       */
+      tokens: GithubTokenRow[];
+      type: "github_token_list";
+    }
+  | {
+      /**
+       * The mapped projects' identities.
+       */
+      projects: string[];
+      type: "confirm_required";
+    }
+  | {
+      /**
        * The mapping, in order.
        */
       entries: LabelTypeEntry[];
@@ -1499,7 +1568,12 @@ export type ErrorCode =
   | "timeout"
   | "internal"
   | "project_busy"
-  | "refused";
+  | "refused"
+  | "forbidden"
+  | "duplicate_name"
+  | "invalid_name"
+  | "invalid_owner"
+  | "invalid_token";
 
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
@@ -2251,4 +2325,30 @@ export interface Settings {
    * New sessions are guarded to their own worktree.
    */
   worktree_guard: boolean;
+}
+/**
+ * One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
+ * never its value.
+ */
+export interface GithubTokenRow {
+  /**
+   * Its stable id.
+   */
+  id: string;
+  /**
+   * The identities of the projects mapped to it.
+   */
+  mapped_projects: string[];
+  /**
+   * Its unique name.
+   */
+  name: string;
+  /**
+   * The repository owner it is declared for.
+   */
+  owner?: string | null;
+  /**
+   * Its value is stored (false: the row lost its file and is never handed over).
+   */
+  saved: boolean;
 }

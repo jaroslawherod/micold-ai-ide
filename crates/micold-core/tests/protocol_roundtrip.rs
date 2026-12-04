@@ -688,6 +688,7 @@ fn sample_catalog() -> CatalogSnapshot {
             daemon: Default::default(),
             identity: Default::default(),
             pane_layout: Some("{\"layout_version\":1}".into()),
+            github_repo: micold_core::github::GithubRepo::from_remote_url("https://github.com/o/r"),
             clone: Some(micold_core::protocol::messages::CloneStateWire::Failed {
                 repo: "o/r".into(),
                 reason: micold_core::protocol::messages::CloneReasonWire::DiskFull,
@@ -3705,4 +3706,18 @@ fn sample_pr_send() -> micold_core::protocol::messages::PrSend {
         state: micold_core::pull_request::BranchPrState::Open,
         current_head: "ab".repeat(20),
     }
+}
+
+/// #2126 (FR-018): a project row from a daemon that predates `github_repo` still decodes, with no
+/// repository, so the orchestrator falls back to the identity's remote.
+#[test]
+fn a_project_row_without_a_github_repository_decodes_with_none() {
+    let mut row = serde_json::to_value(&sample_catalog().projects[0]).unwrap();
+    assert_eq!(
+        row["github_repo"],
+        serde_json::json!({"owner":"o","name":"r"})
+    );
+    row.as_object_mut().unwrap().remove("github_repo");
+    let decoded: ProjectSnapshot = serde_json::from_value(row).unwrap();
+    assert_eq!(decoded.github_repo, None);
 }

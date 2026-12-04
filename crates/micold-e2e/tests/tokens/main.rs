@@ -1,0 +1,11 @@
+//! The `tokens` suite (#2126 M3, US7, FR-021, SC-003, SC-008): sub-epic A end to end on kind. An
+//! orchestrator with the token store (postgres), one daemon sidecar and a fake GitHub
+//! (`micold-fake-github`) which the orchestrator reads and the daemon clones from. The suite speaks
+//! `/api/ws` as the web client does: it adds tokens, maps a project to one, reads issues and review
+//! status through the orchestrator (the daemon image has no say: the orchestrator sends the requests
+//! itself), and proves from the fake's log which token each request used and, from the pods' logs,
+//! argv and environment, that no token value leaked. Skips unless run by scripts/e2e-kind.sh with
+//! `ci/tokens.yaml` installed.
+
+mod flow;
+mod support;

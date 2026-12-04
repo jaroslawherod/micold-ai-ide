@@ -119,6 +119,11 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
         session: &'a str,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>>;
+    /// The orchestrator's GitHub token store (#2126); `None` where there is none (a test double,
+    /// a JSON-store orchestrator), and its requests are refused.
+    fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
+        None
+    }
     /// Resolves when a daemon linked or left since the last call (the feed polls at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
     /// The AI CLIs `daemon` can start, as provider ids (#2061).
@@ -600,6 +605,10 @@ pub struct InProcess {
     last: Mutex<Snapshot>,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
     serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
+    /// The GitHub token store (#2126).
+    tokens: Option<Arc<super::tokens::TokenService>>,
+    /// The GitHub API the reads go to (#2126, FR-018).
+    github_api: String,
 }
 
 impl InProcess {
@@ -609,7 +618,21 @@ impl InProcess {
             shared,
             last: Mutex::default(),
             serials: Mutex::default(),
+            tokens: None,
+            github_api: super::github_api::base_url(),
         }
+    }
+
+    /// This directory, serving the GitHub token store `tokens` (#2126).
+    pub fn with_tokens(mut self, tokens: Option<Arc<super::tokens::TokenService>>) -> Self {
+        self.tokens = tokens;
+        self
+    }
+
+    /// This directory, reading GitHub at `base` (#2126, FR-018).
+    pub fn with_github_api(mut self, base: String) -> Self {
+        self.github_api = base;
+        self
     }
 
     /// The id of `daemon` when the registry lists it.
@@ -1237,6 +1260,36 @@ impl InProcess {
         .await
     }
 
+    /// One of the five GitHub reads (#2126, FR-018). With the token store the orchestrator
+    /// answers it itself from GitHub, with the project's token and the catalog and settings of
+    /// the conversation's `Welcome`; the daemon is not asked, whatever its version. Without the
+    /// store (a JSON-registry orchestrator) the daemon answers it with its own `gh`, as before.
+    async fn github_read(
+        &self,
+        conversation: &mut Conversation,
+        ask: &ClientMsg,
+    ) -> Result<OperationResult, ApiError> {
+        let Some(tokens) = self.tokens.clone() else {
+            return Self::github(conversation, ask).await;
+        };
+        let Some((catalog, settings)) = conversation.welcomed().cloned() else {
+            return Err(ApiError::new(ErrorCode::Internal, "no Welcome read"));
+        };
+        let (base, ask) = (self.github_api.clone(), ask.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            super::github_api::answer(&base, &tokens, &catalog, &settings, &ask)
+        });
+        match tokio::time::timeout(GITHUB_DEADLINE, read).await {
+            Ok(Ok(Ok(answer))) => Ok(answer),
+            Ok(Ok(Err(refusal))) => Err(ApiError::refused(refusal.code, refusal.message)),
+            Ok(Err(e)) => Err(ApiError::new(ErrorCode::Internal, e.to_string())),
+            Err(_) => Err(ApiError::new(
+                ErrorCode::Timeout,
+                "GitHub did not answer in time",
+            )),
+        }
+    }
+
     async fn issues(
         &self,
         daemon: &str,
@@ -1253,7 +1306,7 @@ impl InProcess {
             issues,
             total_open,
             complete,
-        } = Self::github(&mut conversation, &list).await?
+        } = self.github_read(&mut conversation, &list).await?
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no issue list"));
         };
@@ -1428,7 +1481,7 @@ impl InProcess {
             rows,
             pull_requests,
             issues,
-        } = Self::github(&mut conversation, &ask).await?
+        } = self.github_read(&mut conversation, &ask).await?
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no review status"));
         };
@@ -1553,17 +1606,18 @@ impl InProcess {
             return Err(ApiError::refused("invalid_input", "pull request 0"));
         }
         let (mut conversation, path) = self.project(daemon, project).await?;
-        let (files, total, omitted, _) = Self::pr_read(&mut conversation, &path, pr).await?;
+        let (files, total, omitted, _) = self.pr_read(&mut conversation, &path, pr).await?;
         Ok((files.into_iter().map(web_file).collect(), total, omitted))
     }
 
     /// Pull request `pr`'s change ids, with whether they cover every file of it (#2061 M5e5).
     async fn pr_ids(
+        &self,
         conversation: &mut Conversation,
         project: &std::path::Path,
         pr: u64,
     ) -> Result<review_relay::PrIds, ApiError> {
-        let (_, _, omitted, ids) = Self::pr_read(conversation, project, pr).await?;
+        let (_, _, omitted, ids) = self.pr_read(conversation, project, pr).await?;
         Ok(review_relay::PrIds {
             ids,
             complete: omitted == 0,
@@ -1572,6 +1626,7 @@ impl InProcess {
 
     /// The daemon's `PrChanges` answer for pull request `pr`: files, total, omitted, ids.
     async fn pr_read(
+        &self,
         conversation: &mut Conversation,
         project: &std::path::Path,
         pr: u64,
@@ -1594,7 +1649,7 @@ impl InProcess {
             total,
             omitted,
             ids,
-        } = Self::github(conversation, &ask).await?
+        } = self.github_read(conversation, &ask).await?
         else {
             return Err(ApiError::new(ErrorCode::Internal, "no pull request files"));
         };
@@ -1641,7 +1696,7 @@ impl InProcess {
                             ids: Self::change_ids(&mut conversation, &path, &worktree).await?,
                             complete: true,
                         },
-                        Some(pr) => Self::pr_ids(&mut conversation, &path, pr).await?,
+                        Some(pr) => self.pr_ids(&mut conversation, &path, pr).await?,
                     };
                     let change = match read.ids.get(file.path) {
                         Some(change) => *change,
@@ -1677,9 +1732,10 @@ impl InProcess {
             ReviewAction::Send(pr) => {
                 let pr = match pr {
                     None => None,
-                    Some(number) => {
-                        Some(Self::pr_head(&mut conversation, &path, &worktree, number).await?)
-                    }
+                    Some(number) => Some(
+                        self.pr_head(&mut conversation, &path, &worktree, number)
+                            .await?,
+                    ),
                 };
                 Some(ClientMsg::ReviewSend {
                     req: REQ,
@@ -1750,7 +1806,7 @@ impl InProcess {
             .collect();
         let reads = async {
             for pr in prs {
-                match Self::pr_ids(&mut conversation, &path, pr).await {
+                match self.pr_ids(&mut conversation, &path, pr).await {
                     Ok(read) => {
                         pr_ids.insert(pr, read);
                     }
@@ -1782,6 +1838,7 @@ impl InProcess {
     /// The daemon's `PrHead` for pull request `number` of the worktree's branch, as a send names
     /// it (#2061 M5e6b). The project root has no branch to ask about.
     async fn pr_head(
+        &self,
         conversation: &mut Conversation,
         project: &std::path::Path,
         worktree: &Option<String>,
@@ -1802,7 +1859,7 @@ impl InProcess {
             worktree: worktree.clone(),
             number,
         };
-        match Self::github(conversation, &ask).await? {
+        match self.github_read(conversation, &ask).await? {
             OperationResult::PrHead { pr } => Ok(pr),
             _ => Err(ApiError::new(ErrorCode::Internal, "no pull request head")),
         }
@@ -1837,7 +1894,7 @@ impl InProcess {
             force_large: file.force_large,
         };
         let OperationResult::PrFileDiff { diff, pr } =
-            Self::github(&mut conversation, &ask).await?
+            self.github_read(&mut conversation, &ask).await?
         else {
             return Err(ApiError::new(
                 ErrorCode::Internal,
@@ -2011,6 +2068,10 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
+        self.tokens.clone()
+    }
+
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
         async move {
             Ok(self

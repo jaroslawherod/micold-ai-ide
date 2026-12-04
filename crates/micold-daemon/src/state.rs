@@ -124,7 +124,7 @@ pub struct DaemonState {
     diagnostics: std::sync::OnceLock<crate::logging::Logging>,
     /// The SSH host aliases of github.com the clients' machines resolved (#1475,
     /// `ClientMsg::SshHostAliases`), lower-cased; empty until a client reports one.
-    ssh_github_aliases: Mutex<std::collections::BTreeSet<String>>,
+    ssh_github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
     /// The loopback hook receiver (US2, T045/T046), set once at startup by `server::run`. Absent for
     /// tests and when binding fails — activity then degrades to `Unknown` (H1), never to a wrong
     /// signal. When present, `start_session` writes each AI-CLI session a `--settings` file pointing
@@ -1297,6 +1297,7 @@ impl DaemonState {
     pub fn new(catalog: Catalog) -> Self {
         // Feature 1289 (M4, FR-018, FR-019): the setup runs the last daemon left on disk.
         let setup_store = catalog.setup_files().map(crate::setup::SetupStore::new);
+        let ssh_github_aliases = catalog.github_aliases();
         let setup_runs = setup_store.as_ref().map_or_else(Default::default, |store| {
             store.load(catalog.workspace().projects.iter().map(|p| p.path.clone()))
         });
@@ -1347,7 +1348,7 @@ impl DaemonState {
             setup_store,
             setup_turn: Arc::default(),
             diagnostics: std::sync::OnceLock::new(),
-            ssh_github_aliases: Mutex::new(std::collections::BTreeSet::new()),
+            ssh_github_aliases,
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
             guards: Mutex::new(HashMap::new()),
@@ -5709,7 +5710,13 @@ impl DaemonState {
             }
             known.insert(host.to_ascii_lowercase());
         }
-        known.len() != before
+        let changed = known.len() != before;
+        drop(known);
+        if changed {
+            // A project row's GitHub repository may now resolve (#2126).
+            self.lock().catalog.forget_identities();
+        }
+        changed
     }
 
     /// The SSH aliases of github.com the clients reported (#1475).
@@ -5728,14 +5735,7 @@ impl DaemonState {
         &self,
         remotes: Vec<micold_core::git::GitRemote>,
     ) -> Vec<micold_core::git::GitRemote> {
-        let known = self.ssh_github_aliases();
-        let host_ssh: micold_core::github::HostResolver<'_> =
-            &micold_core::github::ssh_resolved_hostname;
-        let fallback = crate::git_credential::credential_root()
-            .is_none()
-            .then_some(host_ssh);
-        let resolve = micold_core::github::known_github_aliases(&known, fallback);
-        micold_core::github::resolve_ssh_aliases_with(remotes, &resolve)
+        resolve_ssh_aliases_known(&self.ssh_github_aliases(), remotes)
     }
 
     /// A known project's repo path + whether it is a git repository. `None` if unknown.
@@ -10913,4 +10913,21 @@ mod container_home_tests {
         assert_eq!(fix("img", Some(""), Some("/home/node")), None);
         assert_eq!(fix("", Some("/home/jaro"), Some("/home/node")), None);
     }
+}
+
+/// `remotes` with each SSH alias of github.com in `known` (#1475) rewritten to its
+/// `ssh://git@github.com/…` form, then, for a host-process daemon only, any other alias this
+/// machine's own `ssh -G` resolves to github.com. A container daemon has no `~/.ssh` and never
+/// asks its own `ssh`. Blocking.
+pub fn resolve_ssh_aliases_known(
+    known: &std::collections::BTreeSet<String>,
+    remotes: Vec<micold_core::git::GitRemote>,
+) -> Vec<micold_core::git::GitRemote> {
+    let host_ssh: micold_core::github::HostResolver<'_> =
+        &micold_core::github::ssh_resolved_hostname;
+    let fallback = crate::git_credential::credential_root()
+        .is_none()
+        .then_some(host_ssh);
+    let resolve = micold_core::github::known_github_aliases(known, fallback);
+    micold_core::github::resolve_ssh_aliases_with(remotes, &resolve)
 }

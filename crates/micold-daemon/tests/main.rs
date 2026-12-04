@@ -21,6 +21,7 @@ mod config_load;
 mod config_projects;
 mod config_reload;
 mod every_test_file_is_wired;
+mod image_binaries;
 mod log_redaction;
 mod pasted_cleanup;
 mod project_registered_before_create;

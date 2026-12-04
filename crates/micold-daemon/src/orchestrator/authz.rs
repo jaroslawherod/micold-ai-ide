@@ -7,6 +7,7 @@
 //! `error {code: "refused"}` when it says no. Revising D1 changes this function and its tests only.
 
 use micold_core::client_api::messages::Daemon;
+use micold_core::orchestrator::Role;
 
 /// The `reason` of a refusal this check makes.
 pub const NOT_PERMITTED: &str = "not_permitted";
@@ -17,9 +18,23 @@ pub fn may_drive(visible: &[Daemon], daemon: &str) -> bool {
     visible.iter().any(|row| row.id == daemon)
 }
 
+/// Whether a user of `role` may change the orchestrator's own settings: its GitHub tokens and
+/// their project mappings (#2126, FR-004, research D11). Owner only; widening it to Operators
+/// changes this function and its tests.
+pub fn may_write_settings(role: Role) -> bool {
+    role == Role::Owner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_owner_may_write_settings() {
+        assert!(may_write_settings(Role::Owner));
+        assert!(!may_write_settings(Role::Operator));
+        assert!(!may_write_settings(Role::Viewer));
+    }
     use micold_core::client_api::messages::DaemonStatus;
 
     fn daemon(id: &str, status: DaemonStatus) -> Daemon {

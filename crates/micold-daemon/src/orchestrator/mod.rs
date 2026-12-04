@@ -23,6 +23,7 @@ pub mod config;
 pub mod db;
 pub mod directory;
 pub mod feed;
+pub mod github_api;
 pub mod hub;
 pub mod link;
 pub mod list;
@@ -31,6 +32,7 @@ pub mod query;
 mod review_relay;
 mod save;
 pub mod terminal;
+pub mod tokens;
 pub mod transcript;
 pub mod view;
 pub mod ws;
@@ -159,7 +161,7 @@ pub async fn run(
         Some(addr) => Some(ApiListener::bind(addr, config.allow_origins).await?),
         None => None,
     };
-    let opened = open_store(database, config.data_dir, SystemClock.wall_secs());
+    let opened = open_store(database, config.data_dir, Arc::new(SystemClock));
     run_ops_first(config.endpoint, ops, api, opened).await
 }
 
@@ -199,11 +201,19 @@ async fn run_ops_first(
     endpoint: Endpoint,
     ops: Option<Ops>,
     api: Option<ApiListener>,
-    opened: impl std::future::Future<Output = io::Result<Arc<dyn RegistryStore>>>,
+    opened: impl std::future::Future<Output = io::Result<Opened>>,
 ) -> io::Result<()> {
     let running = ops.map(Ops::start);
-    let store = opened.await?;
-    serve(endpoint, Arc::new(SystemClock), store, running, api).await
+    let opened = opened.await?;
+    serve(
+        endpoint,
+        Arc::new(SystemClock),
+        opened.store,
+        running,
+        api,
+        Some(opened.tokens),
+    )
+    .await
 }
 
 /// The implicit configuration file: the user's `<data_dir>/daemon.toml`, unless a data directory
@@ -263,16 +273,27 @@ impl config::Defaults for FileDefaults {
 async fn open_store(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
-    now: u64,
-) -> io::Result<Arc<dyn RegistryStore>> {
-    let handle = tokio::task::spawn_blocking(move || {
+    clock: Arc<dyn Clock>,
+) -> io::Result<Opened> {
+    tokio::task::spawn_blocking(move || {
         let handle = db::open(database.as_ref(), BindScope::LoopbackOnly, &data_dir)?;
-        db::import::import_registry_json(&handle, &data_dir, now).map_err(io::Error::other)?;
-        Ok::<_, io::Error>(handle)
+        db::import::import_registry_json(&handle, &data_dir, clock.wall_secs())
+            .map_err(io::Error::other)?;
+        let tokens = tokens::TokenService::open(Arc::clone(&handle), &data_dir, clock)
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        Ok::<_, io::Error>(Opened {
+            store: Arc::new(db::SqlRegistryStore::new(handle)),
+            tokens: Arc::new(tokens),
+        })
     })
     .await
-    .map_err(io::Error::other)??;
-    Ok(Arc::new(db::SqlRegistryStore::new(handle)))
+    .map_err(io::Error::other)?
+}
+
+/// The opened store: the registry and the GitHub token store over it (#2126).
+struct Opened {
+    store: Arc<dyn RegistryStore>,
+    tokens: Arc<tokens::TokenService>,
 }
 
 /// Run the orchestrator on `socket` with `clock`, on the store `database` and `data_dir` name, as
@@ -283,8 +304,29 @@ pub async fn run_configured(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
 ) -> io::Result<()> {
-    let store = open_store(database, data_dir, clock.wall_secs()).await?;
-    run_with(socket, clock, store).await
+    let opened = open_store(database, data_dir, Arc::clone(&clock)).await?;
+    run_with(socket, clock, opened.store).await
+}
+
+/// [`run_configured`], serving the client API on `api` too, with the GitHub token store under
+/// `data_dir` (#2126; tests bind their own).
+pub async fn run_configured_with_api(
+    socket: PathBuf,
+    clock: Arc<dyn Clock>,
+    database: Option<DatabaseConfig>,
+    data_dir: PathBuf,
+    api: ApiListener,
+) -> io::Result<()> {
+    let opened = open_store(database, data_dir, Arc::clone(&clock)).await?;
+    serve(
+        config::endpoint_at(socket),
+        clock,
+        opened.store,
+        None,
+        Some(api),
+        Some(opened.tokens),
+    )
+    .await
 }
 
 /// The `orchestrator` argument's whole run: `args` are the arguments after `orchestrator`
@@ -323,7 +365,7 @@ pub async fn run_with(
     clock: Arc<dyn Clock>,
     store: Arc<dyn RegistryStore>,
 ) -> io::Result<()> {
-    serve(config::endpoint_at(socket), clock, store, None, None).await
+    serve(config::endpoint_at(socket), clock, store, None, None, None).await
 }
 
 /// [`run_with`], serving the client API on `api` too (tests bind their own).
@@ -333,7 +375,15 @@ pub async fn run_with_api(
     store: Arc<dyn RegistryStore>,
     api: ApiListener,
 ) -> io::Result<()> {
-    serve(config::endpoint_at(socket), clock, store, None, Some(api)).await
+    serve(
+        config::endpoint_at(socket),
+        clock,
+        store,
+        None,
+        Some(api),
+        None,
+    )
+    .await
 }
 
 /// The ops listener and the readiness it reports, served while the orchestrator runs.
@@ -429,6 +479,7 @@ async fn serve(
     store: Arc<dyn RegistryStore>,
     ops: Option<RunningOps>,
     api: Option<ApiListener>,
+    tokens: Option<Arc<tokens::TokenService>>,
 ) -> io::Result<()> {
     // Held until this future ends, so the ops listener closes with the orchestrator.
     let readiness = ops.as_ref().map(|ops| Arc::clone(&ops.readiness));
@@ -448,7 +499,11 @@ async fn serve(
     let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
     // Served until this future ends.
     let _api = api.map(|api| {
-        let directory = Arc::new(directory::InProcess::new(Arc::clone(&shared)));
+        let directory = Arc::new(
+            directory::InProcess::new(Arc::clone(&shared))
+                .with_tokens(tokens)
+                .with_github_api(api.options.github_api.clone()),
+        );
         AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
@@ -726,6 +781,7 @@ mod tests {
             store,
             Some(ops.start()),
             None,
+            None,
         ));
         assert!(ops::tests::get(addr, "/healthz")
             .await
@@ -751,7 +807,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (ops, addr) = ops_on_loopback().await;
         let endpoint = config::endpoint_at(dir.path().join("o.sock"));
-        let never = std::future::pending::<io::Result<Arc<dyn RegistryStore>>>();
+        let never = std::future::pending::<io::Result<Opened>>();
         let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, never));
         assert!(ops::tests::get(addr, "/healthz")
             .await
@@ -776,6 +832,7 @@ mod tests {
             Arc::new(SystemClock),
             store,
             Some(ops.start()),
+            None,
             None,
         )
         .await

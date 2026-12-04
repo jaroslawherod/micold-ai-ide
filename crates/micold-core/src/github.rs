@@ -2370,6 +2370,17 @@ const GH_EXIT_AUTH: i32 = 4;
 pub struct GhCli {
     gh: PathBuf,
     timeout: std::time::Duration,
+    /// What runs each request instead of spawning `gh` (#2126).
+    runner: Option<std::sync::Arc<dyn GhRunner>>,
+}
+
+/// What runs one `gh` request in place of the `gh` binary (#2126, FR-018): the arguments after
+/// `gh` and the bound on the run, to what `gh` would have printed and exited with. The
+/// orchestrator's runner sends the same request over HTTP with a project's token, so the queries
+/// and the readers of their answers stay the ones `gh` uses.
+pub trait GhRunner: Send + Sync + fmt::Debug {
+    /// Run `args` within `timeout`.
+    fn run(&self, args: Vec<String>, timeout: std::time::Duration) -> crate::process::RunOutcome;
 }
 
 impl GhCli {
@@ -2378,6 +2389,16 @@ impl GhCli {
         Self {
             gh,
             timeout: GH_TIMEOUT,
+            runner: None,
+        }
+    }
+
+    /// A source whose requests `runner` runs; no `gh` is spawned.
+    pub fn over(runner: std::sync::Arc<dyn GhRunner>) -> Self {
+        Self {
+            gh: PathBuf::from("gh"),
+            timeout: GH_TIMEOUT,
+            runner: Some(runner),
         }
     }
 
@@ -2401,6 +2422,9 @@ impl GhCli {
         args: Vec<String>,
         left: std::time::Duration,
     ) -> crate::process::RunOutcome {
+        if let Some(runner) = &self.runner {
+            return runner.run(args, left.min(self.timeout));
+        }
         let mut cmd = std::process::Command::new(&self.gh);
         crate::process::no_window(&mut cmd)
             .args(args)

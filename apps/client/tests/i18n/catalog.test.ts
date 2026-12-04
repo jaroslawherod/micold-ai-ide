@@ -39,6 +39,16 @@ describe("message catalogs", () => {
     }
   });
 
+  it("have every key of the orchestrator's GitHub tokens section in English and Polish (#2126, FR-014)", () => {
+    const ids = Object.keys(en).filter(
+      (id) =>
+        id.startsWith("settings.orchestratorTokens.") ||
+        ["error.forbidden", "error.duplicateName", "error.invalidName", "error.invalidOwner", "error.invalidToken"].includes(id),
+    );
+    expect(ids.length).toBeGreaterThanOrEqual(26);
+    expect(ids.filter((id) => !(id in pl))).toEqual([]);
+  });
+
   it("have every Polish id in English", () => {
     const missing = Object.keys(pl).filter((id) => !(id in en));
     expect(missing).toEqual([]);

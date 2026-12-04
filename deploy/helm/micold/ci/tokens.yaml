@@ -1,0 +1,27 @@
+# Added to ci/e2e.yaml by scripts/e2e-kind.sh for the `tokens` suite (#2126 M3, US7): an orchestrator
+# with the GitHub token store (postgres), the client API a port-forward reaches, one daemon sidecar
+# in the daemon image (git, gh) and the fake GitHub (deploy/e2e/fake-github.yaml, Service fake-github:8080)
+# that the orchestrator reads through MICOLD_GITHUB_API_URL and the daemon clones from over HTTP.
+# The images are built locally and `kind load`ed, so never pulled.
+state:
+  mode: postgres
+postgres:
+  enabled: true
+orchestrator:
+  api:
+    enabled: true
+  allowOrigins:
+    - http://127.0.0.1:8081
+  env:
+    - name: MICOLD_GITHUB_API_URL
+      value: http://fake-github:8080
+daemons:
+  count: 1
+  image: micold-daemon:e2e
+  env:
+    - name: GIT_CONFIG_COUNT
+      value: "1"
+    - name: GIT_CONFIG_KEY_0
+      value: url.http://fake-github:8080/.insteadOf
+    - name: GIT_CONFIG_VALUE_0
+      value: https://github.com/

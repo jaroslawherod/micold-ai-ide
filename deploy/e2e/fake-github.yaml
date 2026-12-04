@@ -1,0 +1,61 @@
+# The fake GitHub (#2126 M3, FR-021; tests only): a Pod and a Service `fake-github:8080` that speak
+# GitHub's REST and GraphQL API and git smart-HTTP (crates/micold-e2e/src/bin/micold-fake-github.rs,
+# the `fake-github` target of Dockerfile.orchestrator). A plain manifest, applied beside the release
+# by scripts/local-stack-kind.sh (MICOLD_LOCAL_FAKES=1) and scripts/e2e-kind.sh with
+# `kubectl apply -f`, the image tag substituted for `local`; the chart's ci/local-fakes.yaml and
+# ci/tokens.yaml point the orchestrator and the daemons at it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: fake-github
+  labels:
+    app.kubernetes.io/name: fake-github
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: fake-github
+      image: micold-fake-github:local
+      imagePullPolicy: Never
+      args: ["--listen", "0.0.0.0:8080", "--repos", "/srv/git"]
+      env:
+        - name: HOME
+          value: /tmp
+      ports:
+        - name: http
+          containerPort: 8080
+      readinessProbe:
+        httpGet:
+          path: /__requests
+          port: http
+        periodSeconds: 2
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: repos
+          mountPath: /srv/git
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: repos
+      emptyDir: {}
+    - name: tmp
+      emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-github
+spec:
+  selector:
+    app.kubernetes.io/name: fake-github
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

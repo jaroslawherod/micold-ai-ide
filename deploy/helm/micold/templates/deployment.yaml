@@ -138,6 +138,9 @@ spec:
             # #2082: the orchestrator logs to stderr, but shows only errors without RUST_LOG.
             - name: RUST_LOG
               value: "info"
+            {{- with .Values.orchestrator.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           securityContext:
             {{- include "micold.containerSecurityContext" . | nindent 12 }}
           {{- with .Values.resources }}
