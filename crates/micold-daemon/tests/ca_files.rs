@@ -1,6 +1,8 @@
 //! The CA's files (#1729, FR-004, research R3): created on the first start with owner-only modes,
-#![cfg(unix)]
 //! loaded unchanged on the next, the server certificate reissued in the last third of its life.
+
+// unix-only: asserts the 0600 and 0700 file modes through `std::os::unix::fs::PermissionsExt`.
+#![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;

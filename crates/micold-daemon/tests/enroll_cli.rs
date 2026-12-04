@@ -3,6 +3,7 @@
 //! server must be the pinned CA (a file, or a fingerprint checked against the reply), and a
 //! refusal leaves no file and the token unspent.
 
+// unix-only: asserts the 0600 key file mode through `std::os::unix::fs::PermissionsExt`.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt as _;
