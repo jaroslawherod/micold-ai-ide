@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-ycfqul
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f2 PR open, waiting on CI and merge; then M5f3 (review drawer and hand marks, own tasks from T143).
+- **Next step**: M5f3 (review drawer and hand marks; own tasks from T143).
 
 ## Pull requests
 
@@ -47,7 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2124 | M5e6a | merged | b7f8647 |
 | #2125 | M5e6b | merged | 0d65d9a |
 | #2127 | M5f1 | merged | 644abd5 |
-| #2132 | M5f2 | open (draft) | — |
+| #2132 | M5f2 | merged | ece789e |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -86,7 +86,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
-| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | open |
+| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
 | M5f3 | (own tasks) | full | review drawer and hand marks | — | pending |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
@@ -218,6 +218,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.
 
 - 2026-12-04: M5f2 (T139–T142) done: review A 3 rounds (r3 nits only), review B r2 CLEAN. Local gate: scripts/gate.sh ran fmt and clippy (core, workspace) green, then stopped at `cargo nextest` (not installed); no Rust in this diff, so the Rust tests are left to CI. Client: jest 674 (one known sidebar latency timing flake, passed on re-run), eslint, tsc, api-types --check, mock e2e changes.spec.ts (chromium via Chrome channel, 6 passed). Next: CI and merge, then M5f3.
 - 2026-12-04: M5f1 merged #2127 644abd5 (CI green). Review B r1 CHANGES (drift note, task paths) fixed in 3dfc569, docs only, not re-reviewed. Next: M5f2 in a fresh thread with /speckit-autopilot resume.
