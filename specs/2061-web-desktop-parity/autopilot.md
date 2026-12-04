@@ -52,6 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2134 | M5g1 | merged | 20a366f |
 | #2135 | M5g2 | merged | ba9aa6c |
 | #2137 | M5g3a | merged | f6c3a99 |
+| #2140 | M5g4 | draft | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -98,7 +99,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
 | M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
 | M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | moved to #1729 (D15; comment issuecomment-7419949161) |
-| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | PR-M5g4 | PR open; 5 sign-off items open for jaro |
+| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
 
 ## Decisions
 
