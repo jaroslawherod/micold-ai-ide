@@ -256,3 +256,4 @@ request wording; the one that passed is "offers no switch where the location has
 | A r2 F3 | a comment editor opened again after a Refresh read a later head anchors on that head | with `ChangesView.tsx` stashed to 489b4c26c: failed (anchored on the old head) | passed |
 | A r2 F4 | a pull request `add` without an anchor writes nothing and says why | passed on 489b4c26c too (the behaviour was there, untested) | passed |
 | A r2 F2, F5 | a stale editor update after leaving the source changes nothing; the editor is keyed by location too | not seen red (needs a slow save racing a source switch): code only | — |
+| A r3 | nits only: the source recorded at commit, `review.comment.noHead` worded for both causes, the probe fixture reused | refactor, green throughout | passed |

@@ -413,7 +413,7 @@
   "review.comment.input": "Comment",
   "review.comment.save": "Save comment",
   "review.comment.cancel": "Cancel",
-  "review.comment.noHead": "This diff came without the pull request's head commit, so the comment cannot be anchored. Refresh and try again.",
+  "review.comment.noHead": "The comment cannot be anchored on the pull request's head. Close it, press Refresh and write it again.",
   "review.comment.edit": "Edit",
   "review.comment.editLabel": "Edit the comment on {at}",
   "review.comment.delete": "Delete",

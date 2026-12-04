@@ -51,7 +51,6 @@ export function useReview(project: Project, location: Location, pr?: number): Re
   const locationId = location.id;
   // The source shown now: a write's refusal is shown only while its source still is.
   const source = useRef(pr);
-  source.current = pr;
 
   // A read is on its way: the sending poll waits for it rather than replacing it.
   const reading = useRef(false);
@@ -81,8 +80,12 @@ export function useReview(project: Project, location: Location, pr?: number): Re
     running.current = undefined;
     pending.current = false;
   }, [daemonId, projectId, locationId]);
-  // Another source's refusal does not belong beside this one's drafts.
-  useEffect(() => setError(undefined), [pr]);
+  // Another source's refusal does not belong beside this one's drafts. The source is recorded once
+  // committed, so a render React throws away does not hide the shown source's refusal.
+  useEffect(() => {
+    source.current = pr;
+    setError(undefined);
+  }, [pr]);
   useEffect(() => {
     read();
     return () => {

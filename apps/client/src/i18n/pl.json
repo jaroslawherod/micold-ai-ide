@@ -413,7 +413,7 @@
   "review.comment.input": "Komentarz",
   "review.comment.save": "Zapisz komentarz",
   "review.comment.cancel": "Anuluj",
-  "review.comment.noHead": "Ten diff przyszedł bez commita, na którym odczytano pull request, więc komentarza nie można zakotwiczyć. Odśwież i spróbuj ponownie.",
+  "review.comment.noHead": "Komentarza nie można zakotwiczyć na commicie pull requesta. Zamknij go, kliknij Odśwież i napisz go ponownie.",
   "review.comment.edit": "Edytuj",
   "review.comment.editLabel": "Edytuj komentarz: {at}",
   "review.comment.delete": "Usuń",

@@ -13,8 +13,8 @@ const worktree = { id: "d1-p1-l2", projectId: "d1-p1", name: "feat", branch: "fe
 const root = { id: "d1-p1-l1", projectId: "d1-p1", name: "Default", branch: "main", isDefault: true } as unknown as Location;
 
 const probe: { review?: Review } = {};
-function Probe({ location }: { location: Location }) {
-  probe.review = useReview(project, location);
+function Probe({ location, pr }: { location: Location; pr?: number }) {
+  probe.review = useReview(project, location, pr);
   return null;
 }
 const review = () => probe.review!;
@@ -25,8 +25,8 @@ const entry = (): ReviewEntry => {
 };
 const line = { side: "new" as const, line: 2, text: "run(2);" };
 
-async function open(mock = createMockApi(), location = worktree) {
-  const rendered = renderWithApi(<Probe location={location} />, mock);
+async function open(mock = createMockApi(), location = worktree, pr?: number) {
+  const rendered = renderWithApi(<Probe location={location} pr={pr} />, mock);
   await rendered.view;
   await act(async () => {});
   await act(async () => {});
@@ -239,44 +239,33 @@ describe("useReview (#2061 M5f1)", () => {
   });
 });
 
-const prProbe: { review?: Review } = {};
-function PrProbe({ pr }: { pr?: number }) {
-  prProbe.review = useReview(project, worktree, pr);
-  return null;
-}
-
 describe("useReview on a pull request (#2061 M5f2)", () => {
   it("does not write a pull request comment without the head its line was read at, and says why", async () => {
     const mock = createMockApi();
     const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
-    const { view } = renderWithApi(<PrProbe pr={101} />, mock);
-    await view;
-    await act(async () => {});
+    await open(mock, worktree, 101);
     await act(async () => {
-      expect(await prProbe.review!.add("src/app.ts", line, "x")).toBe(false);
+      expect(await review().add("src/app.ts", line, "x")).toBe(false);
     });
     expect(editReview).not.toHaveBeenCalled();
-    expect(prProbe.review!.error).toBe("review.comment.noHead");
+    expect(review().error).toBe("review.comment.noHead");
   });
 
   it("does not show a write's refusal once the source changed", async () => {
     const mock = createMockApi();
     let refuse: (() => void) | undefined;
     mock.api.orchestrator.setReviewed = () => new Promise((_, reject) => (refuse = () => reject(new ApiError("refused", "busy"))));
-    const { view, rerender } = renderWithApi(<PrProbe />, mock);
-    await view;
-    await act(async () => {});
+    const { rerender } = await open(mock);
     let written: Promise<boolean> | undefined;
     await act(async () => {
-      written = prProbe.review!.setReviewed("src/app.ts", true);
+      written = review().setReviewed("src/app.ts", true);
     });
-    await rerender(<PrProbe pr={101} />);
-    expect(prProbe.review!.pr).toBe(101);
+    await rerender(<Probe location={worktree} pr={101} />);
+    expect(review().pr).toBe(101);
     await act(async () => {
       refuse!();
       await written;
     });
-    expect(prProbe.review!.error).toBeUndefined();
+    expect(review().error).toBeUndefined();
   });
 });
-

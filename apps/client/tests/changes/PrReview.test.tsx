@@ -178,4 +178,3 @@ describe("Reviewing a pull request in the Changes view (#2061 M5f2)", () => {
     expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ kind: "add", pr: { number: 101, headBranch: "feature/2", headCommit: "cd".repeat(20) } }));
   });
 });
-

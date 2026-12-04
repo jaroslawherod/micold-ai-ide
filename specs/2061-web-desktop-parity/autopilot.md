@@ -180,6 +180,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - Review B M5f1 round 1 on 22904b45:3719ce6: CHANGES (F1 MAJOR drift note, F2 MINOR heading name, F3 MINOR e2e not runnable locally: CI runs it); F1/F2 fixed.
 - M5f2 round 1 (A code-review high, at c975f0a1ea87c6f22e862b57a3da890e5180ddee:0369c86a0310f97f3eb0b0843d2086972758f455): 3 important (Refresh dropped the PR source while the status re-read; editor carried across sources; anchor taken at Save, not when the line was read), 2 nits (silent no-anchor add; refusal kept across sources); all fixed with tests.
 - M5f2 round 2 (A code-review high, scoped to the fix diff, at ec492798f501588d19018013537d9fa6ec620e56:489b4c26c6e8ce73b043e04adcc89fa12fb9110f): 1 important (a write's refusal set after the source switch), 3 nits (stale editor update after leaving, reopened editor kept the old head, untested no-head path), 1 pre-existing (editor not keyed by location); all fixed, tests for F1, F3, F4.
+- M5f2 round 3 (A code-review high, scoped, at f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038): nits only (clean). Fixed: source ref set at commit, noHead wording, probe fixture reused, trailing newlines. Not fixed (Follow-ups): an editor-open counter against a slow save closing a reopened editor on the same line; tests for the stale-update guard and the location key.
 
 ## Declined review findings
 
@@ -236,6 +237,9 @@ None.
 None.
 
 ## Follow-ups not done
+
+- M5f2 (A r3 nits): a slow save that resolves after the user left and reopened an editor on the same line closes the new one (needs an editor-open counter); the stale-update guard and the editor's location key have no test.
+- M5f2 / #2126 overlap: PR #2131 moves GitHub reads, tokens and project config to the orchestrator; the Changes view's pull request reads go only through `OrchestratorApi` (`listPrChanges`, `prFileDiff`, `reviewStatus`), so only the relay behind them moves (D8).
 
 - M5e6a review A F5 (pre-existing): `GhCli::diff` decodes `gh` output lossily, so a non-UTF-8 pull request file is a text diff of U+FFFD, not `NotUtf8`.
 
