@@ -181,7 +181,13 @@ impl Hub {
 
     /// The link of `daemon` that went silent answers again: its routes, still on it, are live.
     pub fn unpark(&self, daemon: &WireDaemonId) {
-        self.lock().parked.remove(daemon);
+        let mut inner = self.lock();
+        inner.parked.remove(daemon);
+        for ((d, _), out) in &mut inner.out {
+            if d == daemon {
+                out.after_loss = false;
+            }
+        }
     }
 
     /// The resume window of the loss `token` is over: end its routes, unless a relink resumed them.
@@ -250,6 +256,7 @@ impl Hub {
                 if d != daemon {
                     continue;
                 }
+                let after_loss = std::mem::take(&mut out.after_loss);
                 match positions.get(link_conn) {
                     Some(position) => {
                         out.replay_end = position.next_seq.saturating_sub(1);
@@ -257,7 +264,7 @@ impl Hub {
                     }
                     // Opened on the silent old link after the loss, never answered: it starts over
                     // on this link from its first frame.
-                    None if out.after_loss && out.receiver.last_seq() == 0 => {
+                    None if after_loss && out.receiver.last_seq() == 0 => {
                         fresh.push(*link_conn);
                     }
                     None => gone.push(*link_conn),
@@ -431,10 +438,10 @@ impl Hub {
             }
             // Its client's next frames on the conn are dropped until it closes the conn, as for a
             // route ended too slow, so the conn's numbering never restarts.
-            inner.ended.insert(key.clone());
             let Some(dropped) = inner.routes.close(key) else {
                 return;
             };
+            inner.ended.insert(key.clone());
             let Some(out) = inner.out.remove(&(key.daemon.clone(), dropped.link_conn)) else {
                 return;
             };

@@ -51,6 +51,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 | 1 | origin/main...HEAD (code-review high) | 2258c47e136e9cdd2f93deb9ebf239214415e19c | c7b8d5d080580f3bde94888bb99560355a0d0361:2258c47e136e9cdd2f93deb9ebf239214415e19c | CHANGES: 7 important, 2 nit; 6 important + 1 nit fixed, F7 answered by Decision 4, F9 declined |
 | Review A M1 | 2 | 2258c47e1..e83d6b296 (code-review high, fix diff) | e83d6b296 | — | CHANGES: 4 important, 2 nit; all fixed (End resent on every attach and source drained; non-offline refusal ends a held route via the hub; silent link unhooked while parked; register_link a plain insert; stale position counted from the ack); plus a `waiting` counter race found while re-running the suite |
 | Review A M1 | 3 | e83d6b296..7f10ccbef (code-review high, fix diff) | 7f10ccbef | — | CHANGES: 4 important, 1 nit; all fixed in 7f2461c74 (silent-link unhook reverted; routes opened after a loss restart on relink; refused req answered `unknown`, conn marked ended). Round limit reached: fixes unreviewed, escalated |
+| Review A M1 | 4 | 7f10ccbef..cee793cc1 | — | — | round 4 (orchestrator re-review of 7f10ccbef..cee793cc1): pass, 2 minor fixed |
 
 ## Declined review findings
 
@@ -65,17 +66,7 @@ None.
 
 ## Open escalation
 
-(Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
-
-- **Category**: 5 Non-convergence
-- **Question**: Review A of M1 still found important issues in its third (last counted) round; its fixes (7f2461c74, plus the replay-counter fix cee793cc1 found by the gate) are unreviewed — run a fourth scoped review round, or take the PR as is?
-- **Options**:
-  1. Fourth scoped round (Recommended) — one more code-review on 7f10ccbef..cee793cc1 (hub.rs, client.rs, hub_queues.rs) only; merge if clean
-  2. Accept as is — review B and CI decide; merge on green
-  3. Stop M1 — hold the PR for a human review of the hub's park/resume logic
-- **Recommended**: Fourth scoped round — round 3's findings were all in the round-2 silent-link change, which round 3's fixes revert; the remaining fix diff is small (hub.rs, client.rs) and the resume suites are green
-- **Evidence**: ledger Review rounds (A M1 1-3); `cargo test -p micold-daemon --test orchestrator_resume --test orchestrator --test orchestrator_route --test orchestrator_dial` green at 7f2461c74 (resume 6/6, orchestrator 318, route 20, dial 25)
-- **Banner**: sent 2026-12-04
+None.
 
 Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational+US3 with one deliverable, M2's stories share one carrier that cannot ship half-built.
 

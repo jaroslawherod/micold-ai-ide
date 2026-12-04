@@ -198,3 +198,53 @@ async fn a_slow_route_reports_the_dropped_answer_unknown() {
         "the dropped answer is reported unknown"
     );
 }
+
+/// #1730: a route opened while its daemon's link was parked, then unparked (the silent link
+/// answered), is an ordinary route: a later relink of a restarted daemon ends it `daemon-offline`
+/// instead of replaying it, which the daemon may have already executed.
+#[tokio::test]
+async fn a_route_opened_while_parked_is_ordinary_after_unpark() {
+    let s = setup();
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    let (writer, mut rx2) = mpsc::channel(WRITER_QUEUE);
+    let client = s.hub.register_client(writer);
+    let key = ClientKey {
+        client,
+        daemon: s.daemon.clone(),
+        conn: ConnectionId(1),
+    };
+    assert!(matches!(
+        s.hub.open_route(&key, false),
+        Some(Opened::Route { .. })
+    ));
+    s.hub.unpark(&s.daemon);
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    let (tx, _link_rx) = mpsc::channel(WRITER_QUEUE);
+    s.hub.link_up(&s.daemon, tx, &[]);
+    let got = drain(&mut rx2).await;
+    assert_eq!(
+        got.last().map(|(_, _, msg)| msg),
+        Some(&DaemonMsg::StreamEnded {
+            reason: StreamEndReason::DaemonOffline
+        })
+    );
+}
+
+/// A refused request on a conn with no route marks nothing: the client's next frame opens a route.
+#[tokio::test]
+async fn ending_a_route_that_is_not_there_marks_nothing() {
+    let s = setup();
+    let (writer, _rx) = mpsc::channel(WRITER_QUEUE);
+    let client = s.hub.register_client(writer);
+    let key = ClientKey {
+        client,
+        daemon: s.daemon.clone(),
+        conn: ConnectionId(7),
+    };
+    s.hub
+        .end_route(&key, Some(1), StreamEndReason::DaemonOffline);
+    assert!(matches!(
+        s.hub.open_route(&key, false),
+        Some(Opened::Route { .. })
+    ));
+}
