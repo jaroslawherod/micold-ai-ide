@@ -53,6 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Clarify | 1 | spec.md |  |  | CLEAN: no NEEDS CLARIFICATION markers |
 | tasks | 3 | 2145 | 85927c62d7f6fc01031beec3c9061c5d3bca57b0 | tasks.md | CLEAN (sonnet re-review) |
 | Review A M2 | 1 | origin/main...HEAD | dfd37c3e3 | | CHANGES: 6 important, 4 nit (code-review high, forked). Fixed: revoke race before register_link (re-check after registration), renew resend vs slow reply (wait 2x liveness deadline), two-file swap (.next then rename), version-incompatible peers never challenged, link closes at cert expiry (revoke always has a serial), log wording, idempotent revoke + publish before audit, shared hex/certificate_der helpers, renewal before halfway refused (not_due). Declined 2 (see below) |
+| Review M2 | 2 | origin/main...HEAD |  |  | CHANGES: 2 MINOR fixed (a refusal before any challenge is `Handshake::Refused`, not an error; renewal backoff advances once per failed attempt and is jittered) |
 
 ## Declined review findings
 

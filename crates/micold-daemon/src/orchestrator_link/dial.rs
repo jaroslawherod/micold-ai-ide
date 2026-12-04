@@ -11,7 +11,7 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::connect::{hello_message, Credentials};
 use micold_core::orchestrator::announce::CertFrame;
 use micold_core::orchestrator::{
-    encode_announcement, LinkAnnouncement, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
+    encode_announcement, jittered, LinkAnnouncement, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
 };
 use micold_core::protocol::codec::{raw_frame_codec, ClientCodec, Frame};
 use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
@@ -90,6 +90,10 @@ where
         .await
         .map_err(|_| timed_out("no verdict"))?
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
+    let challenged = matches!(
+        serde_json::from_slice(&frame),
+        Ok(CertFrame::CertChallenge(_))
+    );
     if let Ok(CertFrame::CertChallenge(challenge)) = serde_json::from_slice(&frame) {
         let cert = cert.ok_or_else(|| invalid("a certificate challenge, and no certificate"))?;
         let proof =
@@ -101,14 +105,16 @@ where
             .await
             .map_err(|_| timed_out("no verdict"))?
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
-    } else if cert.is_some() {
-        // An orchestrator of the pinned CA always challenges a certificate (FR-017).
-        return Err(invalid(
-            "the orchestrator did not challenge the certificate",
-        ));
     }
     match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
-        LinkVerdict::Accepted => {}
+        LinkVerdict::Accepted if challenged || cert.is_none() => {}
+        // An orchestrator of the pinned CA always challenges a certificate (FR-017).
+        LinkVerdict::Accepted => {
+            return Err(invalid(
+                "the orchestrator did not challenge the certificate",
+            ))
+        }
+        // A refusal needs no challenge: a version mismatch is answered before any.
         LinkVerdict::Refused {
             reason, message, ..
         } => return Ok(Handshake::Refused { reason, message }),
@@ -219,11 +225,16 @@ where
             }
             () = tokio::time::sleep_until(renew_at), if cert.is_some() => {
                 let Some(cert) = &cert else { continue };
-                // An unanswered request is dropped: its reply, if late, finds no key and is ignored.
-                pending = None;
+                // An unanswered request is dropped (its reply, if late, finds no key and is
+                // ignored) and counts as a failed attempt: only now does the backoff advance.
+                if pending.take().is_some() {
+                    cert.next_backoff();
+                }
                 // A reply is waited for at least twice the liveness deadline before the request
                 // is sent again, so a slow renewal is never answered against the wrong key.
-                renew_at = Instant::now() + cert.next_backoff().max(2 * LIVENESS_DEADLINE);
+                renew_at = Instant::now()
+                    + jittered(cert.peek_backoff(), super::jitter_unit())
+                        .max(2 * LIVENESS_DEADLINE);
                 match LinkCert::new_request() {
                     Ok((key, csr_pem)) => {
                         let request = control_payload(&ClientMsg::RenewRequest { csr_pem });
@@ -291,7 +302,7 @@ fn renewed(cert: &LinkCert, key: &rcgen::KeyPair, answer: Result<String, String>
             at_unix(cert.renewal_due())
         }
         Err(why) => {
-            let wait = cert.next_backoff();
+            let wait = jittered(cert.next_backoff(), super::jitter_unit());
             tracing::warn!(why, ?wait, "orchestrator link certificate not renewed");
             Instant::now() + wait
         }

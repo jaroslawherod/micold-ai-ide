@@ -210,6 +210,11 @@ impl LinkCert {
         Ok(())
     }
 
+    /// The wait the next failed attempt would be followed by, without advancing it.
+    pub fn peek_backoff(&self) -> Duration {
+        *self.backoff.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The wait before the next attempt after a failed one; each call doubles the next.
     pub fn next_backoff(&self) -> Duration {
         let mut backoff = self.backoff.lock().unwrap_or_else(PoisonError::into_inner);

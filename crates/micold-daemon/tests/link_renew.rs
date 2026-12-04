@@ -124,3 +124,50 @@ async fn an_unenrolled_daemon_links_on_socket_trust_and_is_never_challenged() {
     assert!(!link.is_finished());
     link.abort();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_renewal_advances_the_backoff_once() {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use micold_core::protocol::codec::{raw_frame_codec, ClientCodec};
+    use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+    use micold_core::protocol::routing::{control_body, control_payload};
+    use tokio_util::codec::Framed;
+
+    let dir = tempfile::tempdir().unwrap();
+    let ca = Ca::new();
+    let service = ca.service(dir.path(), short()).await;
+    let cert = Arc::new(enroll(&service, &ca).await.1);
+    let (near, far) = tokio::io::duplex(64 * 1024);
+    let link = support::steady(
+        Framed::new(near, ClientCodec::new()),
+        Some(Arc::clone(&cert)),
+    );
+    let mut far = Framed::new(far, raw_frame_codec());
+    let request = tokio::time::timeout(Duration::from_secs(10), far.next())
+        .await
+        .expect("a renewal request")
+        .unwrap()
+        .unwrap();
+    let body = control_body(&request).unwrap();
+    assert!(matches!(
+        serde_json::from_slice(body),
+        Ok(ClientMsg::RenewRequest { .. })
+    ));
+    // Sending the request is not a failure: the backoff has not moved.
+    assert_eq!(cert.peek_backoff(), Duration::from_secs(1));
+    let refusal = DaemonMsg::RenewRefused {
+        error: "not_due".to_owned(),
+    };
+    far.send(bytes::Bytes::from(control_payload(&refusal).unwrap()))
+        .await
+        .unwrap();
+    assert!(
+        eventually(Duration::from_secs(3), || cert.peek_backoff()
+            == Duration::from_secs(2))
+        .await,
+        "the refusal advances the backoff"
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(cert.peek_backoff(), Duration::from_secs(2));
+    link.abort();
+}

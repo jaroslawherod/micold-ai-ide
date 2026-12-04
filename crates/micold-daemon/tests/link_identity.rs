@@ -118,3 +118,45 @@ async fn a_certificate_of_another_ca_or_an_enrolled_id_without_one_is_refused() 
         _ => panic!("a certificate of another CA linked"),
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_refusal_before_any_challenge_is_a_refusal_not_an_error() {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use micold_core::orchestrator::{LinkVerdict, MAX_PREAMBLE_FRAME};
+    use tokio_util::codec::{Framed, LengthDelimitedCodec};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ca = Ca::new();
+    let service = ca.service(dir.path(), CertLifetime::default()).await;
+    let (id, cert, _) = enroll(&service, &ca).await;
+    let (near, far) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(async move {
+        let codec = LengthDelimitedCodec::builder()
+            .length_field_type::<u32>()
+            .little_endian()
+            .max_frame_length(MAX_PREAMBLE_FRAME)
+            .new_codec();
+        let mut far = Framed::new(far, codec);
+        far.next().await.unwrap().unwrap();
+        let verdict = LinkVerdict::Refused {
+            reason: RefuseReason::VersionMismatch,
+            orchestrator_version: 2,
+            daemon_version: 1,
+            message: "version mismatch".to_owned(),
+        };
+        far.send(bytes::Bytes::from(serde_json::to_vec(&verdict).unwrap()))
+            .await
+            .unwrap();
+    });
+    let outcome = micold_daemon::orchestrator_link::dial::attempt_with(
+        near,
+        &announcement(&id, true),
+        Some(&cert),
+    )
+    .await
+    .unwrap();
+    match outcome {
+        Handshake::Refused { reason, .. } => assert_eq!(reason, RefuseReason::VersionMismatch),
+        _ => panic!("expected a refusal"),
+    }
+}
