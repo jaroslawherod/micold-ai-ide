@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
 - **Phase**: plan
-- **Next step**: plan review round 2 (sonnet, orchestrator) of the F1-F5 fixes; then tasks unit
+- **Next step**: tasks unit
 
 ## Pull requests
 
@@ -40,6 +40,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 1 | spec.md | 35f343d129dec4f7a292fdc5f6df37931876132f | f91aaaaadd10a21dd3111a5e2e7a5d89ef9ec9f8:35f343d129dec4f7a292fdc5f6df37931876132f | CHANGES: 2 MAJOR, 3 MINOR (opus, via coordinator); all fixed in spec.md |
 | Review spec | 2 | spec.md | | | CLEAN |
 | Review plan | 1 | plan.md, research.md, data-model.md, contracts/ | | | CHANGES: 3 MAJOR, 2 MINOR (opus, via coordinator); all fixed: F1 R10 numbering rule, F2 R12 challenge proof, F3 R13 /pair on public listener (open item #2142), F4 url vs enroll_url, F5 token_id backfill |
+| Review plan | 2 | plan artifacts | | | CHANGES: F4 remained (command/config_line used url); fixed to enroll_url; no round 3 per coordinator |
 | Clarify | 1 | spec.md | | | CLEAN: no NEEDS CLARIFICATION markers |
 
 ## Declined review findings

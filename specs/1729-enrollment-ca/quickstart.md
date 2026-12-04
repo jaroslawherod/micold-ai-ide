@@ -5,7 +5,7 @@
 1. Start the orchestrator with `--public-url https://orch.example:8443 --enroll-listen 0.0.0.0:8443`.
    First start creates `<data_dir>/ca/` (key 0600).
 2. Web client → Settings → Daemons → **Create enrollment token** (Owner). Copy the command shown once.
-3. On the daemon host: `micold-daemon enroll --orchestrator https://orch.example:8443 --ca-sha256 <h> --token-file ./token`.
+3. On the daemon host: `micold-daemon enroll --enroll-url https://orch.example:8443/v1/enroll --ca-sha256 <h> --token-file ./token`.
 4. The daemon appears in the Daemons list within 10 s, certificate `valid` with expiry.
 5. Run the command again: refused `token_spent`.
 

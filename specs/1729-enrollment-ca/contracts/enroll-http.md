@@ -12,6 +12,6 @@ Request: `{ "token": "mce_…", "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----�
 `id_mismatch`. One refusal per request, never echoing the token. Rate limit: 10 failed requests
 per source IP per minute → 429.
 
-Daemon side: `micold-daemon enroll --token-file P --ca-file P | --ca-sha256 H --orchestrator URL`
+Daemon side: `micold-daemon enroll --token-file P --ca-file P | --ca-sha256 H --enroll-url URL` (the create reply's `enroll_url`)
 writes `key_file` (0600, generated locally, FR-003), `cert_file`, and `ca_file` (when given only
 the fingerprint, after checking the reply's `ca_pem` hashes to it).

@@ -111,7 +111,7 @@ column nullable, backfills `substr(md5(random()::text || token_hash), 1, 16)`, t
 and adds the unique index. The upgrade fixture holds two pending enrollments and the test asserts
 both get distinct non-null `token_id`s. The existing `redeemed_daemon_id` column is exposed in the API as
 `used_by_daemon`, the name #2142 renders; the create reply carries `{url, ca_sha256, token}`
-fields (`url` is the base `--public-url`, the same `<public-url>` as #2126 D15; the daemon appends `/v1/enroll`) so #2142's `pair#<base64url(json)>` link is built without new store fields. The token
+fields (`url` is the base `--public-url`, the same `<public-url>` as #2126 D15, used only for the `/pair` link; `command`, `config_line` and the daemon use `enroll_url`, since the two listeners may differ, R13) so #2142's `pair#<base64url(json)>` link is built without new store fields. The token
 lifetime range (5 min..24 h) covers #2142's 30-minute default.
 
 ## R11 Web client
