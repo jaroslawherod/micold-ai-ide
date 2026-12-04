@@ -81,6 +81,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | tasks | 3 | 2131 | d29805ed9e434cfb271911b394b17e2a6563fb11 | 1846d9632:d29805ed9 | CLEAN (sonnet, scoped) |
 | A code-review | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CLEAN 3 MINOR (remove audit order, tmp files and racing replace, concurrent add): all fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13 |
 | B conformance | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CHANGES F1 drift-M1.md, F2 cycle-log red proven (Rust compile-red exception), F3 T005/T007 edited: fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13; F4 Playwright left to CI; round 2 pending |
+| code-review-A | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), A F1-F3 MINOR resolved |
+| conformance-B | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), B F1-F3 resolved, F4 Playwright left to CI |
 
 ## Declined review findings
 
