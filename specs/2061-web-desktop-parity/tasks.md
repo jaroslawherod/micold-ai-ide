@@ -291,6 +291,22 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T083 [US2] Red then green (M4c3b): the protocol client's `listTickets(daemon, project, search?)`, real and mock; New worktree dialog *From a Jira ticket* beside M4c2's issue picker, branch named from the ticket as the desktop does; the ten Jira refusals translated; en+pl
 - [x] T084 [US2] Stack e2e (M4c3b): a project without a Jira connection says why in the ticket picker; user guide section
 
+### M6a1: environment-include settings
+
+- [x] T200 [US4] Design pass for M6a: plan.md *M6a design* (cut M6a1 environment-include settings, M6a2 project setup command, M6a3 start script; the sandbox bring-up needs nothing in the web)
+- [x] T201 [US4] Red then green: `Settings` and `SettingsChange` carry `env_include_enabled`, `env_include_script_path`, `env_include_timeout_secs` (`crates/micold-core/src/client_api/messages.rs`; schema and TypeScript regenerated); `InProcess` reads them from the `Welcome` and sends them in the one `SettingsSet` (`crates/micold-daemon/src/orchestrator/directory.rs`); `crates/micold-daemon/tests/orchestrator/ws_settings.rs` (changed, clamped timeout read back, a second client sees it)
+- [x] T202 [P] [US4] Red then green: the three fields on `DaemonSettings`/`SettingsChange` (`packages/protocol/src/api.ts`), real and mock (`RealOrchestratorApi.ts`, `mock/index.ts`); `packages/protocol/tests/real/settings.test.ts`
+- [x] T203 [US4] Red then green: **Environment include** group in `DaemonSettingsSection` (`apps/client/src/features/settings/EnvIncludeSettings.tsx`: switch, script path, timeout seconds, **Save**); `apps/client/tests/settings/envInclude.test.tsx`
+- [x] T204 [US4] en + pl for every M6a1 string; user guide `docs/user-guide/web-client.md` *Settings*; `contracts/settings-ws.md` *M6a1*
+
+### M6a2: project setup command (provisional)
+
+- [ ] T210 [US4] Design pass for M6a2 (output stream shape; run state on the worktree row; one failure notification), then tasks written here
+
+### M6a3: start script (provisional)
+
+- [ ] T220 [US4] Design pass for M6a3 (`daemon_config` `Startup`, `StartupReport` in the daemon details), then tasks written here
+
 ## Dependencies
 
 T001 gates T013. T002 to T003 to T008/T009. T004 to T005 to T009. T006 to T007 to T012-T015, T020-T021. T010 to T011 to T012. T009, T011 to T013-T015. M1b needs M1a; M1c needs M1b. T018 to T019; T020 to T021 to T025, T027; T022 to T023 to T024-T025; T026 to T027 to T028 to T029. M2 depends on M1c. T043-T045 depend on M2. M3a to M3d in order; M3e needs only M2; M4a needs M3e; M4b needs M4a; M4c needs M4b.
@@ -636,3 +652,30 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `scripts/check-criteria-observables.sh specs/2061-web-desktop-parity/spec.md`; every inventory line of spec.md appears in the plan's table
 - **Depends on**: M5g3a
 - **Tier**: docs
+
+### M6a1: environment-include settings
+
+- **Tasks**: T200–T204
+- **Deliverable**: each daemon's settings in the web client show the environment-include switch, script path and timeout (seconds) as the daemon holds them, and saving them changes them on the daemon (the timeout as the daemon clamps it), as the desktop's Settings did; en and pl
+- **Satisfies**: FR-040 (settings, #2061 inventory M4 env-include scripts); ledger D16 item 2
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`; `pnpm --filter @micold/client test -- tests/settings/envInclude`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5g4
+- **Tier**: full
+
+### M6a2: project setup command (provisional)
+
+- **Tasks**: T210
+- **Deliverable**: set, run and stop a project's setup command and read its output from the web client (cut by its design pass)
+- **Satisfies**: FR-040 (sandbox project setup); ledger D16 item 2
+- **Verify**: set by its design pass
+- **Depends on**: M6a1
+- **Tier**: full
+
+### M6a3: start script (provisional)
+
+- **Tasks**: T220
+- **Deliverable**: edit a daemon's start script and read its last startup report from the web client (cut by its design pass)
+- **Satisfies**: FR-040 (start scripts); ledger D16 item 2
+- **Verify**: set by its design pass
+- **Depends on**: M6a1
+- **Tier**: full

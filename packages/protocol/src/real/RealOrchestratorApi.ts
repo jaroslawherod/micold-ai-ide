@@ -472,6 +472,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (change.worktreeGuard !== undefined) ask.worktree_guard = change.worktreeGuard;
     if (change.notifications !== undefined) ask.notifications = change.notifications;
     if (change.saveTerminalHistory !== undefined) ask.save_terminal_history = change.saveTerminalHistory;
+    if (change.envIncludeEnabled !== undefined) ask.env_include_enabled = change.envIncludeEnabled;
+    if (change.envIncludeScriptPath !== undefined) ask.env_include_script_path = change.envIncludeScriptPath;
+    if (change.envIncludeTimeoutSecs !== undefined) ask.env_include_timeout_secs = change.envIncludeTimeoutSecs;
     const reply = await this.request(ask);
     if (reply.type !== "settings") throw new ApiError("internal");
     return settingsFromWire(reply.settings);
@@ -837,6 +840,9 @@ function settingsFromWire(s: Wire.Settings): DaemonSettings {
     notifications: s.notifications,
     saveTerminalHistory: s.save_terminal_history,
     defaultProvider: s.default_provider,
+    envIncludeEnabled: s.env_include_enabled,
+    envIncludeScriptPath: s.env_include_script_path,
+    envIncludeTimeoutSecs: s.env_include_timeout_secs,
   };
 }
 

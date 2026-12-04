@@ -286,3 +286,7 @@ request wording; the one that passed is "offers no switch where the location has
 | T160 | en + pl strings; mock e2e `daemons.spec.ts` | written after the code | passed |
 | M5g3a A r1 F1 | mock refuses `daemon_online` only for an online daemon and always reports `lastSeen`, as the real registry does | not asserted separately (mock parity fix) | passed |
 | M5g3a A r1 F2 | reconnect of an offline daemon whose link ended is `ok` (`an_offline_daemon_is_forgotten_and_leaves_the_list`: the daemon is dropped, no silent link kept) | the earlier test kept a registered silent link, so the no-op path was not reached | passed |
+| T201 | env-include fields read and saved by `update_settings`, timeout clamped, a second client sees it (`ws_settings::the_environment_include_settings_are_read_and_saved`); `client_api` round trip | before `messages.rs`/`directory.rs` changes: failed (`assertion left: Null, right: true` at `ws_settings.rs:63`) | passed |
+| T202 | real client sends and reads the three fields; mock clamps the timeout (`settings.test.ts`, `mockProjects.test.ts`) | written with the fields; typecheck red first (`Property 'env_include_enabled' does not exist on type 'Settings'`) | passed |
+| T203 | Environment include group: values, save together, clamped timeout shown, invalid timeout not sent, refusal shown (`envInclude.test.tsx`) | written with the component | passed |
+| T204 | en + pl strings; user guide *Settings*; contract M6a1 | docs, no test | i18n key parity test passed |

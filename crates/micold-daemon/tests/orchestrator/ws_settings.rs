@@ -47,6 +47,58 @@ async fn settings_are_read_and_only_the_named_ones_changed() {
     assert_eq!(again["settings"], want, "{again}");
 }
 
+/// #2061 T201 (M6a1): the environment-include settings are read, changed in one save, and the
+/// daemon's clamp on the timeout shows in the answer; a second client reads the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_environment_include_settings_are_read_and_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+
+    let read = ws
+        .ask(json!({"id":1,"type":"get_settings","daemon":"d1"}))
+        .await;
+    let before = read["settings"].clone();
+    assert_eq!(before["env_include_enabled"], true, "{read}");
+    assert!(before["env_include_script_path"].is_string(), "{read}");
+    assert!(before["env_include_timeout_secs"].is_u64(), "{read}");
+
+    let changed = ws
+        .ask(
+            json!({"id":2,"type":"update_settings","daemon":"d1","env_include_enabled":false,
+            "env_include_script_path":"/home/u/.profile","env_include_timeout_secs":20}),
+        )
+        .await;
+    assert_eq!(changed["type"], "settings", "{changed}");
+    let settings = &changed["settings"];
+    assert_eq!(settings["env_include_enabled"], false, "{changed}");
+    assert_eq!(
+        settings["env_include_script_path"], "/home/u/.profile",
+        "{changed}"
+    );
+    assert_eq!(settings["env_include_timeout_secs"], 20, "{changed}");
+    assert_eq!(
+        settings["pull_requests"], before["pull_requests"],
+        "{changed}"
+    );
+
+    // A value outside the daemon's range is kept as the daemon clamps it.
+    let clamped = ws
+        .ask(json!({"id":3,"type":"update_settings","daemon":"d1","env_include_timeout_secs":0}))
+        .await;
+    let kept = clamped["settings"]["env_include_timeout_secs"]
+        .as_u64()
+        .unwrap();
+    assert!(kept >= 1, "{clamped}");
+
+    let mut other = api.client().await;
+    let again = other
+        .ask(json!({"id":4,"type":"get_settings","daemon":"d1"}))
+        .await;
+    assert_eq!(again["settings"], clamped["settings"], "{again}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_foreign_or_unknown_daemon_is_refused() {
     let dir = tempfile::tempdir().unwrap();
