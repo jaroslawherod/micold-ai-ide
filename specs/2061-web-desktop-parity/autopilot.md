@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-856zcd
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g1 PR #2134 open, round 1 fixed, round 2 pending (web view report); then M5g2 terminal extras, M5g3 daemon connections (each its own pass), M5g4 SC-006 once jaro answers the open questions.
+- **Next step**: M5g2 terminal extras and M5g3 daemon connections (each its own design pass) once jaro answers Q-M5g-1..3 (decision cards in the thread, 2026-12-04); then M5g4 SC-006 sign-off (no code).
 
 ## Pull requests
 
@@ -49,7 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2127 | M5f1 | merged | 644abd5 |
 | #2132 | M5f2 | merged | ece789e |
 | #2133 | M5f3 | merged | da18aeb |
-| #2134 | M5g1 | open (draft) | — |
+| #2134 | M5g1 | merged | 20a366f |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -91,7 +91,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
 | M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | merged da18aeb (review A/B r2 CLEAN) |
 | M5g | T147 | full | design pass done (plan.md *M5g design*); split M5g1-M5g4 | — | done |
-| M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | built, in review (A, B r1 fixed; r2 by orchestrator) |
+| M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | merged 20a366f (review A/B r2 CLEAN) |
 | M5g2 | (own pass) | full | terminal extras: clickable links, dropped/pasted paths, split panes (waits on Q-M5g-1, Q-M5g-3) | — | pending |
 | M5g3 | (own pass) | full | daemon connections: list details, forget an offline daemon, reconnect, connect instructions (waits on Q-M5g-2 and #2131's merged contracts) | — | pending |
 | M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
@@ -235,9 +235,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5g1 merged #2134 20a366f (CI green; mutants advisory cancelled). Review A r1 1 MAJOR (relay stole desktop notices) + B r1 2 MAJOR fixed; stack e2e US3-3 race fixed in the test; r2 scoped CLEAN. Q-M5g-1..3 asked as decision cards (recommended: drop file drop, list/forget/reconnect daemons only, two-pane terminal). Next: M5g2/M5g3 in a fresh thread with /speckit-autopilot resume once answered.
 
 - 2026-12-04: M5g1 review round 1 fixed (see *Review rounds*), pushed to #2134. Next: the orchestrator runs scoped round 2 (A and B, sonnet) on `review-snapshot.sh diff d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e`, records verdicts, CI, merge.
-- 2026-12-04: M5g design pass done (plan.md *M5g design*, T147; cut M5g1-M5g4) and M5g1 (T147–T150, web view report) built; local checks in *Follow-ups not done*. Next: the orchestrator opens the PR (body file returned by the unit), runs reviews A and B (this unit had no Agent tool), asks jaro the Q-M5g questions in *Open escalation*, then M5g2 and M5g3 in fresh threads.- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
+- 2026-12-04: M5g design pass done (plan.md *M5g design*, T147; cut M5g1-M5g4) and M5g1 (T147–T150, web view report) built; local checks in *Follow-ups not done*. Next: the orchestrator opens the PR (body file returned by the unit), runs reviews A and B (this unit had no Agent tool), asks jaro the Q-M5g questions in *Open escalation*, then M5g2 and M5g3 in fresh threads.
+- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.
 - 2026-12-04: M5f2 (T139–T142) done: review A 3 rounds (r3 nits only), review B r2 CLEAN. Local gate: scripts/gate.sh ran fmt and clippy (core, workspace) green, then stopped at `cargo nextest` (not installed); no Rust in this diff, so the Rust tests are left to CI. Client: jest 674 (one known sidebar latency timing flake, passed on re-run), eslint, tsc, api-types --check, mock e2e changes.spec.ts (chromium via Chrome channel, 6 passed). Next: CI and merge, then M5f3.
