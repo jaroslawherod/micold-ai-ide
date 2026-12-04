@@ -251,11 +251,14 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
         return;
     }
     // A route kept across its daemon's lost link takes frames for the relink (#1730): a subscribe
-    // or a request made while the daemon is offline applies on resume. Any other refusal stands.
-    let parked =
-        |why: &RouteRefusal| matches!(why, RouteRefusal::Offline) && shared.hub().holds_route(&key);
-    if let Some(why) = refusal(shared, &daemon).filter(|why| !parked(why)) {
-        return refuse(shared, &key, json, header.req, why);
+    // or a request made while the daemon is offline applies on resume. Any other refusal ends a
+    // held route through the hub, which numbers its end after what the route already sent.
+    if let Some(why) = refusal(shared, &daemon) {
+        match (why, shared.hub().holds_route(&key)) {
+            (_, false) => return refuse(shared, &key, json, header.req, why),
+            (RouteRefusal::Offline, true) => {}
+            (_, true) => return shared.hub().end_route(&key, why.stream_end()),
+        }
     }
     let inner = match routed.body {
         RoutedBody::Opaque(inner) => inner.to_vec(),

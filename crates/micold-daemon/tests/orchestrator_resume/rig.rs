@@ -333,6 +333,7 @@ impl Output {
             }
             DaemonMsg::StreamGap { .. } => self.gaps.push(msg),
             DaemonMsg::TerminalLogEnded { .. } => self.ended += 1,
+            DaemonMsg::StreamEnded { reason } => panic!("the conn ended: {reason:?}"),
             _ => {}
         }
     }

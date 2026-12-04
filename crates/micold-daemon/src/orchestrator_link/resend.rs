@@ -20,7 +20,9 @@ pub type Stamp = Box<dyn Fn(u64, &Bytes) -> Bytes + Send + Sync>;
 pub enum Gapped {
     /// A gap notice; the replay follows it.
     Notice(Bytes),
-    /// A frame that ends the conn; nothing follows it and the sender stops.
+    /// A frame that ends the conn; nothing follows it. The sender then drops what its source
+    /// gives and sends only this frame again on every later attach, until the receiver's end
+    /// comes back and its handle is dropped.
     End(Bytes),
 }
 
@@ -118,6 +120,8 @@ async fn run(
 ) {
     let mut source_open = true;
     let mut commands_open = true;
+    // Set once a replay ended the conn: the only frame left to send.
+    let mut ending: Option<Bytes> = None;
     while source_open || commands_open {
         tokio::select! {
             biased;
@@ -130,28 +134,29 @@ async fn run(
                     }
                 }
                 Some(Attach { sink: new, last_seq }) => {
+                    sink = Some(new);
+                    if let Some(end) = &ending {
+                        send(&mut sink, end.clone()).await;
+                        sink = None;
+                        continue;
+                    }
                     let replay = lock(&task.backlog).replay_from(last_seq);
                     let mut frames = Vec::with_capacity(replay.frames.len() + 1);
-                    let mut ends = false;
                     match replay.gap.and_then(|lost| (task.gap)(replay.gap_seq, lost)) {
                         Some(Gapped::Notice(notice)) => frames.push(notice),
                         Some(Gapped::End(end)) => {
-                            frames.push(end);
-                            ends = true;
+                            send(&mut sink, end.clone()).await;
+                            sink = None;
+                            ending = Some(end);
+                            continue;
                         }
                         None => {}
                     }
-                    if !ends {
-                        frames.extend(replay.frames.into_iter().map(|(_, f)| f));
-                    }
-                    sink = Some(new);
+                    frames.extend(replay.frames.into_iter().map(|(_, f)| f));
                     for frame in frames {
                         if !send(&mut sink, frame).await {
                             break;
                         }
-                    }
-                    if ends {
-                        return;
                     }
                 }
             },
@@ -160,6 +165,8 @@ async fn run(
                     source_open = false;
                     task.finished.store(true, Ordering::Release);
                 }
+                // An ended conn takes nothing more.
+                Some(_) if ending.is_some() => {}
                 Some(frame) => {
                     let payload = {
                         let mut backlog = lock(&task.backlog);
@@ -230,6 +237,34 @@ mod tests {
         .map(seq_of)
         .collect();
         assert_eq!(got, vec![2, 3, 4]);
+    }
+
+    #[tokio::test]
+    async fn an_ending_gap_is_sent_again_on_every_attach_and_nothing_else() {
+        let (source_tx, source) = mpsc::channel(16);
+        let resender = Resender::spawn(
+            source,
+            None,
+            BacklogBound {
+                frames: 1,
+                bytes: usize::MAX,
+            },
+            numbered(),
+            Box::new(|_, _| Some(Gapped::End(Bytes::from_static(b"end")))),
+        );
+        for _ in 0..3 {
+            source_tx.send(Bytes::from_static(b"x")).await.unwrap();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        for _ in 0..2 {
+            let (sink_tx, mut sink) = mpsc::channel(16);
+            resender.attach(sink_tx, 0);
+            assert_eq!(sink.recv().await.unwrap(), Bytes::from_static(b"end"));
+            // The source still drains (its sender never sees a closed queue), and nothing follows.
+            source_tx.send(Bytes::from_static(b"y")).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            assert!(sink.try_recv().is_err());
+        }
     }
 
     #[tokio::test]

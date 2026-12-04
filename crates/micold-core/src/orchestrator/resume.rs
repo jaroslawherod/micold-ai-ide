@@ -175,8 +175,9 @@ impl Backlog {
     pub fn replay_from(&self, last_seq: u64) -> Replay {
         // Every seq between the receiver's last and the oldest kept was evicted.
         let gap_seq = self.oldest_seq() - 1;
-        let count = gap_seq.saturating_sub(last_seq);
-        let bytes = (last_seq >= self.summed_through).then(|| {
+        // A receiver behind the acknowledged seq (a stale position) lost nothing it acknowledged.
+        let count = gap_seq.saturating_sub(last_seq.max(self.acked));
+        let bytes = (last_seq.max(self.acked) >= self.summed_through).then(|| {
             self.evicted
                 .iter()
                 .filter(|(s, _)| *s > last_seq)
@@ -391,6 +392,18 @@ mod tests {
                 bytes: Some(4)
             })
         );
+    }
+
+    #[test]
+    fn a_stale_position_behind_the_ack_sees_no_gap() {
+        let mut backlog = Backlog::default();
+        for _ in 0..10 {
+            backlog.push(frame(1));
+        }
+        backlog.ack(10);
+        let replay = backlog.replay_from(7);
+        assert_eq!(replay.gap, None);
+        assert!(replay.frames.is_empty());
     }
 
     #[test]

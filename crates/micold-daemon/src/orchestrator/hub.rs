@@ -77,7 +77,15 @@ struct Inner {
     ended: HashSet<ClientKey>,
     /// Daemons whose link was lost while they had routes, each with the token of that loss: the
     /// routes wait for a relink to resume them, or for `RESUME_WINDOW` to end them (#1730).
-    parked: HashMap<WireDaemonId, u64>,
+    parked: HashMap<WireDaemonId, Parked>,
+}
+
+/// A daemon's routes waiting for a relink.
+struct Parked {
+    /// The token of the loss that parked them.
+    token: u64,
+    /// The silent link, unhooked so no new route opens on it; put back if it answers again.
+    silent: Option<LinkOut>,
 }
 
 /// The shared routing state.
@@ -113,8 +121,16 @@ impl Hub {
 
     /// A daemon's link is up and takes frames through `tx`. Returns its generation, which
     /// [`Self::unregister_link`] needs, so a replaced link's end does not unhook its successor.
+    /// Routes already open stay as they are; a relinking daemon uses [`Self::link_up`].
     pub fn register_link(&self, daemon: &WireDaemonId, tx: mpsc::Sender<Bytes>) -> u64 {
-        self.link_up(daemon, tx, &[])
+        let generation = self.id();
+        let link = LinkOut {
+            generation,
+            tx,
+            reset: Arc::default(),
+        };
+        self.lock().links.insert(daemon.clone(), link);
+        generation
     }
 
     /// The signal [`Self::reset_link`] pokes for the link of `generation`, while it is the
@@ -146,34 +162,51 @@ impl Hub {
     pub fn link_lost(&self, daemon: &WireDaemonId, unhook: Option<u64>) -> Option<u64> {
         let token = self.id();
         let mut inner = self.lock();
-        if let Some(generation) = unhook {
-            if inner
-                .links
-                .get(daemon)
-                .is_some_and(|l| l.generation == generation)
-            {
-                inner.links.remove(daemon);
-            } else {
-                return None;
+        let silent = match unhook {
+            Some(generation) => {
+                if inner
+                    .links
+                    .get(daemon)
+                    .is_some_and(|l| l.generation == generation)
+                {
+                    inner.links.remove(daemon);
+                } else {
+                    return None;
+                }
+                None
             }
-        }
+            // Silent, not gone: unhooked too, so a relink's routes cannot open on it before
+            // `link_up` (they are refused `offline` meanwhile); `unpark` puts it back.
+            None => inner.links.remove(daemon),
+        };
         if inner.parked.contains_key(daemon) || !inner.out.keys().any(|(d, _)| d == daemon) {
+            if let Some(link) = silent {
+                inner.links.insert(daemon.clone(), link);
+            }
             return None;
         }
-        inner.parked.insert(daemon.clone(), token);
+        inner
+            .parked
+            .insert(daemon.clone(), Parked { token, silent });
         Some(token)
     }
 
     /// The link of `daemon` that went silent answers again: its routes, still on it, are live.
     pub fn unpark(&self, daemon: &WireDaemonId) {
-        self.lock().parked.remove(daemon);
+        let mut inner = self.lock();
+        if let Some(Parked {
+            silent: Some(link), ..
+        }) = inner.parked.remove(daemon)
+        {
+            inner.links.entry(daemon.clone()).or_insert(link);
+        }
     }
 
     /// The resume window of the loss `token` is over: end its routes, unless a relink resumed them.
     pub fn expire(&self, daemon: &WireDaemonId, token: u64) {
         {
             let mut inner = self.lock();
-            if inner.parked.get(daemon) != Some(&token) {
+            if inner.parked.get(daemon).map(|p| p.token) != Some(token) {
                 return;
             }
             inner.parked.remove(daemon);
@@ -391,6 +424,24 @@ impl Hub {
         Some(Opened::Route { link_conn })
     }
 
+    /// End the route of `key` with `reason`, as a refusal of its daemon ends it: its client gets
+    /// `OutcomeUnknown` for each pending request and `StreamEnded`; the daemon's link, if any, is
+    /// told to close the conn.
+    pub fn end_route(&self, key: &ClientKey, reason: StreamEndReason) {
+        let (dropped, out, link) = {
+            let mut inner = self.lock();
+            let Some(dropped) = inner.routes.close(key) else {
+                return;
+            };
+            let Some(out) = inner.out.remove(&(key.daemon.clone(), dropped.link_conn)) else {
+                return;
+            };
+            (dropped, out, inner.links.get(&key.daemon).cloned())
+        };
+        let tail = end_tail(&dropped, &out, reason);
+        end_slow(out, tail, link, dropped.link_conn);
+    }
+
     /// Whether `key` has a route, live or parked.
     pub fn holds_route(&self, key: &ClientKey) -> bool {
         let inner = self.lock();
@@ -494,8 +545,7 @@ impl Hub {
                         // The daemon's own seq tells a replayed frame from a live one.
                         let room = out.waiting.load(Ordering::Acquire) < ROUTE_QUEUE
                             || seq <= out.replay_end;
-                        if room && out.queue.send(payload).is_ok() {
-                            out.waiting.fetch_add(1, Ordering::AcqRel);
+                        if room && queue_frame(out, payload) {
                             // Answered only once the frame is queued: a frame that never was
                             // leaves its request pending, so it is reported `unknown`.
                             out.seq = client_seq;
@@ -628,6 +678,17 @@ pub fn orchestrator_frame(
     Bytes::from(payload)
 }
 
+/// Queue `frame` toward the route's client, counting it first: the pump may take it, and count it
+/// out, before `send` returns.
+fn queue_frame(out: &RouteOut, frame: Bytes) -> bool {
+    out.waiting.fetch_add(1, Ordering::AcqRel);
+    if out.queue.send(frame).is_err() {
+        out.waiting.fetch_sub(1, Ordering::AcqRel);
+        return false;
+    }
+    true
+}
+
 /// Pump a route's queue into its client's writer.
 async fn pump(
     mut rx: mpsc::UnboundedReceiver<Bytes>,
@@ -648,14 +709,14 @@ async fn pump(
 fn finish(out: RouteOut, tail: Vec<Bytes>) {
     out.forwarder.abort();
     for frame in tail {
-        if out.queue.send(frame).is_err() {
+        if !queue_frame(&out, frame) {
             break;
         }
-        out.waiting.fetch_add(1, Ordering::AcqRel);
     }
 }
 
-/// End a route that is too slow: tell the client, and tell the daemon's link to end the conn.
+/// End a route the orchestrator ends (too slow, refused): tell the client, and tell the daemon's
+/// link, when there is one, to end the conn.
 fn end_slow(out: RouteOut, tail: Vec<Bytes>, link: Option<LinkOut>, link_conn: u64) {
     finish(out, tail);
     if let Some(link) = link {
