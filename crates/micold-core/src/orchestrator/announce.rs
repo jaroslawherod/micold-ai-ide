@@ -41,6 +41,9 @@ pub struct LinkAnnouncement {
     /// The tenant, when the daemon has one.
     #[serde(default)]
     pub tenant: Option<String>,
+    /// The conns the daemon kept from its lost link, to resume (#1730 FR-007).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub streams: Vec<crate::orchestrator::resume::ConnPosition>,
 }
 
 /// Why the orchestrator refused a link.
@@ -229,6 +232,28 @@ mod tests {
             announcement(std::str::from_utf8(&bytes).unwrap()).unwrap(),
             bare
         );
+    }
+
+    #[test]
+    fn parked_streams_ride_the_announcement_and_default_to_none() {
+        use crate::orchestrator::resume::ConnPosition;
+        use crate::protocol::routing::ConnectionId;
+        let with = LinkAnnouncement {
+            streams: vec![ConnPosition {
+                conn: ConnectionId(7),
+                oldest_seq: 3,
+                next_seq: 9,
+                inbound_last: 4,
+                ended: true,
+            }],
+            ..announcement(OLD).unwrap()
+        };
+        let bytes = encode_announcement(&with);
+        assert_eq!(
+            announcement(std::str::from_utf8(&bytes).unwrap()).unwrap(),
+            with
+        );
+        assert!(announcement(OLD).unwrap().streams.is_empty());
     }
 
     #[test]

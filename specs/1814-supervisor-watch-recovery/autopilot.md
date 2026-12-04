@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #1814
-- **Worktree branch**: claude/project-thread-bx59ht
+- **Worktree branch**: claude/project-thread-kymhvk
 - **Started**: 2026-12-04
-- **Phase**: M2 implemented, review A and B pending (orchestrator dispatches)
-- **Next step**: reviews A and B of M2, then merge; then M3 (T017–T023)
+- **Phase**: done
+- **Next step**: closed (handoff done)
 
 ## Pull requests
 
@@ -19,6 +19,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2148 | design (spec, plan, tasks) | merged | dff2f011c |
 | #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
+| #2151 | M2 ladder, record, escalation (T009–T016) | merged | c8b24703f |
+| #2154 | M3 skill and docs, recovery on every wake (T017–T023) | merged | 3c4c1e4dd |
+| #2157 | close the spec: tdd-verify remediation T024-T027, quickstart C, Status Closed | merged | ff6f684 |
 
 ## Milestones
 
@@ -26,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
 | M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | merged |
-| M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | pending | implemented, in review |
-| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | - | planned |
+| M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | #2151 | merged |
+| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | #2154 | merged |
 
 ## Decisions
 
@@ -50,6 +53,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | 2149 | 0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | 2f6c1b876136fe8268363b362e9c3c6655dbb12a:0317e40a9cbe08f4ca7cf3cef68b3c9937e4263f | CLEAN |
 | Review A | 1 | M2 | 286840c2c17499924e8a2e9381146410ec772002 | 1de14556f7884f89c6e5818182be8895d2d351a9:088525a5c03acbf9c576c2a6e3754d82f27d4cf2 | CLEAN: 2 MINOR (1 fixed, 1 declined) |
 | Review B | 1 | M2 | 286840c2c17499924e8a2e9381146410ec772002 | 1de14556f7884f89c6e5818182be8895d2d351a9:088525a5c03acbf9c576c2a6e3754d82f27d4cf2 | CHANGES: 2 MAJOR (fixed: drift-M2.md, cycle-log.md) |
+| Review A | 1 | M3 | 22930b12f4928bafdd38e5a97377413653538314 | 12a2ebd78af34e112b76234f565db6b49794c07f:22930b12f4928bafdd38e5a97377413653538314 | CHANGES: 1 MAJOR (fixed: empty-Session row mapped) |
+| Review B | 1 | M3 | 22930b12f4928bafdd38e5a97377413653538314 | 12a2ebd78af34e112b76234f565db6b49794c07f:22930b12f4928bafdd38e5a97377413653538314 | CLEAN: 2 MINOR (drift-M3.md added, fixture limitation noted) |
+| Review A | 2 | M3 | 40de2bfc24bde1fe34232fbac86f92455241381b | 5b8e64065d5dc134f93dd755ea291df54c8a50f8:40de2bfc24bde1fe34232fbac86f92455241381b | CLEAN |
+| Review B | 2 | M3 | 40de2bfc24bde1fe34232fbac86f92455241381b | 55d6dd21a9def43c0e1389067d1b16ab3db4223f:40de2bfc24bde1fe34232fbac86f92455241381b | CLEAN: fix diff is one line, covered by A round 2 |
 
 ## Declined review findings
 
@@ -59,7 +66,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 (PR #2149) squash-merged as 87950d70e (2026-12-04), reviews A and B clean, CI green. Next: Milestone M2 (T009–T016), then M3, close. M1 left `recover record` and `recover escalation` stubbed (exit 2) for M2. Branch claude/project-thread-bx59ht, merge main in before starting. jaro approved merging each PR on green CI. Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only (ccr/ready_for_review, PUT pulls/N/merge squash), never rebase or force-push, orchestrator dispatches reviewers (units have no Agent tool), record verdicts with record-verdict.sh before merge.
+None. (M2 merged as c8b24703f via #2151; M3 unit continued from the earlier handover on branch claude/project-thread-kymhvk.)
+
+M3 (PR #2154) squash-merged as 3c4c1e4dd (2026-12-04), reviews A (round 1 MAJOR fixed, round 2 clean) and B clean, CI green. Next: Close unit (close.md: finish ledger, tdd-verify, quickstart C hand walk-through). Same cloud rules. Branch claude/project-thread-kymhvk.
 
 ## Open escalation
 

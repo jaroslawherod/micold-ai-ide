@@ -1,7 +1,7 @@
 // The orchestrator's named GitHub tokens (#2126, US1, contracts/client-api.md): list names, owners
 // and whether each value is saved; add, replace and remove. A value goes one way: its field is
 // cleared once saved, and no answer carries it back. Removing a token projects are mapped to asks
-// first, naming them. Mapping projects to tokens is M4.
+// first, naming them. The project registry below maps projects to tokens (M4).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
@@ -13,6 +13,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
+import { OrchestratorProjects } from "./OrchestratorProjects";
 
 type Confirm = { token: GithubTokenEntry; projects: string[] };
 
@@ -172,6 +173,7 @@ export function OrchestratorGithubTokens() {
           {t(failure)}
         </Text>
       ) : null}
+      {tokens ? <OrchestratorProjects tokens={tokens} onTokens={setTokens} /> : null}
     </View>
   );
 }

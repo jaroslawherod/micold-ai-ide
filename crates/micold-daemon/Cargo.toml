@@ -156,6 +156,10 @@ name = "orchestrator_route"
 path = "tests/orchestrator_route/main.rs"
 
 [[test]]
+name = "orchestrator_resume"
+path = "tests/orchestrator_resume/main.rs"
+
+[[test]]
 name = "orchestrator_dial"
 path = "tests/orchestrator_dial/main.rs"
 

@@ -2089,7 +2089,11 @@ impl LinkDirectory for InProcess {
         async move {
             let id = self.known(daemon)?;
             match self.shared.update(|registry| registry.forget(&id)) {
-                Forgotten::Removed => Ok(()),
+                Forgotten::Removed => {
+                    // Its parked routes end now, not at the resume window (#1730).
+                    self.shared.hub().end_link(&id);
+                    Ok(())
+                }
                 Forgotten::Unknown => Err(ApiError::new(
                     ErrorCode::NotFound,
                     format!("no daemon {daemon}"),

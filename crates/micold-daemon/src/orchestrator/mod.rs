@@ -34,6 +34,7 @@ pub mod hub;
 pub mod link;
 pub mod list;
 pub mod ops;
+pub mod projects;
 pub mod query;
 mod review_relay;
 mod save;
@@ -806,6 +807,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),
             tenant: None,
+            streams: Vec::new(),
         };
 
         let link = shared.update(

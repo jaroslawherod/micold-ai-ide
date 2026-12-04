@@ -11,13 +11,14 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::connect::{hello_message, Credentials};
 use micold_core::orchestrator::announce::CertFrame;
 use micold_core::orchestrator::{
-    encode_announcement, jittered, LinkAnnouncement, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
+    encode_announcement, jittered, BacklogBound, ConnResume, LinkAnnouncement, LinkVerdict,
+    RefuseReason, ACK_EVERY, ACK_INTERVAL, MAX_PREAMBLE_FRAME,
 };
 use micold_core::protocol::codec::{raw_frame_codec, ClientCodec, Frame};
 use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::protocol::routing::{
-    control_body, control_payload, decode_routed_payload, RoutedBody,
+    control_body, control_payload, decode_routed_payload, ConnectionId, RoutedBody,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -146,22 +147,31 @@ where
 /// How many frames from virtual connections may wait for the link's writer.
 const OUTBOUND_QUEUE: usize = 256;
 
+/// The virtual connections of a link, by conn. They outlive a lost link (#1730): the link task
+/// keeps them parked for the next link to resume.
+pub type Conns = HashMap<u64, VirtualConn>;
+
 /// The steady state: answer each `LinkPing` with a `LinkPong` of its nonce; any frame resets the
 /// deadline. Routed frames (#1726) are the orchestrator's clients: each `conn` is a virtual client
 /// connection served by `state` ([`super::virtual_conn`]); with no `state` they are ignored.
 /// Returns when the link ends: the end of the stream is `Ok`, silence past the deadline or a
-/// transport error is an `Err`. Either way the link is lost, and every virtual connection with it.
+/// transport error is an `Err`. Either way the link is lost; its conns stay in `conns`, parked
+/// (#1730): the orchestrator's `LinkResume` on the next link attaches those it still holds and
+/// closes the rest. Inbound frames are acknowledged with `LinkAck` every [`ACK_INTERVAL`] or
+/// [`ACK_EVERY`] frames; the orchestrator's acknowledgements trim the conns' backlogs.
 ///
 /// Reading and writing are separate tasks: a loop that wrote while the orchestrator wrote back
 /// would stop reading, and two full socket buffers would hold both sides for ever.
 pub async fn steady<S>(
     framed: Framed<S, ClientCodec>,
     state: Option<Arc<DaemonState>>,
+    conns: &mut Conns,
+    bound: BacklogBound,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_with(framed, state, None).await
+    steady_link(framed, state, conns, bound, None).await
 }
 
 /// [`steady`], renewing `cert` over the link when it is due (#1729 FR-011): a `RenewRequest` with
@@ -170,6 +180,27 @@ where
 pub async fn steady_with<S>(
     framed: Framed<S, ClientCodec>,
     state: Option<Arc<DaemonState>>,
+    cert: Option<Arc<LinkCert>>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    steady_link(
+        framed,
+        state,
+        &mut Conns::new(),
+        BacklogBound::default(),
+        cert,
+    )
+    .await
+}
+
+/// [`steady`] and [`steady_with`] in one: resumable conns (#1730) and renewal of `cert` (#1729).
+pub async fn steady_link<S>(
+    framed: Framed<S, ClientCodec>,
+    state: Option<Arc<DaemonState>>,
+    conns: &mut Conns,
+    bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
 ) -> io::Result<()>
 where
@@ -184,13 +215,15 @@ where
         }
         Ok::<(), io::Error>(())
     }));
-    let mut conns: HashMap<u64, VirtualConn> = HashMap::new();
     let mut deadline = Instant::now() + LIVENESS_DEADLINE;
     // The key of the renewal in flight, and when to try (again).
     let mut pending: Option<rcgen::KeyPair> = None;
     let mut renew_at = cert
         .as_ref()
         .map_or(Instant::now(), |cert| at_unix(cert.renewal_due()));
+    let mut acks = tokio::time::interval(ACK_INTERVAL);
+    acks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut unacked = 0_u64;
     let result = loop {
         tokio::select! {
             frame = stream.next() => match frame {
@@ -198,25 +231,46 @@ where
                 Some(Err(e)) => break Err(e),
                 Some(Ok(payload)) => {
                     deadline = Instant::now() + LIVENESS_DEADLINE;
-                    match control_of(&payload) {
+                    match link_control(&payload) {
                         Err(e) => break Err(e),
-                        Ok(Some(Control::Ping(nonce))) => {
+                        Ok(Some(DaemonMsg::LinkPing { nonce })) => {
                             // A full queue drops the pong: the frames filling it are proof of life.
-                            let _ = out_tx.try_send(control_pong(nonce));
+                            let _ = out_tx.try_send(control_frame(&ClientMsg::LinkPong { nonce }));
                         }
-                        Ok(Some(Control::Renewed(answer))) => {
+                        Ok(Some(DaemonMsg::RenewReply { certificate_pem, .. })) => {
                             if let (Some(cert), Some(key)) = (&cert, pending.take()) {
-                                renew_at = renewed(cert, &key, answer);
+                                renew_at = renewed(cert, &key, Ok(certificate_pem));
                             }
                         }
+                        Ok(Some(DaemonMsg::RenewRefused { error })) => {
+                            if let (Some(cert), Some(key)) = (&cert, pending.take()) {
+                                renew_at = renewed(cert, &key, Err(error));
+                            }
+                        }
+                        Ok(Some(DaemonMsg::LinkAck { conn, seq })) => {
+                            if let Some(c) = conns.get(&conn.0) {
+                                c.acked(seq);
+                            }
+                        }
+                        Ok(Some(DaemonMsg::LinkResume { conns: held })) => resume(conns, &held, &out_tx),
+                        Ok(Some(_)) => {}
                         Ok(None) => {
                             if let Some(state) = &state {
-                                route_inbound(state, &mut conns, &out_tx, &payload).await;
+                                route_inbound(state, conns, &out_tx, &payload, bound).await;
+                                unacked += 1;
+                                if unacked >= ACK_EVERY {
+                                    unacked = 0;
+                                    send_acks(conns, &out_tx);
+                                }
                             }
                         }
                     }
                 }
             },
+            _ = acks.tick() => {
+                unacked = 0;
+                send_acks(conns, &out_tx);
+            }
             written = &mut writing.0 => {
                 break match written {
                     Ok(result) => result,
@@ -253,6 +307,36 @@ where
     result
 }
 
+/// Attach each parked conn the orchestrator still holds to this link, replaying after its
+/// `last_seq`; close the others (the orchestrator restarted, or ended them).
+fn resume(conns: &mut Conns, held: &[ConnResume], out_tx: &mpsc::Sender<Bytes>) {
+    let held: HashMap<u64, u64> = held.iter().map(|c| (c.conn.0, c.last_seq)).collect();
+    conns.retain(|conn, c| match held.get(conn) {
+        Some(last_seq) => {
+            c.attach(out_tx.clone(), *last_seq);
+            true
+        }
+        None => false,
+    });
+}
+
+/// Acknowledge every conn's inbound frames received since its last acknowledgement. A full queue
+/// leaves the rest owed: the next round sends them.
+fn send_acks(conns: &mut Conns, out_tx: &mpsc::Sender<Bytes>) {
+    for (conn, c) in conns.iter_mut() {
+        if let Some(seq) = c.pending_ack() {
+            let ack = ClientMsg::LinkAck {
+                conn: ConnectionId(*conn),
+                seq,
+            };
+            if out_tx.try_send(control_frame(&ack)).is_err() {
+                return;
+            }
+            c.ack_sent(seq);
+        }
+    }
+}
+
 /// Aborts its task when dropped, including when the future owning it is cancelled (the link task
 /// is aborted when it is stopped).
 struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
@@ -261,32 +345,6 @@ impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
-}
-
-/// A control frame the link itself answers.
-enum Control {
-    /// A `LinkPing` with its nonce.
-    Ping(u64),
-    /// The answer to a `RenewRequest`: the certificate and its expiry, or the refusal.
-    Renewed(Result<String, String>),
-}
-
-/// What `payload` asks of the link; `None` for any other frame. A control frame that is not a
-/// daemon message is an error, as the typed codec made it.
-fn control_of(payload: &[u8]) -> io::Result<Option<Control>> {
-    let Some(body) = control_body(payload) else {
-        return Ok(None);
-    };
-    Ok(
-        match serde_json::from_slice::<DaemonMsg>(body).map_err(invalid)? {
-            DaemonMsg::LinkPing { nonce } => Some(Control::Ping(nonce)),
-            DaemonMsg::RenewReply {
-                certificate_pem, ..
-            } => Some(Control::Renewed(Ok(certificate_pem))),
-            DaemonMsg::RenewRefused { error } => Some(Control::Renewed(Err(error))),
-            _ => None,
-        },
-    )
 }
 
 /// Take a renewal's answer; when to renew next: at the new certificate's due time, or after the
@@ -317,17 +375,30 @@ fn at_unix(secs: u64) -> Instant {
     Instant::now() + std::time::Duration::from_secs(secs.saturating_sub(now))
 }
 
-fn control_pong(nonce: u64) -> Bytes {
-    Bytes::from(control_payload(&ClientMsg::LinkPong { nonce }).expect("a pong encodes"))
+/// The link-level message `payload` carries, when it is a plain control frame; `None` for a
+/// routed frame. A control frame that is not a daemon message is an error, as the typed codec
+/// made it.
+fn link_control(payload: &[u8]) -> io::Result<Option<DaemonMsg>> {
+    let Some(body) = control_body(payload) else {
+        return Ok(None);
+    };
+    serde_json::from_slice::<DaemonMsg>(body)
+        .map(Some)
+        .map_err(invalid)
+}
+
+fn control_frame(msg: &ClientMsg) -> Bytes {
+    Bytes::from(control_payload(msg).expect("a link message encodes"))
 }
 
 /// Deliver one routed frame to its virtual connection, opening it on the first. A conn that has
 /// ended is forgotten: the orchestrator is told by the empty frame its reader sends.
 async fn route_inbound(
     state: &Arc<DaemonState>,
-    conns: &mut HashMap<u64, VirtualConn>,
+    conns: &mut Conns,
     out_tx: &mpsc::Sender<Bytes>,
     payload: &[u8],
+    bound: BacklogBound,
 ) {
     let Ok(routed) = decode_routed_payload(payload) else {
         return;
@@ -340,11 +411,14 @@ async fn route_inbound(
         conns.remove(&conn);
         return;
     }
-    conns.retain(|_, c| !c.is_closed());
+    conns.retain(|_, c| !c.is_done());
     let virtual_conn = conns
         .entry(conn)
-        .or_insert_with(|| VirtualConn::open(Arc::clone(state), conn, out_tx.clone()));
-    if !virtual_conn.deliver(Bytes::copy_from_slice(inner)).await {
+        .or_insert_with(|| VirtualConn::open(Arc::clone(state), conn, Some(out_tx.clone()), bound));
+    if !virtual_conn
+        .deliver(routed.header.seq.0, Bytes::copy_from_slice(inner))
+        .await
+    {
         // Gone: forget it. Its reader has told the orchestrator.
         conns.remove(&conn);
     }

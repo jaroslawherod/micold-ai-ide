@@ -621,6 +621,10 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         },
         ClientMsg::Ping { nonce: 0xdead_beef },
         ClientMsg::LinkPong { nonce: 0xfeed },
+        ClientMsg::LinkAck {
+            conn: micold_core::protocol::routing::ConnectionId(3),
+            seq: 41,
+        },
         ClientMsg::RenewRequest {
             csr_pem: "-----BEGIN CERTIFICATE REQUEST-----".into(),
         },
@@ -868,6 +872,24 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
         },
         DaemonMsg::Pong { nonce: 5 },
         DaemonMsg::LinkPing { nonce: 6 },
+        DaemonMsg::LinkAck {
+            conn: micold_core::protocol::routing::ConnectionId(4),
+            seq: 9,
+        },
+        DaemonMsg::LinkResume {
+            conns: vec![micold_core::protocol::routing::ConnResume {
+                conn: micold_core::protocol::routing::ConnectionId(4),
+                last_seq: 8,
+            }],
+        },
+        DaemonMsg::StreamGap {
+            frames: Some(3),
+            bytes: Some(120),
+        },
+        DaemonMsg::StreamGap {
+            frames: None,
+            bytes: None,
+        },
         DaemonMsg::RenewReply {
             certificate_pem: "-----BEGIN CERTIFICATE-----".into(),
             not_after: 1_800_000_000,
@@ -1436,7 +1458,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 98);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 99);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

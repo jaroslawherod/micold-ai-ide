@@ -23,6 +23,8 @@ import {
   type DaemonSettings,
   type GithubTokensState,
   type GithubTokenEntry,
+  type RegistryPatch,
+  type RegistryProjectEntry,
   type GithubTokenRemoval,
   type LabelType,
   type SettingsChange,
@@ -536,6 +538,26 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.tokens.map(tokenEntry);
   }
 
+  async listProjectRegistry(): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "list_project_registry" });
+  }
+
+  async updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]> {
+    const wire: Wire.ProjectPatch = {};
+    if (patch.token !== undefined) wire.token = patch.token;
+    if (patch.repositoryUrl !== undefined) wire.repository_url = patch.repositoryUrl;
+    if (patch.defaultBranch !== undefined) wire.default_branch = patch.defaultBranch;
+    if (patch.gitIdentity !== undefined) wire.git_identity = patch.gitIdentity;
+    if (patch.placements !== undefined) wire.placements = patch.placements.map((p) => ({ daemon: p.daemon, path: p.path }));
+    return this.registry({ type: "update_project", project, patch: wire });
+  }
+
+  private async registry(ask: Record<string, unknown>): Promise<RegistryProjectEntry[]> {
+    const reply = await this.request(ask);
+    if (reply.type !== "project_registry") throw new ApiError("internal");
+    return reply.projects.map(registryEntry);
+  }
+
   async getLabelMapping(daemon: DaemonId): Promise<LabelType[]> {
     const reply = await this.request({ type: "get_label_mapping", daemon });
     if (reply.type !== "label_mapping") throw new ApiError("internal");
@@ -875,6 +897,20 @@ function diffFromWire(diff: Extract<Wire.ServerMessage, { type: "file_diff" }>["
       oldNoNewline: h.old_no_newline,
       newNoNewline: h.new_no_newline,
     })),
+  };
+}
+
+/** A wire registry project as the web sees it (#2126 M4). */
+function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
+  return {
+    identity: row.identity,
+    name: row.name,
+    repositoryUrl: row.repository_url ?? null,
+    defaultBranch: row.default_branch ?? null,
+    gitIdentity: row.git_identity ? { name: row.git_identity.name, email: row.git_identity.email } : null,
+    token: row.token ?? null,
+    tokenChoice: row.token_choice as RegistryProjectEntry["tokenChoice"],
+    placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }
 

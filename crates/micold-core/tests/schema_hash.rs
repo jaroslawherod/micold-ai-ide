@@ -358,9 +358,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// (`ChangeList`, `ChangeDiff`); 92 → 93 for #2061's GitHub tokens (`GithubTokenSet`,
 /// `GithubTokensEnable`); 93 → 94 for its review read (`ReviewRead`); 94 → 95 for its change ids (`ChangeIds`);
 /// 95 → 96 for its pull request files (`PrChanges`); 96 → 97 for a pull request's head and one
-/// file's diff (`PrHead`, `PrFileDiff`); 97 → 98 for #1729's link renewal (`RenewRequest`,
-/// `RenewReply`, `RenewRefused`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 98;
+/// file's diff (`PrHead`, `PrFileDiff`); 97 → 98 for #1730's resumable link (`LinkAck`,
+/// `LinkResume`, `StreamGap`); 98 → 99 for #1729's link renewal (`RenewRequest`, `RenewReply`,
+/// `RenewRefused`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 99;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

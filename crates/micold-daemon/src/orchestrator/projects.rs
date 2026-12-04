@@ -1,0 +1,235 @@
+//! The orchestrator's project registry service (#2126 M4, FR-005, FR-023): list the registry with
+//! each project's token choice, and change one project (its mapping, repository, git identity and
+//! placements), adding it when its identity is new. Rows live in `db::projects`; the service
+//! shares the token store's handle so a mapping always names a token that exists.
+//!
+//! Every method blocks on the store: call it from `spawn_blocking`.
+
+use micold_core::client_api::messages::{ProjectPatch, RegistryProject};
+use micold_core::github_token_store::{TokenId, TokenOwner};
+use micold_core::project_identity::ProjectIdentity;
+use micold_core::project_registry::{
+    choose_project_token, GitIdentity, Placement, ProjectEntry, ProjectTokenChoice, TokenCandidate,
+};
+
+use super::db::projects::{ProjectRow, RowChange};
+use super::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
+
+/// Audit action for a change to a project's other fields; the detail names the fields, never
+/// their values (FR-016).
+pub const PROJECT_UPDATED: &str = "project.updated";
+/// The most placements one project holds.
+pub const PLACEMENTS_MAX: usize = 64;
+/// The longest daemon id a placement names, in characters.
+pub const DAEMON_MAX: usize = 128;
+/// The longest placement path, in characters.
+pub const PATH_MAX: usize = 1024;
+/// The longest repository URL, in characters.
+pub const URL_MAX: usize = 2048;
+/// The longest default branch name, in characters.
+pub const BRANCH_MAX: usize = 255;
+
+impl TokenService {
+    /// Every registry project, in identity order, with the token it would use (FR-006).
+    pub fn registry(&self) -> Result<Vec<RegistryProject>, TokenFailure> {
+        let tokens = self.rows.list()?;
+        let parsed: Vec<(TokenId, Option<TokenOwner>)> = tokens
+            .iter()
+            .filter_map(|row| {
+                let id = TokenId::parse(&row.id)?;
+                Some((id, TokenOwner::parse(row.owner.as_deref()).ok().flatten()))
+            })
+            .collect();
+        let candidates: Vec<TokenCandidate<'_>> = parsed
+            .iter()
+            .map(|(id, owner)| TokenCandidate {
+                id,
+                owner: owner.as_ref(),
+            })
+            .collect();
+        Ok(self
+            .projects
+            .list()?
+            .into_iter()
+            .filter_map(|row| to_wire(row, &candidates))
+            .collect())
+    }
+
+    /// Apply `patch` to project `identity`, adding it when it is new; a mapping change is audited
+    /// `token.mapped` like [`TokenService::map`].
+    pub fn update_project(
+        &self,
+        actor: &str,
+        identity: &str,
+        patch: &ProjectPatch,
+    ) -> Result<Vec<RegistryProject>, TokenFailure> {
+        let identity = ProjectIdentity::new(identity.trim().to_owned())
+            .map_err(|_| TokenFailure::UnknownProject)?;
+        let token = match &patch.token {
+            Some(Some(token)) => Some(Some(self.known(token)?)),
+            Some(None) => Some(None),
+            None => None,
+        };
+        let git_author = match &patch.git_identity {
+            Some(Some(git)) => Some(Some(
+                GitIdentity::new(&git.name, &git.email)
+                    .map(|g| (g.name, g.email))
+                    .map_err(|_| TokenFailure::Invalid("not a git author name and email"))?,
+            )),
+            Some(None) => Some(None),
+            None => None,
+        };
+        let placements = match &patch.placements {
+            Some(list) => Some(placements(list)?),
+            None => None,
+        };
+        let repository_url = match patch.repository_url.as_deref() {
+            Some(url) => Some(repository_url(url)?),
+            None => None,
+        };
+        let default_branch = match patch.default_branch.as_deref() {
+            Some(branch) => Some(default_branch(branch)?),
+            None => None,
+        };
+        let mut fields = Vec::new();
+        for (field, set) in [
+            ("repository_url", repository_url.is_some()),
+            ("default_branch", default_branch.is_some()),
+            ("git_identity", git_author.is_some()),
+            ("placements", placements.is_some()),
+        ] {
+            if set {
+                fields.push(field);
+            }
+        }
+        let change = RowChange {
+            repository_url,
+            default_branch,
+            git_author,
+            token: token
+                .as_ref()
+                .map(|t| t.as_ref().map(|(id, _)| id.as_str().to_owned())),
+            placements,
+        };
+        let outcome = self.projects.update(identity.as_str(), &change)?;
+        if let Some(token) = token {
+            let new_id = token.as_ref().map(|(id, _)| id.as_str());
+            if mapping_changed(outcome, new_id)? {
+                let target = token.map_or_else(String::new, |(_, name)| name);
+                self.audit(actor, MAPPED, &target, identity.as_str());
+            }
+        }
+        if !fields.is_empty() {
+            self.audit(actor, PROJECT_UPDATED, identity.as_str(), &fields.join(","));
+        }
+        self.registry()
+    }
+}
+
+/// A patch's repository URL, trimmed; empty clears it. Only `https://`, `ssh://`, `git://` and
+/// scp-like `git@host:path` URLs, with no embedded credentials, control characters or leading
+/// `-` (which git would read as an option); `ext::` and other transports are refused.
+fn repository_url(url: &str) -> Result<String, TokenFailure> {
+    const BAD: TokenFailure = TokenFailure::Invalid("not a repository URL");
+    let url = url.trim();
+    if url.is_empty() {
+        return Ok(String::new());
+    }
+    if url.chars().count() > URL_MAX
+        || url.starts_with('-')
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(BAD);
+    }
+    let authority = if let Some(rest) = url.strip_prefix("git@") {
+        // scp-like: git@host:path, the only user allowed and never a password.
+        let (host, path) = rest.split_once(':').ok_or(BAD)?;
+        if host.is_empty() || path.is_empty() || host.contains(['@', '/']) {
+            return Err(BAD);
+        }
+        return Ok(url.to_owned());
+    } else if let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("git://"))
+    {
+        rest
+    } else if let Some(rest) = url.strip_prefix("ssh://") {
+        rest.strip_prefix("git@").unwrap_or(rest)
+    } else {
+        return Err(BAD);
+    };
+    let host = authority.split(['/', '?', '#']).next().unwrap_or_default();
+    if host.is_empty() || host.contains('@') {
+        return Err(BAD);
+    }
+    Ok(url.to_owned())
+}
+
+/// A patch's default branch, trimmed; empty clears it. No leading `-`, whitespace or control
+/// character.
+fn default_branch(branch: &str) -> Result<String, TokenFailure> {
+    let branch = branch.trim();
+    if branch.chars().count() > BRANCH_MAX
+        || branch.starts_with('-')
+        || branch.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(TokenFailure::Invalid("not a branch name"));
+    }
+    Ok(branch.to_owned())
+}
+
+/// The placements of a patch, trimmed: at most [`PLACEMENTS_MAX`]; a daemon id is one line, not
+/// blank, at most [`DAEMON_MAX`]; a path at most [`PATH_MAX`], empty meaning the daemon's own
+/// checkout location.
+fn placements(list: &[Placement]) -> Result<Vec<(String, String)>, TokenFailure> {
+    if list.len() > PLACEMENTS_MAX {
+        return Err(TokenFailure::Invalid("too many placements"));
+    }
+    list.iter()
+        .map(|p| {
+            let daemon = p.daemon.trim();
+            if daemon.is_empty()
+                || daemon.chars().count() > DAEMON_MAX
+                || daemon.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(TokenFailure::Invalid("not a daemon id"));
+            }
+            if p.path.chars().count() > PATH_MAX || p.path.chars().any(char::is_control) {
+                return Err(TokenFailure::Invalid("not a path"));
+            }
+            Ok((daemon.to_owned(), p.path.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// A row as the client sees it; a row whose identity no longer parses is left out.
+fn to_wire(row: ProjectRow, tokens: &[TokenCandidate<'_>]) -> Option<RegistryProject> {
+    let entry = ProjectEntry::new(ProjectIdentity::new(row.identity.clone()).ok()?);
+    let mapped = row.token.as_deref().and_then(TokenId::parse);
+    let choice = match choose_project_token(mapped.as_ref(), entry.repo_owner.as_deref(), tokens) {
+        ProjectTokenChoice::Mapped(_) => "mapped",
+        ProjectTokenChoice::ByOwner(_) => "by_owner",
+        ProjectTokenChoice::Ambiguous(_) => "ambiguous",
+        ProjectTokenChoice::None => "none",
+    };
+    Some(RegistryProject {
+        identity: row.identity,
+        name: if row.name.is_empty() {
+            entry.name
+        } else {
+            row.name
+        },
+        repository_url: row.repository_url.filter(|s| !s.is_empty()),
+        default_branch: row.default_branch.filter(|s| !s.is_empty()),
+        git_identity: row
+            .git_author
+            .map(|(name, email)| GitIdentity { name, email }),
+        token: row.token,
+        token_choice: choice.to_owned(),
+        placements: row
+            .placements
+            .into_iter()
+            .map(|(daemon, path)| Placement { daemon, path })
+            .collect(),
+    })
+}

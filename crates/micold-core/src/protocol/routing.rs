@@ -137,9 +137,22 @@ pub struct ProjectRef {
 pub struct ConnectionId(pub u64);
 
 /// A position in the stream of one logical connection, so a stream can resume after a drop.
+/// On a daemon link (#1730 FR-007) each direction of a conn is numbered densely from 1 by its
+/// sender (`orchestrator::resume::Backlog`); a receiver delivers `n` only after `n - 1` or after a
+/// gap notice, and drops a seq it already has. A conn-closing frame (empty inner) may carry 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Sequence(pub u64);
+
+/// The orchestrator's position on one daemon conn at relink (#1730, contracts/resume.md): the
+/// last daemon-to-orchestrator seq it received. Carried by `DaemonMsg::LinkResume`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnResume {
+    /// The conn.
+    pub conn: ConnectionId,
+    /// The last seq the orchestrator received on it.
+    pub last_seq: u64,
+}
 
 /// Why a routed envelope was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
