@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use micold_core::orchestrator::{
-    AuditStore, AuthStore, CertSerial, Identity, NewAuditEntry, NewEnrollment, Provider, Role,
-    StoreError, TenantId,
+    AuditStore, AuthStore, CertSerial, Identity, NewAuditEntry, NewEnrollment, Provider,
+    RedeemError, RedeemRefusal, Redemption, Role, StoreError, TenantId,
 };
 use micold_core::protocol::routing::WireDaemonId;
 use micold_daemon::orchestrator::db::{refusal, SqlAuditStore, SqlAuthStore, StoreHandle};
@@ -148,12 +148,31 @@ fn certificate_and_enrollment_methods_over_lost_tables_are_unavailable() {
         "create_enrollment",
         auth.create_enrollment(&NewEnrollment {
             token_hash: h.clone(),
+            token_id: "tid".to_owned(),
+            label: None,
+            bound_daemon_id: None,
             created_by: Some(u),
             created_at: T,
             expires_at: T + 1,
         }),
     );
-    unavailable("redeem_enrollment", auth.redeem_enrollment(&h, &daemon, T));
+    unavailable(
+        "redeem_enrollment_issuing",
+        auth.redeem_enrollment_issuing(
+            &h,
+            &Redemption {
+                daemon: daemon.clone(),
+                serial: serial.clone(),
+                issued_at: T,
+                expires_at: T + 1,
+            },
+            T,
+        )
+        .map_err(|error| match error {
+            RedeemError::Store(store) => store,
+            RedeemError::Refused(refusal) => panic!("refused: {refusal:?}"),
+        }),
+    );
 }
 
 #[test]
@@ -390,11 +409,23 @@ fn redeeming_an_invite_twice_is_refused_as_already_redeemed() {
     );
 }
 
+fn redemption(daemon: &WireDaemonId) -> Redemption {
+    Redemption {
+        daemon: daemon.clone(),
+        serial: CertSerial::new("0a").unwrap(),
+        issued_at: T,
+        expires_at: T + 100,
+    }
+}
+
 /// A store holding the enrollment `e` (created at `T`, expiring at `T + 5`).
 fn with_enrollment() -> (tempfile::TempDir, WireDaemonId, SqlAuthStore) {
     let (dir, auth) = with_invite();
     auth.create_enrollment(&NewEnrollment {
         token_hash: hash("e"),
+        token_id: "tid-e".to_owned(),
+        label: None,
+        bound_daemon_id: None,
         created_by: Some(uid("u1")),
         created_at: T,
         expires_at: T + 5,
@@ -407,18 +438,19 @@ fn with_enrollment() -> (tempfile::TempDir, WireDaemonId, SqlAuthStore) {
 fn redeeming_an_enrollment_at_its_expiry_is_refused_as_expired() {
     let (_dir, daemon, auth) = with_enrollment();
     assert_eq!(
-        refused(auth.redeem_enrollment(&hash("e"), &daemon, T + 5)),
-        refusal::token_expired("enrollment")
+        auth.redeem_enrollment_issuing(&hash("e"), &redemption(&daemon), T + 5),
+        Err(RedeemError::Refused(RedeemRefusal::Expired))
     );
 }
 
 #[test]
 fn redeeming_an_enrollment_twice_is_refused_as_already_redeemed() {
     let (_dir, daemon, auth) = with_enrollment();
-    auth.redeem_enrollment(&hash("e"), &daemon, T + 4).unwrap();
+    auth.redeem_enrollment_issuing(&hash("e"), &redemption(&daemon), T + 4)
+        .unwrap();
     assert_eq!(
-        refused(auth.redeem_enrollment(&hash("e"), &daemon, T + 4)),
-        refusal::token_redeemed("enrollment")
+        auth.redeem_enrollment_issuing(&hash("e"), &redemption(&daemon), T + 4),
+        Err(RedeemError::Refused(RedeemRefusal::Spent))
     );
 }
 
