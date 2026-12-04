@@ -36,7 +36,7 @@ Decided by the product owner (jaro, 2026-12-04) after the spec's first draft:
   that ends, and sweeps leftovers when it restarts.
 - **Q3 (FR-012), migration**: the existing per-daemon token is imported into the orchestrator
   automatically and mapped to the projects that daemon served; the daemon's file is then removed,
-  because a daemon holds no standing token.
+  because a daemon holds no standing token. FR-024 governs the exact migration.
 - **Q4, `gh`**: the daemon image ships `gh` for sessions only. The `gh` shim gives a session its
   project's per-task token. The daemon itself never runs `gh`.
 - **Scope widening**: GitHub reads for the web client (issue list, per-worktree review status, pull
@@ -44,10 +44,17 @@ Decided by the product owner (jaro, 2026-12-04) after the spec's first draft:
   tokens. The daemon receives a request to create a worktree (branch and issue details in the
   request) and does git work with a per-task token. This also fixes the kind stack's
   `could not read GitHub issues: Other("gh: command not found")`.
-- **Ownership model (jaro, 06:30)**: the orchestrator owns the projects, the tokens and the
+- **Ownership model (jaro, 06:30; scope settled by Q5)**: the orchestrator owns the projects, the tokens and the
   configuration for them. It gives a daemon what it needs to create a worktree and perform a task in
   it; the daemon is a worker that keeps no project registry of its own. How far this goes in this
-  feature is open: **[NEEDS CLARIFICATION: Q5, see FR-023]**.
+  feature: see Q5.
+- **Q5, scope of the registry (jaro, 06:32): everything at once.** The orchestrator owns all project
+  configuration in this feature: repository URL, default branch, git identity, token mapping, daemon
+  placement, and the Jira and review settings. Outside local mode the daemon is stateless and
+  `projects.json` is retired. There is no separate follow-up epic for the stateless daemon, and the
+  end-to-end test and image smoke test are part of this feature's milestones: the feature is not
+  done until they pass. Because that is more than four milestones, the work is split into
+  sub-epics (see *Milestone sizing*).
 - **`KubeSettings.github_tokens`**: the desktop client that wrote it was removed (#2048); nothing in
   the workspace writes or reads it beyond its own serde round trip. It is out of scope; deleting the
   dead field is a separate chore.
@@ -72,17 +79,17 @@ token value.
    shows "acme" as saved, and the value is in no reply, log line or error.
 2. **Given** a token "acme", **When** the user adds another named "acme", **Then** it is refused as a
    duplicate name and the first is unchanged.
-6. **Given** the user adds or replaces a token with an optional owner (for example `acme-org`), **When**
-   the list is shown, **Then** the owner is shown beside the name; with no owner the token never
-   matches by owner.
-7. **Given** a user without the settings-write permission, **When** they add, replace, remove or map a
-   token, **Then** the request is refused `forbidden` and the store and mappings are unchanged; a
-   reader still sees the names list.
 3. **Given** a token mapped to a project, **When** the user removes it, **Then** the client says which
    projects lose their token and asks to confirm; after confirming, those projects have no token.
 4. **Given** a value that is blank or has whitespace, **When** it is saved, **Then** it is refused
    `invalid_token` and nothing is stored.
-5. **Given** the English or Polish language, **When** the section is shown, **Then** every label,
+5. **Given** the user adds or replaces a token with an optional owner (for example `acme-org`),
+   **When** the list is shown, **Then** the owner is shown beside the name; with no owner the token
+   never matches by owner.
+6. **Given** a user without the settings-write permission, **When** they add, replace, remove or map a
+   token, **Then** the request is refused `forbidden` and the store and mappings are unchanged; a
+   reader still sees the names list.
+7. **Given** the English or Polish language, **When** the section is shown, **Then** every label,
    hint, error and the security note is translated.
 
 ---
@@ -285,10 +292,11 @@ detected".
   and MUST NOT fall back to another project's token. A session's `gh` is a real `gh` shipped in the
   daemon image for sessions only; the `gh` shim MUST give it the session's project token, per task.
   The daemon process itself MUST NOT run `gh`.
-- **FR-012**: On the first connection of an upgraded pair, a token stored on a daemon by M5d2 MUST be
-  uploaded once over the authenticated link, imported into the orchestrator as a named token, mapped
-  to the projects that daemon served, and then removed from the daemon. The user MUST be told once.
-  If import fails, the daemon's file stays and the failure is reported.
+- **FR-012**: The token stored on a daemon by M5d2 MUST be migrated as part of FR-024's single
+  migration (one upload over the authenticated link, not a separate step): imported into the
+  orchestrator as a named token, mapped to the projects that daemon served, and then removed from the
+  daemon. The user MUST be told once. If import fails, the daemon's file stays and the failure is
+  reported.
 - **FR-013**: The per-daemon "GitHub token" block of the web client MUST be replaced by the
   orchestrator-level section and the per-project choice. The old per-daemon requests
   (`get_github_tokens`, `set_github_tokens`) MUST be refused `unsupported` with a translated message
@@ -315,28 +323,32 @@ detected".
   (`MICOLD_LOCAL_FAKES`), MUST cover: a token per project, issue and pull request reads through the
   orchestrator, worktree creation from an issue, and a daemon never receiving another project's
   token. The `scripts/local-stack-kind-live.sh` probe MUST also check that the issue list works on
-  the kind stack.
-- **FR-023**: The orchestrator MUST own a project registry: for each project its identity (forge,
-  owner, repository), repository URL, default branch, token mapping (FR-005) and git identity (author
-  name and email). For a task on a project the orchestrator MUST send the daemon a work order with
-  everything needed to create the worktree and run the task in it (repository URL, base branch,
-  branch name, issue details, git identity, the per-task token), and the daemon MUST NOT need a
-  project registry of its own to act on it. **[NEEDS CLARIFICATION: Q5, scope of the registry in this
-  feature: (1) this feature stores only the fields a work order needs and the daemon keeps its
-  `projects.json` for local mode and other settings; (2) the registry takes over all project
-  configuration (Jira, review settings, ...) at once; (3) as (1), and the fully stateless daemon is a
-  follow-up epic]**
-- **FR-024**: Projects a daemon holds today (`projects.json`: path, name, repository from its git
-  remote) MUST be migrated into the orchestrator's registry on the first connection of an upgraded
-  pair, together with the token of FR-012 mapped to them, without losing a project or its sessions.
+  the kind stack. Each sub-epic's milestones include the part of this e2e that covers it, and the
+  feature is not done until the whole e2e and the image smoke test (FR-020) pass.
 - **FR-022**: The change MUST record why the existing tests missed the missing `gh` (see
   *Why existing tests missed it*).
+- **FR-023**: The orchestrator MUST own all project configuration: for each project its identity
+  (forge, owner, repository), repository URL, default branch, token mapping (FR-005), git identity
+  (author name and email), daemon placement, and the Jira and review settings that the daemon keeps
+  per project today. For a task on a project the orchestrator MUST send the daemon a work order with
+  everything needed to create the worktree and run the task in it (repository URL, base branch,
+  branch name, issue details, git identity, the project's Jira and review settings, the per-task
+  token). Outside local mode the daemon MUST be stateless: it keeps no project registry, no
+  `projects.json` and no per-project settings, and acts only on work orders. Local mode without an
+  orchestrator keeps the daemon's own files (Constitution IV).
+- **FR-024**: On the first connection of an upgraded pair the daemon MUST upload, in one migration
+  message over the authenticated link, its projects (`projects.json`: path, name, repository from its
+  git remote), their per-project Jira and review settings, and its M5d2 token (FR-012). The
+  orchestrator imports all of it into its registry (the token named, mapped to those projects), and
+  only after it confirms does the daemon remove `projects.json`, the per-project settings and the
+  token file (outside local mode). No project, session or setting is lost; if import fails the
+  daemon's files stay and the failure is reported.
 
 ### Key Entities
 
 - **Token**: name, value (write-only), optional owner (for matching), created time.
-- **Project (registry entry)**: identity, repository URL, default branch, git identity, token name or none, daemon placement (which daemons may run it).
-- **Work order**: what the orchestrator sends a daemon for one task: repository URL, base branch, branch, issue details, git identity and the per-task token.
+- **Project (registry entry)**: identity, repository URL, default branch, git identity, token name or none, daemon placement (which daemons may run it), Jira settings, review settings.
+- **Work order**: what the orchestrator sends a daemon for one task: repository URL, base branch, branch, issue details, git identity, Jira and review settings and the per-task token.
 - **Project mapping** (part of the registry entry): project identity (forge, owner, repository) to a token name or none.
 - **Hand-over**: a token delivered to one daemon for one session or task of a project; it ends with it.
 
@@ -361,7 +373,8 @@ detected".
 
 ## Out of Scope
 
-- Tokens for forges other than GitHub, and the Jira token (stays per daemon).
+- Tokens for forges other than GitHub, and the Jira token (stays per daemon; only the per-project
+  Jira settings move to the registry, FR-023).
 - GitHub App or OAuth flows, token creation or scope checking on GitHub, token rotation.
 - Hardware-backed or external secret stores (a vault).
 - `KubeSettings.github_tokens`: dead since the desktop app's removal (#2048); deleting the field is a
@@ -391,16 +404,30 @@ Today the daemon owns projects: `projects.json` (single writer `Catalog`, `crate
 keyed by a filesystem path, with per-project Jira and review settings in `settings.json`. The
 orchestrator keeps only a projection (`projects` table in `orchestrator/db/registry.rs`: id, daemon,
 name, clone state) fed by the daemon's lists. The widened model reverses the direction of ownership:
-the registry becomes authoritative in the orchestrator and the daemon receives work orders.
+the registry becomes authoritative in the orchestrator and the daemon, stateless outside local mode,
+receives work orders.
 Decisions Q1, Q2 and Q4 hold unchanged. Q3 changes: "map to the projects that daemon served"
 becomes FR-024 (migrate the daemon's projects and their token into the registry). Local mode without
-an orchestrator keeps the daemon's own `projects.json` (Constitution IV).
+an orchestrator keeps the daemon's own `projects.json` (Constitution IV); outside local mode it is retired (Q5).
 
 ## Milestone sizing
 
-With the registry this is five milestones, more than one epic. Proposed split: **epic A (this issue)**:
-M1 token store, mapping and web section (US1, US3, FR-004); M2 registry-light (FR-023 option 3,
-FR-024) and per-task hand-over, git and `gh` shim, daemon token list, old-request handling (US2, US4,
-US5); M3 reads and worktree creation by work order (US6). **Epic B (new issue)**: the stateless
-daemon: all project configuration moves to the registry, `projects.json` retired outside local mode.
-**Epic C (can run beside A)**: kind e2e and image smoke test (US7), which also guards A.
+Q5 puts the whole ownership move, the e2e and the smoke test in this feature: ten milestones, so three
+sub-epics, each its own GitHub issue under #2126 with three or four milestones and its e2e inside. The
+order is fixed (A, then B, then C); each sub-epic ships working software.
+
+**Sub-epic A, tokens and reads (3 milestones)**
+- M1 token store, API, web section, permissions, per-project mapping keyed by project identity, old per-daemon requests refused (US1, US3, FR-004, FR-013).
+- M2 GitHub reads in the orchestrator: issue list, review status, pull request changes, head, file diff (US6 reads, FR-018).
+- M3 e2e of A on kind with the fake GitHub (tokens, mapping, reads, no secret in logs) and the image smoke test with its `Command::new` list test (US7, FR-020, FR-022).
+
+**Sub-epic B, registry and work orders (4 milestones)**
+- M4 orchestrator project registry (identity, URL, branch, git identity, mapping, placement); the mapping of M1 moves into it (FR-023, part).
+- M5 work orders and per-task hand-over: worktree creation from an issue, git credential helper, session git environment, `gh` shim, sweep on start (US2, FR-007 to FR-011, FR-019).
+- M6 migration of daemon projects, settings and token, old and new version pairs, daemon token list (US4, US5, FR-012, FR-015, FR-017, FR-024).
+- M7 e2e of B on kind: token per project, worktree from an issue, a daemon never receiving another project's token, migration, version pairs.
+
+**Sub-epic C, stateless daemon (3 milestones)**
+- M8 Jira and review settings move to the registry and ride in the work order (FR-023, settings).
+- M9 daemon stateless outside local mode: no `projects.json`, no per-project settings; local mode unchanged (FR-023, Constitution IV).
+- M10 final e2e on kind (the full FR-021 list, `local-stack-kind-live.sh` issue-list probe) and the smoke test on the release images; the feature is done when this passes.

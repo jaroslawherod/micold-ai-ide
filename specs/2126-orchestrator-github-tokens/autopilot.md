@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
 - **Phase**: spec
-- **Next step**: answer Q5, run round 2 spec re-review (sonnet, diff from 9951c67d:5e761038), then clarify unit
+- **Next step**: orchestrator runs round 3 spec re-review (sonnet, fix diff of round 2 fixes), then creates sub-epic issues A, B, C under #2126 (see spec.md *Milestone sizing*), then clarify unit
 
 ## Pull requests
 
@@ -26,6 +26,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Decisions
 
+- Q5 (FR-023): everything at once. The orchestrator owns all project config incl. Jira and review settings; daemon stateless outside local mode; `projects.json` retired outside local mode; no Epic B follow-up; e2e and image smoke test inside the feature's milestones, the feature is not done until they pass (jaro 06:32).
+- Sizing: 10 milestones in 3 sub-epics (A tokens and reads M1-M3, B registry and work orders M4-M7, C stateless daemon M8-M10), each a GitHub issue under #2126, e2e inside each. Proposed to the orchestrator; issues not yet created.
 - Q1 (FR-006): explicit mapping wins, then repo-owner match, else no token; no default (jaro 2026-12-04 06:28).
 - Q2 (FR-009): daemon holds a token per session/task, deletes at end, sweeps on restart (06:29).
 - Q3 (FR-012): auto-import the per-daemon token and map it to that daemon's projects, remove the daemon file (06:29). Widened by 06:30 into FR-024 (migrate projects plus token into the registry).
@@ -39,7 +41,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-- Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). Round 2 re-review (sonnet, fix diff) not run: this unit has no Agent tool; the orchestrator must run it.
+- Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). 
+- Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. Round 3 re-review not run: this unit has no Agent tool; the orchestrator must run it.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
@@ -55,16 +58,7 @@ None.
 
 ## Open escalation
 
-### Q5
-- **Category**: 1 Product or scope decision
-- **Question**: How much project configuration does the orchestrator own in this feature (FR-023)? jaro: the orchestrator owns projects, tokens and their configuration, and the daemon is a worker.
-- **Options**:
-  1. Registry-light now: the orchestrator stores repo URL, default branch, git identity, token mapping and daemon placement, sends a work order per task, migrates the daemon's projects (FR-024); the daemon keeps `projects.json` for local mode and other settings, and the fully stateless daemon is a follow-up epic (Recommended)
-  2. Everything at once: Jira, review settings and all project configuration move to the registry in this feature (one epic of 6+ milestones, high regression risk)
-  3. Tokens and reads only: no registry, as the spec before 06:30 (conflicts with jaro's statement)
-- **Recommended**: 1 — delivers the ownership model for what tasks need while splitting the stateless-daemon rewrite (catalog.rs, per-project Jira/review settings) into its own epic.
-- **Evidence**: spec.md FR-023, FR-024, *Where projects live today*; catalog.rs `Catalog` is `projects.json`'s single writer; orchestrator `projects` table is only a projection.
-- **Banner**: not sent
+None.
 
 ## Follow-ups not done
 

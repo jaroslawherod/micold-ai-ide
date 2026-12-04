@@ -4,7 +4,7 @@
 
 - [x] Focused on user value and security guarantees
 - [x] All mandatory sections completed
-- [x] Three [NEEDS CLARIFICATION] markers remain (FR-006, FR-009, FR-012), the template's limit
+- [x] No [NEEDS CLARIFICATION] markers remain (Q1 to Q5 are decided in Clarifications)
 - [x] Requirements are testable
 - [x] Success criteria are measurable and technology-agnostic
 - [x] Acceptance scenarios defined for each story
