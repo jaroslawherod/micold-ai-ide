@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xmjcg1
 - **Started**: 2026-12-04
 - **Phase**: spec
-- **Next step**: review the spec (fresh reviewer), then clarify
+- **Next step**: round 2 spec review (Sonnet, fix diff since the round 1 snapshot), then clarify
 
 ## Pull requests
 
@@ -31,8 +31,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
-| Spec review | 1 | spec | 35f343d129dec4f7a292fdc5f6df37931876132f | 0efe05be41905512a43f8a2398284c4a868e84b8:35f343d129dec4f7a292fdc5f6df37931876132f | pending (reviewer to run, orchestrator) |
+| --- | --- | --- | --- | --- | --- |
+| Spec review | 1 | spec | 5c8134755fef1065cfca68027638992d03f864aa | 0efe05be41905512a43f8a2398284c4a868e84b8:35f343d129dec4f7a292fdc5f6df37931876132f | CHANGES: 4 MAJOR 2 MINOR (fixed) |
 
 ## Declined review findings
 
