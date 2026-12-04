@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-n9gvg1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f1 (working-tree review in the Changes view): implement T135–T138, gate, reviews, PR.
+- **Next step**: M5f1: T134–T138 done; review A, review B, gate, open the PR.
 
 ## Pull requests
 

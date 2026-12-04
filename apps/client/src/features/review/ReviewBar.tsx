@@ -1,0 +1,96 @@
+// The review tools of the Changes view (#2061 M5f1, plan.md *M5f design*): how many changed files
+// are reviewed, the working tree's draft count with Send to session and Clear sent, the daemon's
+// sending state, and why the last write was refused; plus the toggle that marks the selected file.
+import React from "react";
+import { View } from "react-native";
+import { Button, Text, useTheme } from "react-native-paper";
+import type { ReviewComment, ReviewEntry } from "@micold/protocol";
+import { useT } from "../../i18n/IntlProvider";
+import { spacing } from "../../theme/tokens.generated";
+import type { Review } from "./useReview";
+
+/** The working tree's comments of an entry: M5f1 leaves a pull request's to M5f2. */
+export const workingTreeComments = (entry: ReviewEntry): ReviewComment[] => entry.comments.filter((c) => c.pr === undefined);
+
+/** The working tree's reviewed files by path: true while the mark is current (or not known), false once the file changed since. */
+export function workingTreeMarks(entry: ReviewEntry): Map<string, boolean> {
+  return new Map(entry.marks.filter((m) => m.pr === undefined).map((m) => [m.path, m.current !== false]));
+}
+
+export function ReviewBar({ review, files }: { review: Review; files: readonly { path: string }[] }) {
+  const t = useT();
+  const theme = useTheme();
+  const muted = { color: theme.colors.onSurfaceVariant };
+  const { state } = review;
+  if (state.kind === "loading") return null;
+  if (state.kind === "failed") {
+    return (
+      <Text testID="review-failed-read" accessibilityRole="alert" variant="bodySmall" style={muted}>
+        {t("review.readFailed", { reason: t(state.reason) })}
+      </Text>
+    );
+  }
+  const comments = workingTreeComments(state.entry);
+  const drafts = comments.filter((c) => c.status === "draft").length;
+  const sent = comments.some((c) => c.status !== "draft");
+  const marks = workingTreeMarks(state.entry);
+  const reviewed = files.filter((f) => marks.get(f.path) === true).length;
+  return (
+    <View testID="review-bar" style={{ gap: spacing.xs }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
+        <Text testID="review-progress" variant="bodySmall" style={muted}>
+          {t("review.marks.progress", { reviewed, total: files.length })}
+        </Text>
+        <Text testID="review-drafts" variant="bodySmall" style={{ flex: 1, minWidth: 120 }}>
+          {drafts === 0 ? t("review.send.noDrafts") : t("review.send.drafts", { count: drafts })}
+        </Text>
+        {sent ? (
+          <Button mode="text" compact testID="review-clear-sent" disabled={review.busy} onPress={() => void review.clearSent()} accessibilityLabel={t("review.send.clearSentLabel")}>
+            {t("review.send.clearSent")}
+          </Button>
+        ) : null}
+        <Button
+          mode="contained"
+          compact
+          testID="review-send"
+          disabled={drafts === 0 || review.busy || state.entry.sending}
+          onPress={() => void review.send()}
+          accessibilityLabel={t("review.send.sendLabel")}
+        >
+          {t("review.send.send")}
+        </Button>
+      </View>
+      {state.entry.sending ? (
+        <Text testID="review-sending" accessibilityRole="text" variant="bodySmall" style={muted}>
+          {t("review.send.sending")}
+        </Text>
+      ) : null}
+      {review.error ? (
+        <Text testID="review-error" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+          {t(review.error)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** Marks the selected file reviewed, again once it changed since, or removes its mark. */
+export function MarkToggle({ review, path }: { review: Review; path: string }) {
+  const t = useT();
+  if (review.state.kind !== "ready") return null;
+  const mark = workingTreeMarks(review.state.entry).get(path);
+  const unmark = mark === true;
+  return (
+    <Button
+      mode="outlined"
+      compact
+      testID="review-mark"
+      disabled={review.busy}
+      onPress={() => void review.setReviewed(path, !unmark)}
+      accessibilityLabel={t(unmark ? "review.marks.unmarkLabel" : "review.marks.markLabel", { path })}
+      style={{ alignSelf: "flex-start" }}
+    >
+      {t(unmark ? "review.marks.unmark" : mark === false ? "review.marks.markAgain" : "review.marks.mark")}
+    </Button>
+  );
+}

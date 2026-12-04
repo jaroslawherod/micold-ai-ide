@@ -153,10 +153,10 @@ Each pair below is red then green: the test task is committed and run failing be
 ### M5f1: the working tree's review in the Changes view
 
 - [x] T134 [US4] Design pass for M5f: plan.md *M5f design* (cut M5f1 working-tree review in the Changes view, M5f2 a pull request in the same view, M5f3 review drawer and hand marks; no protocol change)
-- [ ] T135 [P] [US4] Red then green: `features/review/useReview.ts` (entry read on open and Refresh, writes one at a time each replacing the entry, a refused write keeps it and shows its reason, an answer for a left location dropped); `tests/review/useReview.test.tsx`
-- [ ] T136 [US4] Red then green: reviewed marks in the Changes view: "reviewed" and "changed since review" on file rows, "n of m reviewed" in the header, a mark/unmark toggle above the selected file's diff, `not_changed` shown; `tests/changes/ReviewMarks.test.tsx`
-- [ ] T137 [US4] Red then green: line comments in `DiffView`: a comment button per text line, an inline editor, `add` with side/line/quote, the file's working-tree comments under their line with status and reply, edit and delete of a draft, comments off the diff listed above the hunks; `tests/changes/LineComments.test.tsx`
-- [ ] T138 [US4] Red then green: the send bar (drafts count, **Send to session**, **Clear sent**, sending state); en + pl for every M5f1 string; mock e2e in `e2e/changes.spec.ts` (comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Changes and review*
+- [x] T135 [P] [US4] Red then green: `features/review/useReview.ts` (entry read on open and Refresh, writes one at a time each replacing the entry, a refused write keeps it and shows its reason, an answer for a left location dropped); `tests/review/useReview.test.tsx`
+- [x] T136 [US4] Red then green: reviewed marks in the Changes view: "reviewed" and "changed since review" on file rows, "n of m reviewed" in the header, a mark/unmark toggle above the selected file's diff, `not_changed` shown; `tests/changes/ReviewMarks.test.tsx`
+- [x] T137 [US4] Red then green: line comments in `DiffView`: a comment button per text line, an inline editor, `add` with side/line/quote, the file's working-tree comments under their line with status and reply, edit and delete of a draft, comments off the diff listed above the hunks; `tests/changes/LineComments.test.tsx`
+- [x] T138 [US4] Red then green: the send bar (drafts count, **Send to session**, **Clear sent**, sending state); en + pl for every M5f1 string; mock e2e in `e2e/changes.spec.ts` (comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Changes and review*
 
 ### M5b-M5g (tasks written by each one's own pass)
 

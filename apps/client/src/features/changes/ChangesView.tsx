@@ -1,8 +1,9 @@
 // The Changes view of one worktree or project root (#2098, FR-007, FR-009): a header with the
 // branch, what it is compared with, ahead and behind and the PR/CI badge as the sidebar shows it,
 // then the changed files and the selected file's diff. Refresh re-reads them; an offline daemon
-// leaves the last list on screen, marked stale (FR-008).
-import React from "react";
+// leaves the last list on screen, marked stale (FR-008). The working tree's review (#2061 M5f1):
+// reviewed marks on the rows and above the diff, line comments in the diff, and the send bar.
+import React, { useCallback, useMemo } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { ChangeList, Location, Project } from "@micold/protocol";
@@ -12,6 +13,9 @@ import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
+import type { CommentTools } from "../../components/LineComments";
+import { MarkToggle, ReviewBar, workingTreeComments, workingTreeMarks } from "../review/ReviewBar";
+import { useReview } from "../review/useReview";
 import { useReviewStatus } from "../review/useReviewStatus";
 import { useChanges } from "./useChanges";
 
@@ -82,7 +86,27 @@ export interface ChangesViewProps {
 export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   const t = useT();
   const changes = useChanges(project, location);
+  const review = useReview(project, location);
   const { list, selected, diff } = changes;
+  const { refresh: refreshChanges } = changes;
+  const { refresh: refreshReview } = review;
+  const refresh = useCallback(() => {
+    refreshChanges();
+    refreshReview();
+  }, [refreshChanges, refreshReview]);
+  const entry = review.state.kind === "ready" ? review.state.entry : undefined;
+  const marks = useMemo(() => (entry ? workingTreeMarks(entry) : undefined), [entry]);
+  const path = selected?.path;
+  const tools = useMemo((): CommentTools | undefined => {
+    if (!entry || path === undefined) return undefined;
+    return {
+      comments: workingTreeComments(entry).filter((c) => c.path === path),
+      busy: review.busy,
+      onAdd: (at, text) => review.add(path, at, text),
+      onEdit: review.setText,
+      onDelete: review.remove,
+    };
+  }, [entry, path, review]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
@@ -92,11 +116,12 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
         <Text variant="titleMedium" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
           {t("changes.title", { name: location.name })}
         </Text>
-        <Button mode="outlined" compact testID="changes-refresh" onPress={changes.refresh} loading={changes.refreshing} disabled={changes.refreshing} accessibilityLabel={t("changes.refreshLabel")}>
+        <Button mode="outlined" compact testID="changes-refresh" onPress={refresh} loading={changes.refreshing} disabled={changes.refreshing} accessibilityLabel={t("changes.refreshLabel")}>
           {t("changes.refresh")}
         </Button>
       </View>
       <Header project={project} location={location} list={list.kind === "ready" ? list.list : undefined} generation={changes.generation} />
+      <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : []} />
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
       {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}
       {list.kind === "ready" && list.stale ? <Notice testID="changes-stale" id="changes.stale" alert /> : null}
@@ -105,15 +130,16 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
       {list.kind === "ready" && list.list.files.length === 0 ? <Notice id="changes.empty" /> : null}
       {list.kind === "ready" && list.list.files.length > 0 ? (
         <View style={{ gap: spacing.md }}>
-          <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={changes.select} omitted={list.list.omitted} />
+          <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={changes.select} omitted={list.list.omitted} reviewed={marks} />
           <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={{ gap: spacing.sm }}>
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
+            {selected ? <MarkToggle review={review} path={selected.path} /> : null}
             {diff.kind === "loading" ? <Notice id="changes.diff.loading" /> : null}
             {diff.kind === "failed" ? <Notice id="changes.diff.failed" values={{ reason: t(diff.reason) }} alert /> : null}
             {diff.kind === "ready" && list.stale ? <Notice testID="changes-diff-stale" id="changes.diff.stale" /> : null}
             {diff.kind === "ready" ? (
               <ScrollView horizontal={false}>
-                <DiffView diff={diff.diff} onShowAnyway={changes.showAnyway} />
+                <DiffView key={selected?.path} diff={diff.diff} onShowAnyway={changes.showAnyway} comments={tools} />
               </ScrollView>
             ) : null}
           </View>

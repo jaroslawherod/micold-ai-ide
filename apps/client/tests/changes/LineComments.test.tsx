@@ -1,0 +1,115 @@
+// #2061 M5f1 T137: line comments in the Changes view's diff over the mock API: a comment button per
+// line opens an editor under it, Save adds a draft on that line's side and number with its text as
+// the quote, the file's comments show under their line with status and reply, a draft is edited and
+// deleted, and a comment whose line is not in the diff is listed above the hunks.
+import React from "react";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import type { Location, Project, ReviewComment } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { ChangesView } from "../../src/features/changes/ChangesView";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.setTimeout(20_000);
+
+type Mock = ReturnType<typeof createMockApi>;
+const project = { id: "d1-p1", daemonId: "d1", name: "app" } as unknown as Project;
+const worktree = { id: "d1-p1-l2", projectId: "d1-p1", name: "feat", branch: "feature", isDefault: false } as unknown as Location;
+
+async function settle() {
+  await act(async () => {});
+  await act(async () => {});
+}
+async function open(mock: Mock = createMockApi(), path = "src/app.ts") {
+  const { view } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} />, mock);
+  await view;
+  await settle();
+  const row = screen.getAllByTestId("changed-file").find((r) => within(r).queryByText(path) !== null)!;
+  await fireEvent.press(row);
+  await settle();
+  return mock;
+}
+const comment = (over: Partial<ReviewComment>): ReviewComment => ({ id: "c1", path: "src/app.ts", side: "new", start: 2, end: 2, quote: ["run(2);"], text: "t", status: "draft", ...over });
+
+async function write(lineLabel: string, text: string) {
+  await fireEvent.press(screen.getByLabelText(lineLabel));
+  await fireEvent.changeText(screen.getByTestId("comment-input"), text);
+  await fireEvent.press(screen.getByTestId("comment-save"));
+  await settle();
+}
+
+describe("Line comments in the Changes view (#2061 M5f1)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("adds a comment on an added line and shows it under that line as a draft", async () => {
+    const mock = await open();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    await write("Comment on new line 2", "Why 2?");
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", { kind: "add", path: "src/app.ts", side: "new", start: 2, end: 2, quote: ["run(2);"], text: "Why 2?" });
+    const shown = screen.getByTestId("review-comment");
+    expect(shown).toHaveTextContent(/Draft/);
+    expect(shown).toHaveTextContent(/Why 2\?/);
+    expect(screen.queryByTestId("comment-input")).toBeNull();
+  });
+
+  it("comments a removed line on the old side, by its old number", async () => {
+    const mock = await open();
+    const editReview = jest.spyOn(mock.api.orchestrator, "editReview");
+    await write("Comment on old line 2", "Keep 1");
+    expect(editReview).toHaveBeenCalledWith("d1", "d1-p1", "d1-p1-l2", expect.objectContaining({ side: "old", start: 2, end: 2, quote: ["run(1);"] }));
+  });
+
+  it("does not save a blank comment, and Cancel closes the editor", async () => {
+    await open();
+    await fireEvent.press(screen.getByLabelText("Comment on new line 2"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "   ");
+    expect(screen.getByTestId("comment-save")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("comment-cancel"));
+    expect(screen.queryByTestId("comment-input")).toBeNull();
+  });
+
+  it("edits and deletes a draft", async () => {
+    await open();
+    await write("Comment on new line 2", "first");
+    await fireEvent.press(screen.getByTestId("comment-edit"));
+    expect(screen.getByTestId("comment-input").props.value).toBe("first");
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "second");
+    await fireEvent.press(screen.getByTestId("comment-save"));
+    await settle();
+    expect(screen.getByTestId("review-comment")).toHaveTextContent(/second/);
+    await fireEvent.press(screen.getByTestId("comment-delete"));
+    await settle();
+    expect(screen.queryByTestId("review-comment")).toBeNull();
+  });
+
+  it("shows a sent comment's status and reply, without edit or delete", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.getReview = async () => ({ comments: [comment({ status: "answered", reply: "Done in 3f2" })], sending: false, marks: [] });
+    await open(mock);
+    const shown = screen.getByTestId("review-comment");
+    expect(shown).toHaveTextContent(/Answered/);
+    expect(shown).toHaveTextContent(/Reply: Done in 3f2/);
+    expect(screen.queryByTestId("comment-edit")).toBeNull();
+    expect(screen.queryByTestId("comment-delete")).toBeNull();
+  });
+
+  it("lists a comment whose line is not in the diff above the hunks, and leaves out other files and pull requests", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.getReview = async () => ({
+      comments: [comment({ id: "c1", start: 40, end: 40, text: "far away" }), comment({ id: "c2", path: "docs/guide.md", text: "other file" }), comment({ id: "c3", pr: 7, text: "on the PR" })],
+      sending: false,
+      marks: [],
+    });
+    await open(mock);
+    const off = screen.getByTestId("comments-off-diff");
+    expect(off).toHaveTextContent(/Comments on lines not in this diff/);
+    expect(within(off).getByTestId("review-comment")).toHaveTextContent(/new line 40/);
+    expect(screen.getAllByTestId("review-comment")).toHaveLength(1);
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await open();
+    expect(screen.getByLabelText("Skomentuj nowy wiersz 2")).toBeTruthy();
+  });
+});

@@ -17,6 +17,8 @@ export interface ChangedFileListProps {
   onSelect: (file: ChangedFile) => void;
   /** Changed files the daemon did not list. */
   omitted?: number;
+  /** Reviewed files by path (#2061 M5f1): true while the mark is on the file's change now, false once it changed since. */
+  reviewed?: ReadonlyMap<string, boolean>;
 }
 
 const STATUS = { added: "changes.status.added", modified: "changes.status.modified", deleted: "changes.status.deleted", renamed: "changes.status.renamed", mode_only: "changes.status.modeOnly" } as const satisfies Record<ChangedFile["status"], MessageId>;
@@ -25,12 +27,13 @@ const STATUS = { added: "changes.status.added", modified: "changes.status.modifi
 const LISTBOX = { role: "listbox" } as object;
 type Focusable = { focus?: () => void };
 
-function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedFile; selected: boolean; tabStop: boolean; onSelect: (file: ChangedFile) => void; rowRef: (el: Focusable | null) => void }) {
+function FileRow({ file, selected, tabStop, onSelect, rowRef, reviewed }: { file: ChangedFile; selected: boolean; tabStop: boolean; onSelect: (file: ChangedFile) => void; rowRef: (el: Focusable | null) => void; reviewed?: boolean }) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const status = t(STATUS[file.status]);
   const marks = [file.untracked ? t("changes.untracked") : null, file.binary ? t("changes.binary") : null, file.large ? t("changes.large") : null].filter((m): m is string => m !== null);
+  const review = reviewed === undefined ? undefined : t(reviewed ? "review.marks.reviewed" : "review.marks.changedSince");
   const name = file.from ? t("changes.renamedFrom", { from: file.from, path: file.path }) : file.path;
   return (
     <Pressable
@@ -38,7 +41,7 @@ function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedF
       ref={rowRef as React.Ref<never>}
       role="option"
       tabIndex={tabStop ? 0 : -1}
-      accessibilityLabel={`${t("changes.fileRow", { path: name, status, added: file.added, removed: file.removed })}${marks.length ? `, ${marks.join(", ")}` : ""}`}
+      accessibilityLabel={[t("changes.fileRow", { path: name, status, added: file.added, removed: file.removed }), ...marks, ...(review ? [review] : [])].join(", ")}
       accessibilityState={{ selected }}
       aria-selected={selected}
       focusable
@@ -61,6 +64,11 @@ function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedF
           {m}
         </Text>
       ))}
+      {review ? (
+        <Text testID="changed-file-review" variant="labelSmall" style={{ color: reviewed ? theme.colors.primary : theme.colors.error, flexShrink: 0 }}>
+          {review}
+        </Text>
+      ) : null}
       <Text testID="changed-file-status" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
         {status}
       </Text>
@@ -71,7 +79,7 @@ function FileRow({ file, selected, tabStop, onSelect, rowRef }: { file: ChangedF
   );
 }
 
-export function ChangedFileList({ files, selected, onSelect, omitted = 0 }: ChangedFileListProps) {
+export function ChangedFileList({ files, selected, onSelect, omitted = 0, reviewed }: ChangedFileListProps) {
   const t = useT();
   const theme = useTheme();
   const onKeyDown = (e: { nativeEvent: { key: string }; preventDefault?: () => void }) => {
@@ -95,6 +103,7 @@ export function ChangedFileList({ files, selected, onSelect, omitted = 0 }: Chan
           selected={f.path === selected}
           tabStop={f.path === stop}
           onSelect={onSelect}
+          reviewed={reviewed?.get(f.path)}
           rowRef={(el) => {
             if (el) rows.current.set(f.path, el);
             else rows.current.delete(f.path);
