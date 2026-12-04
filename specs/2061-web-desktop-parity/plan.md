@@ -743,13 +743,15 @@ under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
 | M4 PR / CI status, issue references, Jira status | delivered | M4c1-M4c3b |
 | M4 overview of worktrees and cards | delivered | M4b #2078, M5b #2101 (Overview entry) |
 | M3 structured transcript (rich rendering) | delivered | M3a-M3b #2067, #2068 |
-| M3 transcript selection, raw events | not traced | *Open for jaro* 3 |
+| M3 transcript selection | delivered by the browser (every entry's text is `selectable`), jaro to confirm | plan.md *M6b design* |
+| M3 raw events | not delivered | next cut M6c (T237), *Open for jaro* 3 |
 | M3 prompt composer (editor, attachments / drop) | delivered | M3b #2068, M3d #2070 (pictures) |
-| M3 composer default template, large editor | not traced | *Open for jaro* 3 |
+| M3 composer large editor | delivered | M6b (this PR) |
+| M3 composer default template | not delivered | next cut M6c (T238), *Open for jaro* 3 |
 | M3 permission prompts, effort switch | delivered | M3c #2069 |
-| M3 commands fallback | not traced | *Open for jaro* 3 |
+| M3 commands fallback | delivered (the fallback list only; the web has no session command list) | M6b (this PR) |
 | M3 usage, subagents | delivered | M3d #2070 |
-| M3 spawn tree, plan usage | not traced | *Open for jaro* 3 |
+| M3 spawn tree, plan usage | not delivered | next cut M6c (T239, T240), *Open for jaro* 3 |
 | M3 attention, notifications, attention list | delivered | M3d #2070, M5g1 #2134 (view report) |
 | M5 diff / changes review, file tree, reviewed marks | delivered | M5e-M5f3 #2111-#2133 (file tree: Changes view list, *Open for jaro* 4) |
 | M5 PR review comments and replies, review tab, drawer | delivered | M5e5-M5f3 #2118-#2133 |
@@ -776,6 +778,41 @@ escalation*):
 4. File tree: the Changes view lists changed files; a full repository tree is not built. Drop?
 5. Orchestrator config, GitHub API base, container name: left to daemon and deployment
    configuration. Drop from the web?
+
+## M6b design (T230, 2026-12-04)
+
+Decision D16 item 3 asks to check *Open for jaro* 3 (transcript selection and raw events, composer
+default template and large editor, commands fallback, spawn tree, plan usage) against the web
+client first, then build what is missing. The desktop code is `crates/micold-client` at
+`f2deb55ff^` (before #2048); the web client is `apps/client/src/features/transcript`.
+
+| Desktop item (before #2048) | Web client today | Cut |
+|---|---|---|
+| Transcript selection (`features/transcript_selection.rs`, a custom drag and copy model) | Every entry's text is a `selectable` `Text` (`Markdown.tsx`, `TranscriptView.tsx`, `PermissionCard.tsx`): the browser selects and copies natively | delivered by the platform; no build (jaro to confirm, return note) |
+| Raw events (a view of the CLI's unparsed event lines) | not in the protocol: `ContentEntry` carries parsed `text` only | next cut (M6c): needs a daemon read of the raw lines and a client flag |
+| Composer default template (`default_prompt_template`, the first prompt of a new worktree's session, placeholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`) | not in the settings relay or the new-worktree dialog | next cut (M6c): settings relay field, field in Settings, prefill in the new-worktree dialog; `PromptTemplate` is Rust, so the render is a daemon or protocol step |
+| Large editor (`features/large_editor.rs`: modal copy of the draft; Done or Ctrl/Cmd+Enter writes back, Cancel or Esc drops; text only) | missing | **M6b** |
+| Commands fallback (`CommandList::fallback()`: built-ins `clear compact context init usage` offered when the session's own list is unknown; terminal-only `config mcp agents login logout` marked with a reason; palette open while the draft is `/name`) | missing; `/x` goes to the agent as text | **M6b**, client only. The web has no session command list on the wire, so the fallback is the only list, it says so. App commands (`model`, `effort`, `shortcuts`) are left out: the effort picker exists, the web has no model picker or shortcuts sheet |
+| Spawn tree (`ui/transcript/insights.rs`: subagent runs nested under their parent) | flat list of runs (`AgentRow`: id, type, running; M3d) | next cut (M6c): `AgentRow` has no parent id; needs the wire field from the daemon |
+| Plan usage (`features/plan_usage.rs`: the Claude plan's usage window pushed by the service, label and warning) | session token and cost only (`usage.ts`); the daemon has no plan-usage reading on the web wire | next cut (M6c): daemon push, protocol type, status-bar label, en + pl |
+
+**M6b is the client-only half**: the large editor and the commands fallback, so it is testable
+here (jest, typecheck, lint) with no daemon change. The rest needs a wire or daemon change, which
+CI alone can test in this thread, so it is the next cut (M6c), not smuggled into this PR.
+
+**Commands fallback behaviour.** The palette is open while the whole draft is `/` plus letters
+(`/^\/(\S*)$/`, no space yet). It lists the fallback rows whose name starts with the letters,
+case-insensitive, in the list's order, first highlighted. ArrowDown/ArrowUp move the highlight,
+Enter or Tab on a built-in row fills `/<name> ` (Enter then no longer breaks the line), Escape
+closes it until the text changes, a press on a row does the same as Enter. A terminal-only row
+shows its reason and fills nothing. Sending a draft whose command is terminal-only is refused with
+the reason; every other draft is sent as written (the agent decides). en + pl: row note,
+reasons, empty list ("No command matches. Enter sends the text as typed.").
+
+**Large editor behaviour.** A button next to Attach opens a dialog holding a copy of the draft in a
+tall multiline field. **Done** or Ctrl/Cmd+Enter writes the text back to the composer's draft;
+**Cancel** or Escape drops the copy. Text only: pictures are untouched. Disabled while the composer
+is disabled or sending. en + pl.
 
 ## Risks
 
