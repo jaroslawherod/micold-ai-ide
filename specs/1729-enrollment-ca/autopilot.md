@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
-- **Phase**: plan
-- **Next step**: tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review (orchestrator; unit had no Agent tool), merge design PR, then M1
 
 ## Pull requests
 
@@ -22,6 +22,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | | pending |
+| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | | pending |
+| M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
 
 ## Decisions
 
@@ -41,6 +44,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review spec | 2 | spec.md | | | CLEAN |
 | Review plan | 1 | plan.md, research.md, data-model.md, contracts/ | | | CHANGES: 3 MAJOR, 2 MINOR (opus, via coordinator); all fixed: F1 R10 numbering rule, F2 R12 challenge proof, F3 R13 /pair on public listener (open item #2142), F4 url vs enroll_url, F5 token_id backfill |
 | Review plan | 2 | plan artifacts | | | CHANGES: F4 remained (command/config_line used url); fixed to enroll_url; no round 3 per coordinator |
+| Review tasks | 1 | tasks.md | | | NOT RUN: tasks unit had no Agent tool; speckit-analyze not run; orchestrator to run before merge |
 | Clarify | 1 | spec.md | | | CLEAN: no NEEDS CLARIFICATION markers |
 
 ## Declined review findings
