@@ -53,6 +53,28 @@ async fn a_daemon_without_a_configuration_file_has_no_start_script() {
     assert_eq!(unknown["code"], "not_found", "{unknown}");
 }
 
+/// Once the link drops, the registry marks the daemon offline (not at the same instant).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offline_daemon_is_unreachable() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+
+    daemon.drop_link();
+    let mut offline = serde_json::Value::Null;
+    for id in 1..101 {
+        offline = ws
+            .ask(json!({"id":id,"type":"get_startup","daemon":"d1"}))
+            .await;
+        if offline["code"] == "daemon_unreachable" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(offline["code"], "daemon_unreachable", "{offline}");
+}
+
 /// One test, one process-wide report (`record_report` is a static): the policy line, the last run
 /// with the output of a run that went wrong, and none of the output of one that did not.
 #[tokio::test(flavor = "multi_thread")]

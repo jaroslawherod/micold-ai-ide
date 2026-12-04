@@ -66,6 +66,12 @@ describe("start script (#2061 M6a3)", () => {
     mock.control.setStartup(d1, { configured: true, restartNeeded: false, last: { outcome: "failed", reason: { kind: "timeout" }, finishedAt: 1, output: [] } });
     await openSettings(mock);
     expect(screen.getByTestId("startup-last-d1").props.children).toContain("failed, the daemon refused to start (timed out)");
+    mock.control.setStartup(d1, { configured: true, restartNeeded: false, last: { outcome: "failed", reason: { kind: "file_missing", detail: "/etc/start.sh" }, finishedAt: 1, output: [] } });
+    await press(screen.getAllByLabelText("Refresh start script")[0]!);
+    expect(screen.getByTestId("startup-last-d1").props.children).toContain("file unreadable: /etc/start.sh");
+    mock.control.setStartup(d1, { configured: true, restartNeeded: false, last: { outcome: "failed", reason: { kind: "spawn", detail: "no such shell" }, finishedAt: 1, output: [] } });
+    await press(screen.getAllByLabelText("Refresh start script")[0]!);
+    expect(screen.getByTestId("startup-last-d1").props.children).toContain("could not start: no such shell");
   });
 
   it("tells that a restart applies a changed configuration, and refreshes", async () => {
