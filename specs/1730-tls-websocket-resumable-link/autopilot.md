@@ -19,6 +19,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2146 | design | open (draft) | — |
 
 ## Milestones
 
@@ -50,6 +51,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| #2146 | design | open (draft) | — |
 
 ## Handover
 
