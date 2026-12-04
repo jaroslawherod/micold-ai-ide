@@ -160,9 +160,9 @@ Starts after #1729 (CA, enrollment tokens) and #1730 (TLS WebSocket link) merge,
 
 ### M14 e2e on kind plus a remote daemon (SC-013, SC-017)
 
-- [ ] T097 [US9] `remote-daemon` container (Debian with systemd; `--cgroupns=private`, read-write `/sys/fs/cgroup`, tmpfs `/run`) in `scripts/e2e-kind.sh` suite `remote`, reaching only the orchestrator's public URL
+- [ ] T097 [US9] `remote-daemon` container (Debian with systemd; `--cgroupns=private`, read-write `/sys/fs/cgroup`, tmpfs `/run`) in `scripts/e2e-kind.sh` suite `remote`, reaching only the orchestrator's public URL; a second container `remote-daemon-ro` started the same way but without the read-write cgroup mount
 - [ ] T098 [US9] e2e: pair via link, reuse refused; disk and process-environment scan of `remote-daemon` for token values and the orchestrator password with SC-003's scan helper: 0 hits (`crates/micold-e2e/tests/remote/`)
-- [ ] T099 [US11] e2e: session on the chosen remote daemon with P1's token clone from the fake GitHub; memory and pids hits shown; neighbour unaffected; memory limit refused on a daemon with read-only cgroupfs; same disk and env scan after the session
+- [ ] T099 [US11] e2e: session on the chosen remote daemon with P1's token clone from the fake GitHub; memory and pids hits shown; neighbour unaffected; memory limit refused on `remote-daemon-ro` (read-only cgroupfs); same disk and env scan after the session
 - [ ] T100 [US11] Quickstart §D end to end; docs reference check
 
 ## Dependencies

@@ -40,7 +40,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
 | M11 | T078–T083 | full | pairing link, installer | | pending (after #1729, #1730) |
 | M12 | T084–T089 | full | daemon choice, per-session limits model | | pending |
-| M13 | T090–T096 | full | per-session cgroup enforcement, usage | | pending |
+| M13 | T090–T096a | full | per-session cgroup enforcement, usage | | pending |
 | M14 | T097–T100 | full | e2e kind plus remote daemon | | pending |
 
 ## Decisions
