@@ -39,7 +39,7 @@ describe("orchestrator project registry (#2126 M4)", () => {
     await press(screen.getByRole("button", { name: "Use token a for app" }));
     expect(update).toHaveBeenLastCalledWith(APP, { token: expect.stringMatching(/.+/) });
     expect(row()).toHaveTextContent(/app · Token: a/);
-    expect(screen.getByTestId("orchestrator-token-a")).toHaveTextContent(`Used by: ${APP}`);
+    expect(screen.getByTestId("orchestrator-token-a")).toHaveTextContent(/Used by: remote:github\.com\/acme-org\/app/);
     await press(screen.getByRole("button", { name: "Use token b for app" }));
     expect(row()).toHaveTextContent(/Token: b/);
     await press(screen.getByRole("button", { name: "No token for app" }));
