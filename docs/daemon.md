@@ -798,6 +798,25 @@ bounded by the same 9-second deadline as its pings (`send_bounded` in `orchestra
 that keeps the connection open and stops reading is dropped at the deadline, and the id it reserved
 is free for the next claim.
 
+### Resumable conns (#1730, protocol 98)
+
+A lost link no longer ends the orchestrator's routed conns. Each direction of a conn numbers its
+frames densely from 1 (`RoutedHeader.seq`) and its sender keeps them in a bounded backlog
+(`micold_core::orchestrator::resume::Backlog`, 65,536 frames or 64 MiB) until the receiver
+acknowledges them with `LinkAck { conn, seq }`, at most every second or every 256 frames. On loss
+both sides park the conns for `RESUME_WINDOW` (15 minutes): the daemon's virtual conns keep serving
+(their output is numbered and kept, so a session never waits on the network), and the
+orchestrator's hub keeps each route and queues what its client sends. The next link's announcement
+carries `streams`, one `ConnPosition { conn, oldest_seq, next_seq, inbound_last, ended }` per
+parked conn; after `Welcome` the orchestrator answers `LinkResume { conns }` with the last seq it
+received on each conn it still holds. Each side then resends what the other lacks; when the daemon's
+backlog no longer reaches back far enough it first sends `StreamGap { frames, bytes }` on the conn,
+which the orchestrator forwards to the client (`stream_gap` on `/api/ws`). A conn only one side holds
+is closed (daemon) or ended `daemon-offline` (orchestrator). Past the window the orchestrator ends
+the routes as it did at loss before: `OutcomeUnknown` for each pending request, then
+`StreamEnded(DaemonOffline)`. The contract is `specs/1730-tls-websocket-resumable-link/contracts/resume.md`;
+the `orchestrator_resume` suite cuts a Unix link with a proxy that stalls without closing.
+
 A daemon behind a forward is reachable only while the connection that holds it is open. When the
 app's `ssh` ends (closed, killed, or the network gone), the orchestrator's end of the link closes and
 the record is `offline` within 10 seconds (the 9-second heartbeat deadline plus the 1-second check);

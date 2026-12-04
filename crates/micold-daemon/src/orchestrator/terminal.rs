@@ -288,6 +288,12 @@ impl Relay {
                 epoch,
                 pos,
             }),
+            // The link resumed past an overflowed backlog (#1730 FR-008).
+            DaemonMsg::StreamGap { frames, bytes } => outbox.push(ServerBody::StreamGap {
+                stream: name.to_owned(),
+                frames,
+                bytes,
+            }),
             DaemonMsg::TerminalLogEnded {
                 session,
                 exit_status,

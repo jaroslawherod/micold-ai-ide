@@ -1,6 +1,10 @@
+# TDD cycle log, M1 (recorded at close)
+
+Replayed in the close unit: `scripts/tests/supervisor-recover.test.sh` as committed in the test commit 8aeeb0188 (before the source commit c31aa13e0). Red: 73 cases, 73 failures (no `recover` subcommand). Green: c31aa13e0.
+
 # TDD cycle log, M2
 
-Cloud run, shell tests only. The failing cases (T009-T012) and the implementation (T013-T016) landed in one commit (088525a5c), so no separate red commit exists; red-before-green is not evidenced by git history. Green: `bash scripts/tests/supervisor-recover.test.sh` (all cases pass). Review fixes: branch validation also rejects control characters.
+Cloud run, shell tests only. Red replayed at close: the test file of 088525a5c against the M1 source (c31aa13e0): 119 cases, 34 failures (the M2 rows, ladder, record and escalation cases). The failing cases (T009-T012) and the implementation (T013-T016) landed in one commit (088525a5c), so no separate red commit exists; red-before-green is not evidenced by git history. Green: `bash scripts/tests/supervisor-recover.test.sh` (all cases pass). Review fixes: branch validation also rejects control characters.
 
 # TDD cycle log, M3
 

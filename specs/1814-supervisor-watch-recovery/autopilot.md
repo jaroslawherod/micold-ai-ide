@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-kymhvk
 - **Started**: 2026-12-04
-- **Phase**: M3 in review, PR open
-- **Next step**: reviews A and B of M3, open the M3 PR, merge; then close
+- **Phase**: done
+- **Next step**: closed (handoff done)
 
 ## Pull requests
 
@@ -20,6 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2148 | design (spec, plan, tasks) | merged | dff2f011c |
 | #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
 | #2151 | M2 ladder, record, escalation (T009–T016) | merged | c8b24703f |
+| #2154 | M3 skill and docs, recovery on every wake (T017–T023) | merged | 3c4c1e4dd |
+| #2157 | close the spec: tdd-verify remediation T024-T027, quickstart C, Status Closed | merged | ff6f684 |
 
 ## Milestones
 
@@ -28,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
 | M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | merged |
 | M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | #2151 | merged |
-| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | pending | implemented, in review |
+| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | #2154 | merged |
 
 ## Decisions
 
@@ -65,6 +67,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Handover
 
 None. (M2 merged as c8b24703f via #2151; M3 unit continued from the earlier handover on branch claude/project-thread-kymhvk.)
+
+M3 (PR #2154) squash-merged as 3c4c1e4dd (2026-12-04), reviews A (round 1 MAJOR fixed, round 2 clean) and B clean, CI green. Next: Close unit (close.md: finish ledger, tdd-verify, quickstart C hand walk-through). Same cloud rules. Branch claude/project-thread-kymhvk.
 
 ## Open escalation
 

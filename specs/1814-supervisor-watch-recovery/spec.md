@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-04
 
-**Status**: Draft
+**Status**: Closed 2026-12-04 — shipped in PRs #2149, #2151, #2154
 
 **Input**: User description: "autopilot supervisor M3: watch loop with automatic recovery of dead and stuck sessions (issue #1814)"
 

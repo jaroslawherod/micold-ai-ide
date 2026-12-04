@@ -408,6 +408,13 @@ its settings file, the switch stays where it was and the dialog says it did not 
   and gives the session the variables the script sets (for example your version manager's `PATH`).
   **Save** applies all three at once; the daemon keeps the timeout between 1 and 60 seconds and the
   field shows what it kept. A change affects sessions started afterwards.
+- **Start script.** Each daemon's section shows the script the daemon runs when it starts, as its
+  configuration file sets it (script, shell, timeout, what happens on failure, when it runs), and how
+  this start's run went: ran, skipped, or failed with the reason (exit status, signal, timeout, could
+  not start, file unreadable) and the time. For a run that failed, the end of its output is shown;
+  for one that went well, none is. **Refresh start script** reads it again. A note says when the
+  daemon's configuration changed since it started, so it needs a restart. You cannot edit the script
+  here yet: it is a file on the daemon's machine.
 - **Daemons.** The top of the dialog lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online

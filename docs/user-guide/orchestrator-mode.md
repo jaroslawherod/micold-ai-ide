@@ -71,6 +71,25 @@ The orchestrator checks each link every 3 seconds. A daemon that has not answere
 `offline`, and `last_seen` stays at its last answer. It stays listed, and shows `online` again as soon
 as it answers. One silent daemon does not change the others.
 
+## A dropped link loses nothing for 15 minutes
+
+When a daemon's link drops (a network cut, the orchestrator's host asleep, the daemon's own
+connection lost), the clients connected through the orchestrator keep their conversations with that
+daemon. Nothing is ended and nobody has to reconnect or subscribe again: the daemon goes on recording
+each conversation's output (terminal output, events, answers), and the orchestrator holds what the
+clients send meanwhile, a subscribe or unsubscribe included. When the daemon links again, each side
+sends the other what it missed, in order and exactly once, and the conversation goes on.
+
+This holds for 15 minutes. A daemon that has not linked again by then has its conversations ended
+as before: requests still waiting are reported with an unknown outcome, then the stream ends with
+`daemon-offline`. An orchestrator that restarted holds no conversation, so the daemon closes its own
+when it links again; clients reconnect and subscribe again.
+
+Each conversation keeps at most 64 MiB or 65,536 messages of output the orchestrator has not
+confirmed. A long, busy outage can exceed that: the oldest output is then dropped, and on resume the
+client first gets one gap notice saying how many messages and bytes were lost (`StreamGap` on a
+routed connection, `stream_gap` on `/api/ws`), then the output that follows.
+
 ## A daemon that needs an update
 
 A daemon on a different protocol version cannot join. The orchestrator refuses it with a message that

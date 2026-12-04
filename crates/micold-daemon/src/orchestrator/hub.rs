@@ -11,13 +11,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytes::Bytes;
 use micold_core::orchestrator::route::{ClientId, ClientKey, DroppedRoute, RouteTable};
+use micold_core::orchestrator::{Accept, BacklogBound, ConnPosition, ConnResume, Receiver};
 use micold_core::protocol::messages::DaemonMsg;
 use micold_core::protocol::routing::{
-    control_body, control_payload, encode_json_payload, encode_opaque_payload, ConnectionId,
-    RoutedHeader, Sequence, StreamEndReason, WireDaemonId,
+    control_body, control_payload, decode_routed_payload, encode_json_payload,
+    encode_opaque_payload, ConnectionId, RoutedBody, RoutedHeader, Sequence, StreamEndReason,
+    WireDaemonId,
 };
 use tokio::sync::{mpsc, Notify};
 use tokio::task::AbortHandle;
+
+use crate::orchestrator_link::resend::{Gapped, Resender};
 
 /// Frames that may wait toward one client on one route.
 pub const ROUTE_QUEUE: usize = 64;
@@ -40,15 +44,33 @@ pub struct LinkOut {
 }
 
 struct RouteOut {
-    /// Toward the client, drained by `pump`.
-    queue: mpsc::Sender<Bytes>,
+    /// Toward the client, drained by `pump`. Unbounded: a route with [`ROUTE_QUEUE`] live frames
+    /// waiting ends as too slow. A relink's replay, which the daemon's backlog bounds, does not
+    /// count, nor do the live frames queued behind it until the replay is drained (#1730).
+    queue: mpsc::UnboundedSender<Bytes>,
+    /// Frames queued so far.
+    queued: u64,
+    /// Frames the pump has handed to the client's writer so far.
+    drained: Arc<AtomicU64>,
+    /// `queued` after the last replayed frame: what the client must drain before live frames count.
+    replay_mark: u64,
+    /// The last seq of the daemon's replay after a relink: frames up to it are let in past the
+    /// queue's limit.
+    replay_end: u64,
     pump: AbortHandle,
     /// Toward the daemon's link, drained by `forwarder`: a daemon that stops reading fills this
-    /// route's queue, not the client's read loop.
+    /// route's queue, not the client's read loop. The forwarder numbers and keeps each frame until
+    /// the daemon acknowledges it, and replays on relink (#1730 FR-007).
     to_link: mpsc::Sender<Bytes>,
-    forwarder: AbortHandle,
+    forwarder: Resender,
     json: bool,
     seq: u64,
+    /// The daemon-to-orchestrator position on this conn: a replay's duplicates are dropped.
+    receiver: Receiver,
+    /// The last seq acknowledged to the daemon.
+    acked: u64,
+    /// Opened on a silent link whose routes were parked: the daemon may never have seen it.
+    after_loss: bool,
 }
 
 #[derive(Default)]
@@ -60,6 +82,9 @@ struct Inner {
     /// Conns ended as `slow-consumer`: frames on them are dropped until the client closes them,
     /// so a client that keeps writing does not reopen a route it cannot keep up with.
     ended: HashSet<ClientKey>,
+    /// Daemons whose link was lost while they had routes, each with the token of that loss: the
+    /// routes wait for a relink to resume them, or for `RESUME_WINDOW` to end them (#1730).
+    parked: HashMap<WireDaemonId, u64>,
 }
 
 /// The shared routing state.
@@ -95,16 +120,15 @@ impl Hub {
 
     /// A daemon's link is up and takes frames through `tx`. Returns its generation, which
     /// [`Self::unregister_link`] needs, so a replaced link's end does not unhook its successor.
+    /// Routes already open stay as they are; a relinking daemon uses [`Self::link_up`].
     pub fn register_link(&self, daemon: &WireDaemonId, tx: mpsc::Sender<Bytes>) -> u64 {
         let generation = self.id();
-        self.lock().links.insert(
-            daemon.clone(),
-            LinkOut {
-                generation,
-                tx,
-                reset: Arc::default(),
-            },
-        );
+        let link = LinkOut {
+            generation,
+            tx,
+            reset: Arc::default(),
+        };
+        self.lock().links.insert(daemon.clone(), link);
         generation
     }
 
@@ -130,23 +154,60 @@ impl Hub {
         true
     }
 
-    /// The link of `daemon` is gone (or silent): end every route on it, telling each client
-    /// `OutcomeUnknown` for every request not yet answered, then `StreamEnded`. `generation` is
-    /// `Some` to also unhook the link, only when it is still the registered one.
-    pub fn link_lost(&self, daemon: &WireDaemonId, unhook: Option<u64>) {
+    /// The link of `daemon` is gone (or silent): park its routes (#1730 FR-008). Clients keep
+    /// their routes and may go on sending: frames wait in each route's backlog. `unhook` is `Some`
+    /// to also unhook the link, only when it is still the registered one. Returns the token the
+    /// caller passes to [`Self::expire`] after `RESUME_WINDOW`, when this call parked them.
+    pub fn link_lost(&self, daemon: &WireDaemonId, unhook: Option<u64>) -> Option<u64> {
+        let token = self.id();
+        let mut inner = self.lock();
+        if let Some(generation) = unhook {
+            if inner
+                .links
+                .get(daemon)
+                .is_some_and(|l| l.generation == generation)
+            {
+                inner.links.remove(daemon);
+            } else {
+                return None;
+            }
+        }
+        if inner.parked.contains_key(daemon) || !inner.out.keys().any(|(d, _)| d == daemon) {
+            return None;
+        }
+        inner.parked.insert(daemon.clone(), token);
+        Some(token)
+    }
+
+    /// The link of `daemon` that went silent answers again: its routes, still on it, are live.
+    pub fn unpark(&self, daemon: &WireDaemonId) {
+        let mut inner = self.lock();
+        inner.parked.remove(daemon);
+        for ((d, _), out) in &mut inner.out {
+            if d == daemon {
+                out.after_loss = false;
+            }
+        }
+    }
+
+    /// The resume window of the loss `token` is over: end its routes, unless a relink resumed them.
+    pub fn expire(&self, daemon: &WireDaemonId, token: u64) {
+        {
+            let mut inner = self.lock();
+            if inner.parked.get(daemon) != Some(&token) {
+                return;
+            }
+            inner.parked.remove(daemon);
+        }
+        self.end_link(daemon);
+    }
+
+    /// End every route on `daemon`, telling each client `OutcomeUnknown` for every request not yet
+    /// answered, then `StreamEnded(DaemonOffline)`.
+    pub fn end_link(&self, daemon: &WireDaemonId) {
         let ended = {
             let mut inner = self.lock();
-            if let Some(generation) = unhook {
-                if inner
-                    .links
-                    .get(daemon)
-                    .is_some_and(|l| l.generation == generation)
-                {
-                    inner.links.remove(daemon);
-                } else {
-                    return;
-                }
-            }
+            inner.parked.remove(daemon);
             let dropped = inner.routes.drop_link(daemon);
             dropped
                 .into_iter()
@@ -159,6 +220,127 @@ impl Hub {
         for (dropped, out) in ended {
             let tail = end_tail(&dropped, &out, StreamEndReason::DaemonOffline);
             finish(out, tail);
+        }
+    }
+
+    /// [`Self::register_link`] for a daemon that announced the conns it kept, `streams` (#1730,
+    /// contracts/resume.md). Under one lock, so no route opens in between: the link is registered;
+    /// when the daemon kept any conn, `LinkResume` is queued naming each route it also holds, with
+    /// the last seq received on it; each such route then resumes on the link, replaying what the
+    /// daemon lacks. A route the daemon does not hold (it restarted) ends `daemon-offline`.
+    pub fn link_up(
+        &self,
+        daemon: &WireDaemonId,
+        link: mpsc::Sender<Bytes>,
+        streams: &[ConnPosition],
+    ) -> u64 {
+        let generation = self.id();
+        let positions: HashMap<u64, &ConnPosition> =
+            streams.iter().map(|p| (p.conn.0, p)).collect();
+        let (resumed, ended) = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            inner.links.insert(
+                daemon.clone(),
+                LinkOut {
+                    generation,
+                    tx: link.clone(),
+                    reset: Arc::default(),
+                },
+            );
+            inner.parked.remove(daemon);
+            let mut held = Vec::new();
+            let mut fresh = Vec::new();
+            let mut gone = Vec::new();
+            for ((d, link_conn), out) in &mut inner.out {
+                if d != daemon {
+                    continue;
+                }
+                let after_loss = std::mem::take(&mut out.after_loss);
+                match positions.get(link_conn) {
+                    Some(position) => {
+                        out.replay_end = position.next_seq.saturating_sub(1);
+                        held.push((*link_conn, out.receiver.last_seq(), position.inbound_last));
+                    }
+                    // Opened on the silent old link after the loss, never answered: it starts over
+                    // on this link from its first frame.
+                    None if after_loss && out.receiver.last_seq() == 0 => {
+                        fresh.push(*link_conn);
+                    }
+                    None => gone.push(*link_conn),
+                }
+            }
+            let conns = held
+                .iter()
+                .map(|(conn, last_seq, _)| ConnResume {
+                    conn: ConnectionId(*conn),
+                    last_seq: *last_seq,
+                })
+                .collect();
+            let frame = Bytes::from(
+                control_payload(&DaemonMsg::LinkResume { conns }).expect("a message encodes"),
+            );
+            // Only a daemon that kept conns waits for it. A fresh link's queue: it always fits.
+            if !streams.is_empty() {
+                let _ = link.try_send(frame);
+            }
+            let attach = held
+                .iter()
+                .map(|(conn, _, inbound_last)| (*conn, *inbound_last));
+            for (conn, inbound_last) in attach.chain(fresh.iter().map(|conn| (*conn, 0))) {
+                if let Some(out) = inner.out.get(&(daemon.clone(), conn)) {
+                    out.forwarder.attach(link.clone(), inbound_last);
+                }
+            }
+            let mut ended = Vec::new();
+            for link_conn in gone {
+                let Some(key) = inner.routes.client_of(daemon, link_conn).cloned() else {
+                    continue;
+                };
+                let dropped = inner.routes.close(&key);
+                if let (Some(dropped), Some(out)) =
+                    (dropped, inner.out.remove(&(daemon.clone(), link_conn)))
+                {
+                    ended.push((dropped, out));
+                }
+            }
+            (held.len(), ended)
+        };
+        tracing::debug!(
+            daemon = daemon.as_str(),
+            resumed,
+            ended = ended.len(),
+            "link resumed"
+        );
+        for (dropped, out) in ended {
+            let tail = end_tail(&dropped, &out, StreamEndReason::DaemonOffline);
+            finish(out, tail);
+        }
+        generation
+    }
+
+    /// The daemon has every frame of `link_conn` up to `seq`: trim that route's backlog.
+    pub fn daemon_acked(&self, daemon: &WireDaemonId, link_conn: u64, seq: u64) {
+        if let Some(out) = self.lock().out.get(&(daemon.clone(), link_conn)) {
+            out.forwarder.ack(seq);
+        }
+    }
+
+    /// The `(conn, seq)` acknowledgements owed to `daemon`: each route's last received seq that
+    /// moved since the last acknowledgement sent ([`Self::ack_sent`]).
+    pub fn pending_acks(&self, daemon: &WireDaemonId) -> Vec<(u64, u64)> {
+        self.lock()
+            .out
+            .iter()
+            .filter(|((d, _), out)| d == daemon && out.receiver.last_seq() > out.acked)
+            .map(|((_, conn), out)| (*conn, out.receiver.last_seq()))
+            .collect()
+    }
+
+    /// An acknowledgement of `seq` on `link_conn` was sent to `daemon`.
+    pub fn ack_sent(&self, daemon: &WireDaemonId, link_conn: u64, seq: u64) {
+        if let Some(out) = self.lock().out.get_mut(&(daemon.clone(), link_conn)) {
+            out.acked = out.acked.max(seq);
         }
     }
 
@@ -196,27 +378,86 @@ impl Hub {
             return Some(Opened::Ended);
         }
         let Some(link) = inner.links.get(&key.daemon).cloned() else {
-            return Some(Opened::NoLink);
+            // A route kept across a lost link takes frames meanwhile: they wait in its backlog
+            // for the relink (#1730, subscribe while down). A new one is refused.
+            return Some(match inner.routes.link_conn(key) {
+                Some(link_conn) if inner.out.contains_key(&(key.daemon.clone(), link_conn)) => {
+                    Opened::Route { link_conn }
+                }
+                _ => Opened::NoLink,
+            });
         };
         let (link_conn, fresh) = inner.routes.open(key);
         if fresh {
-            let (queue, rx) = mpsc::channel(ROUTE_QUEUE);
-            let pump = tokio::spawn(pump(rx, client_tx)).abort_handle();
+            let after_loss = inner.parked.contains_key(&key.daemon);
+            let (queue, rx) = mpsc::unbounded_channel();
+            let drained = Arc::new(AtomicU64::new(0));
+            let pump = tokio::spawn(pump(rx, client_tx, Arc::clone(&drained))).abort_handle();
             let (to_link, link_rx) = mpsc::channel(TO_LINK_QUEUE);
-            let forwarder = tokio::spawn(forward(link_rx, link.tx.clone())).abort_handle();
+            let forwarder = Resender::spawn(
+                link_rx,
+                Some(link.tx.clone()),
+                BacklogBound::default(),
+                Box::new(restamp),
+                // Client frames lost to an overflow cannot be replayed: the conn ends instead of
+                // going on without them. The daemon closes it, its end comes back, and the route
+                // ends with each pending request `unknown`.
+                Box::new(move |_, _| Some(Gapped::End(close_frame(link_conn)))),
+            );
             inner.out.insert(
                 (key.daemon.clone(), link_conn),
                 RouteOut {
                     queue,
+                    queued: 0,
+                    drained,
+                    replay_mark: 0,
+                    replay_end: 0,
                     pump,
                     to_link,
                     forwarder,
                     json,
                     seq: 0,
+                    receiver: Receiver::default(),
+                    acked: 0,
+                    after_loss,
                 },
             );
         }
         Some(Opened::Route { link_conn })
+    }
+
+    /// End the route of `key` with `reason`, as a refusal of its daemon ends it: its client gets
+    /// `OutcomeUnknown` for each pending request (`req`, the refused one, included) and
+    /// `StreamEnded`; the daemon's link, if any, is told to close the conn.
+    pub fn end_route(&self, key: &ClientKey, req: Option<u64>, reason: StreamEndReason) {
+        let (dropped, out, link) = {
+            let mut inner = self.lock();
+            // The refused request is answered `unknown` with the others.
+            if let (Some(req), Some(link_conn)) = (req, inner.routes.link_conn(key)) {
+                inner.routes.forwarded(&key.daemon, link_conn, req);
+            }
+            // Its client's next frames on the conn are dropped until it closes the conn, as for a
+            // route ended too slow, so the conn's numbering never restarts.
+            let Some(dropped) = inner.routes.close(key) else {
+                return;
+            };
+            inner.ended.insert(key.clone());
+            let Some(out) = inner.out.remove(&(key.daemon.clone(), dropped.link_conn)) else {
+                return;
+            };
+            (dropped, out, inner.links.get(&key.daemon).cloned())
+        };
+        let tail = end_tail(&dropped, &out, reason);
+        end_slow(out, tail, link, dropped.link_conn);
+    }
+
+    /// Whether `key` has a route, live or parked.
+    pub fn holds_route(&self, key: &ClientKey) -> bool {
+        let inner = self.lock();
+        inner
+            .routes
+            .link_conn(key)
+            .is_some_and(|link_conn| inner.out.contains_key(&(key.daemon.clone(), link_conn)))
     }
 
     /// Note a request forwarded on a route.
@@ -269,6 +510,7 @@ impl Hub {
         &self,
         daemon: &WireDaemonId,
         link_conn: u64,
+        seq: u64,
         req: Option<u64>,
         inner: &[u8],
     ) {
@@ -284,7 +526,14 @@ impl Hub {
                 None => Next::Nothing,
                 Some(key) => {
                     let slot = (daemon.clone(), link_conn);
-                    if inner.is_empty() {
+                    let duplicate = state
+                        .out
+                        .get_mut(&slot)
+                        .is_some_and(|out| out.receiver.accept(seq) == Accept::Duplicate);
+                    if duplicate {
+                        // A replay's frame this route already has (#1730).
+                        Next::Nothing
+                    } else if inner.is_empty() {
                         let dropped = state.routes.close(&key);
                         match (dropped, state.out.remove(&slot)) {
                             (Some(dropped), Some(out)) => {
@@ -294,18 +543,22 @@ impl Hub {
                             _ => Next::Nothing,
                         }
                     } else if let Some(out) = state.out.get_mut(&slot) {
-                        let seq = out.seq + 1;
+                        let client_seq = out.seq + 1;
                         let header = RoutedHeader {
                             target: Some(daemon.clone()),
                             conn: key.conn,
-                            seq: Sequence(seq),
+                            seq: Sequence(client_seq),
                             req,
                         };
                         let payload = Bytes::from(client_form(&header, inner, out.json));
-                        if out.queue.try_send(payload).is_ok() {
+                        // The daemon's own seq tells a replayed frame from a live one.
+                        let replayed = seq <= out.replay_end;
+                        if (replayed || live_waiting(out) < ROUTE_QUEUE as u64)
+                            && queue_frame(out, payload, replayed)
+                        {
                             // Answered only once the frame is queued: a frame that never was
                             // leaves its request pending, so it is reported `unknown`.
-                            out.seq = seq;
+                            out.seq = client_seq;
                             if let Some(req) = req {
                                 state.routes.answered(daemon, link_conn, req);
                             }
@@ -435,41 +688,53 @@ pub fn orchestrator_frame(
     Bytes::from(payload)
 }
 
-/// Pump a route's queue into its client's writer.
-async fn pump(mut rx: mpsc::Receiver<Bytes>, client: mpsc::Sender<Bytes>) {
+/// Live frames waiting toward the route's client: those queued after the last replayed one and
+/// not yet drained. The queue is in order, so the replay drains first.
+fn live_waiting(out: &RouteOut) -> u64 {
+    let drained = out.drained.load(Ordering::Acquire).max(out.replay_mark);
+    out.queued.saturating_sub(drained)
+}
+
+/// Queue `frame` toward the route's client; a `replayed` one moves the replay mark past it.
+fn queue_frame(out: &mut RouteOut, frame: Bytes, replayed: bool) -> bool {
+    if out.queue.send(frame).is_err() {
+        return false;
+    }
+    out.queued += 1;
+    if replayed {
+        out.replay_mark = out.queued;
+    }
+    true
+}
+
+/// Pump a route's queue into its client's writer, counting each frame handed over.
+async fn pump(
+    mut rx: mpsc::UnboundedReceiver<Bytes>,
+    client: mpsc::Sender<Bytes>,
+    drained: Arc<AtomicU64>,
+) {
     while let Some(frame) = rx.recv().await {
-        if client.send(frame).await.is_err() {
+        let sent = client.send(frame).await.is_ok();
+        drained.fetch_add(1, Ordering::AcqRel);
+        if !sent {
             break;
         }
     }
 }
 
 /// End a route in order: the `tail` frames queue behind what is already waiting, and the pump
-/// ends by itself when the queue closes. Nothing already queued is dropped: when the queue has no
-/// room the rest of the tail waits for it from a task (the client's writer drains it, or ends).
-fn finish(out: RouteOut, tail: Vec<Bytes>) {
+/// ends by itself when the queue closes. Nothing already queued is dropped.
+fn finish(mut out: RouteOut, tail: Vec<Bytes>) {
     out.forwarder.abort();
-    let mut rest = tail.into_iter();
-    let mut left = Vec::new();
-    for frame in rest.by_ref() {
-        if let Err(e) = out.queue.try_send(frame) {
-            left.push(e.into_inner());
+    for frame in tail {
+        if !queue_frame(&mut out, frame, false) {
             break;
         }
     }
-    left.extend(rest);
-    if !left.is_empty() {
-        tokio::spawn(async move {
-            for frame in left {
-                if out.queue.send(frame).await.is_err() {
-                    break;
-                }
-            }
-        });
-    }
 }
 
-/// End a route that is too slow: tell the client, and tell the daemon's link to end the conn.
+/// End a route the orchestrator ends (too slow, refused): tell the client, and tell the daemon's
+/// link, when there is one, to end the conn.
 fn end_slow(out: RouteOut, tail: Vec<Bytes>, link: Option<LinkOut>, link_conn: u64) {
     finish(out, tail);
     if let Some(link) = link {
@@ -482,13 +747,20 @@ fn end_slow(out: RouteOut, tail: Vec<Bytes>, link: Option<LinkOut>, link_conn: u
     }
 }
 
-/// Drain a route's queue toward the daemon into its link, in order.
-async fn forward(mut rx: mpsc::Receiver<Bytes>, link: mpsc::Sender<Bytes>) {
-    while let Some(frame) = rx.recv().await {
-        if link.send(frame).await.is_err() {
-            break;
-        }
-    }
+/// A client frame toward the daemon, numbered `seq` in its route's stream (#1730): the routed
+/// header is rewritten, the inner frame kept as it is.
+fn restamp(seq: u64, frame: &Bytes) -> Bytes {
+    let Ok(routed) = decode_routed_payload(frame) else {
+        return frame.clone();
+    };
+    let RoutedBody::Opaque(inner) = routed.body else {
+        return frame.clone();
+    };
+    let header = RoutedHeader {
+        seq: Sequence(seq),
+        ..routed.header
+    };
+    Bytes::from(encode_opaque_payload(&header, inner))
 }
 
 /// The frame that tells a daemon's link to end `link_conn`: an opaque frame with an empty inner
