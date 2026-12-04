@@ -33,6 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | Spec review | 1 | spec | 5c8134755fef1065cfca68027638992d03f864aa | 0efe05be41905512a43f8a2398284c4a868e84b8:35f343d129dec4f7a292fdc5f6df37931876132f | CHANGES: 4 MAJOR 2 MINOR (fixed) |
+| Spec review | 2 | spec | a6da7e9ba8b152748137194101180adb1e8bae68 | fe5e89cbb00a3a16d5a08a663948d2fc841005f3:0ebff1e3d750f50c5ab3b43b75a14fa9e26e7d2c | CLEAN: 2 MINOR (fixed, prose only) |
 
 ## Declined review findings
 
