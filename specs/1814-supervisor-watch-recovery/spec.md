@@ -216,6 +216,8 @@ row per action with run, time and kind, and that a second classification continu
 ### Session 2026-12-04
 
 - Q: Is one idle limit enough, given a healthy `waiting-ci` run? → A: idle-stall detection applies to `running` only; `waiting-ci` is stalled only when run-status reports `stuck` (PR-state limits of #1806). _(agent-resolved: review round 1 F5, `rules/waiting.md` *PR states and dwell limits*)_
+- Q: Where does the supervisor read a session's context size on main? → A: only from a context-size field of the session row if the daemon reports one; main's `session_row` reports none today, so `clear-resume` is dormant until it does, and no transcript is read. _(agent-resolved: `crates/micold-daemon/src/mcp/tools.rs` `session_row`, FR-007, Edge Cases *Session metadata missing a field*)_
+- Q: Are 2 restarts and a 30-minute idle limit the right defaults? → A: yes, as overridable defaults; 30 minutes matches the dwell limits of `rules/waiting.md`, and 2 restarts bounds a flapping run cheaply, with every action visible in *Interventions*. _(agent-resolved: `.claude/skills/speckit-autopilot/rules/waiting.md#PR states and dwell limits`)_
 
 ## Requirements *(mandatory)*
 
@@ -314,11 +316,16 @@ row per action with run, time and kind, and that a second classification continu
 
 - The session list reports, per session, an id and a status; it MAY report a last-activity time, a
   context size and a parent. Where a field is absent the action that needs it is not taken (Edge
-  Cases). [NEEDS CLARIFICATION: where does the supervisor read a session's context size on main? `context.py` reads local transcripts of the same worktree only; is a context size part of `list_sessions` or `get_session` metadata, or must the supervisor read the transcript size of the run's worktree?]
+  Cases). On main today a `list_sessions`/`get_session` row (`session_row`) carries only `ref`,
+  `label`, `ai_cli`, `lifecycle`, `activity`, `worktree`, `is_caller` and the optional parent and
+  origin fields: no context size and no last-activity time. The supervisor reads the context size
+  from the row only when a field for it is present; it never reads another worktree's transcript
+  (`context.py` is same-worktree only). Until the daemon reports it, `clear-resume` and idle-based
+  stall detection are dormant and only `stuck` run-status stalls and dead sessions are acted on.
 - The idle limit for a `running` session defaults to 30 minutes; a `stuck` run uses the PR-state limit
   of #1806 already inside `run-status.sh`; `waiting-ci` is excluded from idle detection (see Clarifications).
 - The restart cap is 2 restarts per run before escalation, and the context cap defaults to 150000
-  tokens, the cap of `rules/context.md`. [NEEDS CLARIFICATION: confirm 2 restarts and a 30-minute idle limit as defaults, or name others.]
+  tokens, the cap of `rules/context.md`. Both defaults, and the 30-minute idle limit, are overridable by environment variable (names fixed in the plan).
 - A resume is `/speckit-autopilot resume`, as the issue states; `rules/resume.md` finds the run's
   ledger by its worktree branch, so the new session needs no further argument.
 - `run-status.sh` is read-only and its states are as in #1812; this feature does not change them.

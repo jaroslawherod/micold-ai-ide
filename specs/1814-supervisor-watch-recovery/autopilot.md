@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-xmjcg1
 - **Started**: 2026-12-04
-- **Phase**: spec
-- **Next step**: round 2 spec review (Sonnet, fix diff since the round 1 snapshot), then clarify
+- **Phase**: clarify done
+- **Next step**: plan
 
 ## Pull requests
 
@@ -24,6 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 
 ## Decisions
+
+- Clarify: both markers resolved from the repo (session_row has no context size or activity time: clear-resume and idle detection dormant until reported; defaults 2 restarts and 30 min kept, overridable). No escalation.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
