@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-ycfqul
+- **Worktree branch**: claude/project-thread-jpe8a1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f3 (review drawer and hand marks; own tasks from T143).
+- **Next step**: M5f3 PR open: CI and merge, then M5g (own design pass).
 
 ## Pull requests
 
@@ -87,7 +87,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
 | M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
-| M5f3 | (own tasks) | full | review drawer and hand marks | — | pending |
+| M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | PR opened (number in Pull requests) | in review |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -105,6 +105,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | M5f2 | Which pull request does the Changes view offer, and does #2126 (GitHub reads to the orchestrator) change the client? | The one on the location's review row (`reviewStatus`); the client only calls `listPrChanges`, `prFileDiff`, `setReviewed`/`sendReview`/`editReview` with `pr` through `OrchestratorApi`, so moving the GitHub reads behind the orchestrator (PR #2131) changes no client code | unit | plan.md *M5f design*; issue #2126 |
 
 ## Review rounds
+
+- M5f3 review A and B: not run, this unit has no Agent tool (no fresh-context subagent); the orchestrator should run them on the PR diff. Self-checked: jest 686 (all), eslint, tsc, api-types --check, mock e2e changes.spec.ts chromium (Chrome channel) 7 passed incl. a real-browser Shift+click.
 
 - M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B (orchestrator, sonnet): CLEAN, one minor (not_in_pr checked before pr_moved; harmless).
 

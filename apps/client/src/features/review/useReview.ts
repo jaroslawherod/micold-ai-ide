@@ -30,6 +30,10 @@ export interface Review {
   /** Types the source's drafts into the location's session. */
   send: () => Promise<boolean>;
   clearSent: () => Promise<boolean>;
+  /** Marks a sent comment applied or answered by hand (#2061 M5f3); `note` is the reply, needed for answered. */
+  mark: (id: string, outcome: "applied" | "answered", note: string) => Promise<boolean>;
+  /** Discards the drafts of one source: pull request `pr`, or the working tree when absent. */
+  discardPending: (pr?: number) => Promise<boolean>;
   refresh: () => void;
 }
 
@@ -129,7 +133,7 @@ export function useReview(project: Project, location: Location, pr?: number): Re
   const edit = useCallback((change: ReviewEdit) => write(() => orchestrator.editReview(daemonId, projectId, locationId, change)), [write, orchestrator, daemonId, projectId, locationId]);
   const add = useCallback(
     (path: string, at: CommentLine, text: string, anchor?: ReviewPrAnchor) => {
-      const change: ReviewEdit = { kind: "add", path, side: at.side, start: at.line, end: at.line, quote: [at.text], text };
+      const change: ReviewEdit = { kind: "add", path, side: at.side, start: at.range?.start ?? at.line, end: at.line, quote: at.range?.quote ?? [at.text], text };
       if (pr === undefined) return edit(change);
       // A pull request's comment names the head its line was read at: without one it is not written.
       if (anchor?.number !== pr) {
@@ -144,6 +148,8 @@ export function useReview(project: Project, location: Location, pr?: number): Re
   const remove = useCallback((id: string) => edit({ kind: "delete", id }), [edit]);
   // The working tree's calls carry no `pr` at all, as before pull requests were reviewed here.
   const clearSent = useCallback(() => edit(pr === undefined ? { kind: "clear_sent" } : { kind: "clear_sent", pr }), [edit, pr]);
+  const mark = useCallback((id: string, outcome: "applied" | "answered", note: string) => edit({ kind: "mark", id, outcome, note }), [edit]);
+  const discardPending = useCallback((from?: number) => edit(from === undefined ? { kind: "discard_pending" } : { kind: "discard_pending", pr: from }), [edit]);
   const setReviewed = useCallback(
     (path: string, reviewed: boolean) =>
       write(() => (pr === undefined ? orchestrator.setReviewed(daemonId, projectId, locationId, path, reviewed) : orchestrator.setReviewed(daemonId, projectId, locationId, path, reviewed, pr))),
@@ -168,5 +174,5 @@ export function useReview(project: Project, location: Location, pr?: number): Re
     }, SENDING_POLL_MS);
     return () => clearInterval(timer);
   }, [sending, read]);
-  return { state, pr, busy, error, add, setText, remove, setReviewed, send, clearSent, refresh };
+  return { state, pr, busy, error, add, setText, remove, setReviewed, send, clearSent, mark, discardPending, refresh };
 }

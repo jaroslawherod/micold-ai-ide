@@ -328,6 +328,19 @@ If the pull request was pushed to while a diff was loading, the view asks you to
 says "PR status off"; if it is turned off while a pull request is shown, the list says so. When the
 branch no longer has the pull request (or has another one), the view goes back to the working tree.
 
+#### Review comments drawer and hand marks
+
+**Comments (n)** above the file list opens a drawer with every review comment of the location,
+grouped by source (the working tree, then each pull request) and file. **Open** goes to the
+comment's file, on its source, and marks its card; it is off for a pull request the location does
+not have now, and says so when the file is no longer among the changed files. A comment that was
+sent can be marked **applied** or **answered** by hand when you handled it yourself (an answer
+needs your reply text). **Discard drafts** removes one source's drafts after a second press; sent
+comments stay.
+
+To comment on several lines, press the **+** of the first line, then hold **Shift** and press the
+**+** of the last line (same side, same hunk). The comment then reads "new lines 2–4".
+
 ## Going to a session quickly
 
 Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It

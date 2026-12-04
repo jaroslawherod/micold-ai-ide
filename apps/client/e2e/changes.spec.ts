@@ -109,3 +109,35 @@ test("review a pull request (#2061 M5f2): switch to it, comment a line, mark the
   await expect(page.getByTestId("review-progress")).toHaveText("0 of 6 files reviewed");
   await expect(page.getByTestId("review-drafts")).toHaveText("No draft comments");
 });
+
+test("the review drawer and hand marks (#2061 M5f3): a range comment, open from the drawer, mark applied, discard", async ({ page }) => {
+  await openChanges(page, false);
+  await rows(page).filter({ hasText: "src/app.ts" }).click();
+  await page.getByRole("button", { name: "Comment on new line 1" }).click();
+  await page.getByRole("button", { name: "Comment on new line 3" }).click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("comment-editor-range")).toHaveText("new lines 1–3");
+  await page.getByTestId("comment-input").fill("whole block");
+  await page.getByTestId("comment-save").click();
+  await expect(page.getByTestId("review-comment")).toContainText("new lines 1–3");
+
+  await page.getByTestId("review-drawer-toggle").click();
+  await expect(page.getByTestId("review-drawer-toggle")).toHaveText("Comments (1)");
+  await expect(page.getByTestId("drawer-comment")).toContainText("whole block");
+  await rows(page).filter({ hasText: "docs/guide.md" }).click();
+  await page.getByTestId("drawer-open").click();
+  await expect(rows(page).filter({ hasText: "src/app.ts" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("changes-diff").getByTestId("review-comment")).toContainText("whole block");
+
+  await page.getByTestId("review-send").click();
+  await expect(page.getByTestId("drawer-comment")).toContainText("Sent");
+  await page.getByTestId("drawer-applied").click();
+  await expect(page.getByTestId("drawer-comment")).toContainText("Applied");
+  await expect(page.getByTestId("drawer-applied")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Comment on new line 2" }).click();
+  await page.getByTestId("comment-input").fill("another");
+  await page.getByTestId("comment-save").click();
+  await page.getByTestId("drawer-discard").click();
+  await page.getByTestId("drawer-discard-yes").click();
+  await expect(page.getByTestId("review-drawer-toggle")).toHaveText("Comments (1)");
+});

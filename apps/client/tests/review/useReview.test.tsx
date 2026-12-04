@@ -105,6 +105,39 @@ describe("useReview (#2061 M5f1)", () => {
     expect(entry().comments).toEqual([]);
   });
 
+  it("marks a sent comment by hand and discards one source's drafts (#2061 M5f3)", async () => {
+    await open();
+    await act(async () => {
+      await review().add("src/app.ts", line, "one");
+    });
+    await act(async () => {
+      await review().send();
+    });
+    await act(async () => {
+      await review().add("src/app.ts", { side: "new", line: 3, text: "", range: { start: 2, quote: ["run(2);", ""] } }, "two lines");
+    });
+    expect(entry().comments.map((c) => [c.status, c.start, c.end, c.quote])).toEqual([
+      ["sent", line.line, line.line, [line.text]],
+      ["draft", 2, 3, ["run(2);", ""]],
+    ]);
+    await act(async () => {
+      expect(await review().mark(entry().comments[0]!.id, "answered", "")).toBe(false);
+    });
+    expect(review().error).toBe("refusal.invalidInput");
+    await act(async () => {
+      expect(await review().mark(entry().comments[0]!.id, "answered", "done")).toBe(true);
+    });
+    expect(entry().comments[0]).toMatchObject({ status: "answered", reply: "done" });
+    await act(async () => {
+      await review().discardPending(7);
+    });
+    expect(entry().comments).toHaveLength(2);
+    await act(async () => {
+      await review().discardPending();
+    });
+    expect(entry().comments.map((c) => c.status)).toEqual(["answered"]);
+  });
+
   it("runs one write at a time: a second write while one runs is not sent", async () => {
     const mock = createMockApi();
     let finish: (() => void) | undefined;

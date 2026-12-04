@@ -4,10 +4,10 @@
 // leaves the last list on screen, marked stale (FR-008). The review (#2061 M5f1): reviewed marks on
 // the rows and above the diff, line comments in the diff, and the send bar. A location whose review
 // row has a pull request can switch the source to it (#2061 M5f2): its files, diffs, marks and comments.
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
-import type { ChangeList, Location, PrHead, Project, PullRequestBadge } from "@micold/protocol";
+import type { ChangeList, Location, PrHead, Project, PullRequestBadge, ReviewComment } from "@micold/protocol";
 import { ChangedFileList } from "../../components/ChangedFileList";
 import { DiffView } from "../../components/DiffView";
 import { ReviewBadges } from "../../components/ReviewBadges";
@@ -16,6 +16,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { isEditor, type CommentTools, type Editing, type EditorControl } from "../../components/LineComments";
 import { MarkToggle, ReviewBar, commentsOf, marksOf } from "../review/ReviewBar";
+import { ReviewDrawer } from "../review/ReviewDrawer";
 import { useReview } from "../review/useReview";
 import { useReviewStatus, type ReviewState } from "../review/useReviewStatus";
 import { useChanges, type Listing } from "./useChanges";
@@ -145,6 +146,38 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
     refreshChanges();
     refreshReview();
   }, [refreshChanges, refreshReview]);
+  // The review drawer (#2061 M5f3): a comment it opens is waited for until the list of its source is
+  // read, then its file is selected and its card marked; a file no longer changed is named.
+  const [drawer, setDrawer] = useState(false);
+  type Target = { location: string; pr?: number; path: string; id: string };
+  const [wanted, setWanted] = useState<Target | undefined>(undefined);
+  const [focus, setFocus] = useState<Target | undefined>(undefined);
+  const [missing, setMissing] = useState<string | undefined>(undefined);
+  const { select } = changes;
+  useEffect(() => {
+    if (!wanted) return;
+    if (wanted.location !== location.id || list.kind === "failed") {
+      setWanted(undefined);
+      return;
+    }
+    if (list.kind !== "ready" || list.pr !== wanted.pr) return;
+    const file = list.list.files.find((f) => f.path === wanted.path);
+    setWanted(undefined);
+    if (file) {
+      select(file);
+      setFocus(wanted);
+    } else {
+      setMissing(wanted.path);
+    }
+  }, [wanted, list, location.id, select]);
+  const openComment = useCallback(
+    (c: ReviewComment) => {
+      setMissing(undefined);
+      setWanted({ location: location.id, pr: c.pr, path: c.path, id: c.id });
+      if (c.pr !== pr) setPicked(c.pr === undefined ? undefined : { location: location.id, number: c.pr });
+    },
+    [location.id, pr],
+  );
   const entry = review.state.kind === "ready" ? review.state.entry : undefined;
   const marks = useMemo(() => (entry ? marksOf(entry, pr) : undefined), [entry, pr]);
   // The pull request as the open diff was read from it.
@@ -182,8 +215,9 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
       onAdd: (at, text) => review.add(path, at, text, anchor && { number: anchor.number, headBranch: anchor.headBranch, headCommit: anchor.headCommit }),
       onEdit: review.setText,
       onDelete: review.remove,
+      focus: focus?.location === locationId && focus.path === path && focus.pr === pr ? focus.id : undefined,
     };
-  }, [entry, path, review, pr, anchor]);
+  }, [entry, path, review, pr, anchor, focus, locationId]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
@@ -200,6 +234,16 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
       {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => setPicked(on ? { location: location.id, number: badge.number } : undefined)} /> : null}
       <Header location={location} list={list.kind === "ready" ? list.list : undefined} review={status} pr={pr !== undefined && badge ? { badge, head } : undefined} />
       <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
+      {entry ? (
+        <View style={{ flexDirection: "row" }}>
+          <Button mode="outlined" compact testID="review-drawer-toggle" onPress={() => setDrawer((on) => !on)} accessibilityState={{ expanded: drawer }} accessibilityLabel={t("review.drawer.toggleLabel", { count: entry.comments.length })}>
+            {t("review.drawer.toggle", { count: entry.comments.length })}
+          </Button>
+        </View>
+      ) : null}
+      {entry && drawer ? (
+        <ReviewDrawer comments={entry.comments} review={review} reachable={(n) => n === undefined || n === badge?.number} onOpen={openComment} onClose={() => setDrawer(false)} missing={missing} />
+      ) : null}
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
       {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}
       {list.kind === "ready" && list.stale ? <Notice testID="changes-stale" id="changes.stale" alert /> : null}
