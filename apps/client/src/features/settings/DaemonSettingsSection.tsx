@@ -13,8 +13,9 @@ import { useRequest } from "../projects/useRequest";
 import { GithubTokens } from "./GithubTokens";
 import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
+import { PromptTemplateField } from "./PromptTemplateField";
 
-type Switches = Exclude<keyof SettingsChange, undefined>;
+type Switches = Exclude<keyof Omit<SettingsChange, "defaultPromptTemplate">, undefined>;
 const SWITCHES: readonly (readonly [Switches, MessageId])[] = [
   ["pullRequests", "settings.pullRequests"],
   ["githubIssues", "settings.githubIssues"],
@@ -77,6 +78,7 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
           ) : null}
         </>
       ) : null}
+      {settings ? <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={setSettings} /> : null}
       <GithubTokens daemon={daemon.id} />
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}

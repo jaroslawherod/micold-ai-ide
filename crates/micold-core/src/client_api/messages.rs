@@ -593,6 +593,10 @@ pub struct Settings {
     /// The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
     /// names it.
     pub default_provider: String,
+    /// The text a new worktree's first prompt starts from (`default_prompt_template`), with the
+    /// placeholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for
+    /// none (#2061 M6c).
+    pub default_prompt_template: String,
 }
 
 /// The settings an `update_settings` changes; `None` leaves one as it is (#2061 M5c).
@@ -616,6 +620,9 @@ pub struct SettingsChange {
     /// See [`Settings::save_terminal_history`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_terminal_history: Option<bool>,
+    /// See [`Settings::default_prompt_template`] (#2061 M6c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_prompt_template: Option<String>,
 }
 
 /// One open Jira ticket (#2061 M4c3).

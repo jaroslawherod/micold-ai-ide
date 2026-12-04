@@ -664,9 +664,21 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - [x] T235 [US3] User guide `docs/user-guide/web-client.md` (slash commands, large editor); plan.md *M5g4* table rows for the large editor and commands fallback updated; ledger notes in the return
 - [ ] T236 [US3] Reviews A and B, findings fixed
 
-### M6c: raw events, default template, spawn tree, plan usage (next cut, not built)
+### M6c: raw events, default template, spawn tree, plan usage (cut by plan.md *M6c design*)
 
-- [ ] T237 [US3] Raw events: daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
-- [ ] T238 [US3] Composer default template: settings relay field, Settings field with placeholder help, prefill of the new-worktree dialog's first prompt (render by the daemon's `PromptTemplate`), en + pl
-- [ ] T239 [US3] Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
-- [ ] T240 [US3] Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
+M6c is built in slices, each a PR. Slice M6c1 (this pass) delivers the settings half of T238; the
+rest is M6c2 (T250 onward), each item its own pass.
+
+
+- [ ] T237 [US3] (M6c2, T251) Raw events: daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [x] T238 [US3] Composer default template, settings half (M6c1): settings relay field (`Settings.default_prompt_template`, `SettingsChange`, `ws_settings.rs`), Settings field with placeholder help (`PromptTemplateField.tsx`), en + pl; the prefill of the new-worktree dialog is T252 (M6c2)
+- [ ] T239 [US3] (M6c2, T253) Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
+- [ ] T240 [US3] (M6c2, T254) Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
+
+### M6c2: what M6c1 left (T250 onward, not built)
+
+- [ ] T250 [US3] Reviews A and B for M6c1, findings fixed
+- [ ] T251 [US3] Raw events (T237): daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [ ] T252 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a daemon render request over `PromptTemplate` (`micold-core/src/prompt_template.rs`) with the dialog's issue, branch, type and name facts; en + pl
+- [ ] T253 [US3] Spawn tree (T239): the `SubagentStart` hook carries no parent id, so the parent must come from the session transcript's parent tool call (desktop `insights.rs`); design first, then `AgentRow` parent id on the wire, mock, real, nested rows, en + pl
+- [ ] T254 [US3] Plan usage (T240): the daemon holds `UsageReading` (`state.rs` `welcome_plan_usage`, `PlanUsageChanged`) but the orchestrator relays none of it; add a client API type and push, the status-bar label and the warning look, en + pl
