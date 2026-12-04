@@ -85,3 +85,5 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 - M1 T008: the stream under test is a PTY session's terminal output at 50 lines/s; structured events ride the same conn and are not exercised separately.
 - M1 T009: orchestrator restart closes the daemon's parked conns (contracts/resume.md "Orchestrator restart"); a `StreamGap { None, None }` for a resubscribe without position is not emitted (no such path exists for socket clients: they reconnect and use `TerminalLogCursor`).
 - M1: the orchestrator acknowledges each second (its check tick), not also every 256 frames; the daemon does both.
+- M1: the web client (`RealOrchestratorApi.ts`) ignores `stream_gap` (falls to `default`); showing it in the terminal view is follow-up work.
+- M1 gate (cloud, cee793cc1): fmt, clippy and the workspace suite green (7430 passed, after installing `openssh-client` for the signing tests); `scripts/tests` red only on 7 `facts:` cases of the autopilot suite, which this diff does not touch (outside this flow).
