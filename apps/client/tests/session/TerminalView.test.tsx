@@ -39,6 +39,7 @@ const mockFit = { fit: jest.fn(() => Object.assign(mockTerm, { cols: 120, rows: 
 jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => mockTerm) }));
 jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => mockFit) }));
 jest.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: jest.fn(() => ({})) }));
+jest.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: jest.fn((handler: unknown) => ({ handler })) }));
 
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
@@ -101,6 +102,16 @@ describe("TerminalView (web)", () => {
     await act(async () => rerender(pair(true, true)));
     expect(focusA).toHaveBeenCalled();
     expect(focusB).not.toHaveBeenCalled();
+  });
+
+  it("makes links in its output open through openLink (#2061 T152)", async () => {
+    const { WebLinksAddon } = jest.requireMock("@xterm/addon-web-links") as { WebLinksAddon: jest.Mock };
+    const { openLink } = jest.requireActual("../../src/platform/openLink") as typeof import("../../src/platform/openLink");
+    WebLinksAddon.mockClear();
+    mockTerm.loadAddon.mockClear();
+    await mount();
+    expect(WebLinksAddon).toHaveBeenCalledWith(openLink);
+    expect(mockTerm.loadAddon).toHaveBeenCalledWith(WebLinksAddon.mock.results[0]!.value);
   });
 
   it("writes output in order, with 10 000 lines of scrollback", async () => {

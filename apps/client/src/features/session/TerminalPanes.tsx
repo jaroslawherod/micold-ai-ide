@@ -1,0 +1,135 @@
+// Two terminal sessions side by side in the content pane (#2061 M5g2, T153, ledger D13). The active
+// pane is always the session the route names, so the header, Back/Forward and the view report act
+// on it unchanged; the other pane opens its session when the user presses on it or types into it. Every kept terminal is
+// mounted in one row in kept order, so no xterm moves when the active pane changes. Opening a session
+// pushes a route that mounts the content pane anew, so the pair lives in a store, not in its state.
+import React, { useState } from "react";
+import { ScrollView, View } from "react-native";
+import { Button, Dialog, Portal, Text, useTheme } from "react-native-paper";
+import type { DaemonId, Session, SessionId, Snapshot } from "@micold/protocol";
+import { create } from "zustand";
+import { useT } from "../../i18n/IntlProvider";
+import { spacing } from "../../theme/tokens.generated";
+import { TerminalView } from "../terminal/TerminalView";
+import type { KeptTerminal } from "./keptTerminals";
+import { sessionLabel } from "./label";
+
+/** The two sessions shown side by side, in the order they were paired. */
+export type PanePair = readonly [SessionId, SessionId];
+
+/** The pair shown side by side, for this page's life. */
+export const usePanePair = create<{ pair: PanePair | null; setPair: (pair: PanePair | null) => void }>((set) => ({
+  pair: null,
+  setPair: (pair) => set({ pair }),
+}));
+
+/** The daemon a listed session runs on. */
+export function sessionDaemon(snapshot: Snapshot | null | undefined, id: SessionId): DaemonId | undefined {
+  const session = snapshot?.sessions.find((s) => s.id === id);
+  const location = snapshot?.locations.find((l) => l.id === session?.locationId);
+  return snapshot?.projects.find((p) => p.id === location?.projectId)?.daemonId;
+}
+
+/** The session shown beside `open`: the other of `pair` while `open` is in it and both are listed terminal sessions. */
+export function companionOf(pair: PanePair | null, open: SessionId, sessions: readonly Session[] | undefined): Session | undefined {
+  if (!pair || !pair.includes(open)) return undefined;
+  const terminal = (id: SessionId) => sessions?.find((s) => s.id === id && s.kind === "terminal");
+  if (!terminal(open)) return undefined;
+  return terminal(pair[0] === open ? pair[1] : pair[0]);
+}
+
+/** The header's **Side by side**: a dialog of the other terminal sessions, or **One pane** while two are shown. */
+export function SideBySideAction({ others, split, onPick, onClose }: { others: readonly Session[]; split: boolean; onPick: (id: SessionId) => void; onClose: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  if (split) {
+    return (
+      <Button testID="terminal-split-close" mode="outlined" compact onPress={onClose} accessibilityLabel={t("terminal.split.close")}>
+        {t("terminal.split.close")}
+      </Button>
+    );
+  }
+  if (others.length === 0) return null;
+  return (
+    <>
+      <Button testID="terminal-split-open" mode="outlined" compact onPress={() => setOpen(true)} accessibilityLabel={t("terminal.split.open")}>
+        {t("terminal.split.open")}
+      </Button>
+      <Portal>
+        <Dialog visible={open} onDismiss={() => setOpen(false)} testID="terminal-split-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
+          <Dialog.Title>{t("terminal.split.title")}</Dialog.Title>
+          <Dialog.ScrollArea style={{ maxHeight: 360 }}>
+            <ScrollView>
+              {others.map((s) => (
+                <Button
+                  key={s.id}
+                  testID="terminal-split-choice"
+                  mode="text"
+                  onPress={() => {
+                    setOpen(false);
+                    onPick(s.id);
+                  }}
+                  style={{ alignSelf: "flex-start" }}
+                >
+                  {sessionLabel(s, t)}
+                </Button>
+              ))}
+            </ScrollView>
+          </Dialog.ScrollArea>
+          <Dialog.Actions>
+            <Button testID="terminal-split-cancel" onPress={() => setOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
+    </>
+  );
+}
+
+interface PanesProps {
+  kept: readonly KeptTerminal[];
+  /** The route's session when it is a terminal session: the active pane. */
+  active: SessionId | undefined;
+  companion: Session | undefined;
+  sessions: readonly Session[] | undefined;
+  online: (daemon: DaemonId) => boolean;
+  focus: boolean;
+  onOpenSession?: (id: SessionId) => void;
+}
+
+/** The kept terminals: the active one shown, and the companion beside it when there is one. */
+export function TerminalPanes({ kept, active, companion, sessions, online, focus, onOpenSession }: PanesProps) {
+  const t = useT();
+  const theme = useTheme();
+  const split = !!active && !!companion;
+  const anyShown = kept.some((v) => v.id === active);
+  return (
+    <View testID="terminal-panes" accessibilityLabel={split ? t("terminal.panes.label") : undefined} style={anyShown ? { flexDirection: "row", gap: spacing.md } : { display: "none" }}>
+      {kept.map((v) => {
+        const isActive = v.id === active;
+        const shown = isActive || (split && v.id === companion?.id);
+        const session = sessions?.find((s) => s.id === v.id);
+        const name = session ? sessionLabel(session, t) : "";
+        const activate = isActive || !onOpenSession ? undefined : () => onOpenSession(v.id);
+        const frame = split ? { borderWidth: 2, borderRadius: 4, padding: spacing.xs, borderColor: isActive ? theme.colors.primary : theme.colors.outlineVariant } : {};
+        return (
+          <View key={v.id} testID="terminal-pane" style={shown ? { flex: 1, minWidth: 0, gap: spacing.xs, ...frame } : { display: "none" }}>
+            {split && shown ? (
+              isActive ? (
+                <Text testID="terminal-pane-active" variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.primary }}>
+                  {t("terminal.pane.active", { name })}
+                </Text>
+              ) : (
+                <Button testID="terminal-pane-activate" mode="text" compact onPress={activate} accessibilityLabel={t("terminal.pane.activate", { name })} style={{ alignSelf: "flex-start" }}>
+                  {t("terminal.pane.activate", { name })}
+                </Button>
+              )
+            ) : null}
+            <TerminalView daemon={v.daemon} sessionId={v.id} active={shown} focus={isActive && focus} online={online(v.daemon)} {...(shown && activate ? { onFocusIn: activate } : {})} />
+          </View>
+        );
+      })}
+    </View>
+  );
+}

@@ -181,7 +181,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
-- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras; M5g3 daemon connections; M5g4 closing SC-006 (tasks by each pass)
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections; M5g4 closing SC-006 (tasks by each pass)
 
 ### M5g1: the web view report
 
@@ -189,6 +189,13 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T148 [US4] Red then green: `report_view` request (`crates/micold-core/src/client_api/messages.rs`, `classify.rs` write, `KINDS`), `LinkDirectory::report_view` and `InProcess` (`crates/micold-daemon/src/orchestrator/directory.rs`), the socket's `ViewHandle` (`orchestrator/view.rs`, `ws.rs`); `crates/micold-daemon/tests/orchestrator/ws_view.rs` (an unread session reported in view is read; half, unknown and empty reports); schema and TypeScript regenerated
 - [x] T149 [P] [US4] Red then green: `reportView` on `OrchestratorApi`, real (`RealOrchestratorApi.ts`) and mock; `packages/protocol/tests/real/transcript.test.ts`
 - [x] T150 [US4] Red then green: `useViewReport` (`apps/client/src/features/attention/useViewReport.ts`, `platform/focus.ts`) used by `SessionContent`: reports while the window has focus, the daemon is online and the connection is up, withdraws on unmount; `apps/client/tests/attention/viewReport.test.tsx`; user guide *Sessions that need you*; `contracts/structured-ws.md` *Report what is in view*
+
+### M5g2: terminal links and two panes
+
+- [x] T151 [US4] Design pass for M5g2: plan.md *M5g2 design* (links through `@xterm/addon-web-links` 0.12.0 with a `noopener` handler; two panes side by side, active pane = the route's session; file drop and pasted paths dropped, D11)
+- [x] T152 [P] [US4] Red then green: `openLink` (`apps/client/src/platform/openLink.ts`) and the web-links addon loaded by `TerminalView.web.tsx`; `apps/client/tests/platform/openLink.test.ts`, `apps/client/tests/session/TerminalView.test.tsx`
+- [x] T153 [US4] Red then green: two panes in `SessionContent` (`apps/client/src/features/session/TerminalPanes.tsx`: **Side by side** menu, **One pane**, **Switch to**, focus-in opens the other pane's session; `onFocusIn` on `TerminalView`; `onOpenSession` from `app/(app)/index.tsx`; the pair in a store so a remount keeps it); `apps/client/tests/session/Switching.test.tsx`; `scripts/client/bundle-check.mjs` allows the addon
+- [x] T154 [US4] en + pl for every M5g2 string (`apps/client/src/i18n/en.json`, `pl.json`); mock e2e `apps/client/e2e/terminal.spec.ts` (a typed URL opens a new tab without an opener; two panes, clicking the other makes it active); user guide `docs/user-guide/web-client.md` *Starting, typing in and ending sessions*
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 
@@ -573,4 +580,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-030 (attention, from the web); ledger follow-ups M3d and M3e
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_view`; `pnpm --filter @micold/client test -- tests/attention`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M5f3
+- **Tier**: full
+
+### M5g2: terminal links and two panes
+
+- **Tasks**: T151–T154
+- **Deliverable**: in the web client a URL in terminal output opens in a new tab (no opener), and two terminal sessions show side by side in the content pane, the route's session active; file drop and pasted paths dropped (D11); en and pl; client only
+- **Satisfies**: FR-040 (terminal extras, #2061 inventory M5); ledger D11, D13
+- **Verify**: `pnpm --filter @micold/client test -- tests/session tests/platform`; `pnpm --filter @micold/client e2e -- terminal.spec.ts`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5g1
 - **Tier**: full
