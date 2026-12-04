@@ -68,9 +68,9 @@ None.
 (Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
 
 - **Category**: 5 Non-convergence
-- **Question**: Review A of M1 still found important issues in its third (last counted) round; its fixes (7f2461c74) are unreviewed — run a fourth scoped review round, or take the PR as is?
+- **Question**: Review A of M1 still found important issues in its third (last counted) round; its fixes (7f2461c74, plus the replay-counter fix cee793cc1 found by the gate) are unreviewed — run a fourth scoped review round, or take the PR as is?
 - **Options**:
-  1. Fourth scoped round (Recommended) — one more code-review on 7f10ccbef..7f2461c74 only; merge if clean
+  1. Fourth scoped round (Recommended) — one more code-review on 7f10ccbef..cee793cc1 (hub.rs, client.rs, hub_queues.rs) only; merge if clean
   2. Accept as is — review B and CI decide; merge on green
   3. Stop M1 — hold the PR for a human review of the hub's park/resume logic
 - **Recommended**: Fourth scoped round — round 3's findings were all in the round-2 silent-link change, which round 3's fixes revert; the remaining fix diff is small (hub.rs, client.rs) and the resume suites are green
