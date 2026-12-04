@@ -117,6 +117,15 @@ providers that support it (today Claude Code).
 - **Prompt**: write in the **Prompt** box under the transcript and press **Ctrl+Enter** (**Cmd+Enter**
   on a Mac) or choose **Send**. Enter alone starts a new line. The box empties once the daemon took
   the prompt; if it was refused, the text stays and the client says why.
+- **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
+  (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
+  the box as it was. Only the text is in the dialog; attached pictures stay where they are.
+- **Slash commands**: while the box holds only `/` and a name, a list shows Claude Code's own commands
+  that start with it: `/clear`, `/compact`, `/context`, `/init` and `/usage`. The arrow keys move the
+  highlight; **Enter** or **Tab** (or a click) fills `/<name> `; **Escape** closes the list. The client
+  does not know a session's own command list, so only these are offered, and any other text is sent
+  as written. Commands that need Claude Code's terminal (`/config`, `/mcp`, `/agents`, `/login`,
+  `/logout`) are listed with the reason, fill nothing, and are not sent.
 - **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
@@ -383,6 +392,11 @@ open the picked session; **Esc** closes it.
 that daemon as soon as you flip it, and shows what the daemon answered: when the daemon cannot write
 its settings file, the switch stays where it was and the dialog says it did not save.
 
+- **Environment include.** Each daemon's section has a switch, a script path and a timeout in
+  seconds. While the switch is on, the daemon sources that shell script before it starts a session
+  and gives the session the variables the script sets (for example your version manager's `PATH`).
+  **Save** applies all three at once; the daemon keeps the timeout between 1 and 60 seconds and the
+  field shows what it kept. A change affects sessions started afterwards.
 - **Daemons.** The top of the dialog lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online

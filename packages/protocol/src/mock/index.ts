@@ -43,7 +43,7 @@ const MOCK_LAST_SEEN = 1_700_000_000;
 const MOCK_RECONNECT_MS = 300;
 
 /** A daemon's defaults: the project switches on but Jira and terminal history. */
-const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code" };
+const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/user/.bashrc", envIncludeTimeoutSecs: 10 };
 
 /** The conventional-commit types a label mapping may name (`ConventionalType`). */
 const COMMIT_TYPES: readonly string[] = ["feat", "fix", "chore", "docs", "refactor", "test", "build", "ci", "perf", "style"];
@@ -467,6 +467,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).
         if (settingsFailure) throw new ApiError("refused", "io_failed");
         const next = { ...settingsOf(daemon), ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) };
+        // The daemon keeps the timeout inside its range (`clamp_env_include_timeout`).
+        next.envIncludeTimeoutSecs = Math.min(Math.max(next.envIncludeTimeoutSecs, 1), 60);
         settings.set(daemon, next);
         return { ...next };
       },

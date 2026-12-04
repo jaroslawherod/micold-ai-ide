@@ -136,6 +136,12 @@ export interface DaemonSettings {
   saveTerminalHistory: boolean;
   /** Read only here. */
   defaultProvider: string;
+  /** The environment-include script is sourced for new sessions (#2061 M6a1). */
+  envIncludeEnabled: boolean;
+  /** The script it sources. */
+  envIncludeScriptPath: string;
+  /** How long it may run, in seconds, as the daemon keeps it (the daemon clamps what is sent). */
+  envIncludeTimeoutSecs: number;
 }
 
 /** The switches `updateSettings` changes; an absent one is left as it is. */
