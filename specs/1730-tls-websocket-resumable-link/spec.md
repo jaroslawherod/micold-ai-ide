@@ -129,8 +129,10 @@ running; on return the daemon links again and its sessions and subscriptions are
 - The orchestrator restarts (not just the network): it has lost its resume positions; the daemon
   treats the link as new and the orchestrator's clients are told of a gap for each stream they had,
   rather than receiving duplicates. On relink the daemon announces, per stream, its current and
-  oldest retained sequence; the orchestrator replays the retained backlog to clients that resubscribe
-  with a known position, and sends a gap notice of unknown amount where the position is unknown.
+  oldest retained sequence. The orchestrator's clients are disconnected by its restart and
+  resubscribe; a client that resubscribes with a known position (its own last received sequence)
+  gets a replay from the daemon's backlog, and one without, or whose position is older than the
+  backlog, gets a gap notice of unknown amount.
 - A half-open TCP connection (peer vanished, no FIN): detected by the existing `LinkPing` deadline of
   #1724, not by TCP alone.
 - An HTTP proxy or load balancer in between: out of scope for this feature (see Assumptions).
@@ -174,18 +176,20 @@ running; on return the daemon links again and its sessions and subscriptions are
   terminal output) MUST carry a per-stream sequence number; the daemon MUST retain a bounded backlog
   per stream, and on relink the orchestrator MUST tell the daemon the last sequence it received per
   stream so the daemon resends only what follows. The backlog bound is per stream (bytes and count),
-not shared across streams. On relink the daemon MUST announce each stream's current and oldest
-retained sequence. This applies to both carriers.
+  not shared across streams. On relink the daemon MUST announce each stream's current and oldest
+  retained sequence. This applies to both carriers.
 - **FR-008**: The orchestrator MUST hold each client's subscriptions across a daemon's link loss and
   forward resumed items to them with no duplicate and no gap; where the daemon's backlog cannot cover
   the gap, the client MUST receive an explicit gap notice naming the stream and the amount lost, or
-"unknown" when the orchestrator has no prior position (after its own restart).
+  "unknown" when the orchestrator has no prior position (after its own restart).
 - **FR-009**: The orchestrator MUST consult a revocation source (daemon id and serial) at each link
   handshake, after the TLS handshake and before `Welcome`, refusing with a reason; this feature defines the interface and an empty default, and #1729 supplies the store.
 - **FR-010**: Certificate, key and CA files MUST be read at each dial (daemon) and at each handshake or
   on change (orchestrator), so a renewal on disk takes effect without a restart.
 - **FR-011**: The link status (#1725 FR-012) MUST distinguish a TLS or certificate failure (with the
-  reason: expired, unknown CA, hostname mismatch, revoked) from an unreachable orchestrator.
+  reason: expired, unknown CA, hostname mismatch, revoked) from an unreachable orchestrator. A
+  revoked certificate passes TLS, so the daemon learns it from a refusal reason carried in the link
+  protocol's refusal message.
 - **FR-012**: The protocol change MUST bump `PROTOCOL_VERSION`; a peer of another version MUST be
   refused with `VersionMismatch` as today.
 
@@ -225,8 +229,9 @@ retained sequence. This applies to both carriers.
   this one reads files and a revocation trait; #1729 writes the files and implements the trait.
 - `[orchestrator]` and its `config check` rules exist (#1728); this feature adds orchestrator-side
   listener keys and may extend `config check`, but changes no #1728 rule.
-- The daemon needs no CA fingerprint input: #1729's enrollment checks the CA fingerprint carried by
-  the pairing link (2126 FR-027) and writes `ca_file`; this feature only pins what `ca_file` holds.
+- The daemon needs no CA fingerprint input: #1729 owns the fingerprint check and the `ca_file`
+  write; its enrollment checks the CA fingerprint carried by the pairing link and enrolls against
+  the pinned CA (2126 FR-027, FR-028). This feature only pins what `ca_file` holds.
 - The daemon's backlog bound is per stream, by bytes and count sized in the plan so a 60 s drop of a
   busy terminal fits; beyond it the gap notice applies.
 - Direct TLS connections only: dialing through an HTTP CONNECT proxy or behind a TLS-terminating load
