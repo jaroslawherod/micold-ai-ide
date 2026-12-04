@@ -31,7 +31,7 @@ sl_interventions() {
 # *Interventions* (the section and its header are created when missing); validates, prints the row.
 sl_intervention_add() {
   [ $# -eq 4 ] || return 2
-  case "$2" in ''|*'|'*) echo "a branch must be non-empty and contain no |" >&2; return 2 ;; esac
+  case "$2" in ''|*'|'*|*[[:cntrl:]]*) echo "a branch must be non-empty and contain no | or control character" >&2; return 2 ;; esac
   case "$3" in ''|*[!0-9]*) echo "the epoch must be whole seconds, got '$3'" >&2; return 2 ;; esac
   case "$4" in restart|nudge|interrupt-resume|clear-resume|escalate) ;; *) echo "unknown kind '$4'" >&2; return 2 ;; esac
   sl_put "$1" Interventions $'| Run | When | What |\n|---|---|---|' "" "| $2 | $3 | $4 |" && echo "| $2 | $3 | $4 |"

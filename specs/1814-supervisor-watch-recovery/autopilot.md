@@ -53,6 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | F1 idle episode start ignores `since` | For a running run `since` is the run start, not progress; using it broke the idle-within-60 s contract test |
 
 ## Handover
 
