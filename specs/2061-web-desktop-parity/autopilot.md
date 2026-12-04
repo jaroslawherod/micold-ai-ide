@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xuj4z1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g3a PR #2137 open, round 1 fixed; scoped round 2 (A and B, sonnet), CI, merge; then M5g3b add by enrollment (own design pass, D12/D14), then M5g4 SC-006 sign-off, each in a fresh thread with /speckit-autopilot resume.
+- **Next step**: M5g3b add a daemon by enrollment (own design pass, D12/D14: orchestrator-issued enrollment tokens, a link-authentication path; re-read #2126 contracts) in a fresh thread with /speckit-autopilot resume; then M5g4 SC-006 sign-off.
 
 ## Pull requests
 
@@ -95,7 +95,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | merged 20a366f (review A/B r2 CLEAN) |
 | M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | #2135 | merged ba9aa6c (review A/B r2 CLEAN) |
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
-| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | — | built, PR to open |
+| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
 | M5g3b | (own pass) | full | add a daemon by enrollment: orchestrator-issued tokens, redeemed on a daemon's first link (needs a link-authentication path; see plan.md) | — | pending |
 | M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
 
@@ -250,6 +250,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5g3a merged #2137 f6c3a99 (CI green; mutants advisory cancelled). Review A r1 CLEAN + 3 MINOR, B r1 2 MAJOR + 1 MINOR, all fixed in 65cc6b3e; B r2 scoped CLEAN. Next: M5g3b in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
 - 2026-12-04: M5g3a review round 1 fixed on PR #2137: A F1-F3 (mock refuses `daemon_online` only when online and always has `lastSeen`; the offline-reconnect test drops the daemon so the no-op path is reached; `reset_link`'s false is accepted, commented) and B F1-F3 (`### M5g3a` and `### M5g3b` under *Milestones* in tasks.md, `drift-M5g3a.md`, cycle-log rows with red evidence, ledger). Checks: `ws_daemons` 3 passed, jest daemons 6, protocol 172, eslint, tsc, scripts/gate.sh fmt+clippy; Rust workspace tests left to CI (cargo-nextest missing). Next: orchestrator runs scoped round 2 on the fix diff, CI, merge; then M5g3b, M5g4.
 - 2026-12-04: M5g3a (T155–T161) built: Rust `Registry::forget`/`reset`, `Hub::reset_link`, three client API requests, client Daemons section, en+pl, mock e2e (2 passed). Local: jest 718 (one i18n list updated), eslint, tsc, `ws_daemons` 3 passed, core lib tests pass, scripts/gate.sh fmt and clippy (see PR body); Rust workspace tests left to CI (cargo-nextest missing). No Agent tool here: reviews A and B are for the orchestrator. Next: orchestrator opens the PR from the body file, runs reviews A and B, CI, merge; then M5g3b (own design pass: enrollment) and M5g4.
 - 2026-12-04: M5g2 merged #2135 ba9aa6c (CI green). Review A r1 1 MAJOR (pane focus after Back) + 2 MINOR, B r1 1 MAJOR (drift note) + 1 MINOR, all fixed in bdb3afb; r2 scoped A+B CLEAN. Next: M5g3 in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
