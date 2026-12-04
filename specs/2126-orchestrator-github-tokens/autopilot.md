@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M2 scoped re-review of A on the fix diff (orchestrator), then CI and merge of the M2 PR
+- **Next step**: milestone M3 (sub-epic A #2128), in a fresh thread via `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -20,14 +20,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2131 | Design | merged | 3de3c6054 |
 | #2136 | M1 | merged | fb5877c1b |
-| #2138 | M2 | open (draft) | |
+| #2138 | M2 | merged | c6c21ad95 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
-| M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | pr |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
@@ -98,7 +98,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M2 PR #2138 squash-merged to main as c6c21ad95 (2026-12-04). Reviews run by the orchestrator (units still had no usable Agent tool): A round 1 CHANGES (F1 MAJOR: repository taken only from identity; fixed with `ProjectSnapshot.github_repo`, serde default), A round 2 scoped CLEAN on 6ba998a; B round 1 CLEAN with one MINOR (fixed). CI `ci complete` green on c62c74e; `mutants on the diff` cancelled (advisory). Branch claude/project-thread-kz4b0s has main merged back in; only this ledger differs. Next: M3 (T022–T027, e2e of sub-epic A and image smoke test). Note from M2 drift: the orchestrator reuses the gh GraphQL requests over HTTP, so M3's fake GitHub must answer POST /graphql as well as REST. Cloud: run milestone as part 1 (implement, verify, push), orchestrator runs reviews A (opus) and B (sonnet), part 2 fixes, gates and opens the PR; check `ci complete` via REST, mark ready via `pulls/<n>/ccr/ready_for_review`, squash via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`. Follow-ups: en.json/pl.json duplicate `refusal.invalidToken`/`refusal.invalidMapping` keys (pre-existing); client `mapProjectToken` lands in M4.
 
 ## Open escalation
 
