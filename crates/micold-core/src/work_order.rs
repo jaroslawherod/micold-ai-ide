@@ -115,19 +115,44 @@ pub struct WorkOrder {
 }
 
 impl WorkOrder {
-    /// The worktree create the daemon runs for this order on the project at `project`.
-    pub fn worktree_create(&self, req: u64, project: PathBuf) -> ClientMsg {
-        ClientMsg::WorktreeCreate {
+    /// The worktree create the daemon runs for this order on the project at `project`, or why
+    /// the order is refused: its `dir_name` must be the one [`dir_name_from_branch`] gives for
+    /// its branch (so no order names a directory outside the worktree root), and its `kind` must
+    /// agree with whether it carries a session.
+    ///
+    /// [`dir_name_from_branch`]: crate::naming::dir_name_from_branch
+    pub fn worktree_create(&self, req: u64, project: PathBuf) -> Result<ClientMsg, String> {
+        let branch = self.branch.trim();
+        let expected = crate::naming::dir_name_from_branch(branch);
+        if branch.is_empty()
+            || expected.is_empty()
+            || self.dir_name != expected
+            || self.dir_name.contains(['/', '\\'])
+            || self.dir_name.contains("..")
+        {
+            return Err(format!(
+                "work order refused: directory name {:?} does not match branch {:?}",
+                self.dir_name, self.branch
+            ));
+        }
+        let session = match (self.kind, &self.session) {
+            (WorkOrderKind::Session, Some(session)) => Some(session.clone()),
+            (WorkOrderKind::Worktree, None) => None,
+            _ => {
+                return Err(
+                    "work order refused: its kind does not match whether it carries a session"
+                        .to_owned(),
+                );
+            }
+        };
+        Ok(ClientMsg::WorktreeCreate {
             req,
             project,
-            branch: self.branch.clone(),
+            branch: branch.to_owned(),
             dir_name: self.dir_name.clone(),
             mode: self.mode.clone(),
-            session: match self.kind {
-                WorkOrderKind::Session => self.session.clone(),
-                WorkOrderKind::Worktree => None,
-            },
-        }
+            session,
+        })
     }
 }
 
@@ -336,7 +361,7 @@ mod tests {
             dir_name,
             mode,
             session,
-        } = built.order.worktree_create(7, PathBuf::from("/p"))
+        } = built.order.worktree_create(7, PathBuf::from("/p")).unwrap()
         else {
             panic!("not a worktree create");
         };
@@ -349,6 +374,25 @@ mod tests {
         );
         assert_eq!(mode, CreateMode::NewBranch);
         assert_eq!(session, Some(definition));
+    }
+
+    #[test]
+    fn an_order_naming_another_directory_or_a_wrong_kind_is_refused() {
+        let built = build_work_order(&entry(), &ProjectTokenChoice::None, request(None)).unwrap();
+        for bad in ["../escape", "a/b", "a\\b", "", "other"] {
+            let mut order = built.order.clone();
+            order.dir_name = bad.to_owned();
+            assert!(
+                order.worktree_create(1, PathBuf::from("/p")).is_err(),
+                "{bad}"
+            );
+        }
+        let mut order = built.order.clone();
+        order.kind = WorkOrderKind::Session;
+        assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+        order.kind = WorkOrderKind::Worktree;
+        order.session = Some(SessionDefinition::new(AiCli::default(), None));
+        assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
     }
 
     #[test]

@@ -596,6 +596,55 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
     kill_all(&state, project.path());
 }
 
+/// #2126 M5a: an order whose `dir_name` is not the one its branch names (here a path out of the
+/// worktree root) is refused and creates nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothing() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    let mut order = build_work_order(
+        &entry,
+        &ProjectTokenChoice::None,
+        OrderRequest {
+            task_id: TaskId::generate(),
+            branch: "42-fix-login".into(),
+            mode: micold_core::worktree::CreateMode::NewBranch,
+            issue: None,
+            session: None,
+        },
+    )
+    .unwrap()
+    .order;
+    order.dir_name = "../../escape".into();
+    client
+        .send(Frame::Control(ClientMsg::WorkOrder {
+            req: 1,
+            project: project.path().to_path_buf(),
+            order,
+        }))
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            answer(&mut client, 1).await,
+            DaemonMsg::OperationError { .. }
+        ),
+        "refused"
+    );
+    assert!(worktree_dirs(project.path()).is_empty());
+    assert!(!project.path().join("../escape").exists());
+    assert!(state.sessions_for(project.path()).is_empty());
+}
+
 /// US2 s4 at the wire: a CLI that is not available leaves no worktree and no session.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

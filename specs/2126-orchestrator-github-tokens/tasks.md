@@ -61,7 +61,7 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 - [x] T035 [US2] Red core: `WorkOrder`, `TaskId`, capability constants; `LinkVerdict::Accepted { capabilities }` serde default, both frames decode; order builder accepts only `Mapped`/`ByOwner`
 - [x] T036 [US2] Red: with `MIN_COMPATIBLE_PROTOCOL_VERSION` kept at the pre-bump value (M1 range check), an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; old daemon starts a session the old way (D13, FR-025)
-- [x] T037 [US2] Red integration: worktree created from a work order's issue and branch (FR-019); order carries the project, never a token (M5b)
+- [x] T037 [US2] Red integration: worktree created from a work order's branch, issue carried but not acted on (FR-019, drift-M5a.md); order carries the project, never a token (M5b)
 - [x] T038 [US2] Implement `work_order.rs`, `protocol/{messages,version}.rs` (bump `PROTOCOL_VERSION`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at the old value, so M1-M4 daemons still link), `announce.rs` (`boot_id`, capabilities)
 - [x] T039 [US2] Implement work-order execution in `project_clone.rs`/`repo_clone.rs`/worktree path, and the orchestrator builder in `orchestrator/projects.rs`
 - [x] T040 [US2] User guide `docs/user-guide/remote-daemons.md`: work orders, old daemon behaviour
@@ -69,7 +69,7 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M5b per-task token hand-over (US2, FR-008 to FR-011, FR-016, SC-002 to SC-004)
 
-- [ ] T042 [US2] Red daemon unit `task_tokens.rs`: lease 60 s, sweep on start, per-task socket, isolation (P2's helper never answers P1's token), no value on disk (SC-004)
+- [ ] T042 [US2] (Before it: the daemon must compare `order.project_identity` with its project's identity and refuse `project_mismatch`, drift-M5a.md.) Red daemon unit `task_tokens.rs`: lease 60 s, sweep on start, per-task socket, isolation (P2's helper never answers P1's token), no value on disk (SC-004)
 - [ ] T043 [US2] Red integration: two projects on one daemon (SC-002); token never sent to a daemon without work (FR-008); revoke and update take effect on the next git command (FR-010); each hand-over writes an audit row without the value (FR-016)
 - [ ] T044 [US2] Red: extend the SC-003 scan to `/proc/*/environ` of daemon, session and shell (`tests/orchestrator/`)
 - [ ] T045 [US2] Implement `task_tokens.rs`, `git_credential.rs`, `gh_shim.rs` (`GH_TOKEN` on the one child, D14), `credential_config.rs`, session git environment; never a global token

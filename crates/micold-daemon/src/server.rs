@@ -960,7 +960,13 @@ where
                 req,
                 project,
                 order,
-            } => order.worktree_create(req, project),
+            } => match order.worktree_create(req, project) {
+                Ok(create) => create,
+                Err(message) => {
+                    state.send(id, ack_or_refused(req, Err(message)));
+                    continue;
+                }
+            },
             other => other,
         };
 

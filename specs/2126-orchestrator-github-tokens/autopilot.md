@@ -113,10 +113,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M5a part 1 (unit, 2026-12-04) on branch claude/project-thread-7kgzi4, based on ee14a73 (main 1545dc5b1, M4 merged). T035-T041 implemented and ticked; no PR yet, no reviews run.
-Done: core `work_order.rs` (`WorkOrder`, `TaskId`, `CAP_WORK_ORDER` `work-order/1`, `CAP_MIGRATION` `migration/1`, `build_work_order`: Mapped/ByOwner name a token, None none, Ambiguous refused `github_token_ambiguous`); `ClientMsg::WorkOrder { req, project, order }`; `PROTOCOL_VERSION` 97 to 98, `MIN_COMPATIBLE_PROTOCOL_VERSION` 97; `LinkVerdict::Accepted { capabilities }` (serde default, both frames tested); `LinkAnnouncement.boot_id`; daemon announces `work-order/1` and runs an order as `WorktreeCreate`; orchestrator `create_worktree` sends an order to a capable daemon (built by `TokenService::work_order` from the registry), the old create otherwise. Drift: drift-M5a.md (no WorkOrderAck, no clone kind, no token field, T041 drives worktree orders, session order covered by T037).
-Verified: fmt, clippy -D warnings (workspace); core tests (only root-permission settings tests fail as root, environment); daemon `--test orchestrator`, `orchestrator_dial`, `orchestrator_route`, `one_session_per_worktree` green; daemon lib only `a_signed_commit_succeeds_with_the_delivered_key` fails (no ssh-keygen in container). Full gate not run.
-Next: reviews A (opus) and B (sonnet) on the diff range in the return, by the orchestrator thread; then part 2 unit: fix findings, full gate, open the PR (Closes nothing; Refs #2126, #2129).
+None. M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR opened (see table).
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 

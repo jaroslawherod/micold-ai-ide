@@ -24,3 +24,15 @@ What M5a built differs from plan.md and contracts/work-order.md here; later mile
   later change to `WorkOrder`'s fields in `work_order.rs` must bump `PROTOCOL_VERSION` by hand.
 - **Client notice.** The "per-project tokens need a newer daemon" notice (FR-025) is not in M5a's
   tasks; it belongs with the hand-over (M5b/M6).
+- **Order checks (review fixes).** The daemon refuses an order whose `dir_name` is not
+  `dir_name_from_branch(branch)` (no traversal) or whose `kind` disagrees with its `session`
+  (`WorkOrder::worktree_create` returns the refusal).
+- **Issue carried, not acted on.** The orchestrator fills no `issue` yet (`create_worktree` has
+  none to give) and the daemon ignores it; the worktree is named from the branch alone. Acting on
+  the issue (worktree from an issue) is T058/T074.
+- **Project identity not checked — must be done before T042.** The daemon trusts the message's
+  `project` path and does not compare `order.project_identity` with the identity it derives for
+  that path (`project_mismatch`). T042's per-project token holding depends on that check.
+- **Old daemons.** A daemon without `work-order/1` gets the old `WorktreeCreate` and no order is
+  built for it, so its create skips the `github_token_ambiguous` refusal (it hands over no token
+  either) until M5b.
