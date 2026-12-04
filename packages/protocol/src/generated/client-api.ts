@@ -512,6 +512,18 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * See [`Settings::env_include_enabled`].
+       */
+      env_include_enabled?: boolean | null;
+      /**
+       * See [`Settings::env_include_script_path`].
+       */
+      env_include_script_path?: string | null;
+      /**
+       * See [`Settings::env_include_timeout_secs`]; the daemon clamps it.
+       */
+      env_include_timeout_secs?: number | null;
+      /**
        * See [`Settings::github_issues`].
        */
       github_issues?: boolean | null;
@@ -2301,6 +2313,19 @@ export interface Settings {
    * names it.
    */
   default_provider: string;
+  /**
+   * The environment-include script is sourced for new sessions (`env_include_enabled`, #2061
+   * M6a1).
+   */
+  env_include_enabled: boolean;
+  /**
+   * The script it sources (`env_include_script_path`).
+   */
+  env_include_script_path: string;
+  /**
+   * How long it may run, in seconds, as the daemon keeps it (`env_include_timeout_secs`).
+   */
+  env_include_timeout_secs: number;
   /**
    * The GitHub issues integration is on.
    */

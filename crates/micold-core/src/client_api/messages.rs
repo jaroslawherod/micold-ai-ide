@@ -593,6 +593,13 @@ pub struct Settings {
     /// The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
     /// names it.
     pub default_provider: String,
+    /// The environment-include script is sourced for new sessions (`env_include_enabled`, #2061
+    /// M6a1).
+    pub env_include_enabled: bool,
+    /// The script it sources (`env_include_script_path`).
+    pub env_include_script_path: String,
+    /// How long it may run, in seconds, as the daemon keeps it (`env_include_timeout_secs`).
+    pub env_include_timeout_secs: u64,
 }
 
 /// The settings an `update_settings` changes; `None` leaves one as it is (#2061 M5c).
@@ -616,6 +623,15 @@ pub struct SettingsChange {
     /// See [`Settings::save_terminal_history`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_terminal_history: Option<bool>,
+    /// See [`Settings::env_include_enabled`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_include_enabled: Option<bool>,
+    /// See [`Settings::env_include_script_path`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_include_script_path: Option<String>,
+    /// See [`Settings::env_include_timeout_secs`]; the daemon clamps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_include_timeout_secs: Option<u64>,
 }
 
 /// One open Jira ticket (#2061 M4c3).
@@ -2275,8 +2291,16 @@ mod tests {
         round_trips_server(
             json!({"id":1,"type":"settings","settings":{"pull_requests":false,
             "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,
-            "save_terminal_history":false,"default_provider":"claude_code"}}),
+            "save_terminal_history":false,"default_provider":"claude_code",
+            "env_include_enabled":true,"env_include_script_path":"/home/u/.bashrc",
+            "env_include_timeout_secs":10}}),
         );
+        let value = json!({"id":4,"type":"update_settings","daemon":"d1",
+            "env_include_enabled":false,"env_include_script_path":"/home/u/.profile",
+            "env_include_timeout_secs":30});
+        let request: ClientRequest =
+            serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+        assert_eq!(serde_json::to_value(&request).unwrap(), value);
     }
 
     /// #2061 T097: each M5c2 JSON example of contracts/settings-ws.md parses and serializes
