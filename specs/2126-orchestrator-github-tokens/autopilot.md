@@ -20,13 +20,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2131 | Design | merged | 3de3c6054 |
 | #2136 | M1 | merged | fb5877c1b |
+| #2138 | M2 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
-| M2 | T016–T021 | full | GitHub reads in orchestrator | | pr |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | pr |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
