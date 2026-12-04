@@ -10,13 +10,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytes::Bytes;
+use micold_core::orchestrator::revocation::Revoked;
 use micold_core::orchestrator::route::{ClientId, ClientKey, DroppedRoute, RouteTable};
 use micold_core::protocol::messages::DaemonMsg;
 use micold_core::protocol::routing::{
     control_body, control_payload, encode_json_payload, encode_opaque_payload, ConnectionId,
     RoutedHeader, Sequence, StreamEndReason, WireDaemonId,
 };
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{broadcast, mpsc, Notify};
 use tokio::task::AbortHandle;
 
 /// Frames that may wait toward one client on one route.
@@ -389,6 +390,33 @@ fn client_form(header: &RoutedHeader, inner: &[u8], json: bool) -> Vec<u8> {
         }
     }
     encode_opaque_payload(header, inner)
+}
+
+/// Close the link of every daemon revoked on this replica or, through the 2 s poll, on another
+/// (#1729 FR-014, SC-003): the link's loop closes its transport as on a reset, its record turns
+/// `offline`, and the daemon's next connect is refused as revoked. Ends with the orchestrator.
+pub fn watch_revocations(
+    shared: std::sync::Weak<super::Shared>,
+    mut revoked: broadcast::Receiver<Revoked>,
+) {
+    tokio::spawn(async move {
+        loop {
+            let event = match revoked.recv().await {
+                Ok(event) => event,
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "revocations missed by the link watch");
+                    continue;
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            };
+            let Some(shared) = shared.upgrade() else {
+                return;
+            };
+            if shared.hub().reset_link(&event.daemon_id) {
+                tracing::info!(daemon = %event.daemon_id, "revoked daemon's link closed");
+            }
+        }
+    });
 }
 
 /// A frame of the orchestrator's own for a route, in the form its client speaks.

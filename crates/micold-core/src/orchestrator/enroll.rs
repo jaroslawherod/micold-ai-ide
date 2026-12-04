@@ -7,18 +7,27 @@
 //! exactly. The secret token is returned once, by `create`; the store keeps its SHA-256 only and
 //! no audit row, error or `Debug` output carries it (FR-005, SC-005).
 
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use x509_parser::certificate::X509Certificate;
+use x509_parser::extensions::GeneralName;
+use x509_parser::prelude::FromDer;
 
 use super::audit::{AuditStore, NewAuditEntry};
 use super::auth::{
     AuthStore, EnrollmentRow, RedeemError, RedeemRefusal, Redemption, TokenHash, UserId,
 };
-use super::ca::{CaError, CertLifetime, CertificateAuthority, ValidCsr};
+use super::auth::{CertSerial, EnrolledDaemon};
+use super::ca::{
+    key_kind, serial_hex, CaError, CertLifetime, CertificateAuthority, KeyKind, ValidCsr,
+    DAEMON_URN_PREFIX, TENANT_URN_PREFIX,
+};
 use super::record::TenantId;
+use super::revocation::{RevocationSource, RevocationWatch, Revoked};
 use super::store::StoreError;
 use crate::protocol::routing::WireDaemonId;
 
@@ -41,6 +50,12 @@ pub mod action {
     pub const TOKEN_REVOKED: &str = "enrollment.revoked";
     /// A daemon enrolled.
     pub const DAEMON_ENROLLED: &str = "daemon.enrolled";
+    /// A daemon renewed its certificate over its link.
+    pub const DAEMON_RENEWED: &str = "daemon.renewed";
+    /// An Owner revoked a daemon.
+    pub const DAEMON_REVOKED: &str = "daemon.revoked";
+    /// A linked daemon announced an id other than its certificate's (FR-016).
+    pub const IDENTITY_MISMATCH: &str = "link.identity_mismatch";
     /// The actor of rows the service writes on a daemon's behalf.
     pub const SYSTEM_ACTOR: &str = "enrollment";
 }
@@ -64,6 +79,18 @@ pub enum EnrollRefusal {
     UnsupportedKey,
     /// The token binds a daemon id and the CSR names another.
     IdMismatch,
+    /// The presented certificate is expired or not valid yet.
+    CertExpired,
+    /// The daemon, or the presented certificate, is revoked.
+    Revoked,
+    /// The certificate does not name exactly one daemon, or names another tenant.
+    BadIdentity,
+    /// The certificate does not parse or does not chain to this orchestrator's CA.
+    BadChain,
+    /// The proof of key possession is wrong, replayed or too old (R12).
+    BadProof,
+    /// The certificate names a daemon that never enrolled.
+    UnknownDaemon,
 }
 
 impl EnrollRefusal {
@@ -78,6 +105,12 @@ impl EnrollRefusal {
             Self::BadCsrSignature => "bad_csr_signature",
             Self::UnsupportedKey => "unsupported_key",
             Self::IdMismatch => "id_mismatch",
+            Self::CertExpired => "cert_expired",
+            Self::Revoked => "revoked",
+            Self::BadIdentity => "bad_identity",
+            Self::BadChain => "bad_chain",
+            Self::BadProof => "bad_proof",
+            Self::UnknownDaemon => "unknown_daemon",
         }
     }
 }
@@ -194,6 +227,8 @@ pub struct EnrollmentService {
     audit: Arc<dyn AuditStore>,
     ca: Arc<dyn CertificateAuthority>,
     lifetime: CertLifetime,
+    nonces: Mutex<HashMap<[u8; NONCE_LEN], u64>>,
+    watch: RevocationWatch,
 }
 
 impl EnrollmentService {
@@ -211,6 +246,8 @@ impl EnrollmentService {
             audit,
             ca,
             lifetime,
+            nonces: Mutex::default(),
+            watch: RevocationWatch::default(),
         }
     }
 
@@ -307,6 +344,9 @@ impl EnrollmentService {
                 }
                 other => EnrollError::Refused(other.into()),
             })?;
+        // The certificate is signed before the token is spent: when two redeems race, the loser's
+        // store step is refused and its signed certificate is dropped here, never returned or
+        // recorded, so it cannot be used (a link refuses a daemon the store does not know).
         let redemption = Redemption {
             daemon: daemon.clone(),
             serial: issued.serial.clone(),
@@ -346,6 +386,343 @@ impl EnrollmentService {
             .append(&NewAuditEntry::new(at, actor, action, target, detail)?)
             .map(drop)
     }
+}
+
+/// How long a link challenge's nonce may be answered, in seconds (R12).
+pub const NONCE_TTL_SECS: u64 = 30;
+/// The bytes of a link challenge's nonce.
+pub const NONCE_LEN: usize = 32;
+/// What a link proof signs before the nonce and the orchestrator id (R12).
+pub const PROOF_CONTEXT: &[u8] = b"micold-link-v1";
+
+/// The bytes a daemon signs to prove it holds its certificate's key:
+/// `"micold-link-v1" || nonce || orchestrator_id` (R12).
+pub fn proof_message(nonce: &[u8], orchestrator_id: &str) -> Vec<u8> {
+    [PROOF_CONTEXT, nonce, orchestrator_id.as_bytes()].concat()
+}
+
+/// Sign [`proof_message`] with the daemon's key `key_pem` (what the daemon sends as `CertProof`).
+pub fn sign_proof(key_pem: &str, nonce: &[u8], orchestrator_id: &str) -> Result<Vec<u8>, String> {
+    use rcgen::SigningKey as _;
+    let key = rcgen::KeyPair::from_pem(key_pem).map_err(|e| e.to_string())?;
+    key.sign(&proof_message(nonce, orchestrator_id))
+        .map_err(|e| e.to_string())
+}
+
+/// What the orchestrator sends a certificate-holding daemon at connect (`CertChallenge`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Challenge {
+    /// Single use, answered within [`NONCE_TTL_SECS`].
+    pub nonce: [u8; NONCE_LEN],
+    /// The orchestrator the proof is bound to: its CA fingerprint.
+    pub orchestrator_id: String,
+}
+
+/// The identity of a link, from a verified certificate. Only [`EnrollmentService::check_connect`],
+/// [`EnrollmentService::check_connect_tls`] and [`EnrollmentService::renew`] build one, so no
+/// caller can supply a daemon id or a serial (FR-016).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkIdentity {
+    daemon_id: WireDaemonId,
+    serial: CertSerial,
+    not_after: u64,
+}
+
+impl LinkIdentity {
+    /// The daemon the certificate names.
+    pub fn daemon_id(&self) -> &WireDaemonId {
+        &self.daemon_id
+    }
+
+    /// The certificate's serial.
+    pub fn serial(&self) -> &CertSerial {
+        &self.serial
+    }
+
+    /// When the certificate expires, Unix seconds.
+    pub fn not_after(&self) -> u64 {
+        self.not_after
+    }
+}
+
+/// A certificate that passed every check but the proof of possession.
+struct Verified {
+    identity: LinkIdentity,
+    key_kind: KeyKind,
+    public_key: Vec<u8>,
+}
+
+impl EnrollmentService {
+    /// A challenge for a daemon that connects with a certificate; its nonce is spent by the first
+    /// [`check_connect`](Self::check_connect) that names it.
+    pub fn challenge(&self, now: u64) -> Result<Challenge, String> {
+        let mut nonce = [0_u8; NONCE_LEN];
+        getrandom::fill(&mut nonce).map_err(|_| "no random bytes".to_owned())?;
+        let mut nonces = self.nonces();
+        nonces.retain(|_, issued| issued.saturating_add(NONCE_TTL_SECS) >= now);
+        nonces.insert(nonce, now);
+        Ok(Challenge {
+            nonce,
+            orchestrator_id: self.ca.fingerprint().to_owned(),
+        })
+    }
+
+    /// Check a certificate presented on a link without TLS (R12): the nonce is one this service
+    /// issued, unspent and at most 30 s old; the certificate passes
+    /// [`check_connect_tls`](Self::check_connect_tls)'s checks; and `signature` signs
+    /// [`proof_message`] with the certificate's key.
+    pub fn check_connect(
+        &self,
+        cert: &[u8],
+        nonce: &[u8],
+        signature: &[u8],
+        now: u64,
+    ) -> Result<LinkIdentity, EnrollRefusal> {
+        let issued = <[u8; NONCE_LEN]>::try_from(nonce)
+            .ok()
+            .and_then(|nonce| self.nonces().remove(&nonce))
+            .ok_or(EnrollRefusal::BadProof)?;
+        if issued.saturating_add(NONCE_TTL_SECS) < now {
+            return Err(EnrollRefusal::BadProof);
+        }
+        let verified = self.verify_certificate(cert, now)?;
+        let message = proof_message(nonce, self.ca.fingerprint());
+        if !verify_signature(verified.key_kind, &verified.public_key, &message, signature) {
+            return Err(EnrollRefusal::BadProof);
+        }
+        Ok(verified.identity)
+    }
+
+    /// Check a certificate the TLS handshake already verified possession of (#1730's mTLS link):
+    /// it chains to the CA, is valid at `now`, names exactly one daemon and no other tenant, and
+    /// neither it nor its daemon is revoked.
+    pub fn check_connect_tls(&self, cert: &[u8], now: u64) -> Result<LinkIdentity, EnrollRefusal> {
+        self.verify_certificate(cert, now).map(|v| v.identity)
+    }
+
+    /// Renew the certificate of the link `identity` names (FR-011): a new serial for the same
+    /// daemon, from `csr` (a fresh key or the same one). Returns the new certificate and the
+    /// identity the link has from now on.
+    pub fn renew(
+        &self,
+        identity: &LinkIdentity,
+        csr: &[u8],
+        now: u64,
+    ) -> Result<(Enrolled, LinkIdentity), EnrollError> {
+        if now > identity.not_after {
+            return Err(EnrollError::Refused(EnrollRefusal::CertExpired));
+        }
+        if self.is_revoked(&identity.daemon_id, identity.serial.as_str()) {
+            return Err(EnrollError::Refused(EnrollRefusal::Revoked));
+        }
+        let csr = ValidCsr::parse(csr).map_err(|e| EnrollError::Refused(e.into()))?;
+        let daemon = identity.daemon_id.clone();
+        let issued = self
+            .ca
+            .sign(&csr, &daemon, Some(&self.tenant), self.lifetime, now)
+            .map_err(|e| EnrollError::Failed(e.to_string()))?;
+        self.store
+            .record_renewal(&daemon, &issued.serial, issued.not_before, issued.not_after)?;
+        self.audit_row(
+            now,
+            action::SYSTEM_ACTOR,
+            action::DAEMON_RENEWED,
+            daemon.as_str(),
+            &format!("serial {}", issued.serial.as_str()),
+        )?;
+        let renewed = LinkIdentity {
+            daemon_id: daemon.clone(),
+            serial: issued.serial,
+            not_after: issued.not_after,
+        };
+        Ok((
+            Enrolled {
+                daemon_id: daemon,
+                certificate_pem: issued.pem,
+                not_before: issued.not_before,
+                not_after: issued.not_after,
+            },
+            renewed,
+        ))
+    }
+
+    /// Revoke `daemon` for good, with every certificate of it that has not expired, audited with
+    /// `reason`, and signal every link of it to close (FR-013, FR-014). The serials revoked.
+    pub fn revoke_daemon(
+        &self,
+        actor: &UserId,
+        daemon: &WireDaemonId,
+        reason: &str,
+        now: u64,
+    ) -> Result<Vec<CertSerial>, StoreError> {
+        let serials = self.store.revoke_daemon(daemon, now, reason)?;
+        self.audit_row(
+            now,
+            actor.as_str(),
+            action::DAEMON_REVOKED,
+            daemon.as_str(),
+            reason,
+        )?;
+        self.watch.publish(Revoked {
+            daemon_id: daemon.clone(),
+            serials: serials.clone(),
+        });
+        Ok(serials)
+    }
+
+    /// The disconnect signal of this replica.
+    pub fn revocations(&self) -> &RevocationWatch {
+        &self.watch
+    }
+
+    /// Publish the revocations another replica made since the last poll (the 2 s poll, FR-014).
+    pub fn poll_revocations(&self) -> Result<(), StoreError> {
+        let rows = self.store.revoked_since(self.watch.since())?;
+        self.watch.poll(&rows);
+        Ok(())
+    }
+
+    /// The enrolled daemon `daemon`: a link announcing it must prove its certificate.
+    pub fn enrolled(&self, daemon: &WireDaemonId) -> Result<Option<EnrolledDaemon>, StoreError> {
+        self.store.enrolled_daemon(daemon)
+    }
+
+    /// Audit a link whose announcement named `announced` while its certificate names another
+    /// daemon; the announcement's id is ignored (FR-016).
+    pub fn identity_mismatch(
+        &self,
+        identity: &LinkIdentity,
+        announced: &WireDaemonId,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        self.audit_row(
+            now,
+            action::SYSTEM_ACTOR,
+            action::IDENTITY_MISMATCH,
+            identity.daemon_id.as_str(),
+            &format!("announced {announced}"),
+        )
+    }
+
+    fn verify_certificate(&self, cert: &[u8], now: u64) -> Result<Verified, EnrollRefusal> {
+        let der = certificate_der(cert).ok_or(EnrollRefusal::BadChain)?;
+        let (_, parsed) = X509Certificate::from_der(&der).map_err(|_| EnrollRefusal::BadChain)?;
+        let ca_der =
+            certificate_der(self.ca.ca_certificate().as_bytes()).ok_or(EnrollRefusal::BadChain)?;
+        let (_, ca) = X509Certificate::from_der(&ca_der).map_err(|_| EnrollRefusal::BadChain)?;
+        if parsed.issuer() != ca.subject()
+            || parsed.verify_signature(Some(ca.public_key())).is_err()
+        {
+            return Err(EnrollRefusal::BadChain);
+        }
+        let validity = parsed.validity();
+        let now_signed = i64::try_from(now).unwrap_or(i64::MAX);
+        if now_signed < validity.not_before.timestamp()
+            || now_signed > validity.not_after.timestamp()
+        {
+            return Err(EnrollRefusal::CertExpired);
+        }
+        let daemon_id = self.certificate_daemon(&parsed)?;
+        let serial = CertSerial::new(&serial_hex(parsed.raw_serial()))
+            .map_err(|_| EnrollRefusal::BadChain)?;
+        if self
+            .enrolled(&daemon_id)
+            .map_err(|_| EnrollRefusal::UnknownDaemon)?
+            .is_none()
+        {
+            return Err(EnrollRefusal::UnknownDaemon);
+        }
+        if self.is_revoked(&daemon_id, serial.as_str()) {
+            return Err(EnrollRefusal::Revoked);
+        }
+        let spki = parsed.public_key();
+        let key_kind = key_kind(&spki.algorithm).map_err(|_| EnrollRefusal::BadIdentity)?;
+        Ok(Verified {
+            identity: LinkIdentity {
+                daemon_id,
+                serial,
+                not_after: u64::try_from(validity.not_after.timestamp()).unwrap_or(0),
+            },
+            key_kind,
+            public_key: spki.subject_public_key.data.to_vec(),
+        })
+    }
+
+    /// Exactly one daemon URI SAN; a tenant URI SAN, when present, names this tenant.
+    fn certificate_daemon(
+        &self,
+        cert: &X509Certificate<'_>,
+    ) -> Result<WireDaemonId, EnrollRefusal> {
+        let names = cert
+            .subject_alternative_name()
+            .map_err(|_| EnrollRefusal::BadIdentity)?
+            .map(|san| san.value.general_names.clone())
+            .unwrap_or_default();
+        let uris = names.iter().filter_map(|name| match name {
+            GeneralName::URI(uri) => Some(*uri),
+            _ => None,
+        });
+        let mut daemons = Vec::new();
+        for uri in uris {
+            if let Some(id) = uri.strip_prefix(DAEMON_URN_PREFIX) {
+                daemons.push(id);
+            } else if let Some(tenant) = uri.strip_prefix(TENANT_URN_PREFIX) {
+                if tenant != self.tenant.as_str() {
+                    return Err(EnrollRefusal::BadIdentity);
+                }
+            }
+        }
+        match daemons.as_slice() {
+            [one] => WireDaemonId::new(*one).map_err(|_| EnrollRefusal::BadIdentity),
+            _ => Err(EnrollRefusal::BadIdentity),
+        }
+    }
+
+    fn nonces(&self) -> std::sync::MutexGuard<'_, HashMap<[u8; NONCE_LEN], u64>> {
+        self.nonces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl RevocationSource for EnrollmentService {
+    fn is_revoked(&self, daemon: &WireDaemonId, serial: &str) -> bool {
+        let daemon_revoked = match self.store.enrolled_daemon(daemon) {
+            Ok(row) => row.is_some_and(|row| row.revoked_at.is_some()),
+            Err(_) => return true,
+        };
+        daemon_revoked
+            || CertSerial::new(serial).map_or(true, |serial| {
+                self.store.is_revoked(&serial).unwrap_or(true)
+            })
+    }
+}
+
+/// A certificate given as PEM or DER, as DER.
+fn certificate_der(input: &[u8]) -> Option<Vec<u8>> {
+    let text = input.trim_ascii();
+    if !text.starts_with(b"-----BEGIN") {
+        return (!text.is_empty()).then(|| text.to_vec());
+    }
+    let (_, pem) = x509_parser::pem::parse_x509_pem(text).ok()?;
+    (pem.label == "CERTIFICATE").then_some(pem.contents)
+}
+
+/// Whether `signature` signs `message` with the public key `key` of `kind` (ECDSA in ASN.1 DER,
+/// as `rcgen` and `ring` sign).
+fn verify_signature(kind: KeyKind, key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    use ring::signature::{
+        UnparsedPublicKey, VerificationAlgorithm, ECDSA_P256_SHA256_ASN1, ECDSA_P384_SHA384_ASN1,
+        ED25519,
+    };
+    let algorithm: &dyn VerificationAlgorithm = match kind {
+        KeyKind::P256 => &ECDSA_P256_SHA256_ASN1,
+        KeyKind::P384 => &ECDSA_P384_SHA384_ASN1,
+        KeyKind::Ed25519 => &ED25519,
+    };
+    UnparsedPublicKey::new(algorithm, key)
+        .verify(message, signature)
+        .is_ok()
 }
 
 fn token_refusal(row: &EnrollmentRow, now: u64) -> Option<EnrollRefusal> {
@@ -710,5 +1087,392 @@ mod tests {
             ),
             EnrollRefusal::TokenSpent
         );
+    }
+
+    /// #1729 M2: renewal, revocation and identity from the certificate (T020, T024, T028).
+    mod link {
+        use super::*;
+        use rcgen::{Issuer, SanType};
+
+        struct Daemon {
+            key: KeyPair,
+            cert: String,
+            id: WireDaemonId,
+        }
+
+        struct Keyed {
+            rig: Rig,
+            ca_pem: String,
+            ca_key_pem: String,
+        }
+
+        fn keyed(lifetime: CertLifetime) -> Keyed {
+            let (ca, key) = BuiltinCa::generate(NOW).unwrap();
+            let ca_pem = ca.ca_certificate().to_owned();
+            let ca_key_pem = BuiltinCa::key_pem(&key);
+            let mut rig = rig_with(Arc::new(ca));
+            rig.service.lifetime = lifetime;
+            Keyed {
+                rig,
+                ca_pem,
+                ca_key_pem,
+            }
+        }
+
+        fn csr_for(key: &KeyPair) -> String {
+            let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+            params.distinguished_name = DistinguishedName::new();
+            params.serialize_request(key).unwrap().pem().unwrap()
+        }
+
+        fn enrolled(rig: &Rig, at: u64) -> Daemon {
+            let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            let created = rig
+                .service
+                .create(&rig.owner, &CreateToken::default(), at)
+                .unwrap();
+            let done = rig
+                .service
+                .enroll(&created.token, csr_for(&key).as_bytes(), at)
+                .unwrap();
+            Daemon {
+                key,
+                cert: done.certificate_pem,
+                id: done.daemon_id,
+            }
+        }
+
+        fn connect(
+            rig: &Rig,
+            cert: &str,
+            key: &KeyPair,
+            now: u64,
+        ) -> Result<LinkIdentity, EnrollRefusal> {
+            let challenge = rig.service.challenge(now).unwrap();
+            let signature = sign_proof(
+                &key.serialize_pem(),
+                &challenge.nonce,
+                &challenge.orchestrator_id,
+            )
+            .unwrap();
+            rig.service
+                .check_connect(cert.as_bytes(), &challenge.nonce, &signature, now)
+        }
+
+        /// A certificate with `sans`, signed by the key `issuer_key_pem` of the CA `issuer_pem`.
+        fn custom(
+            issuer_pem: &str,
+            issuer_key_pem: &str,
+            key: &KeyPair,
+            sans: &[&str],
+            from: u64,
+            to: u64,
+        ) -> String {
+            let issuer =
+                Issuer::from_ca_cert_pem(issuer_pem, KeyPair::from_pem(issuer_key_pem).unwrap())
+                    .unwrap();
+            let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+            for san in sans {
+                params
+                    .subject_alt_names
+                    .push(SanType::URI((*san).to_owned().try_into().unwrap()));
+            }
+            params.not_before = time::OffsetDateTime::from_unix_timestamp(from as i64).unwrap();
+            params.not_after = time::OffsetDateTime::from_unix_timestamp(to as i64).unwrap();
+            params.signed_by(key, &issuer).unwrap().pem()
+        }
+
+        fn refused<T: fmt::Debug>(result: Result<T, EnrollError>) -> EnrollRefusal {
+            match result {
+                Err(EnrollError::Refused(refusal)) => refusal,
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+
+        #[test]
+        fn renewal_issues_a_new_serial_for_the_same_daemon_and_records_it() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW + 5).unwrap();
+            assert_eq!(identity.daemon_id(), &daemon.id);
+            let fresh = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            let (renewed, next) = k
+                .rig
+                .service
+                .renew(&identity, csr_for(&fresh).as_bytes(), NOW + 10)
+                .unwrap();
+            assert_eq!(renewed.daemon_id, daemon.id);
+            assert_eq!(next.daemon_id(), &daemon.id);
+            assert_ne!(next.serial(), identity.serial());
+            let row = k.rig.store.enrolled_daemon(&daemon.id).unwrap().unwrap();
+            assert_eq!(&row.current_serial, next.serial());
+            assert_eq!(row.current_expires_at, renewed.not_after);
+            // The renewed certificate links, with the fresh key; the same key renews too.
+            let linked = connect(&k.rig, &renewed.certificate_pem, &fresh, NOW + 11).unwrap();
+            assert_eq!(linked, next);
+            k.rig
+                .service
+                .renew(&next, csr_for(&fresh).as_bytes(), NOW + 12)
+                .unwrap();
+            let actions: Vec<_> = k.rig.audit.recent(20, None).unwrap();
+            assert!(actions.iter().any(|r| r.action == action::DAEMON_RENEWED));
+        }
+
+        #[test]
+        fn an_expired_certificate_neither_renews_nor_links() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let after = identity.not_after() + 1;
+            assert_eq!(
+                refused(k.rig.service.renew(&identity, csr(None).as_bytes(), after)),
+                EnrollRefusal::CertExpired
+            );
+            assert_eq!(
+                connect(&k.rig, &daemon.cert, &daemon.key, after),
+                Err(EnrollRefusal::CertExpired)
+            );
+        }
+
+        #[test]
+        fn a_ten_minute_certificate_renews_at_two_thirds_through_many_cycles() {
+            let lifetime = CertLifetime::unchecked_for_tests(std::time::Duration::from_secs(600));
+            let k = keyed(lifetime);
+            let daemon = enrolled(&k.rig, NOW);
+            let mut identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let mut now = NOW;
+            for _ in 0..6 {
+                // Two thirds of the 600 s lifetime: the old certificate is still valid.
+                now += 400;
+                let (renewed, next) = k
+                    .rig
+                    .service
+                    .renew(&identity, csr_for(&daemon.key).as_bytes(), now)
+                    .unwrap();
+                assert_eq!(renewed.not_after, now + 600);
+                assert_eq!(
+                    connect(&k.rig, &renewed.certificate_pem, &daemon.key, now).unwrap(),
+                    next
+                );
+                identity = next;
+            }
+            assert_eq!(identity.daemon_id(), &daemon.id);
+        }
+
+        #[test]
+        fn revoking_a_daemon_revokes_its_unexpired_serials_audits_and_signals() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let (_, next) = k
+                .rig
+                .service
+                .renew(&identity, csr_for(&daemon.key).as_bytes(), NOW + 1)
+                .unwrap();
+            let mut signal = k.rig.service.revocations().subscribe();
+            let serials = k
+                .rig
+                .service
+                .revoke_daemon(&k.rig.owner, &daemon.id, "laptop lost", NOW + 2)
+                .unwrap();
+            assert_eq!(serials.len(), 2);
+            let row = k.rig.store.enrolled_daemon(&daemon.id).unwrap().unwrap();
+            assert_eq!(row.revoked_at, Some(NOW + 2));
+            let audit = k.rig.audit.recent(20, None).unwrap();
+            assert!(audit
+                .iter()
+                .any(|r| r.action == action::DAEMON_REVOKED && r.detail == "laptop lost"));
+            let got = signal.try_recv().unwrap();
+            assert_eq!(got.daemon_id, daemon.id);
+            assert_eq!(got.serials.len(), 2);
+            // Refused at connect and at renew from now on.
+            assert_eq!(
+                connect(&k.rig, &daemon.cert, &daemon.key, NOW + 3),
+                Err(EnrollRefusal::Revoked)
+            );
+            assert_eq!(
+                refused(k.rig.service.renew(&next, csr(None).as_bytes(), NOW + 3)),
+                EnrollRefusal::Revoked
+            );
+            assert!(k.rig.service.is_revoked(&daemon.id, next.serial().as_str()));
+            // Enrolling again gives a new id.
+            let again = enrolled(&k.rig, NOW + 4);
+            assert_ne!(again.id, daemon.id);
+        }
+
+        #[test]
+        fn one_revoked_serial_is_refused_while_the_daemons_other_certificate_links() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let identity = connect(&k.rig, &daemon.cert, &daemon.key, NOW).unwrap();
+            let (renewed, next) = k
+                .rig
+                .service
+                .renew(&identity, csr_for(&daemon.key).as_bytes(), NOW + 1)
+                .unwrap();
+            k.rig
+                .store
+                .revoke_serial(identity.serial(), NOW + 2, "superseded")
+                .unwrap();
+            assert!(k
+                .rig
+                .service
+                .is_revoked(&daemon.id, identity.serial().as_str()));
+            assert!(!k.rig.service.is_revoked(&daemon.id, next.serial().as_str()));
+            assert_eq!(
+                connect(&k.rig, &daemon.cert, &daemon.key, NOW + 3),
+                Err(EnrollRefusal::Revoked)
+            );
+            assert_eq!(
+                connect(&k.rig, &renewed.certificate_pem, &daemon.key, NOW + 3).unwrap(),
+                next
+            );
+        }
+
+        #[test]
+        fn a_certificate_from_another_ca_does_not_chain() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let (other, other_key) = BuiltinCa::generate(NOW).unwrap();
+            let forged = custom(
+                other.ca_certificate(),
+                &BuiltinCa::key_pem(&other_key),
+                &daemon.key,
+                &[&format!("{DAEMON_URN_PREFIX}{}", daemon.id)],
+                NOW - 60,
+                NOW + 3_600,
+            );
+            assert_eq!(
+                connect(&k.rig, &forged, &daemon.key, NOW),
+                Err(EnrollRefusal::BadChain)
+            );
+            assert_eq!(
+                k.rig.service.check_connect_tls(b"not a certificate", NOW),
+                Err(EnrollRefusal::BadChain)
+            );
+        }
+
+        #[test]
+        fn exactly_one_daemon_san_and_only_this_tenant_are_accepted() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let own = format!("{DAEMON_URN_PREFIX}{}", daemon.id);
+            let tenant_ok = format!("{TENANT_URN_PREFIX}{}", k.rig.service.tenant.as_str());
+            let sign = |sans: &[&str]| {
+                custom(
+                    &k.ca_pem,
+                    &k.ca_key_pem,
+                    &daemon.key,
+                    sans,
+                    NOW - 60,
+                    NOW + 3_600,
+                )
+            };
+            for sans in [
+                vec![],
+                vec![own.as_str(), "urn:micold:daemon:d2"],
+                vec![own.as_str(), "urn:micold:tenant:other"],
+            ] {
+                assert_eq!(
+                    connect(&k.rig, &sign(&sans), &daemon.key, NOW),
+                    Err(EnrollRefusal::BadIdentity),
+                    "{sans:?}"
+                );
+            }
+            let good = sign(&[own.as_str(), tenant_ok.as_str()]);
+            assert_eq!(
+                connect(&k.rig, &good, &daemon.key, NOW)
+                    .unwrap()
+                    .daemon_id(),
+                &daemon.id
+            );
+            let stranger = sign(&["urn:micold:daemon:never-enrolled"]);
+            assert_eq!(
+                connect(&k.rig, &stranger, &daemon.key, NOW),
+                Err(EnrollRefusal::UnknownDaemon)
+            );
+            let not_yet = custom(
+                &k.ca_pem,
+                &k.ca_key_pem,
+                &daemon.key,
+                &[&own],
+                NOW + 100,
+                NOW + 200,
+            );
+            assert_eq!(
+                k.rig.service.check_connect_tls(not_yet.as_bytes(), NOW),
+                Err(EnrollRefusal::CertExpired)
+            );
+        }
+
+        #[test]
+        fn the_proof_must_be_by_the_certificates_key_on_a_fresh_unspent_nonce() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let service = &k.rig.service;
+            // Signed by another key.
+            let thief = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            assert_eq!(
+                connect(&k.rig, &daemon.cert, &thief, NOW),
+                Err(EnrollRefusal::BadProof)
+            );
+            // Replayed.
+            let challenge = service.challenge(NOW).unwrap();
+            let signature = sign_proof(
+                &daemon.key.serialize_pem(),
+                &challenge.nonce,
+                &challenge.orchestrator_id,
+            )
+            .unwrap();
+            let cert = daemon.cert.as_bytes();
+            assert!(service
+                .check_connect(cert, &challenge.nonce, &signature, NOW)
+                .is_ok());
+            assert_eq!(
+                service.check_connect(cert, &challenge.nonce, &signature, NOW),
+                Err(EnrollRefusal::BadProof)
+            );
+            // Older than 30 s.
+            let stale = service.challenge(NOW).unwrap();
+            let signature = sign_proof(
+                &daemon.key.serialize_pem(),
+                &stale.nonce,
+                &stale.orchestrator_id,
+            )
+            .unwrap();
+            assert_eq!(
+                service.check_connect(cert, &stale.nonce, &signature, NOW + NONCE_TTL_SECS + 1),
+                Err(EnrollRefusal::BadProof)
+            );
+            // A nonce this service never issued.
+            assert_eq!(
+                service.check_connect(cert, &[7; NONCE_LEN], &signature, NOW),
+                Err(EnrollRefusal::BadProof)
+            );
+        }
+
+        #[test]
+        fn the_tls_check_and_the_revocation_source_agree() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let identity = k
+                .rig
+                .service
+                .check_connect_tls(daemon.cert.as_bytes(), NOW)
+                .unwrap();
+            assert_eq!(identity.daemon_id(), &daemon.id);
+            let source: &dyn RevocationSource = &k.rig.service;
+            assert!(!source.is_revoked(&daemon.id, identity.serial().as_str()));
+            assert!(source.is_revoked(&daemon.id, "not hex"));
+            k.rig
+                .service
+                .revoke_daemon(&k.rig.owner, &daemon.id, "gone", NOW)
+                .unwrap();
+            assert!(source.is_revoked(&daemon.id, identity.serial().as_str()));
+            assert_eq!(
+                k.rig.service.check_connect_tls(daemon.cert.as_bytes(), NOW),
+                Err(EnrollRefusal::Revoked)
+            );
+        }
     }
 }

@@ -20,6 +20,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dial;
+pub mod renew;
 pub mod virtual_conn;
 
 use dial::Handshake;
@@ -104,6 +105,30 @@ pub fn spawn_with(
     announcement: LinkAnnouncement,
     served: Option<Arc<crate::state::DaemonState>>,
 ) -> Option<LinkHandle> {
+    let cert = match renew::LinkCert::from_config(config) {
+        Ok(cert) => cert.map(Arc::new),
+        Err(e) => {
+            tracing::warn!(error = %e, "the enrolled certificate cannot be read; linking without it");
+            None
+        }
+    };
+    spawn_certified(config, announcement, served, cert)
+}
+
+/// [`spawn_with`], presenting `cert` at connect and renewing it over the link (#1729 M2); the
+/// announcement gains the `cert-renew` capability.
+#[doc(hidden)]
+pub fn spawn_certified(
+    config: &Arc<DaemonConfig>,
+    mut announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    cert: Option<Arc<renew::LinkCert>>,
+) -> Option<LinkHandle> {
+    if cert.is_some() {
+        announcement
+            .capabilities
+            .insert(micold_core::orchestrator::announce::CERT_RENEW_CAPABILITY.to_owned());
+    }
     let link = config.orchestrator_link.as_ref().filter(|l| l.enabled)?;
     // An empty socket is refused by `config check` (L1); a daemon started with one does not dial.
     if link
@@ -125,6 +150,7 @@ pub fn spawn_with(
         announcement,
         reporter,
         served,
+        cert,
     ));
     Some(LinkHandle { state, task })
 }
@@ -231,17 +257,18 @@ async fn run(
     announcement: LinkAnnouncement,
     mut report: Reporter,
     state: Option<Arc<crate::state::DaemonState>>,
+    cert: Option<Arc<renew::LinkCert>>,
 ) {
     let mut policy = RetryPolicy::new();
     loop {
         let delay = match dial_address(&address).await {
             Ok(Some(stream)) => {
                 report.linking();
-                match dial::attempt(stream, &announcement).await {
+                match dial::attempt_with(stream, &announcement, cert.as_deref()).await {
                     Ok(Handshake::Linked(framed)) => {
                         policy.on_linked();
                         report.set(LinkStatus::Linked, "");
-                        let ended = dial::steady(framed, state.clone()).await;
+                        let ended = dial::steady_with(framed, state.clone(), cert.clone()).await;
                         if let Err(e) = &ended {
                             tracing::debug!(error = %e, "orchestrator link ended");
                         }

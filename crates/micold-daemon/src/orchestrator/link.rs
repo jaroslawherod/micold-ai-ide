@@ -4,8 +4,14 @@
 use std::io;
 use std::sync::Arc;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
+use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_CAPABILITY};
+use micold_core::orchestrator::enroll::{
+    EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
+};
 use micold_core::orchestrator::{
     decode_first_frame, refusal_message, Claim, ClaimFailure, ConfirmRefused, FirstFrame,
     LinkAction, LinkAnnouncement, LinkToken, LinkVerdict, RefuseReason, MAX_PREAMBLE_FRAME,
@@ -69,11 +75,15 @@ where
 async fn link<S>(
     shared: Arc<Shared>,
     mut framed: Framed<S, LengthDelimitedCodec>,
-    announcement: LinkAnnouncement,
+    mut announcement: LinkAnnouncement,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let identity = match certify(&shared, &mut framed, &mut announcement).await? {
+        Certified::Linked(identity) => identity,
+        Certified::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
+    };
     let claim = shared.registry().claim(&announcement, shared.now());
     let link = match claim {
         Claim::Reserved { link, snapshot } => {
@@ -86,9 +96,107 @@ where
             return refuse(&mut framed, RefuseReason::VersionMismatch, &announcement).await;
         }
     };
-    let served = after_claim(&shared, framed, link, &announcement).await;
+    let served = after_claim(&shared, framed, link, &announcement, identity).await;
     shared.update(|registry| registry.closed(link));
     served
+}
+
+/// What the certificate step at connect came to (#1729 R12, FR-016).
+enum Certified {
+    /// Go on; with the certificate's identity when the daemon presented one.
+    Linked(Option<LinkIdentity>),
+    /// Refuse the link.
+    Refused(RefuseReason),
+}
+
+/// Run `call` on the service on a blocking thread: a SQL store blocks.
+async fn blocking<T: Send + 'static>(
+    service: &Arc<EnrollmentService>,
+    call: impl FnOnce(&EnrollmentService) -> T + Send + 'static,
+) -> io::Result<T> {
+    let service = Arc::clone(service);
+    tokio::task::spawn_blocking(move || call(&service))
+        .await
+        .map_err(io::Error::other)
+}
+
+/// With a CA, a daemon announcing `cert-renew` is challenged and its certificate decides the
+/// link's id: an announced id that differs is ignored, logged and audited (FR-016). A daemon
+/// without a certificate keeps socket trust (R12), unless its id is an enrolled one, which must
+/// prove its certificate; a revoked one is refused as revoked (FR-014).
+async fn certify<S>(
+    shared: &Shared,
+    framed: &mut Framed<S, LengthDelimitedCodec>,
+    announcement: &mut LinkAnnouncement,
+) -> io::Result<Certified>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let Some(service) = shared.enrollment().cloned() else {
+        return Ok(Certified::Linked(None));
+    };
+    let now = shared.wall_secs();
+    if !announcement.capabilities.contains(CERT_RENEW_CAPABILITY) {
+        let id = announcement.id.clone();
+        let enrolled = blocking(&service, move |s| s.enrolled(&id)).await?;
+        return Ok(match enrolled {
+            Ok(None) => Certified::Linked(None),
+            Ok(Some(row)) if row.revoked_at.is_some() => Certified::Refused(RefuseReason::Revoked),
+            Ok(Some(_)) | Err(_) => Certified::Refused(RefuseReason::BadCertificate),
+        });
+    }
+    let challenge = service.challenge(now).map_err(invalid)?;
+    let frame = CertFrame::CertChallenge(CertChallenge {
+        nonce: challenge.nonce.iter().map(|b| format!("{b:02x}")).collect(),
+        orchestrator_id: challenge.orchestrator_id.clone(),
+    });
+    send_bounded(
+        framed,
+        Bytes::from(serde_json::to_vec(&frame).map_err(invalid)?),
+    )
+    .await?;
+    let answer = tokio::time::timeout(LIVENESS_DEADLINE, framed.next())
+        .await
+        .map_err(|_| invalid("no certificate proof within the deadline"))?
+        .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
+    let CertFrame::CertProof(proof) = serde_json::from_slice(&answer).map_err(invalid)? else {
+        return Err(invalid("expected a certificate proof"));
+    };
+    let Ok(signature) = STANDARD.decode(proof.signature.as_bytes()) else {
+        return Ok(Certified::Refused(RefuseReason::BadCertificate));
+    };
+    let nonce = challenge.nonce;
+    let checked = blocking(&service, move |s| {
+        s.check_connect(proof.cert_pem.as_bytes(), &nonce, &signature, now)
+    })
+    .await?;
+    let identity = match checked {
+        Ok(identity) => identity,
+        Err(refusal) => {
+            tracing::warn!(daemon = %announcement.id, %refusal, "link certificate refused");
+            return Ok(Certified::Refused(match refusal {
+                EnrollRefusal::Revoked => RefuseReason::Revoked,
+                _ => RefuseReason::BadCertificate,
+            }));
+        }
+    };
+    if identity.daemon_id() != &announcement.id {
+        tracing::warn!(
+            certificate = %identity.daemon_id(),
+            announced = %announcement.id,
+            "link announced another daemon id than its certificate's; the certificate's is used"
+        );
+        let (named, announced) = (identity.clone(), announcement.id.clone());
+        if let Err(e) = blocking(&service, move |s| {
+            s.identity_mismatch(&named, &announced, now)
+        })
+        .await?
+        {
+            tracing::warn!(error = %e, "identity mismatch not audited");
+        }
+        announcement.id = identity.daemon_id().clone();
+    }
+    Ok(Certified::Linked(Some(identity)))
 }
 
 /// Write the refusal verdict; the caller then drops the connection.
@@ -120,6 +228,7 @@ async fn after_claim<S>(
     mut framed: Framed<S, LengthDelimitedCodec>,
     link: LinkToken,
     announcement: &LinkAnnouncement,
+    identity: Option<LinkIdentity>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -200,7 +309,7 @@ where
     };
     send_bounded(&mut framed, Frame::Control(welcome)).await?;
 
-    steady(shared, framed, link, &announcement.id).await
+    steady(shared, framed, link, &announcement.id, identity).await
 }
 
 /// What a `Hello` refusal means for the reservation it ends.
@@ -249,6 +358,7 @@ async fn steady<S>(
     framed: Framed<S, DaemonCodec>,
     link: LinkToken,
     daemon: &WireDaemonId,
+    mut identity: Option<LinkIdentity>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -310,6 +420,12 @@ where
                 match inbound(hub, daemon, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
+                    Inbound::Renew(csr_pem) => {
+                        let reply = renew(shared, &mut identity, csr_pem).await;
+                        if let Ok(reply) = control_payload(&reply) {
+                            let _ = ping_tx.send(Bytes::from(reply)).await;
+                        }
+                    }
                 }
             }
             () = reset.notified() => {
@@ -373,6 +489,8 @@ impl Drop for Registered<'_> {
 
 enum Inbound {
     Handled,
+    /// A `RenewRequest` with its CSR (#1729 FR-011).
+    Renew(String),
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
@@ -387,6 +505,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
     match envelope.kind {
         Kind::Control => match serde_json::from_slice::<ClientMsg>(&payload[HEADER_LEN..]) {
             Ok(ClientMsg::Goodbye) => Inbound::Goodbye,
+            Ok(ClientMsg::RenewRequest { csr_pem }) => Inbound::Renew(csr_pem),
             Ok(_) => Inbound::Handled,
             Err(_) => Inbound::Invalid,
         },
@@ -401,5 +520,40 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
             _ => Inbound::Invalid,
         },
         Kind::Grid => Inbound::Handled,
+    }
+}
+
+/// Renew the link's certificate (FR-011): only a link whose certificate was verified at connect
+/// renews, for the daemon that certificate names; the renewed certificate is the link's identity
+/// from then on, so the link and its sessions stay up across any number of renewals (SC-002).
+async fn renew(shared: &Shared, identity: &mut Option<LinkIdentity>, csr_pem: String) -> DaemonMsg {
+    let refused = |error: &str| DaemonMsg::RenewRefused {
+        error: error.to_owned(),
+    };
+    let (Some(service), Some(current)) = (shared.enrollment().cloned(), identity.clone()) else {
+        return refused("not_enrolled");
+    };
+    let now = shared.wall_secs();
+    let renewed = blocking(&service, move |s| {
+        s.renew(&current, csr_pem.as_bytes(), now)
+    })
+    .await;
+    match renewed {
+        Ok(Ok((enrolled, next))) => {
+            *identity = Some(next);
+            DaemonMsg::RenewReply {
+                certificate_pem: enrolled.certificate_pem,
+                not_after: enrolled.not_after,
+            }
+        }
+        Ok(Err(EnrollError::Refused(refusal))) => refused(refusal.as_str()),
+        Ok(Err(EnrollError::Failed(why))) => {
+            tracing::warn!(why, "link renewal failed");
+            refused("failed")
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "link renewal failed");
+            refused("failed")
+        }
     }
 }

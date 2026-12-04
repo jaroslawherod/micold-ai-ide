@@ -36,6 +36,17 @@ pub const MIN_LIFETIME: Duration = Duration::from_secs(3600);
 pub const MAX_LIFETIME: Duration = Duration::from_secs(7 * 24 * 3600);
 /// The lifetime when none is configured.
 pub const DEFAULT_LIFETIME: Duration = Duration::from_secs(24 * 3600);
+/// When a certificate valid `not_before..not_after` (Unix seconds) is due for renewal: two thirds
+/// into its lifetime, counted from its issue, not from the backdated `not_before` (FR-011).
+pub fn renewal_due(not_before: u64, not_after: u64) -> u64 {
+    let issued = if not_after.saturating_sub(not_before) > BACKDATE_SECS {
+        not_before + BACKDATE_SECS
+    } else {
+        not_before
+    };
+    issued + not_after.saturating_sub(issued) * 2 / 3
+}
+
 /// The CA certificate is valid this long (ten years).
 const CA_LIFETIME_SECS: u64 = 10 * 365 * 24 * 3600;
 
@@ -382,7 +393,7 @@ fn random_serial() -> Result<[u8; 16], CaError> {
 }
 
 /// Big-endian `serial` as lower-case hex without leading zeros, as parsers print an integer.
-fn serial_hex(serial: &[u8]) -> String {
+pub(crate) fn serial_hex(serial: &[u8]) -> String {
     let text = hex(serial);
     let trimmed = text.trim_start_matches('0');
     if trimmed.is_empty() { "0" } else { trimmed }.to_owned()
@@ -423,7 +434,7 @@ fn csr_der(input: &[u8]) -> Result<Vec<u8>, CaError> {
 
 /// The accepted key kinds (R2): ECDSA P-256 and P-384, Ed25519. Anything else, RSA included, is
 /// refused.
-fn key_kind(algorithm: &AlgorithmIdentifier<'_>) -> Result<KeyKind, CaError> {
+pub(crate) fn key_kind(algorithm: &AlgorithmIdentifier<'_>) -> Result<KeyKind, CaError> {
     match algorithm.algorithm.to_id_string().as_str() {
         "1.3.101.112" => Ok(KeyKind::Ed25519),
         "1.2.840.10045.2.1" => {
@@ -541,6 +552,13 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn renewal_is_due_two_thirds_into_the_lifetime_from_issue() {
+        // Issued at 1_000 for 600 s, backdated 60 s.
+        assert_eq!(renewal_due(940, 1_600), 1_400);
+        assert_eq!(renewal_due(0, 30), 20);
     }
 
     #[test]

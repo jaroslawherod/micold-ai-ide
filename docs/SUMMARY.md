@@ -16,6 +16,7 @@
 - [A cheap remote daemon on a private Tailscale network](user-guide/remote-daemon-tailscale.md)
 - [Orchestrator mode: one registry of your daemons](user-guide/orchestrator-mode.md)
 - [Orchestrator storage: local mode or PostgreSQL](user-guide/orchestrator-storage.md)
+- [The orchestrator's certificate authority: backup, restore and loss](user-guide/orchestrator-ca.md)
 - [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md)
 
 # The session service

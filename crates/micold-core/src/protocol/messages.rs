@@ -1240,6 +1240,13 @@ pub enum ClientMsg {
         /// Echo of the [`DaemonMsg::LinkPing`] nonce.
         nonce: u64,
     },
+    /// A linked daemon asks the orchestrator to renew its certificate (#1729 FR-011). Sent only on
+    /// a link whose announcement carried the `cert-renew` capability and whose certificate was
+    /// verified at connect. Answered [`DaemonMsg::RenewReply`] or [`DaemonMsg::RenewRefused`].
+    RenewRequest {
+        /// A CSR for the same daemon, PEM; a fresh key or the same one.
+        csr_pem: String,
+    },
     /// Ask the orchestrator (a routed frame with no `target`) for every linked daemon's projects,
     /// worktrees or sessions (#1726 FR-001). Answered [`DaemonMsg::OrchListed`].
     OrchList {
@@ -1545,6 +1552,18 @@ pub enum DaemonMsg {
     LinkPing {
         /// Opaque echo value.
         nonce: u64,
+    },
+    /// The renewed certificate for [`ClientMsg::RenewRequest`] (#1729 FR-011).
+    RenewReply {
+        /// The new certificate, PEM: same daemon id, new serial.
+        certificate_pem: String,
+        /// Unix seconds it expires.
+        not_after: u64,
+    },
+    /// Why [`ClientMsg::RenewRequest`] was refused (`cert_expired`, `revoked`, ...).
+    RenewRefused {
+        /// The reason's name.
+        error: String,
     },
     /// The answer to [`ClientMsg::OrchList`]: every reachable daemon's rows, and every daemon
     /// whose rows are missing with the reason (#1726 FR-001, FR-002). Rows keep their

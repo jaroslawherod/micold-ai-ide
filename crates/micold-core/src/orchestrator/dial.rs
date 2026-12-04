@@ -34,6 +34,8 @@ impl LinkStatus {
             Self::Linked => "linked",
             Self::Refused(RefuseReason::VersionMismatch) => "refused (version mismatch)",
             Self::Refused(RefuseReason::AlreadyLinked) => "refused (already linked)",
+            Self::Refused(RefuseReason::Revoked) => "refused (revoked)",
+            Self::Refused(RefuseReason::BadCertificate) => "refused (certificate)",
             Self::HelloRefused(_) => "refused (hello)",
         }
     }
@@ -46,6 +48,8 @@ impl LinkStatus {
             Self::Linked => "linked",
             Self::Refused(RefuseReason::VersionMismatch) => "refused-version-mismatch",
             Self::Refused(RefuseReason::AlreadyLinked) => "refused-already-linked",
+            Self::Refused(RefuseReason::Revoked) => "refused-revoked",
+            Self::Refused(RefuseReason::BadCertificate) => "refused-certificate",
             Self::HelloRefused(_) => "refused-hello",
         }
     }

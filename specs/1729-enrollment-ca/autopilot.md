@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
-- **Phase**: implement (M1)
-- **Next step**: milestone M2 (T020–T032); see Handover
+- **Phase**: implement (M2)
+- **Next step**: M2 gate, diff review, PR
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
-| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | | pending |
+| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | | implemented |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
@@ -59,7 +59,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 PR #2153 squash-merged as 04b7c66cc (2026-12-04), diff review CLEAN (opus r1) at 4de3b0b with 3 MINOR notes not fixed, carry into M2: F1 lower-case --ca-sha256/ca_sha256 pin (enroll.rs:110); F2 comment that a losing redeem race discards its signed cert (core enroll.rs:303); F3 give the #[allow(deprecated)] ring_provider() a reason (enroll_http.rs:180). Untested: 10-min server-cert refresh task. Next: milestone M2 (T020-T032). Merge approval, cloud merge recipe and #1730 trait as before: squash via gh api PUT pulls/<n>/merge with sha, on green CI and clean review.
+None. (M1 notes: F1 was already in M1, `--ca-sha256` is lower-cased at parse, enroll.rs:93, covered by enroll_cli; F2 comment added at core enroll.rs redeem; F3 `#[allow(deprecated, reason = ...)]` on ring_provider. M1 PR #2153 merged as 04b7c66cc.)
 
 ## Open escalation
 

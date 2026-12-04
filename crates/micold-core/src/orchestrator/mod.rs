@@ -13,6 +13,7 @@ pub mod list_merge;
 pub mod liveness;
 pub mod record;
 pub mod registry;
+pub mod revocation;
 pub mod route;
 pub mod store;
 
