@@ -230,3 +230,33 @@ M5e6b red-run waiver (review round 1): T131 and T132 were written with their cod
 | A r3 F3, F4 | the open comment editor lives in `ChangesView` per file, so Show anyway (or the same row pressed again) keeps its text | with `apps/client/src` stashed to 169373a: failed | passed |
 | A r3 F6 | a draft's editor closes once a re-read shows the comment sent | same stash: failed | passed |
 | A r3 F5 | the editor is read-only while a write runs, so no text typed after Save is lost | covered by "closes only the editor whose comment was saved" (typing waits for the save) | passed |
+
+## M5f2 (T139–T142): a pull request in the Changes view
+
+Red at 09e63e39c (tests committed before the code): 13 of 14 failed, each for the missing switch
+(`Unable to find an element with testID: changes-source-pr`) or `changesErrorKey` lacking the pull
+request wording; the one that passed is "offers no switch where the location has no pull request".
+
+| Task | Behaviour | Red | Green |
+|---|---|---|---|
+| T139 | the list from `listPrChanges`, a file's diff from `prFileDiff` (not `fileDiff`) with its head | failed (no switch) | passed |
+| T139 | switching back starts the working tree afresh; the pull request's late answer is dropped | failed | passed |
+| T139 | `github_disabled` on a pull request read says pull request status is off; `pr_moved` asks for a reload | failed | passed |
+| T140 | the switch shows only with a pull request on the location's row, and falls back once the row has none | failed | passed |
+| T140 | the header names the pull request and the head commit its diff was read at; Polish | failed | passed |
+| T141 | `add` anchored on the diff's head; only the pull request's comments, drafts and marks counted | failed | passed |
+| T141 | `setReviewed`, `sendReview` and `clear_sent` carry `pr` | failed | passed |
+| T142 | mock e2e `review a pull request` (chromium, Chrome channel) | written after the code | passed |
+| A r1 F1 | a Refresh keeps the pull request, its open file and comment editor, even while the status re-read fails | with `apps/client/src` stashed to 0369c86a0: failed | passed |
+| A r1 F2 | a comment editor does not carry from the working tree to the pull request's same file | same stash: failed | passed |
+| A r1 F3 | a comment is anchored on the head its line was read at, after a Refresh read a later head | same stash: failed | passed |
+| A r1 F5 | a refusal is dropped when the source changes | same stash: failed | passed |
+| A r1 F4 | a pull request comment with no head says why (`review.comment.noHead`) | not reachable from the UI once F3 holds the head: not seen red | — |
+| A r2 F1 | a write's refusal is not shown once the source changed while it ran | with `useReview.ts` stashed to 489b4c26c: failed (`refusal.busy` shown) | passed |
+| A r2 F3 | a comment editor opened again after a Refresh read a later head anchors on that head | with `ChangesView.tsx` stashed to 489b4c26c: failed (anchored on the old head) | passed |
+| A r2 F4 | a pull request `add` without an anchor writes nothing and says why | passed on 489b4c26c too (the behaviour was there, untested) | passed |
+| A r2 F2, F5 | a stale editor update after leaving the source changes nothing; the editor is keyed by location too | see B r1 F1 below | — |
+| A r3 | nits only: the source recorded at commit, `review.comment.noHead` worded for both causes, the probe fixture reused | refactor, green throughout | passed |
+| B r1 F1 | a save that answers after the user left its source leaves the other source's editor open | with `ChangesView.tsx` at 489b4c26c: failed (the editor closed) | passed |
+| B r1 F1 | a comment editor does not carry to another location's same file | same: failed (the editor showed) | passed |
+| B r1 F2 | a row whose pull request is another number goes back to the working tree | passed at 489b4c26c too (covered behaviour, untested) | passed |
