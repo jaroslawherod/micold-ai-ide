@@ -9,22 +9,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Supervised**: no
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
-- **Worktree branch**: claude/project-thread-btae6m
+- **Worktree branch**: claude/project-thread-729a2p
 - **Started**: 2026-12-04
-- **Phase**: tasks
-- **Next step**: tasks review round 3 (sonnet, orchestrator dispatches), then the design PR merges, then M1
+- **Phase**: implement
+- **Next step**: M1 review B round 2 (sonnet, fix diff 3043115105..35fdfbad7) by the orchestrator; review A needs no new round (MINOR only); then CI green and mark PR #2136 ready
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2131 | Design (draft) | open | |
+| #2131 | Design | merged | 3de3c6054 |
+| #2136 | M1 (draft until reviews are clean) | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | token store, API, web section, version range | | pending |
+| M1 | T001–T015 | full | token store, API, web section, version range | #2136 | in review |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
@@ -53,6 +54,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 
+- M1 (unit, 2026-12-04): `/api/ws` has no sign-in yet, so FR-004's role comes from `ApiOptions::role` (default Owner: the API is loopback-only and whoever connects is the owner); tests serve as Viewer and Operator. `may_write_settings(Role)` in `authz.rs`; new `Access::SettingsWrite` class. Audit actor is `client:<role>` until sign-in names a user.
+- M1: token id field on the wire is `token`, not `id` (the request envelope owns `id`); the reply is `github_token_list` (`github_tokens` is the per-daemon reply). contracts/client-api.md updated. Mapping table `project_tokens` keyed by project identity (migration 0002, both dialects); `map_project_token` is server side only, the client control is M4.
+- M1: T005's i18n check is a jest test in `apps/client/tests/i18n/catalog.test.ts` (the catalogs live in the client), not a Rust core test. T007's link-level check is covered by the existing `tests/orchestrator/version_mismatch.rs` (production range = PV only, so link behaviour is unchanged); the range is unit-tested on `Registry::claim_within`.
+- M1: red and green were written together per behaviour (no separate red run recorded); Playwright T014 written but not run locally: the cloud proxy blocks cdn.playwright.dev, CI runs it.
+
 ## Review rounds
 
 Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 and 2 done, round 3 pending (orchestrator).
@@ -73,6 +79,10 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | spec | 5 | design | e2f9e6d96b2ab3ec9d08e62a4fe01def0fbc0120 | 314a9474b..e2f9e6d96 | CLEAN: one MINOR (FR-025 re-wrap) applied |
 | plan | 2 | design | 4e236238591d60dcfbe0cc7596f0aab70869066b | 211df2a90..4e2362385 | CLEAN: two MINOR applied (Round column restored, FR-002 same-user environ residual in spec) |
 | tasks | 3 | 2131 | d29805ed9e434cfb271911b394b17e2a6563fb11 | 1846d9632:d29805ed9 | CLEAN (sonnet, scoped) |
+| A code-review | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CLEAN 3 MINOR (remove audit order, tmp files and racing replace, concurrent add): all fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13 |
+| B conformance | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CHANGES F1 drift-M1.md, F2 cycle-log red proven (Rust compile-red exception), F3 T005/T007 edited: fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13; F4 Playwright left to CI; round 2 pending |
+| code-review-A | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), A F1-F3 MINOR resolved |
+| conformance-B | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), B F1-F3 resolved, F4 Playwright left to CI |
 
 ## Declined review findings
 

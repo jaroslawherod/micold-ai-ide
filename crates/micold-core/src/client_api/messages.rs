@@ -410,6 +410,48 @@ pub enum RequestBody {
         /// The token; `null` removes the stored one.
         token: Option<crate::protocol::messages::SecretText>,
     },
+    /// The orchestrator's named GitHub tokens, never a value; answered `github_token_list`
+    /// (#2126, FR-001).
+    ListGithubTokens,
+    /// Store a new named token; answered `github_token_list`, or refused `duplicate_name`,
+    /// `invalid_name`, `invalid_owner` or `invalid_token` (#2126, FR-001). Owner only (FR-004).
+    AddGithubToken {
+        /// The unique name.
+        name: String,
+        /// The token; never sent back.
+        value: crate::protocol::messages::SecretText,
+        /// The repository owner it is for (FR-006); absent: it never matches by owner.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
+    },
+    /// Replace a token's value and owner, keeping its id and name; answered `github_token_list`
+    /// (#2126, FR-001). Owner only (FR-004).
+    ReplaceGithubToken {
+        /// The token's id (`token`: `id` is the request's).
+        token: String,
+        /// The new value; never sent back.
+        value: crate::protocol::messages::SecretText,
+        /// The new owner; absent clears it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
+    },
+    /// Remove a token; answered `github_token_list`, or `confirm_required` naming the projects
+    /// mapped to it while `confirm` is false (#2126, US1-3). Owner only (FR-004).
+    RemoveGithubToken {
+        /// The token's id (`token`: `id` is the request's).
+        token: String,
+        /// The user confirmed that the mapped projects lose their token.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        confirm: bool,
+    },
+    /// Map a project, by its identity, to a token, or clear its mapping for `null`; answered
+    /// `github_token_list` (#2126, FR-005). Owner only (FR-004).
+    MapProjectToken {
+        /// The project's identity (`remote:`, `override:` or `local:`).
+        project: String,
+        /// The token's id; `null` clears the mapping.
+        token: Option<String>,
+    },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
         /// The daemon's id.
@@ -962,7 +1004,12 @@ impl RequestBody {
             | Self::SetLabelMapping { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::ReportView { daemon, .. } => daemon.as_deref(),
-            Self::Ping
+            Self::ListGithubTokens
+            | Self::AddGithubToken { .. }
+            | Self::ReplaceGithubToken { .. }
+            | Self::RemoveGithubToken { .. }
+            | Self::MapProjectToken { .. }
+            | Self::Ping
             | Self::ListDaemons
             | Self::ListDaemonDetails
             | Self::ListSessions
@@ -1312,6 +1359,17 @@ pub enum ServerBody {
         /// A token is stored.
         saved: bool,
     },
+    /// The orchestrator's named GitHub tokens, in name order (#2126, FR-001). Never a value.
+    GithubTokenList {
+        /// The tokens.
+        tokens: Vec<GithubTokenRow>,
+    },
+    /// `remove_github_token` without `confirm` for a token projects are mapped to: these lose
+    /// their token when it is removed (#2126, US1-3).
+    ConfirmRequired {
+        /// The mapped projects' identities.
+        projects: Vec<String>,
+    },
     /// The answer to `get_label_mapping` and `set_label_mapping` (#2061 M5c2).
     LabelMapping {
         /// The mapping, in order.
@@ -1368,6 +1426,33 @@ pub enum ErrorCode {
     ProjectBusy,
     /// Any other daemon refusal; the message names it.
     Refused,
+    /// The signed-in user may not change this (#2126, FR-004: settings-write is Owner only).
+    Forbidden,
+    /// A GitHub token of this name exists (#2126).
+    DuplicateName,
+    /// A GitHub token name is blank, too long or has a control character (#2126).
+    InvalidName,
+    /// A GitHub token owner is not a GitHub login (#2126).
+    InvalidOwner,
+    /// A GitHub token value is blank or has whitespace inside (#2126).
+    InvalidToken,
+}
+
+/// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
+/// never its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GithubTokenRow {
+    /// Its stable id.
+    pub id: String,
+    /// Its unique name.
+    pub name: String,
+    /// The repository owner it is declared for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Its value is stored (false: the row lost its file and is never handed over).
+    pub saved: bool,
+    /// The identities of the projects mapped to it.
+    pub mapped_projects: Vec<String>,
 }
 
 /// Everything the client shows, in the orchestrator's stable order (FR-012).
@@ -2227,6 +2312,30 @@ mod tests {
             assert!(!format!("{request:?}").contains("github_pat_x1"), "{value}");
         }
         round_trips_server(json!({"id":11,"type":"github_tokens","enabled":true,"saved":false}));
+        for value in [
+            json!({"id":20,"type":"list_github_tokens"}),
+            json!({"id":21,"type":"add_github_token","name":"acme","value":"github_pat_x2",
+                "owner":"acme-org"}),
+            json!({"id":22,"type":"add_github_token","name":"b","value":"github_pat_x2"}),
+            json!({"id":23,"type":"replace_github_token","token":"t1","value":"github_pat_x2"}),
+            json!({"id":24,"type":"remove_github_token","token":"t1","confirm":true}),
+            json!({"id":25,"type":"remove_github_token","token":"t1"}),
+            json!({"id":26,"type":"map_project_token","project":"remote:github.com/a/b",
+                "token":null}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), None, "{value}");
+            assert!(!format!("{request:?}").contains("github_pat_x2"), "{value}");
+        }
+        round_trips_server(json!({"id":20,"type":"github_token_list","tokens":[
+            {"id":"t1","name":"acme","owner":"acme-org","saved":true,
+             "mapped_projects":["remote:github.com/acme/app"]},
+            {"id":"t2","name":"b","saved":false,"mapped_projects":[]}]}));
+        round_trips_server(json!({"id":25,"type":"confirm_required","projects":["remote:x/y"]}));
+        round_trips_server(json!({"id":26,"type":"error","code":"duplicate_name",
+            "message":"m"}));
         round_trips_server(
             json!({"id":15,"type":"review","sending":false,"comments":[],"marks":[]}),
         );

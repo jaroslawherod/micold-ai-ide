@@ -79,7 +79,7 @@ fn a_second_open_changes_nothing() {
     let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
     assert_eq!(
         scalar_int(&handle, "SELECT count(*) FROM _sqlx_migrations"),
-        1
+        newest_shipped("sqlite")
     );
     assert_eq!(
         scalar_int(&handle, "SELECT count(*) FROM daemons"),
@@ -133,7 +133,7 @@ fn a_directory_with_a_space_and_non_ascii_letters_opens() {
     let handle = StoreHandle::open_sqlite(&odd).unwrap();
     assert_eq!(
         scalar_int(&handle, "SELECT count(*) FROM _sqlx_migrations"),
-        1
+        newest_shipped("sqlite")
     );
     assert!(odd.join("orchestrator").join("orchestrator.db").is_file());
 }
@@ -343,7 +343,7 @@ fn opening_postgres_applies_the_v1_schema_once() {
     let handle = db.open();
     assert_eq!(
         scalar_int(&handle, "SELECT count(*) FROM _sqlx_migrations"),
-        1
+        newest_shipped("postgres")
     );
     assert_eq!(
         scalar_text(&handle, "SELECT description FROM _sqlx_migrations"),
@@ -673,18 +673,19 @@ fn a_migration_that_fails_half_way_leaves_the_previous_version() {
             dialect,
             usize::MAX,
             &[(
-                "0002_half_way.sql",
+                "0099_half_way.sql",
                 "CREATE TABLE half_way (a BIGINT); INSERT INTO no_such_table VALUES (1);",
             )],
         );
         match target.run_migrations(broken.path()) {
             Err(StoreError::Schema(SchemaError::Failed { version, reason })) => {
-                assert_eq!(version, 2, "{dialect}");
+                assert_eq!(version, 99, "{dialect}");
                 assert!(reason.contains("no_such_table"), "{dialect}: {reason}");
             }
             other => panic!("{dialect}: got {other:?}"),
         }
-        assert_eq!(target.versions(), vec![1], "{dialect}");
+        let shipped: Vec<i64> = (1..=newest_shipped(dialect)).collect();
+        assert_eq!(target.versions(), shipped, "{dialect}");
         assert!(
             target
                 .table_counts()

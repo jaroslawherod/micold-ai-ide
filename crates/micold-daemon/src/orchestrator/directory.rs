@@ -119,6 +119,11 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
         session: &'a str,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>>;
+    /// The orchestrator's GitHub token store (#2126); `None` where there is none (a test double,
+    /// a JSON-store orchestrator), and its requests are refused.
+    fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
+        None
+    }
     /// Resolves when a daemon linked or left since the last call (the feed polls at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
     /// The AI CLIs `daemon` can start, as provider ids (#2061).
@@ -600,6 +605,8 @@ pub struct InProcess {
     last: Mutex<Snapshot>,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
     serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
+    /// The GitHub token store (#2126).
+    tokens: Option<Arc<super::tokens::TokenService>>,
 }
 
 impl InProcess {
@@ -609,7 +616,14 @@ impl InProcess {
             shared,
             last: Mutex::default(),
             serials: Mutex::default(),
+            tokens: None,
         }
+    }
+
+    /// This directory, serving the GitHub token store `tokens` (#2126).
+    pub fn with_tokens(mut self, tokens: Option<Arc<super::tokens::TokenService>>) -> Self {
+        self.tokens = tokens;
+        self
     }
 
     /// The id of `daemon` when the registry lists it.
@@ -2011,6 +2025,10 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
+        self.tokens.clone()
+    }
+
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
         async move {
             Ok(self

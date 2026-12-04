@@ -19,6 +19,8 @@ mod support;
 mod ws_support;
 
 mod dispatch;
+mod github_tokens;
+mod github_tokens_authz;
 mod heartbeat;
 mod link;
 mod link_and_list;

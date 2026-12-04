@@ -78,6 +78,36 @@ impl Api {
         Self::start_with(fast()).await
     }
 
+    /// An orchestrator on a SQLite store in a fresh data directory, with the GitHub token store
+    /// (#2126), serving `/api/ws` as `options` say; `seed` prepares the data directory first.
+    pub async fn start_with_tokens(
+        options: ApiOptions,
+        seed: impl FnOnce(&std::path::Path, Arc<dyn Clock>) + Send,
+    ) -> Self {
+        let dir = Arc::new(tempfile::tempdir().expect("temp dir"));
+        let socket = dir.path().join("orchestrator.sock");
+        let clock = TestClock::new(1_700_000_000);
+        // The store blocks: seed it off the runtime's thread.
+        let wall = Arc::clone(&clock) as Arc<dyn Clock>;
+        std::thread::scope(|s| s.spawn(|| seed(dir.path(), wall)).join().expect("seeded"));
+        let listener = loopback().await;
+        let addr = listener.local_addr().unwrap();
+        let api = ApiListener {
+            listener,
+            allow: OriginAllowList::new([ALLOWED]).unwrap(),
+            options,
+        };
+        let task = tokio::spawn(micold_daemon::orchestrator::run_configured_with_api(
+            socket.clone(),
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            None,
+            dir.path().to_path_buf(),
+            api,
+        ));
+        let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
+        Self { orchestrator, addr }
+    }
+
     /// A client from [`ALLOWED`].
     pub async fn client(&self) -> Ws {
         Ws::connect(self.addr, Some(ALLOWED))

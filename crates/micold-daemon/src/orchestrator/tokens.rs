@@ -1,0 +1,393 @@
+//! The orchestrator's GitHub token store (#2126, FR-001 to FR-004, FR-016, research D1, D2):
+//! rows in the SQL store, values in owner-only files, one `token.*` audit row per change. A value
+//! goes in through [`TokenService::add`] and [`TokenService::replace`] and never comes back out of
+//! this module: no reply, log line or error text carries it.
+//!
+//! Every method blocks on the store: call it from `spawn_blocking`.
+
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
+
+use micold_core::client_api::messages::{ErrorCode, GithubTokenRow, ServerMessage};
+use micold_core::github_token_store::{
+    self, parse_value, TokenId, TokenName, TokenOwner, TokenRefusal, ValueFiles,
+};
+use micold_core::orchestrator::{AuditStore, NewAuditEntry, StoreError, TenantId};
+use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::SecretText;
+
+use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
+use super::db::{SqlAuditStore, StoreHandle};
+use super::Clock;
+
+/// Audit actions (contracts/client-api.md *Audit*).
+pub const ADDED: &str = "token.added";
+/// See [`ADDED`].
+pub const REPLACED: &str = "token.replaced";
+/// See [`ADDED`].
+pub const REMOVED: &str = "token.removed";
+/// See [`ADDED`].
+pub const MAPPED: &str = "token.mapped";
+
+/// Why a token request was not done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenFailure {
+    /// The input is not valid.
+    Refused(TokenRefusal),
+    /// A token of this name exists.
+    Duplicate,
+    /// No such token.
+    UnknownToken,
+    /// Not a project identity.
+    UnknownProject,
+    /// The token is mapped to these projects and the removal was not confirmed.
+    ConfirmRequired(Vec<String>),
+    /// The store or the value directory failed; the text names no value.
+    Store(String),
+}
+
+impl fmt::Display for TokenFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => refusal.fmt(f),
+            Self::Duplicate => f.write_str("a GitHub token of this name exists"),
+            Self::UnknownToken => f.write_str("no such GitHub token"),
+            Self::UnknownProject => f.write_str("not a project identity"),
+            Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
+            Self::Store(reason) => write!(f, "the token store failed: {reason}"),
+        }
+    }
+}
+
+impl TokenFailure {
+    /// The typed error answering request `id`.
+    pub fn to_message(&self, id: u64) -> ServerMessage {
+        let code = match self {
+            Self::Refused(TokenRefusal::InvalidName) => ErrorCode::InvalidName,
+            Self::Refused(TokenRefusal::InvalidOwner) => ErrorCode::InvalidOwner,
+            Self::Refused(TokenRefusal::InvalidToken) => ErrorCode::InvalidToken,
+            Self::Duplicate => ErrorCode::DuplicateName,
+            Self::UnknownToken | Self::UnknownProject => ErrorCode::NotFound,
+            Self::ConfirmRequired(_) => ErrorCode::Refused,
+            Self::Store(_) => ErrorCode::Internal,
+        };
+        ServerMessage::error(Some(id), code, self.to_string())
+    }
+}
+
+impl From<StoreError> for TokenFailure {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error.to_string())
+    }
+}
+
+fn io_failure(error: &std::io::Error) -> TokenFailure {
+    TokenFailure::Store(format!("the token directory: {}", error.kind()))
+}
+
+/// The token store of one orchestrator.
+pub struct TokenService {
+    rows: SqlTokenStore,
+    files: ValueFiles,
+    audit: SqlAuditStore,
+    clock: Arc<dyn Clock>,
+}
+
+impl TokenService {
+    /// The store over `db`, with values under `<data_dir>/github-tokens`. A value file whose row
+    /// is gone is deleted (data-model.md); a row whose file is gone is listed not saved.
+    pub fn open(
+        db: Arc<StoreHandle>,
+        data_dir: &Path,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, TokenFailure> {
+        let tenant = TenantId::default();
+        let service = Self {
+            rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
+            files: ValueFiles::new(github_token_store::dir_in(data_dir)),
+            audit: SqlAuditStore::new(db, tenant),
+            clock,
+        };
+        service
+            .files
+            .remove_temporaries()
+            .map_err(|e| io_failure(&e))?;
+        let known: Vec<String> = service.rows.list()?.into_iter().map(|r| r.id).collect();
+        for id in service.files.ids().map_err(|e| io_failure(&e))? {
+            if !known.iter().any(|k| k == id.as_str()) {
+                service.files.remove(&id).map_err(|e| io_failure(&e))?;
+            }
+        }
+        Ok(service)
+    }
+
+    /// Every token, in name order, with the projects mapped to it; never a value.
+    pub fn list(&self) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        let mappings = self.rows.mappings()?;
+        Ok(self
+            .rows
+            .list()?
+            .into_iter()
+            .map(|row| {
+                let saved = TokenId::parse(&row.id).is_some_and(|id| self.files.is_saved(&id));
+                let mapped_projects = mappings
+                    .iter()
+                    .filter(|(_, token)| *token == row.id)
+                    .map(|(project, _)| project.clone())
+                    .collect();
+                GithubTokenRow {
+                    id: row.id,
+                    name: row.name,
+                    owner: row.owner,
+                    saved,
+                    mapped_projects,
+                }
+            })
+            .collect())
+    }
+
+    /// Store a new token named `name` for `owner`.
+    pub fn add(
+        &self,
+        actor: &str,
+        name: &str,
+        value: &SecretText,
+        owner: Option<&str>,
+    ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        let name = TokenName::parse(name).map_err(TokenFailure::Refused)?;
+        let owner = TokenOwner::parse(owner).map_err(TokenFailure::Refused)?;
+        let value = parse_value(value.expose()).map_err(TokenFailure::Refused)?;
+        let id = TokenId::generate();
+        // The file first: a row is never listed saved before its value is on disk.
+        self.files.save(&id, &value).map_err(|e| io_failure(&e))?;
+        let row = TokenRow {
+            id: id.to_string(),
+            name: name.as_str().to_owned(),
+            owner: owner.as_ref().map(|o| o.as_str().to_owned()),
+        };
+        match self.rows.insert(&row, self.clock.wall_secs()) {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = self.files.remove(&id);
+                return Err(TokenFailure::Duplicate);
+            }
+            Err(error) => {
+                let _ = self.files.remove(&id);
+                return Err(error.into());
+            }
+        }
+        self.audit(actor, ADDED, &row.name, "");
+        self.list()
+    }
+
+    /// Replace token `id`'s value and owner; its id and name stay.
+    pub fn replace(
+        &self,
+        actor: &str,
+        id: &str,
+        value: &SecretText,
+        owner: Option<&str>,
+    ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        let owner = TokenOwner::parse(owner).map_err(TokenFailure::Refused)?;
+        let value = parse_value(value.expose()).map_err(TokenFailure::Refused)?;
+        let (id, name) = self.known(id)?;
+        self.files.save(&id, &value).map_err(|e| io_failure(&e))?;
+        if !self
+            .rows
+            .set_owner(id.as_str(), owner.as_ref().map(TokenOwner::as_str))?
+        {
+            // A remove raced this replace: its row is gone, so the value just written must go.
+            let _ = self.files.remove(&id);
+            return Err(TokenFailure::UnknownToken);
+        }
+        self.audit(actor, REPLACED, &name, "");
+        self.list()
+    }
+
+    /// Remove token `id`; without `confirm`, refused naming the projects mapped to it.
+    pub fn remove(
+        &self,
+        actor: &str,
+        id: &str,
+        confirm: bool,
+    ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        let (id, name) = self.known(id)?;
+        match self.rows.remove(id.as_str(), confirm)? {
+            Removal::Unknown => return Err(TokenFailure::UnknownToken),
+            Removal::NeedsConfirm(projects) => return Err(TokenFailure::ConfirmRequired(projects)),
+            Removal::Removed(projects) => {
+                // The row and mappings are gone: audit that first (FR-016). A value file that
+                // cannot be deleted now is an orphan the start-up repair deletes.
+                self.audit(actor, REMOVED, &name, &projects.join(" "));
+                if let Err(error) = self.files.remove(&id) {
+                    tracing::warn!(token = %name, error = %error, "token value file not deleted");
+                }
+            }
+        }
+        self.list()
+    }
+
+    /// Map `project` (an identity) to token `token`, or clear its mapping for `None`.
+    pub fn map(
+        &self,
+        actor: &str,
+        project: &str,
+        token: Option<&str>,
+    ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        let project = ProjectIdentity::new(project.trim().to_owned())
+            .map_err(|_| TokenFailure::UnknownProject)?;
+        let name = match token {
+            Some(token) => Some(self.known(token)?),
+            None => None,
+        };
+        let token_id = name.as_ref().map(|(id, _)| id.as_str());
+        if !self.rows.map(project.as_str(), token_id)? {
+            return Err(TokenFailure::UnknownToken);
+        }
+        let target = name.map_or_else(String::new, |(_, name)| name);
+        self.audit(actor, MAPPED, &target, project.as_str());
+        self.list()
+    }
+
+    /// The id and name of token `id`, when it exists.
+    fn known(&self, id: &str) -> Result<(TokenId, String), TokenFailure> {
+        let parsed = TokenId::parse(id).ok_or(TokenFailure::UnknownToken)?;
+        self.rows
+            .list()?
+            .into_iter()
+            .find(|row| row.id == parsed.as_str())
+            .map(|row| (parsed, row.name))
+            .ok_or(TokenFailure::UnknownToken)
+    }
+
+    /// One audit row naming the token and project, never a value (FR-016). A failed append is
+    /// logged and does not undo the change.
+    fn audit(&self, actor: &str, action: &str, token: &str, detail: &str) {
+        let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, token, detail)
+            .and_then(|entry| self.audit.append(&entry));
+        if let Err(error) = appended {
+            tracing::warn!(action, token, error = %error, "token audit row not written");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    use super::*;
+
+    struct Wall;
+
+    impl Clock for Wall {
+        fn now(&self) -> std::time::Instant {
+            std::time::Instant::now()
+        }
+
+        fn wall_secs(&self) -> u64 {
+            1_700_000_000
+        }
+    }
+
+    /// Every log line, at every level.
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn no_log_line_carries_a_value() {
+        let captured = Captured::default();
+        let sink = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || sink.clone())
+            .finish();
+        let tmp = tempfile::tempdir().unwrap();
+        let values = ["github_pat_LOGA", "github_pat_LOGB", "github_pat_LOGC"];
+        tracing::subscriber::with_default(subscriber, || {
+            let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+            let service = TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
+            let rows = service
+                .add("t", "a", &SecretText::new(values[0]), Some("acme"))
+                .unwrap();
+            let id = rows[0].id.clone();
+            let failed = service.add("t", "a", &SecretText::new(values[1]), None);
+            assert_eq!(failed.unwrap_err(), TokenFailure::Duplicate);
+            let bad = service.add("t", "b", &SecretText::new("x y"), None);
+            assert_eq!(
+                bad.unwrap_err(),
+                TokenFailure::Refused(TokenRefusal::InvalidToken)
+            );
+            service
+                .replace("t", &id, &SecretText::new(values[2]), None)
+                .unwrap();
+            service
+                .map("t", "remote:github.com/a/b", Some(&id))
+                .unwrap();
+            service.remove("t", &id, true).unwrap();
+        });
+        let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        for value in values {
+            assert!(!text.contains(value), "a log line holds a value");
+        }
+    }
+
+    #[test]
+    fn a_value_file_without_its_row_is_deleted_at_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = ValueFiles::new(github_token_store::dir_in(tmp.path()));
+        let stray = TokenId::generate();
+        files
+            .save(
+                &stray,
+                &micold_core::scoped_credential::SecretToken::new("v"),
+            )
+            .unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
+        assert!(!files.is_saved(&stray));
+    }
+
+    #[test]
+    fn a_removal_is_audited_even_when_its_value_file_cannot_be_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let rows = service
+            .add("t", "a", &SecretText::new("github_pat_A"), None)
+            .unwrap();
+        // A directory where the value file was: deleting it as a file fails.
+        let path = github_token_store::dir_in(tmp.path()).join(&rows[0].id);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(service.remove("t", &rows[0].id, true).unwrap().is_empty());
+        let trail = SqlAuditStore::new(db, TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        assert!(trail.iter().any(|e| e.action == REMOVED && e.target == "a"));
+    }
+
+    #[test]
+    fn a_temporary_left_by_an_interrupted_save_is_deleted_at_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = github_token_store::dir_in(tmp.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        let temporary = dir.join(format!(".{}.tmp", TokenId::generate()));
+        std::fs::write(&temporary, "github_pat_HALF").unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
+        assert!(!temporary.exists());
+    }
+}

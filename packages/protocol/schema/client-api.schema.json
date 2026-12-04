@@ -1605,6 +1605,134 @@
           "type": "object"
         },
         {
+          "description": "The orchestrator's named GitHub tokens, never a value; answered `github_token_list`\n(#2126, FR-001).",
+          "properties": {
+            "type": {
+              "const": "list_github_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Store a new named token; answered `github_token_list`, or refused `duplicate_name`,\n`invalid_name`, `invalid_owner` or `invalid_token` (#2126, FR-001). Owner only (FR-004).",
+          "properties": {
+            "name": {
+              "description": "The unique name.",
+              "type": "string"
+            },
+            "owner": {
+              "description": "The repository owner it is for (FR-006); absent: it never matches by owner.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "add_github_token",
+              "type": "string"
+            },
+            "value": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                }
+              ],
+              "description": "The token; never sent back."
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a token's value and owner, keeping its id and name; answered `github_token_list`\n(#2126, FR-001). Owner only (FR-004).",
+          "properties": {
+            "owner": {
+              "description": "The new owner; absent clears it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "token": {
+              "description": "The token's id (`token`: `id` is the request's).",
+              "type": "string"
+            },
+            "type": {
+              "const": "replace_github_token",
+              "type": "string"
+            },
+            "value": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                }
+              ],
+              "description": "The new value; never sent back."
+            }
+          },
+          "required": [
+            "type",
+            "token",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a token; answered `github_token_list`, or `confirm_required` naming the projects\nmapped to it while `confirm` is false (#2126, US1-3). Owner only (FR-004).",
+          "properties": {
+            "confirm": {
+              "description": "The user confirmed that the mapped projects lose their token.",
+              "type": "boolean"
+            },
+            "token": {
+              "description": "The token's id (`token`: `id` is the request's).",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_github_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "token"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Map a project, by its identity, to a token, or clear its mapping for `null`; answered\n`github_token_list` (#2126, FR-005). Owner only (FR-004).",
+          "properties": {
+            "project": {
+              "description": "The project's identity (`remote:`, `override:` or `local:`).",
+              "type": "string"
+            },
+            "token": {
+              "description": "The token's id; `null` clears the mapping.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "map_project_token",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -2260,6 +2388,31 @@
           "const": "refused",
           "description": "Any other daemon refusal; the message names it.",
           "type": "string"
+        },
+        {
+          "const": "forbidden",
+          "description": "The signed-in user may not change this (#2126, FR-004: settings-write is Owner only).",
+          "type": "string"
+        },
+        {
+          "const": "duplicate_name",
+          "description": "A GitHub token of this name exists (#2126).",
+          "type": "string"
+        },
+        {
+          "const": "invalid_name",
+          "description": "A GitHub token name is blank, too long or has a control character (#2126).",
+          "type": "string"
+        },
+        {
+          "const": "invalid_owner",
+          "description": "A GitHub token owner is not a GitHub login (#2126).",
+          "type": "string"
+        },
+        {
+          "const": "invalid_token",
+          "description": "A GitHub token value is blank or has whitespace inside (#2126).",
+          "type": "string"
         }
       ]
     },
@@ -2390,6 +2543,44 @@
         "labels",
         "updated_at",
         "author"
+      ],
+      "type": "object"
+    },
+    "GithubTokenRow": {
+      "description": "One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):\nnever its value.",
+      "properties": {
+        "id": {
+          "description": "Its stable id.",
+          "type": "string"
+        },
+        "mapped_projects": {
+          "description": "The identities of the projects mapped to it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Its unique name.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "The repository owner it is declared for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "saved": {
+          "description": "Its value is stored (false: the row lost its file and is never handed over).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "saved",
+        "mapped_projects"
       ],
       "type": "object"
     },
@@ -4592,6 +4783,48 @@
             "type",
             "enabled",
             "saved"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The orchestrator's named GitHub tokens, in name order (#2126, FR-001). Never a value.",
+          "properties": {
+            "tokens": {
+              "description": "The tokens.",
+              "items": {
+                "$ref": "#/definitions/GithubTokenRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "github_token_list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`remove_github_token` without `confirm` for a token projects are mapped to: these lose\ntheir token when it is removed (#2126, US1-3).",
+          "properties": {
+            "projects": {
+              "description": "The mapped projects' identities.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "confirm_required",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "projects"
           ],
           "type": "object"
         },

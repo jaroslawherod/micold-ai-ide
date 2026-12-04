@@ -11,6 +11,9 @@ pub enum Access {
     Read,
     /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
     Write,
+    /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004);
+    /// `authz::may_write_settings` guards it.
+    SettingsWrite,
 }
 
 /// Every request `type`, as on the wire.
@@ -61,6 +64,11 @@ pub const KINDS: &[&str] = &[
     "get_github_tokens",
     "set_github_tokens",
     "set_github_token",
+    "list_github_tokens",
+    "add_github_token",
+    "replace_github_token",
+    "remove_github_token",
+    "map_project_token",
 ];
 
 /// Whether `request` reads or changes.
@@ -85,6 +93,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetSettings { .. }
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
+        | RequestBody::ListGithubTokens
         | RequestBody::GetLabelMapping { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
@@ -114,6 +123,11 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetGithubToken { .. }
         | RequestBody::SetLabelMapping { .. }
         | RequestBody::CreateWorktree { .. } => Access::Write,
+        // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
+        RequestBody::AddGithubToken { .. }
+        | RequestBody::ReplaceGithubToken { .. }
+        | RequestBody::RemoveGithubToken { .. }
+        | RequestBody::MapProjectToken { .. } => Access::SettingsWrite,
     }
 }
 
@@ -191,6 +205,10 @@ mod tests {
             "list_pr_changes" => r#","daemon":"d","project":"p","pr":1"#,
             "pr_file_diff" => r#","daemon":"d","project":"p","location":"p#","pr":1,"path":"a""#,
             "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
+            "add_github_token" => r#","name":"n","value":"v""#,
+            "replace_github_token" => r#","token":"i","value":"v""#,
+            "remove_github_token" => r#","token":"i""#,
+            "map_project_token" => r#","project":"remote:x/y","token":null"#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -226,10 +244,19 @@ mod tests {
             "get_jira_token",
             "get_label_mapping",
             "get_github_tokens",
+            "list_github_tokens",
+        ];
+        const SETTINGS: &[&str] = &[
+            "add_github_token",
+            "replace_github_token",
+            "remove_github_token",
+            "map_project_token",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {
                 Access::Read
+            } else if SETTINGS.contains(kind) {
+                Access::SettingsWrite
             } else {
                 Access::Write
             };
