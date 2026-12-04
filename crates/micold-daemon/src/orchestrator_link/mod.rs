@@ -4,7 +4,8 @@
 //! the link task itself takes no `DaemonState` lock a session waits on, so an orchestrator outage
 //! never touches a session (FR-008). The orchestrator's clients (#1726) arrive as routed `conn`s,
 //! each a virtual connection served by `server::serve_connection`: those lock state exactly as
-//! socket clients do, and an outage ends them as a dropped socket ends a client. A daemon with no `[orchestrator_link] enabled = true` spawns nothing.
+//! socket clients do, and an outage parks them for the next link to resume (#1730), ending them only
+//! past `RESUME_WINDOW`. A daemon with no `[orchestrator_link] enabled = true` spawns nothing.
 
 use std::collections::BTreeSet;
 use std::hash::{BuildHasher, Hasher};
@@ -13,13 +14,16 @@ use std::sync::Arc;
 use micold_core::connect::dial_address;
 use micold_core::daemon_config::DaemonConfig;
 use micold_core::endpoint::{link_endpoint, DialAddress};
-use micold_core::orchestrator::{jittered, LinkAnnouncement, LinkStatus, RetryPolicy};
+use micold_core::orchestrator::{
+    jittered, BacklogBound, LinkAnnouncement, LinkStatus, RetryPolicy, RESUME_WINDOW,
+};
 use micold_core::protocol::version::PROTOCOL_VERSION;
 use micold_core::ssh::status::LinkStatusReport;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dial;
+pub mod resend;
 pub mod virtual_conn;
 
 use dial::Handshake;
@@ -113,6 +117,18 @@ pub fn spawn_with(
     announcement: LinkAnnouncement,
     served: Option<Arc<crate::state::DaemonState>>,
 ) -> Option<LinkHandle> {
+    spawn_bounded(config, announcement, served, BacklogBound::default())
+}
+
+/// [`spawn_with`], keeping at most `bound` of each conn's unacknowledged output (#1730): a test
+/// injects a tiny bound to overflow it.
+#[doc(hidden)]
+pub fn spawn_bounded(
+    config: &Arc<DaemonConfig>,
+    announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    bound: BacklogBound,
+) -> Option<LinkHandle> {
     let link = config.orchestrator_link.as_ref().filter(|l| l.enabled)?;
     // An empty socket is refused by `config check` (L1); a daemon started with one does not dial.
     if link
@@ -134,6 +150,7 @@ pub fn spawn_with(
         announcement,
         reporter,
         served,
+        bound,
     ));
     Some(LinkHandle { state, task })
 }
@@ -158,6 +175,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
             .map(|c| (*c).to_owned())
             .collect::<BTreeSet<_>>(),
         tenant: None,
+        streams: Vec::new(),
         boot_id: Some(boot_id()),
     }
 }
@@ -241,19 +259,36 @@ async fn run(
     announcement: LinkAnnouncement,
     mut report: Reporter,
     state: Option<Arc<crate::state::DaemonState>>,
+    bound: BacklogBound,
 ) {
     let mut policy = RetryPolicy::new();
+    // The conns of the last link, parked for the next one to resume (#1730), and since when.
+    let mut conns = dial::Conns::new();
+    let mut parked_since: Option<tokio::time::Instant> = None;
     loop {
+        if parked_since.is_some_and(|since| since.elapsed() >= RESUME_WINDOW) {
+            // The resume window is over: the conns end as a dropped socket ends a client.
+            conns.clear();
+            parked_since = None;
+        }
         let delay = match dial_address(&address).await {
             Ok(Some(stream)) => {
                 report.linking();
-                match dial::attempt(stream, &announcement).await {
+                let announced = LinkAnnouncement {
+                    streams: conns.iter().map(|(id, c)| c.position(*id)).collect(),
+                    ..announcement.clone()
+                };
+                match dial::attempt(stream, &announced).await {
                     Ok(Handshake::Linked(framed)) => {
                         policy.on_linked();
                         report.set(LinkStatus::Linked, "");
-                        let ended = dial::steady(framed, state.clone()).await;
+                        parked_since = None;
+                        let ended = dial::steady(framed, state.clone(), &mut conns, bound).await;
                         if let Err(e) = &ended {
                             tracing::debug!(error = %e, "orchestrator link ended");
+                        }
+                        if !conns.is_empty() {
+                            parked_since = Some(tokio::time::Instant::now());
                         }
                         report.set(LinkStatus::NotLinked, "");
                         jittered(policy.after_loss(), jitter_unit())

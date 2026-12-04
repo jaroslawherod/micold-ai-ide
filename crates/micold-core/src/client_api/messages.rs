@@ -1233,6 +1233,17 @@ pub enum ServerBody {
         /// The position after the skipped range.
         to: u64,
     },
+    /// Output of `stream` (a session's terminal) was lost while its daemon's link was down and
+    /// the daemon's backlog overflowed (#1730 FR-008); output continues after it, unsolicited.
+    /// `null` counts are unknown.
+    StreamGap {
+        /// The stream: the session whose output it is.
+        stream: String,
+        /// Frames lost.
+        frames: Option<u64>,
+        /// Bytes lost.
+        bytes: Option<u64>,
+    },
     /// The process restarted: clear the terminal; output continues from `pos` (#2061).
     TerminalReset {
         /// The session.
@@ -2123,6 +2134,8 @@ mod tests {
             json!({"type":"terminal_gap","session":"s9","epoch":3,"from":1200,"to":5000}),
         );
         round_trips_server(json!({"type":"terminal_reset","session":"s9","epoch":4,"pos":0}));
+        round_trips_server(json!({"type":"stream_gap","stream":"s9","frames":3,"bytes":120}));
+        round_trips_server(json!({"type":"stream_gap","stream":"s9","frames":null,"bytes":null}));
         round_trips_server(json!({"type":"terminal_ended","session":"s9","exit_status":0}));
         round_trips_server(
             json!({"id":6,"type":"error","code":"refused","reason":"session_ended",

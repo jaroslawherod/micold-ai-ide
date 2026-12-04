@@ -260,6 +260,7 @@ pub fn announcement(id: &str) -> LinkAnnouncement {
         protocol_version: PROTOCOL_VERSION,
         capabilities: BTreeSet::from(["sessions".to_owned(), "git".to_owned()]),
         tenant: None,
+        streams: Vec::new(),
         boot_id: None,
     }
 }

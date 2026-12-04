@@ -1,6 +1,7 @@
-//! FR-006, FR-012, SC-006: when a daemon's link drops, a request in flight is answered
+//! FR-006, FR-012, SC-006: when a daemon's link drops and the daemon comes back without the conn
+//! (it restarted; #1730 parks the conn until then), a request in flight is answered
 //! `OutcomeUnknown` (every time), the conversation ends `daemon-offline`, nothing is retried, and
-//! the client re-attaches when the daemon is back.
+//! the client re-attaches.
 
 use futures_util::StreamExt;
 use micold_core::protocol::codec::raw_frame_codec;
@@ -8,7 +9,7 @@ use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::protocol::routing::{decode_routed_payload, StreamEndReason};
 use micold_core::session::SessionId;
 
-use crate::support::{announcement, record_when, within, FakeDaemon, Orchestrator};
+use crate::support::{announcement, record_when, within, FakeDaemon, LinkedDaemon, Orchestrator};
 use crate::{Client, Daemon};
 
 fn delete(req: u64) -> ClientMsg {
@@ -16,6 +17,27 @@ fn delete(req: u64) -> ClientMsg {
         req,
         session: SessionId::new(),
     }
+}
+
+/// Link a new daemon "box" once the orchestrator has seen the last one go.
+async fn relink(orchestrator: &Orchestrator) -> LinkedDaemon {
+    within("a new daemon links", async {
+        loop {
+            let mut dialled = FakeDaemon::dial(orchestrator).await;
+            let verdict = dialled.announce(&announcement("box")).await;
+            if matches!(
+                verdict,
+                micold_core::orchestrator::LinkVerdict::Accepted { .. }
+            ) {
+                let mut linked = dialled.accepted_after_verdict();
+                linked.hello().await;
+                linked.expect_welcome().await;
+                return linked;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
 }
 
 /// SC-006: 100 of 100 requests in flight across a drop are answered `unknown`, then the stream ends.
@@ -40,6 +62,9 @@ async fn a_request_in_flight_across_a_link_drop_is_answered_unknown_every_time()
         })
         .await;
         drop(daemon);
+        // The conn is parked (#1730) until a daemon links holding none: this round's daemon is a
+        // new one.
+        let relinked = relink(&orchestrator).await;
 
         let first = client.recv_on("box", round).await;
         assert_eq!(
@@ -56,6 +81,7 @@ async fn a_request_in_flight_across_a_link_drop_is_answered_unknown_every_time()
             }),
             "round {round}"
         );
+        drop(relinked);
     }
 }
 
@@ -70,6 +96,9 @@ async fn an_answered_request_is_not_reported_unknown() {
     let answer = client.recv_on("alpha", 1).await;
     assert_eq!(answer.header.req, Some(8));
     daemon.drop_link();
+    // The crash lost the daemon's conns; the restarted link holds none.
+    let _relinked =
+        Daemon::link_state(&orchestrator, "alpha", std::sync::Arc::clone(&daemon.state));
     assert_eq!(
         client.expect_ended("alpha", 1).await,
         StreamEndReason::DaemonOffline
@@ -96,10 +125,6 @@ async fn the_client_reattaches_after_the_daemon_links_again() {
     ));
 
     daemon.drop_link();
-    assert_eq!(
-        client.expect_ended("alpha", 1).await,
-        StreamEndReason::DaemonOffline
-    );
 
     // The abort only drops the virtual conns: their serve tasks see end-of-stream and release the
     // attachment a moment later, so wait for the daemon to hold no client before relinking.
@@ -112,6 +137,11 @@ async fn the_client_reattaches_after_the_daemon_links_again() {
 
     let relinked = Daemon::link_state(&orchestrator, "alpha", state);
     relinked.listed_online(&orchestrator).await;
+    // The relinked daemon holds no conn: the parked one ends now.
+    assert_eq!(
+        client.expect_ended("alpha", 1).await,
+        StreamEndReason::DaemonOffline
+    );
     client.open("alpha", 2, "c").await;
     client.send("alpha", 2, &attach).await;
     // The first conn's attachment went with its connection, so the project is free again.

@@ -304,10 +304,12 @@
 /// And 95 → 96 for a pull request's files: `ClientMsg::PrChanges`, `OperationResult::PrChanges`.
 /// And 96 → 97 for a pull request's head and one file's diff: `ClientMsg::PrHead`,
 /// `ClientMsg::PrFileDiff`, `OperationResult::PrHead`, `OperationResult::PrFileDiff`.
-/// And 97 → 98 for #2126's work orders: `ClientMsg::WorkOrder` (sent only to a daemon announcing
+/// And 97 → 98 for #1730's resumable daemon link: `ClientMsg::LinkAck`,
+/// `DaemonMsg::{LinkAck, LinkResume, StreamGap}`, `ConnResume`, dense per-direction `seq`.
+/// And 98 → 99 for #2126's work orders: `ClientMsg::WorkOrder` (sent only to a daemon announcing
 /// `work-order/1`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97, so the daemons of M1-M4 still
 /// link and are driven the old way, research D13).
-pub const PROTOCOL_VERSION: u32 = 98;
+pub const PROTOCOL_VERSION: u32 = 99;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

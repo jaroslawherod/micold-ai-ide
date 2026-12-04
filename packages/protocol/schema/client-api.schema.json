@@ -4429,6 +4429,42 @@
           "type": "object"
         },
         {
+          "description": "Output of `stream` (a session's terminal) was lost while its daemon's link was down and\nthe daemon's backlog overflowed (#1730 FR-008); output continues after it, unsolicited.\n`null` counts are unknown.",
+          "properties": {
+            "bytes": {
+              "description": "Bytes lost.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "frames": {
+              "description": "Frames lost.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stream": {
+              "description": "The stream: the session whose output it is.",
+              "type": "string"
+            },
+            "type": {
+              "const": "stream_gap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "stream"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The process restarted: clear the terminal; output continues from `pos` (#2061).",
           "properties": {
             "epoch": {

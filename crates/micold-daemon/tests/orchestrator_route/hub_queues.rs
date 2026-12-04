@@ -52,7 +52,7 @@ fn answer(setup: &Setup, req: u64) {
     let inner = control_payload(&DaemonMsg::Pong { nonce: req }).unwrap();
     setup
         .hub
-        .from_daemon(&setup.daemon, setup.link_conn, Some(req), &inner);
+        .from_daemon(&setup.daemon, setup.link_conn, req, Some(req), &inner);
 }
 
 /// Everything the client's writer receives until the route's `StreamEnded`: `(seq, req, msg)`.
@@ -111,9 +111,69 @@ async fn a_link_drop_with_a_full_queue_keeps_the_queued_answers() {
     for req in 1..=ROUTE_QUEUE as u64 {
         answer(&s, req);
     }
-    s.hub.link_lost(&s.daemon, None);
+    s.hub.end_link(&s.daemon);
     let got = drain(&mut s.client_rx).await;
     assert_accounted(&got, reqs, StreamEndReason::DaemonOffline);
+}
+
+/// #1730 FR-008: a lost link parks its routes, telling the client nothing; a relink whose daemon
+/// no longer holds the conn (it restarted, announcing no streams) ends the route `daemon-offline`,
+/// with no `LinkResume` for a daemon that has nothing to resume.
+#[tokio::test]
+async fn a_lost_link_parks_its_routes_until_a_relink_without_them() {
+    let mut s = setup();
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), s.client_rx.recv())
+            .await
+            .is_err(),
+        "a parked route tells its client nothing"
+    );
+    let (tx, mut rx) = mpsc::channel(WRITER_QUEUE);
+    s.hub.link_up(&s.daemon, tx, &[]);
+    assert!(rx.try_recv().is_err(), "nothing to resume, no LinkResume");
+    let got = drain(&mut s.client_rx).await;
+    assert_eq!(
+        got.last().map(|(_, _, msg)| msg),
+        Some(&DaemonMsg::StreamEnded {
+            reason: StreamEndReason::DaemonOffline
+        })
+    );
+}
+
+/// #1730: a relink's replay longer than the route queue, and the live frames right behind it, do
+/// not end a route whose client has not read yet.
+#[tokio::test]
+async fn a_long_replay_and_the_live_frames_behind_it_fit() {
+    let s = setup();
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    let replay = 4 * ROUTE_QUEUE as u64;
+    let position = micold_core::orchestrator::ConnPosition {
+        conn: ConnectionId(s.link_conn),
+        oldest_seq: 1,
+        next_seq: replay + 1,
+        inbound_last: 0,
+        ended: false,
+    };
+    let (tx, _rx) = mpsc::channel(WRITER_QUEUE);
+    s.hub.link_up(&s.daemon, tx, &[position]);
+    let inner = control_payload(&DaemonMsg::Pong { nonce: 0 }).unwrap();
+    for seq in 1..=replay + ROUTE_QUEUE as u64 {
+        s.hub.from_daemon(&s.daemon, s.link_conn, seq, None, &inner);
+    }
+    assert_eq!(s.hub.route_count(), 1, "the route is not ended as too slow");
+    s.hub.from_daemon(
+        &s.daemon,
+        s.link_conn,
+        replay + ROUTE_QUEUE as u64 + 1,
+        None,
+        &inner,
+    );
+    assert_eq!(
+        s.hub.route_count(),
+        0,
+        "past the queue, live frames still end it"
+    );
 }
 
 /// F2 and F5: the answer that does not fit is not counted as answered, so it is `unknown`; the
@@ -137,4 +197,54 @@ async fn a_slow_route_reports_the_dropped_answer_unknown() {
         }),
         "the dropped answer is reported unknown"
     );
+}
+
+/// #1730: a route opened while its daemon's link was parked, then unparked (the silent link
+/// answered), is an ordinary route: a later relink of a restarted daemon ends it `daemon-offline`
+/// instead of replaying it, which the daemon may have already executed.
+#[tokio::test]
+async fn a_route_opened_while_parked_is_ordinary_after_unpark() {
+    let s = setup();
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    let (writer, mut rx2) = mpsc::channel(WRITER_QUEUE);
+    let client = s.hub.register_client(writer);
+    let key = ClientKey {
+        client,
+        daemon: s.daemon.clone(),
+        conn: ConnectionId(1),
+    };
+    assert!(matches!(
+        s.hub.open_route(&key, false),
+        Some(Opened::Route { .. })
+    ));
+    s.hub.unpark(&s.daemon);
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    let (tx, _link_rx) = mpsc::channel(WRITER_QUEUE);
+    s.hub.link_up(&s.daemon, tx, &[]);
+    let got = drain(&mut rx2).await;
+    assert_eq!(
+        got.last().map(|(_, _, msg)| msg),
+        Some(&DaemonMsg::StreamEnded {
+            reason: StreamEndReason::DaemonOffline
+        })
+    );
+}
+
+/// A refused request on a conn with no route marks nothing: the client's next frame opens a route.
+#[tokio::test]
+async fn ending_a_route_that_is_not_there_marks_nothing() {
+    let s = setup();
+    let (writer, _rx) = mpsc::channel(WRITER_QUEUE);
+    let client = s.hub.register_client(writer);
+    let key = ClientKey {
+        client,
+        daemon: s.daemon.clone(),
+        conn: ConnectionId(7),
+    };
+    s.hub
+        .end_route(&key, Some(1), StreamEndReason::DaemonOffline);
+    assert!(matches!(
+        s.hub.open_route(&key, false),
+        Some(Opened::Route { .. })
+    ));
 }

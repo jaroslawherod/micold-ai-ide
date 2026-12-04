@@ -149,6 +149,7 @@ fn announcement(name: &str) -> io::Result<LinkAnnouncement> {
         protocol_version: PROTOCOL_VERSION,
         capabilities: Default::default(),
         tenant: None,
+        streams: Vec::new(),
         boot_id: None,
     })
 }
@@ -182,8 +183,9 @@ pub async fn register(
         while stdin.read(&mut sink).await? > 0 {}
         Ok::<(), io::Error>(())
     };
+    let mut conns = super::orchestrator_link::dial::Conns::new();
     tokio::select! {
-        r = steady(framed, None) => r,
+        r = steady(framed, None, &mut conns, Default::default()) => r,
         r = closed => r,
     }
 }

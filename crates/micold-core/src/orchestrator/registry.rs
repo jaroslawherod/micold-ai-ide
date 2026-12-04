@@ -540,6 +540,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),
             tenant: None,
+            streams: Vec::new(),
             boot_id: None,
         }
     }
@@ -828,7 +829,7 @@ mod tests {
     fn the_production_range_still_links_a_daemon_one_version_behind() {
         // #2126 M5a (research D13): the work-order bump kept the minimum, so a daemon of M1-M4
         // links and is driven the old way.
-        assert_eq!(MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION - 1);
+        const { assert!(MIN_COMPATIBLE_PROTOCOL_VERSION < PROTOCOL_VERSION) };
         let mut registry = Registry::new();
         assert!(matches!(
             registry.claim(&ann("a", "a"), at(0)),
