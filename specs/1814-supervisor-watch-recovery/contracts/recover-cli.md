@@ -51,4 +51,5 @@ again (equal or skip), `record`, effect, Note on failure. The effect for each ac
 | `escalate` | `record` (the row is the dedup), `ledger set <n> Note "escalated: <reason>"`, report `recover escalation` text |
 | `route` | *Route questions* for the run |
 | `report` | *Report* for the run |
-| `none` with reason `recovered` | `ledger set <n> Note ""` |
+| `none` with reason `recovered` | `ledger set <n> Note ""`; when the Note said `escalated: dead-cap`, also `record` a `restart` row (re-arms the death rule after a person's restart) |
+| any send or interrupt returning `not_found` | `ledger set <n> Session ""` (classified dead on the next wake) and the Note |

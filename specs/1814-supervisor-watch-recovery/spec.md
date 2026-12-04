@@ -100,8 +100,8 @@ classification of the same run, and the escalation text lists each intervention.
 **Acceptance Scenarios**:
 
 1. **Given** a run with its nudge and its interrupt-resume recorded and still stalled, **When**
-   classified, **Then** the result is `escalate`, and after the supervisor reports it the run's row
-   carries a note so the next wake classifies it `none`.
+   classified, **Then** the result is `escalate`, and once its `escalate` row is recorded the next wake
+   classifies it `none` (the row is the dedup; the run's Note only marks it as escalated).
 2. **Given** an escalated run, **When** the run later leaves its stalled state by itself (or the
    person fixes it), **Then** the supervisor resumes treating it as a normal run and its ladder
    starts again.
@@ -192,11 +192,11 @@ row per action with run, time and kind, and that a second classification continu
 
 - **Empty input.** No runs `starting` or `running`: the loop takes no action and the watcher is not
   started. An unreadable or empty session list is never read as "every session dead": no restart
-  happens on a failed read (it is reported once, and the wake counts as `none`).
+  happens on a failed read (the classifier prints `none sessions-unreadable` and the wake takes no action).
 - **Failure.** A `create_session`, `send_session_input` or `interrupt_session` that fails is
   recorded in the run's row of the supervisor ledger runs table (`supervisor.sh ledger set <n> Note "<error>"`; the *Interventions* table has no Note column) and its *Interventions* row is written even though the call failed, so the ladder counts it as an action taken (a failing call is not repeated on each
   wake, including a failed `clear-resume`, which is not retried for the same `since`). The Note is a single cell that a later failure overwrites, so the *Interventions* rows are the history; the next wake takes the next rung or escalates. A `not_found` on a send means the session is
-  gone: classified as dead on the next wake.
+  gone: the skill blanks the row's Session cell, which the classifier reads as dead on the next wake.
 - **Concurrency (Principle II).** Two runs stalled at the same wake are handled one at a time in
   ascending issue order, each intervention written before the next is started. A run that went
   `done` between the read and the act is re-read before the action and left alone. Two supervisors
@@ -230,8 +230,8 @@ row per action with run, time and kind, and that a second classification continu
 - **FR-001a**: Recovery MUST replace *Restart* step 4 (Liveness: dead `running` row becomes `lost`) and
   the sentence "Never unblock or restart a `stuck`, `blocked` or `lost` run yourself" of *Report* in
   `.claude/skills/autopilot-supervisor/SKILL.md`: a dead session is classified before any `lost`
-  mapping and restarted per FR-002/FR-003. `lost` stays only for run-status exit 2 or 3, a
-  `dead-no-ledger` run past Grace, and an escalated run (FR-006); a `dead-no-ledger` run within Grace is
+  mapping and restarted per FR-002/FR-003. `lost` stays only for run-status exit 2 or 3, and a
+  `dead-no-ledger` run past Grace; an escalated run keeps its row state and its Note; a `dead-no-ledger` run within Grace is
   `none`. `blocked` is still never restarted.
 - **FR-002**: A run whose session id is absent from the session list, or listed stopped, while its
   run-status state is not `done`, MUST be classified `restart`. An empty or unreadable session list

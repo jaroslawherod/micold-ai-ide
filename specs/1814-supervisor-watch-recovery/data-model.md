@@ -56,13 +56,13 @@ One line: `<action> <reason>`. Actions: `none`, `restart`, `nudge`, `interrupt-r
 | 8 | `context_tokens` known and above the cap, no `clear-resume` row at or after `since` | `clear-resume over-cap` |
 | 8b | same, a row at or after `since` exists, run not stalled | `none over-cap-done` |
 | 9 | stalled (`stuck`, or `running` with `last_activity` older than the dwell limit), by ladder below | see ladder |
-| 10 | otherwise: Note marker `escalated` set (`--escalated yes`) | `none recovered` |
+| 10 | otherwise: Note marker `escalated` set (`--escalated yes`) | `none recovered` (the skill clears the Note and, after a `dead-cap` escalation, records a `restart` row to re-arm the death rule) |
 | 11 | otherwise | `none healthy` |
 
 ## Stall ladder
 
-Episode start E: `since` of the run-status reading for `stuck`; `last_activity` for an idle
-`running` run. Rung rows: the run's rows with When at or after E. N = newest `nudge`; I = newest
+Episode start E: `since` of the run-status reading for `stuck`; `last_activity` minus the 60 s reaction window for an idle
+`running` run (a session's answer to our own nudge or interrupt lands within the window and is not progress; activity later than that, or a newer `since`, is). Rung rows: the run's rows with When at or after E. N = newest `nudge`; I = newest
 `interrupt-resume` or `clear-resume` (a `clear-resume` taken while stalled is the interrupt rung,
 US4.2). Age = `max(0, now - time)`.
 
@@ -84,5 +84,6 @@ then is the I rung. A stalled run whose `since` is newer than all its rows start
 healthy --stall--> nudged --dwell--> interrupted/cleared --dwell--> escalated (Note flag: a hint only, never suppresses)
    ^                  |                      |                          |
    +---- progress (newer since / activity) --+----- leaves stall -------+  (flag cleared on `recovered`)
-dead: restart (count 1) -> restart (count 2) -> escalate at the next death (count is never reset)
+dead: restart (count 1) -> restart (count 2) -> escalate at the next death (count is never reset);
+      a person's restart of an escalated dead run shows as `recovered`, whose effect records a `restart` row, so the next death escalates again
 ```
