@@ -47,8 +47,8 @@ address; read the daemon `online` with the daemon id its certificate names.
 1. **Given** a daemon with a valid client certificate and the orchestrator's CA, **When** it starts,
    **Then** it links over TLS WebSocket and shows `online`.
 2. **Given** a daemon whose `Hello` announces a daemon id other than the one in its certificate,
-   **When** it links, **Then** the orchestrator records the certificate's id or refuses the link; the
-   announced id never wins (FR-014: identity from the certificate only).
+   **When** it links, **Then** the orchestrator refuses the link with a reason naming both the
+   announced and the certificate's id, and no registry entry appears (FR-003, orchestrator FR-014).
 3. **Given** an orchestrator whose server certificate is not signed by the pinned CA, **When** the
    daemon dials, **Then** the daemon refuses the connection and reports a certificate error in its
    link status.
@@ -60,8 +60,9 @@ address; read the daemon `online` with the daemon id its certificate names.
 **Why this priority**: The issue's fourth acceptance item; a link carries session control.
 
 **Independent Test**: Dial the TLS WebSocket listener with no client certificate, an expired one, one
-from another CA, and one whose serial #1729 has revoked (through the interface of FR-009); each fails
-before any link message is read.
+from another CA (each fails the TLS handshake before any link message is read), and one whose serial
+the revocation source (FR-009) lists (refused at the link handshake, after the certificate is read
+and before `Welcome`).
 
 **Acceptance Scenarios**:
 
@@ -127,10 +128,23 @@ running; on return the daemon links again and its sessions and subscriptions are
   `AlreadyLinked` refusal of #1724 applies.
 - The orchestrator restarts (not just the network): it has lost its resume positions; the daemon
   treats the link as new and the orchestrator's clients are told of a gap for each stream they had,
-  rather than receiving duplicates.
+  rather than receiving duplicates. On relink the daemon announces, per stream, its current and
+  oldest retained sequence; the orchestrator replays the retained backlog to clients that resubscribe
+  with a known position, and sends a gap notice of unknown amount where the position is unknown.
 - A half-open TCP connection (peer vanished, no FIN): detected by the existing `LinkPing` deadline of
   #1724, not by TCP alone.
 - An HTTP proxy or load balancer in between: out of scope for this feature (see Assumptions).
+- Several streams of one daemon resume at once: each resumes from its own position independently;
+  one stream's overflow does not affect the others.
+- Two clients on the same stream at different positions: the orchestrator resumes the daemon from
+  the last sequence it received and forwards to each client from that client's own position; neither
+  sees a duplicate.
+- A client subscribes while the link is down: it is attached when the link resumes and receives items
+  from the resume point on (with a gap notice if the backlog could not cover the orchestrator's
+  position). A client that unsubscribes while the link is down receives nothing further.
+- One stream overflows its backlog during a drop: every client subscribed to that stream receives one
+  gap notice for it (stream and amount lost), then the stream continues; clients of other streams see
+  nothing unusual.
 - A daemon with only the reverse-forward link configured: behaves exactly as after #1725, apart
   from gaining stream resumption.
 
@@ -159,12 +173,15 @@ running; on return the daemon links again and its sessions and subscriptions are
 - **FR-007**: Every daemon-to-orchestrator stream a client can subscribe to (structured events and
   terminal output) MUST carry a per-stream sequence number; the daemon MUST retain a bounded backlog
   per stream, and on relink the orchestrator MUST tell the daemon the last sequence it received per
-  stream so the daemon resends only what follows. This applies to both carriers.
+  stream so the daemon resends only what follows. The backlog bound is per stream (bytes and count),
+not shared across streams. On relink the daemon MUST announce each stream's current and oldest
+retained sequence. This applies to both carriers.
 - **FR-008**: The orchestrator MUST hold each client's subscriptions across a daemon's link loss and
   forward resumed items to them with no duplicate and no gap; where the daemon's backlog cannot cover
-  the gap, the client MUST receive an explicit gap notice naming the stream and the amount lost.
+  the gap, the client MUST receive an explicit gap notice naming the stream and the amount lost, or
+"unknown" when the orchestrator has no prior position (after its own restart).
 - **FR-009**: The orchestrator MUST consult a revocation source (daemon id and serial) at each link
-  handshake; this feature defines the interface and an empty default, and #1729 supplies the store.
+  handshake, after the TLS handshake and before `Welcome`, refusing with a reason; this feature defines the interface and an empty default, and #1729 supplies the store.
 - **FR-010**: Certificate, key and CA files MUST be read at each dial (daemon) and at each handshake or
   on change (orchestrator), so a renewal on disk takes effect without a restart.
 - **FR-011**: The link status (#1725 FR-012) MUST distinguish a TLS or certificate failure (with the
@@ -192,7 +209,8 @@ running; on return the daemon links again and its sessions and subscriptions are
   id.
 - **SC-002**: With a client subscribed, cutting the carrier for 60 s while a session emits produces
   zero missing and zero duplicate items at the client, on both carriers, in repeated runs
-  (orchestrator SC-005).
+  (orchestrator SC-005), in 20 consecutive runs per carrier with the session emitting at least 50
+  output lines and 10 structured events per second.
 - **SC-003**: Over a 5-minute outage every session on the daemon is still running afterwards and the
   dial attempts never exceed one per capped delay once the backoff has grown.
 - **SC-004**: Each of: no certificate, wrong CA, expired, revoked serial, mismatched announced id,
@@ -207,7 +225,9 @@ running; on return the daemon links again and its sessions and subscriptions are
   this one reads files and a revocation trait; #1729 writes the files and implements the trait.
 - `[orchestrator]` and its `config check` rules exist (#1728); this feature adds orchestrator-side
   listener keys and may extend `config check`, but changes no #1728 rule.
-- The daemon's backlog bound is by bytes and count per stream, sized in the plan so a 60 s drop of a
+- The daemon needs no CA fingerprint input: #1729's enrollment checks the CA fingerprint carried by
+  the pairing link (2126 FR-027) and writes `ca_file`; this feature only pins what `ca_file` holds.
+- The daemon's backlog bound is per stream, by bytes and count sized in the plan so a 60 s drop of a
   busy terminal fits; beyond it the gap notice applies.
 - Direct TLS connections only: dialing through an HTTP CONNECT proxy or behind a TLS-terminating load
   balancer (which would strip the client certificate) is not supported in this feature.
