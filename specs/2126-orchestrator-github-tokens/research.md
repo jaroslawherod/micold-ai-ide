@@ -136,9 +136,12 @@ connect.
   `claim` accepts `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside it.
   The minimum is raised only when a wire change breaks the older side, with a test naming why.
   New messages go only to a peer that announced the capability, so an in-range older daemon sees none.
-  The range and its check land in M1 with no bump (red test: an announcement of `PROTOCOL_VERSION - 1`
-  links), so orchestrators shipped from M1 on already accept the daemons of the M5a bump; M5a bumps
-  `PROTOCOL_VERSION` and adds the capabilities (red test: such an announcement gets no work order). Version-pair tests in M7 run the range both ways.
+  The range and its check land in M1 with no bump and `MIN_COMPATIBLE_PROTOCOL_VERSION = PROTOCOL_VERSION`
+  (red test: `claim` with injectable bounds `(PV-1, PV)` accepts `PV-1`; with the production bounds
+  `PV-1` is refused), so the M1 range is exercised without a wire change. M5a bumps `PROTOCOL_VERSION`
+  and leaves the minimum at the old value, so the M5a orchestrator accepts the daemons of M1-M4 (red
+  test: such an announcement links and gets no work order). An orchestrator of M1-M4 still refuses an
+  M5a daemon: its upper bound is its own `PROTOCOL_VERSION`. Version-pair tests in M7 run the range both ways.
 - **Known limit**: an orchestrator already shipped checks exactly and refuses a newer daemon. That is
   fixed only by upgrading the orchestrator first, as for any version bump today; the "old
   orchestrator, new daemon" pair is tested against a stand-in orchestrator that answers the old verdict

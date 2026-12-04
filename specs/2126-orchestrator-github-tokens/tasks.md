@@ -17,12 +17,12 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 - [ ] T004 [US1] Red: `packages/protocol` jest for the new requests on `RealOrchestratorApi` and the mock; `apps/client` jest for the section (add, duplicate refusal, remove-confirm naming affected projects)
 - [ ] T005 [P] [US1] Red: core test that every new i18n key of the section exists in en and pl (core/i18n tests)
 - [ ] T006 [P] [US1] Red: `choose_project_token` and `ProjectTokenChoice` (Mapped, ByOwner, Ambiguous, None; case-insensitive owner) unit tests in core/project_registry.rs
-- [ ] T007 [P] [US1] Red (D13): `registry.rs` claim accepts an announcement of `PROTOCOL_VERSION - 1` and refuses one outside `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` with `NeedsUpdate`; `link.rs` test that the refusal is `VersionMismatch` only outside the range
+- [ ] T007 [P] [US1] Red (D13): `registry.rs` claim takes its bounds as parameters (production wrapper passes `MIN_COMPATIBLE_PROTOCOL_VERSION`, `PROTOCOL_VERSION`): with bounds `(PROTOCOL_VERSION - 1, PROTOCOL_VERSION)` an announcement of `PROTOCOL_VERSION - 1` is accepted and `PROTOCOL_VERSION - 2` and `PROTOCOL_VERSION + 1` get `NeedsUpdate`; with the production bounds (MIN = PV, no bump) `PROTOCOL_VERSION` is accepted and `PROTOCOL_VERSION - 1` gets `NeedsUpdate`; `link.rs` test that the refusal is `VersionMismatch` only outside the range
 - [ ] T008 [US1] Implement `github_token_store.rs` (owner-only value files 0600 in a 0700 dir, reuse `SecretToken`) and export from core lib.rs
 - [ ] T009 [US1] Add `ListGithubTokens/AddGithubToken/ReplaceGithubToken/RemoveGithubToken/MapProjectToken` and replies to `client_api/{messages,classify}.rs`; regenerate TypeScript with `scripts/api-types.sh`
 - [ ] T010 [US1] Implement `orchestrator/tokens.rs` service, `db/tokens.rs` plus migration 0002 (token rows, mapping keyed by project identity), audit rows `token.*`, `may_write_settings` in `authz.rs`, routing in `ws.rs`/`hub.rs`
 - [ ] T011 [US1] Implement `choose_project_token` and `ProjectTokenChoice` in core/project_registry.rs (green for T006)
-- [ ] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check in `registry.rs` claim and `link.rs` (green for T007; D13)
+- [ ] T012 [US1] Add `MIN_COMPATIBLE_PROTOCOL_VERSION` (equal to `PROTOCOL_VERSION`, no bump) in `protocol/version.rs`; range check with injectable bounds in `registry.rs` claim and `link.rs` (green for T007; D13)
 - [ ] T013 [US1] Web section next to the existing per-daemon block in `apps/client/src/features/` (shared list, field, confirm dialog; new shared secret input, cleared after save, no autofill), en and pl strings, security note (FR-003, FR-014); green for T004 and T005. The mapping control is not here: it is M4 (FR-005)
 - [ ] T014 [US1] Playwright (`apps/client/e2e/`): password field, clear after save, three browsers; geometry gates for the section
 - [ ] T015 [US1] User guide `docs/user-guide/orchestrator-mode.md` (tokens, security note; mapping is documented in M4)
@@ -60,9 +60,9 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 ### M5a work orders and session from a work order (US2, FR-007, FR-019, FR-025 part)
 
 - [ ] T035 [US2] Red core: `WorkOrder`, `TaskId`, capability constants; `LinkVerdict::Accepted { capabilities }` serde default, both frames decode; order builder accepts only `Mapped`/`ByOwner`
-- [ ] T036 [US2] Red: announcement of `PROTOCOL_VERSION - 1` (range already accepted since M1) gets no work orders; old daemon starts a session the old way (D13, FR-025)
+- [ ] T036 [US2] Red: with `MIN_COMPATIBLE_PROTOCOL_VERSION` kept at the pre-bump value (M1 range check), an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; old daemon starts a session the old way (D13, FR-025)
 - [ ] T037 [US2] Red integration: worktree created from a work order's issue and branch (FR-019); order carries the project, never a token (M5b)
-- [ ] T038 [US2] Implement `work_order.rs`, `protocol/{messages,version}.rs` (bump `PROTOCOL_VERSION`), `announce.rs` (`boot_id`, capabilities)
+- [ ] T038 [US2] Implement `work_order.rs`, `protocol/{messages,version}.rs` (bump `PROTOCOL_VERSION`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at the old value, so M1-M4 daemons still link), `announce.rs` (`boot_id`, capabilities)
 - [ ] T039 [US2] Implement work-order execution in `project_clone.rs`/`repo_clone.rs`/worktree path, and the orchestrator builder in `orchestrator/projects.rs`
 - [ ] T040 [US2] User guide `docs/user-guide/remote-daemons.md`: work orders, old daemon behaviour
 - [ ] T041 [US2] e2e (integration over a real link): session start on a daemon from a work order for two projects
@@ -110,10 +110,10 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 
 ### M9 daemon stateless outside local mode (US8, FR-023, SC-011)
 
-- [ ] T067 [US8] Red: after `migration/2` is confirmed the daemon deletes `projects.json` and per-project settings, none remain (SC-011); local mode regression test keeps the daemon's own files, token file and `gh` (Constitution IV)
+- [ ] T067 [US8] Red: a stateless daemon with step 2 recorded confirmed deletes `projects.json` and per-project settings, none remain (SC-011); a daemon that confirmed step 2 under M8 (persisted, still holding the files) and is then upgraded to M9 deletes them at startup; a daemon that is not yet stateless keeps them after confirmation; local mode regression test keeps the daemon's own files, token file and `gh` (Constitution IV)
 - [ ] T068 [US8] Red: restart mid-task: setup phase re-sent automatically with a fresh token, running session becomes `interrupted` with a Restart action (D10)
 - [ ] T069 [US8] Red jest in `apps/client`: Restart action on an interrupted session, en and pl keys exist
-- [ ] T070 [US8] Implement the stateless daemon (`catalog.rs`, `settings.rs`, `orchestrator_link/`, deletion of `projects.json` and settings on step 2 confirmed) and the order state machine with `boot_id` in `orchestrator/projects.rs`
+- [ ] T070 [US8] Implement the stateless daemon (`catalog.rs`, `settings.rs`, `orchestrator_link/`, deletion of `projects.json` and settings when step 2 is recorded confirmed and the daemon is stateless, checked at startup and on confirmation) and the order state machine with `boot_id` in `orchestrator/projects.rs`
 - [ ] T071 [US8] Client Restart action for interrupted sessions, en and pl
 - [ ] T072 [US8] User guide: stateless daemon and restart behaviour (`daemon-configuration.md`)
 - [ ] T073 [US8] e2e (integration): kill the daemon mid-task, both paths

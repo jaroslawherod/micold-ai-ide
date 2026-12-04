@@ -7,8 +7,10 @@ still needs (the daemon runs stateless only from M9):
   token. On `MigrationConfirmed` the daemon deletes only the token file and the marker; `projects.json`
   and the per-project settings stay.
 - **Step 2, `migration/2` (M8)**: the same exchange with `format: 2`, carrying the Jira and review
-  settings of each project already imported. It deletes nothing. Only when step 2 is confirmed and the
-  daemon runs stateless (M9) does it delete `projects.json` and the per-project settings.
+  settings of each project already imported. It deletes no project data. `projects.json` and the per-project
+  settings are deleted when step 2 is recorded confirmed (persisted with the marker's removal) and the
+  daemon runs stateless (M9), checked at startup and on each confirmation, so a daemon that confirmed
+  under M8 and is upgraded to M9 deletes them at its first start.
 
 Each step runs on the first connection where both sides announce its capability (`work-order/1` and
 `migration/N`). The steps below describe the exchange; where they differ, the note says which step.
@@ -28,7 +30,7 @@ Each step runs on the first connection where both sides announce its capability 
 3. Daemon, on `MigrationAck`, adopts the registry data without ending sessions, sends
    `MigrationComplete { migration_id }`; orchestrator sets `confirmed`, replies `MigrationConfirmed`.
 4. Only on `MigrationConfirmed` the daemon deletes what its step allows (step 1: the token file and the
-   marker; step 2: the marker, and `projects.json` plus per-project settings once stateless, M9). A retry (link cut, either side restarted) resends the upload with the same
+   marker; step 2: the marker and a persisted "step 2 confirmed" record; `projects.json` plus per-project settings follow by the M9 rule above). A retry (link cut, either side restarted) resends the upload with the same
    id; the orchestrator answers from the ledger and finishes the remaining step; nothing is
    duplicated (SC-010). Sessions in flight keep their old files until step 4 of the last step.
 

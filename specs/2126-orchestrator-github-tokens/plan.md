@@ -244,11 +244,11 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 
 | M | Anchor | First red test |
 |---|---|---|
-| M1 | token store, `ListGithubTokens`/`Add`/`Replace`/`Remove`/`MapProject` (server side), web section, compatible-version range (D13, no bump) | `no_value_in_any_reply`, `viewer_is_forbidden`, an announcement of `PROTOCOL_VERSION - 1` is accepted |
+| M1 | token store, `ListGithubTokens`/`Add`/`Replace`/`Remove`/`MapProject` (server side), web section, compatible-version range (D13, no bump) | `no_value_in_any_reply`, `viewer_is_forbidden`, `claim` with injectable bounds `(PV-1, PV)` accepts `PV-1`; with the production bounds (MIN = PV) `PV-1` gets `NeedsUpdate` |
 | M2 | `github_api.rs` replaces the five reads in orchestrator mode | issue list with no `gh` on PATH |
 | M3 | fake GitHub (REST and git) and its chart wiring, `gh` in the daemon image, e2e A, smoke test, list test | smoke test fails when `gh` removed |
 | M4 | `projects` registry tables, identity key, mapping moves in, client mapping control (SC-001) | mapping survives restart |
-| M5a | work order, capability, `PROTOCOL_VERSION` bump, session from a work order | an announcement of `PROTOCOL_VERSION - 1` gets no work orders; worktree from an order |
+| M5a | work order, capability, `PROTOCOL_VERSION` bump, session from a work order | after the bump with MIN unchanged, `PROTOCOL_VERSION - 1` is accepted and gets no work orders; worktree from an order |
 | M5b | `task_tokens.rs`, credential helper, shim, lease, sweep | P2's helper never answers P1's token |
 | M6 | migration step 1 (projects, token; deletes only the token file), retire per-daemon requests on capable daemons, `HeldTokens` view | retry after cut yields no duplicate |
 | M7 | e2e B, version-pair tests | old daemon + new orchestrator starts a session |
