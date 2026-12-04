@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1730
 - **Worktree branch**: claude/project-thread-djhdh2
 - **Started**: 2026-12-04
-- **Phase**: M1 implement
-- **Next step**: M1 verify, review, gate, PR
+- **Phase**: M1 pr
+- **Next step**: answer the M1 review-limit escalation; review B M1 (not dispatched: no Agent tool in the unit); CI
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
@@ -49,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 2 | tasks.md | 5fa56489cbd3d6c7bbfe4448cbf28932a3585a13 | 35f343d129dec4f7a292fdc5f6df37931876132f:fc0fbf659f66709cb62a37da2629b485039b3b25 | CLEAN: one minor, fixed |
 | Review A M1 | 1 | origin/main...HEAD (code-review high) | 2258c47e136e9cdd2f93deb9ebf239214415e19c | c7b8d5d080580f3bde94888bb99560355a0d0361:2258c47e136e9cdd2f93deb9ebf239214415e19c | CHANGES: 7 important, 2 nit; 6 important + 1 nit fixed, F7 answered by Decision 4, F9 declined |
 | Review A M1 | 2 | 2258c47e1..e83d6b296 (code-review high, fix diff) | e83d6b296 | — | CHANGES: 4 important, 2 nit; all fixed (End resent on every attach and source drained; non-offline refusal ends a held route via the hub; silent link unhooked while parked; register_link a plain insert; stale position counted from the ack); plus a `waiting` counter race found while re-running the suite |
+| Review A M1 | 3 | e83d6b296..7f10ccbef (code-review high, fix diff) | 7f10ccbef | — | CHANGES: 4 important, 1 nit; all fixed in 7f2461c74 (silent-link unhook reverted; routes opened after a loss restart on relink; refused req answered `unknown`, conn marked ended). Round limit reached: fixes unreviewed, escalated |
 
 ## Declined review findings
 
@@ -63,7 +64,17 @@ None.
 
 ## Open escalation
 
-None. (Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
+(Q1 carrier choice is on a card for the user; applied provisionally, see Decisions.)
+
+- **Category**: 5 Non-convergence
+- **Question**: Review A of M1 still found important issues in its third (last counted) round; its fixes (7f2461c74) are unreviewed — run a fourth scoped review round, or take the PR as is?
+- **Options**:
+  1. Fourth scoped round (Recommended) — one more code-review on 7f10ccbef..7f2461c74 only; merge if clean
+  2. Accept as is — review B and CI decide; merge on green
+  3. Stop M1 — hold the PR for a human review of the hub's park/resume logic
+- **Recommended**: Fourth scoped round — round 3's findings were all in the round-2 silent-link change, which round 3's fixes revert; the remaining fix diff is small (hub.rs, client.rs) and the resume suites are green
+- **Evidence**: ledger Review rounds (A M1 1-3); `cargo test -p micold-daemon --test orchestrator_resume --test orchestrator --test orchestrator_route --test orchestrator_dial` green at 7f2461c74 (resume 6/6, orchestrator 318, route 20, dial 25)
+- **Banner**: sent 2026-12-04
 
 Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational+US3 with one deliverable, M2's stories share one carrier that cannot ship half-built.
 

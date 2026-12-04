@@ -1019,6 +1019,21 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Bytes lost.
+       */
+      bytes?: number | null;
+      /**
+       * Frames lost.
+       */
+      frames?: number | null;
+      /**
+       * The stream: the session whose output it is.
+       */
+      stream: string;
+      type: "stream_gap";
+    }
+  | {
+      /**
        * The new epoch.
        */
       epoch: number;
