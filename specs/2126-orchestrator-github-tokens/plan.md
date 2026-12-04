@@ -23,7 +23,7 @@ tasks. Seven decisions carry the design (details in [research.md](./research.md)
 5. Capabilities ride in the existing `LinkAnnouncement.capabilities` set (daemon to orchestrator) and in
    a new `capabilities` field of `LinkVerdict::Accepted` (orchestrator to daemon); a compatible
    protocol range replaces the exact version match so old and new peers still link (D7, D13).
-6. Migration is one resumable `MigrationUpload` message with a migration id (D8, contracts/migration.md).
+6. Migration is one resumable `MigrationUpload` exchange per step (format 1 projects and token in M6, format 2 settings in M8) with a migration id (D8, contracts/migration.md).
 7. The three plan-level items clarify left open are decided here: daemon choice (D9), mid-task restart
    (D10), migration message format (D8). None is escalated: each has a reversible default and the
    user's own decisions (Q1 to Q5) do not constrain them.
@@ -244,15 +244,16 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 
 | M | Anchor | First red test |
 |---|---|---|
-| M1 | token store, `ListGithubTokens`/`Add`/`Replace`/`Remove`/`MapProject`, web section | `no_value_in_any_reply`, `viewer_is_forbidden` |
+| M1 | token store, `ListGithubTokens`/`Add`/`Replace`/`Remove`/`MapProject` (server side), web section, compatible-version range (D13, no bump) | `no_value_in_any_reply`, `viewer_is_forbidden`, an announcement of `PROTOCOL_VERSION - 1` is accepted |
 | M2 | `github_api.rs` replaces the five reads in orchestrator mode | issue list with no `gh` on PATH |
 | M3 | fake GitHub (REST and git) and its chart wiring, `gh` in the daemon image, e2e A, smoke test, list test | smoke test fails when `gh` removed |
-| M4 | `projects` registry tables, identity key, mapping moves in | mapping survives restart |
-| M5 | work order, `task_tokens.rs`, credential helper, shim, capability, compatible-version range (D13) | an announcement of `PROTOCOL_VERSION - 1` is accepted and gets no work orders; P2's helper never answers P1's token |
-| M6 | migration, retire per-daemon requests on capable daemons, `HeldTokens` | retry after cut yields no duplicate |
+| M4 | `projects` registry tables, identity key, mapping moves in, client mapping control (SC-001) | mapping survives restart |
+| M5a | work order, capability, `PROTOCOL_VERSION` bump, session from a work order | an announcement of `PROTOCOL_VERSION - 1` gets no work orders; worktree from an order |
+| M5b | `task_tokens.rs`, credential helper, shim, lease, sweep | P2's helper never answers P1's token |
+| M6 | migration step 1 (projects, token; deletes only the token file), retire per-daemon requests on capable daemons, `HeldTokens` view | retry after cut yields no duplicate |
 | M7 | e2e B, version-pair tests | old daemon + new orchestrator starts a session |
-| M8 | Jira and review settings in registry and order; project page | edit reaches next order |
-| M9 | stateless daemon outside local mode; restart behaviour D10 | no `projects.json` after migration |
+| M8 | Jira and review settings in registry and order; migration step 2 (`migration/2`); project page | edit reaches next order |
+| M9 | stateless daemon outside local mode (deletes `projects.json` and settings after step 2); restart behaviour D10 | no `projects.json` after migration |
 | M10 | full e2e, `local-stack-kind-live.sh` issue-list probe, release-image smoke | done when green |
 
 ## Test strategy

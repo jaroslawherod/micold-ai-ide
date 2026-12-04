@@ -8,11 +8,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2126
-- **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7), C #2130 (M8-M10)
+- **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Worktree branch**: claude/project-thread-btae6m
 - **Started**: 2026-12-04
 - **Phase**: tasks
-- **Next step**: tasks review round 1 (opus, orchestrator dispatches: unit has no Agent tool), then the design PR merges, then M1
+- **Next step**: tasks review round 2 (sonnet, orchestrator dispatches), then the design PR merges, then M1
 
 ## Pull requests
 
@@ -24,16 +24,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | token store, API, web section | | pending |
-| M2 | T012–T016 | full | GitHub reads in orchestrator | | pending |
-| M3 | T017–T022 | full | e2e of A, image smoke test | | pending |
-| M4 | T023–T028 | full | project registry | | pending |
-| M5 | T029–T038 | full | work orders, per-task hand-over | | pending |
-| M6 | T039–T046 | full | migration, per-daemon retirement | | pending |
-| M7 | T047–T050 | full | e2e of B on kind | | pending |
-| M8 | T051–T055 | full | Jira and review settings | | pending |
-| M9 | T056–T061 | full | stateless daemon | | pending |
-| M10 | T062–T065 | full | final e2e, release smoke | | pending |
+| M1 | T001–T015 | full | token store, API, web section, version range | | pending |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
+| M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
+| M4 | T028–T034 | full | project registry, mapping control | | pending |
+| M5a | T035–T041 | full | work orders, session from a work order | | pending |
+| M5b | T042–T048 | full | per-task token hand-over | | pending |
+| M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
+| M7 | T058–T061 | full | e2e of B on kind | | pending |
+| M8 | T062–T066 | full | Jira and review settings | | pending |
+| M9 | T067–T073 | full | stateless daemon | | pending |
+| M10 | T074–T077 | full | final e2e, release smoke | | pending |
 
 ## Decisions
 
@@ -54,7 +55,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Review rounds
 
-Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review round 1 pending (orchestrator).
+Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review round 1 done, round 2 pending (orchestrator).
 
 - Spec review round 1 (opus, run by the orchestrator), snapshot 9951c67d:5e761038: CHANGES. F1-F5 MAJOR, F6-F7 MINOR, all fixed in spec.md (F1 FR-017/US5, F2 FR-011 gh shim, F3 FR-001/US1-6, F4 FR-013/US4-3, F5 Out of Scope, F6 FR-004/US1-7, F7 US6/FR-018). 
 - Spec review round 2 (sonnet, run by the orchestrator): CHANGES. F1 MAJOR e2e and smoke test inside the feature (FR-021 text, sizing); F2 MAJOR FR-012/FR-024 unified, one migration message, FR-024 governs; F3 US1 scenarios renumbered; F4 FR-022 moved in order; F5 checklist marker note fixed. All fixed in spec.md with Q5 applied. 
@@ -64,6 +65,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review round 1 pen
 - Clarify round 1 (unit): CLEAN, no critical ambiguities; Q1-Q5 already decided by the user, not re-asked. Left to the plan (no spec change): how a daemon is chosen among a project's placements, whether a mid-task restart re-sends the order automatically or asks the user (FR-023 edge case allows either), the migration message format.
 
 - Plan review round 1 (opus, run by the orchestrator), snapshot 074d1510:211df2a9: CHANGES. F1 BLOCKER fixed (new D13: compatible protocol range replaces the exact match in `registry.rs` claim and `link.rs`, M5 red test, M7 pairs; known limit: an already shipped orchestrator still refuses a newer daemon). F2 MAJOR fixed (D7: `LinkVerdict::Accepted { capabilities }`, serde default, core tests both frames). F3 MAJOR fixed (new D14: per-call `GH_TOKEN` on the one `gh` child, residual `/proc/<pid>/environ` same-user exposure recorded in Complexity Tracking; SC-003 scan extended to environ). F4 MAJOR fixed (`gh` install in the daemon image moved to M3, `scripts/image-binaries.list` is new in M3). F5 MAJOR fixed (fake GitHub = `micold-fake-github`, REST plus git smart-HTTP, Pod and Service, `fake-github` Dockerfile target, new chart value `orchestrator.env`, daemon clones through it instead of `file://`; M7 proves per-project token on clone and fetch). F6 MINOR fixed (reuse `SecretToken`, chooser renamed `choose_project_token`/`ProjectTokenChoice`). F7 MINOR fixed (lease 60 s, Complexity Tracking). F8 MINOR fixed (FR-019 and FR-026 rows in Test strategy). All findings verified against the code and held; none declined. Round 2 to be run by the orchestrator.
+- Tasks review round 1 (opus, run by the orchestrator), head bd4a702f2: CHANGES. All seven verified against tasks.md and held. F1 BLOCKER fixed: migration is two steps (contracts/migration.md): M6 step 1 uploads projects and token and deletes only the token file; M8 step 2 (`migration/2`, format 2) uploads Jira and review settings; `projects.json` and settings are deleted only in M9 (T070). F2 MAJOR fixed by dropping the client mapping control, FR-005 and US3 from M1 (M1 stays shippable alone: server-side mapping and `choose_project_token` remain as groundwork for M2); the control and SC-001 Playwright test (no daemon connected) are M4 (T030, T032). F3 MAJOR fixed: red jest for the held-tokens view (T052) before T054, en and pl strings in T054. F4 MAJOR fixed: `MIN_COMPATIBLE_PROTOCOL_VERSION` and the range check in `registry.rs`/`link.rs` moved to M1 with a red test, no bump (T007, T012); M5a bumps (T038); research D13 and work-order contract updated. F5 MINOR fixed: red tasks split out (i18n T005, chooser T006, local-mode characterization T017, ambiguity jest T018, mapping jest T030, environ scan T044 before code, Restart jest T069); audit-row assertions in T002 and T043. F6 MINOR fixed: M5 cut into M5a (work order, capability, builder, session from an order; FR-007, FR-019) and M5b (per-task token store, helper, shim, lease, sweep; FR-008-011, SC-002-004); 11 milestones, sub-epic membership unchanged (B holds M4, M5a, M5b, M6, M7; issue bodies carry only `Refs #2126`, titles' ranges stay true, so no issue edit). F7 MINOR fixed: file paths and story labels added to the named tasks. Tasks renumbered T001-T077. Round 2 to be run by the orchestrator.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 | --- | --- | --- | --- | --- | --- |

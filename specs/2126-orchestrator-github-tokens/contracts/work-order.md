@@ -21,7 +21,7 @@ daemon"; old orchestrator: daemon uploads nothing and keeps its files).
 | `ClientMsg::ListHeldTokens` / `DaemonMsg::HeldTokens` | rows `{token_name, project, task_id}` | FR-017 |
 
 All carry `SecretToken` where a value appears; formatting any message prints `<redacted>`.
-`PROTOCOL_VERSION` is bumped with the first of these (M5) together with the compatible range (D13);
+`PROTOCOL_VERSION` is bumped with the first of these (M5a); the compatible range (D13) is already in place from M1;
 `SCHEMA_HASH` follows from the types.
 
 ## Daemon-side use (FR-011)

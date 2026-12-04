@@ -490,19 +490,20 @@ an orchestrator keeps the daemon's own `projects.json` (Constitution IV); outsid
 
 ## Milestone sizing
 
-Q5 puts the whole ownership move, the e2e and the smoke test in this feature: ten milestones, so three
+Q5 puts the whole ownership move, the e2e and the smoke test in this feature: eleven milestones (M5 is cut into M5a and M5b), so three
 sub-epics, each its own GitHub issue under #2126 with three or four milestones and its e2e inside. The
 order is fixed (A, then B, then C); each sub-epic ships working software.
 
 **Sub-epic A, tokens and reads (3 milestones)**
-- M1 token store, API, web section next to the existing per-daemon block, permissions, per-project mapping keyed by project identity (US1, US3, FR-004). The per-daemon token, its requests and its block stay and keep working: they are retired only in M6, after hand-over (M5) and migration exist, so no milestone leaves a user without a working token path. Until M5 a mapped token serves the orchestrator's own reads (M2).
+- M1 token store, API, web section next to the existing per-daemon block, permissions, the compatible protocol range of D13 without a bump, and the mapping stored and chosen on the server (no client control yet) (US1, FR-004). The per-daemon token, its requests and its block stay and keep working: they are retired only in M6, after hand-over (M5b) and migration exist, so no milestone leaves a user without a working token path. Until M5b a mapped token serves the orchestrator's own reads (M2).
 - M2 GitHub reads in the orchestrator: issue list, review status, pull request changes, head, file diff (US6 reads, FR-018).
 - M3 e2e of A on kind with the fake GitHub (tokens, mapping, reads, no secret in logs) and the image smoke test with its `Command::new` list test (US7, FR-020, FR-022).
 
-**Sub-epic B, registry and work orders (4 milestones)**
-- M4 orchestrator project registry (identity, URL, branch, git identity, mapping, placement); the mapping of M1 moves into it (FR-023, part).
-- M5 work orders and per-task hand-over: worktree creation from an issue, git credential helper, session git environment, `gh` shim, sweep on start (US2, FR-007 to FR-011, FR-019); the capability announcement of FR-025 and the old-daemon path (work started the old way).
-- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), then retirement of the per-daemon token block and requests, only for a daemon that announces work-order capability (`unsupported` message, FR-013); an older daemon keeps both, daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
+**Sub-epic B, registry and work orders (5 milestones: M4, M5a, M5b, M6, M7)**
+- M4 orchestrator project registry (identity, URL, branch, git identity, mapping, placement); the mapping of M1 moves into it, and the client gets the mapping control (US3, FR-005, SC-001, FR-023 part).
+- M5a work orders: work order, capability announcement of FR-025, the old-daemon path (work started the old way), worktree creation from an issue (US2, FR-007, FR-019).
+- M5b per-task hand-over: git credential helper, session git environment, `gh` shim, lease, sweep on start (US2, FR-008 to FR-011, SC-002 to SC-004).
+- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), in two steps (step 1 here: projects and token, only the token file is deleted; step 2 in M8: Jira and review settings; `projects.json` and settings are deleted only in M9), then retirement of the per-daemon token block and requests, only for a daemon that announces work-order capability (`unsupported` message, FR-013); an older daemon keeps both, daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
 - M7 e2e of B on kind: token per project, worktree from an issue, a daemon never receiving another project's token, migration (including two daemons on one repository, interruption and retry, sessions in flight), old and new version pairs both ways (FR-015, FR-025, SC-012).
 
 **Sub-epic C, stateless daemon (3 milestones)**

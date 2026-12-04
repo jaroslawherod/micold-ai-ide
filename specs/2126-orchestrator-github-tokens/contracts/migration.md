@@ -1,12 +1,22 @@
 # Contract: migration of a daemon's projects, settings and token (FR-012, FR-024, D8)
 
-Runs once per daemon, on the first connection where both sides announce the capabilities
-(`work-order/1` and `migration/1`), outside local mode.
+Runs per daemon, outside local mode, in two steps so that no milestone deletes what a later one
+still needs (the daemon runs stateless only from M9):
+
+- **Step 1, `migration/1` (M6)**: projects (identity, URL, branch, no Jira or review settings) and the
+  token. On `MigrationConfirmed` the daemon deletes only the token file and the marker; `projects.json`
+  and the per-project settings stay.
+- **Step 2, `migration/2` (M8)**: the same exchange with `format: 2`, carrying the Jira and review
+  settings of each project already imported. It deletes nothing. Only when step 2 is confirmed and the
+  daemon runs stateless (M9) does it delete `projects.json` and the per-project settings.
+
+Each step runs on the first connection where both sides announce its capability (`work-order/1` and
+`migration/N`). The steps below describe the exchange; where they differ, the note says which step.
 
 1. Daemon creates `migration_id` (UUID v4) and persists the marker `<data_dir>/migration.pending`
-   (the id only), then sends `DaemonMsg::MigrationUpload { format: 1, migration_id, projects, token }`.
-   - `projects[]`: `{path, name, remote_url?, identity, default_branch?, jira?, review?}` read from
-     `projects.json` and the per-project `settings.json` entries; `identity` as derived by
+   (the id only), then sends `DaemonMsg::MigrationUpload { format: 1 or 2, migration_id, projects, token? }`.
+   - `projects[]`: `{path, name, remote_url?, identity, default_branch?}` read from `projects.json`
+     (format 2 adds `jira?, review?` from the per-project `settings.json` entries and nothing else); `identity` as derived by
      `project_identity.rs`.
    - `token?`: `{value: SecretToken}` from the M5d2 file, present only if saved and non-blank.
    - Bounded to 1 MiB; a daemon with more splits nothing: it fails `too_large` and keeps its files.
@@ -17,9 +27,9 @@ Runs once per daemon, on the first connection where both sides announce the capa
    token_name? }`. Any failure replies `MigrationFailed { migration_id, code }`; the daemon keeps its files.
 3. Daemon, on `MigrationAck`, adopts the registry data without ending sessions, sends
    `MigrationComplete { migration_id }`; orchestrator sets `confirmed`, replies `MigrationConfirmed`.
-4. Only on `MigrationConfirmed` the daemon deletes `projects.json`, per-project settings, the token
-   file and the marker. A retry (link cut, either side restarted) resends the upload with the same
+4. Only on `MigrationConfirmed` the daemon deletes what its step allows (step 1: the token file and the
+   marker; step 2: the marker, and `projects.json` plus per-project settings once stateless, M9). A retry (link cut, either side restarted) resends the upload with the same
    id; the orchestrator answers from the ledger and finishes the remaining step; nothing is
-   duplicated (SC-010). Sessions in flight keep their old files until step 4.
+   duplicated (SC-010). Sessions in flight keep their old files until step 4 of the last step.
 
 The user is told once (a notice row in the client) with the token name, the projects mapped and any rename.

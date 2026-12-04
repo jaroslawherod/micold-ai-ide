@@ -128,7 +128,7 @@ Recorded in plan.md; verified: `github_reads.rs` uses the host's `gh` through `m
 
 Checked in the code: `Registry::claim` (`micold-core/src/orchestrator/registry.rs`) accepts only
 `announcement.protocol_version == PROTOCOL_VERSION` and answers anything else `NeedsUpdate`, which
-`orchestrator/link.rs` turns into `RefuseReason::VersionMismatch`. Bumping `PROTOCOL_VERSION` in M5
+`orchestrator/link.rs` turns into `RefuseReason::VersionMismatch`. Bumping `PROTOCOL_VERSION` in M5a
 would therefore refuse every daemon of the previous release, and no FR-015, FR-025 or SC-012 pair could
 connect.
 
@@ -136,8 +136,9 @@ connect.
   `claim` accepts `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside it.
   The minimum is raised only when a wire change breaks the older side, with a test naming why.
   New messages go only to a peer that announced the capability, so an in-range older daemon sees none.
-  Done in M5 with the bump (red test: an announcement of `PROTOCOL_VERSION - 1` links and gets no work
-  order). Version-pair tests in M7 run the range both ways.
+  The range and its check land in M1 with no bump (red test: an announcement of `PROTOCOL_VERSION - 1`
+  links), so orchestrators shipped from M1 on already accept the daemons of the M5a bump; M5a bumps
+  `PROTOCOL_VERSION` and adds the capabilities (red test: such an announcement gets no work order). Version-pair tests in M7 run the range both ways.
 - **Known limit**: an orchestrator already shipped checks exactly and refuses a newer daemon. That is
   fixed only by upgrading the orchestrator first, as for any version bump today; the "old
   orchestrator, new daemon" pair is tested against a stand-in orchestrator that answers the old verdict
