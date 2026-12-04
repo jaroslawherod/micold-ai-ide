@@ -385,6 +385,12 @@ open the picked session; **Esc** closes it.
   with more than one).
 - **Status bar.** The line at the foot of the page shows whether the client is connected and, while
   it is, how many daemons are online, how many sessions there are, and how many need you.
+- **Claude plan usage.** After the counts, each online daemon shows its Claude plan usage: the
+  fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
+  resets, checked again every minute. With several daemons online each is named first. A window at
+  or over the daemon's warning threshold turns the label bold and red and adds "near the limit".
+  Nothing shows while the daemon's plan usage setting is off or it has read no usage yet; a session
+  has to report it first. Hover or use a screen reader for every window.
 
 ## Settings
 

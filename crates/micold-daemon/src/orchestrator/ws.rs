@@ -774,6 +774,13 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
+            RequestBody::GetPlanUsage { daemon } => ServerBody::PlanUsage {
+                usage: self
+                    .directory
+                    .get_plan_usage(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
             RequestBody::UpdateSettings { daemon, change } => ServerBody::Settings {
                 settings: self
                     .directory

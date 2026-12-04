@@ -13,13 +13,15 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine, DiffLineKind,
     ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview,
-    LocationStatus, NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment,
-    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
-    SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
+    LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead, Project, PullRequest,
+    PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark, ServerBody,
+    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
+    TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
+use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
@@ -309,6 +311,15 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// `daemon`'s settings, by the web's names (#2061 M5c).
     fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// The plan usage `daemon` holds now, when plan usage is on and a reading is current (#2061
+    /// M6c2).
+    fn get_plan_usage<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
@@ -1434,6 +1445,19 @@ impl InProcess {
         Ok(web_settings(&settings))
     }
 
+    /// The plan usage of online `daemon`, from a `Welcome` of its own: the windows still current,
+    /// none while plan usage is off (#2061 M6c2).
+    async fn plan_usage(&self, daemon: &str) -> Result<Option<PlanUsage>, ApiError> {
+        let id = self.online(daemon)?;
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let (reading, settings) = within(LIST_DEADLINE, conversation.welcome_plan_usage()).await?;
+        Ok(web_plan_usage(
+            reading.filter(|_| settings.plan_usage_enabled),
+            settings.plan_usage_warn_percent,
+            crate::state::unix_secs(),
+        ))
+    }
+
     /// One `SettingsSet` with the named changes, then the settings a fresh `Welcome` carries.
     async fn update(&self, daemon: &str, change: &SettingsChange) -> Result<Settings, ApiError> {
         if *change == SettingsChange::default() {
@@ -2397,6 +2421,13 @@ impl LinkDirectory for InProcess {
         self.settings(daemon).boxed()
     }
 
+    fn get_plan_usage<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
+        self.plan_usage(daemon).boxed()
+    }
+
     fn update_settings<'a>(
         &'a self,
         daemon: &'a str,
@@ -2441,6 +2472,27 @@ impl LinkDirectory for InProcess {
 }
 
 /// A daemon's settings by the web's names (contracts/settings-ws.md).
+/// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
+/// desktop's indicator picks; `None` once none is (#2061 M6c2).
+fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
+    let current = reading?.current(now)?;
+    Some(PlanUsage {
+        headline: current.headline,
+        warn_percent,
+        obtained_at: current.obtained_at,
+        windows: current
+            .windows
+            .iter()
+            .map(|w| PlanWindow {
+                key: w.key.clone(),
+                name: w.name(),
+                used_tenths: w.used_tenths,
+                resets_at: w.resets_at,
+            })
+            .collect(),
+    })
+}
+
 fn web_settings(settings: &DaemonSettings) -> Settings {
     Settings {
         pull_requests: settings.pr_status_enabled,
@@ -2747,6 +2799,43 @@ fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::plan_usage::LimitWindow;
+
+    /// #2061 M6c2 (T255): a window past its reset is dropped before the headline is picked, so the
+    /// headline's index counts the windows that stay; a reading with none left is no usage.
+    #[test]
+    fn plan_usage_keeps_the_current_windows_and_remaps_the_headline() {
+        let window = |key: &str, used_tenths, resets_at| LimitWindow {
+            key: key.into(),
+            used_tenths,
+            resets_at,
+        };
+        let reading = UsageReading {
+            windows: vec![
+                window("five_hour", 990, Some(50)),
+                window("seven_day", 420, Some(500)),
+                window("seven_day_opus", 610, None),
+            ],
+            obtained_at: 10,
+        };
+        let usage = web_plan_usage(Some(reading.clone()), 80, 100).expect("windows remain");
+        let keys: Vec<_> = usage.windows.iter().map(|w| w.key.as_str()).collect();
+        assert_eq!(keys, ["seven_day", "seven_day_opus"]);
+        assert_eq!(usage.headline, 1, "the highest of those that stay");
+        assert_eq!((usage.warn_percent, usage.obtained_at), (80, 10));
+        assert_eq!(usage.windows[0].name, "Weekly");
+
+        assert_eq!(
+            web_plan_usage(Some(reading), 80, 600).map(|u| u.windows.len()),
+            Some(1)
+        );
+        let expired = UsageReading {
+            windows: vec![window("five_hour", 990, Some(50))],
+            obtained_at: 10,
+        };
+        assert_eq!(web_plan_usage(Some(expired), 80, 100), None);
+        assert_eq!(web_plan_usage(None, 80, 100), None);
+    }
 
     #[test]
     fn agent_runs_become_rows_with_their_type_and_whether_they_run() {

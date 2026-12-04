@@ -49,6 +49,7 @@ mod ws_jira;
 mod ws_listener;
 mod ws_liveness;
 mod ws_origin;
+mod ws_plan_usage;
 mod ws_projects;
 mod ws_protocol;
 mod ws_read_session;
