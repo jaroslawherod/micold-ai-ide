@@ -523,6 +523,22 @@ send, a pull request as a second source, the comments drawer), so it is cut by s
   comment applied or answered by hand (`mark`), discarding pending drafts (`discard_pending`), and
   a line range for one comment (Shift+click to extend).
 
+### M5f3 design (T143, 2026-12-04)
+
+- **Drawer**: a panel in the Changes view (not a modal, so the diff stays usable), opened by
+  **Comments (n)**. It lists the whole entry (`ReviewEntry.comments`, every source) by source then
+  file. No protocol change: `mark`, `discard_pending` and ranged `add` are in `ReviewEdit` already.
+- **Open**: a comment of another source switches the source (only the location's own pull request
+  is reachable, as D8: calls go through `OrchestratorApi` only). The pick waits (`ChangesView`
+  `wanted`) until `useChanges` reports a list of that source (`ListState.pr`), then selects the file
+  and marks the card (`CommentTools.focus`, scrolled into view on web); a file no longer changed is
+  named.
+- **Hand marks**: a sent comment gets Mark applied (empty note) and Mark answered (note required, as
+  the daemon); writes go through `useReview.mark`, which answers the entry read after it.
+- **Discard**: per source, two presses (`discardPending(pr?)`); sent comments stay.
+- **Range**: Shift+click on a line's comment button widens the open editor to that line when it is on
+  the same side and in the same hunk (`extendTo`); `add` sends `start` and the quote of every line.
+
 Not planned: judging comments outdated in the client (`send_review` keeps an empty `outdated`; the
 daemon relocates working-tree drafts itself, W16).
 

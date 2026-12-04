@@ -11,9 +11,23 @@ import { assertNever } from "@micold/protocol";
 import type { MessageId } from "../i18n/catalog";
 import { useT } from "../i18n/IntlProvider";
 import { spacing } from "../theme/tokens.generated";
-import { AddCommentButton, CommentCard, EditorFor, commentLineOf, endsOn, sameLine, type CommentTools, type Editing, type EditorControl } from "./LineComments";
+import { AddCommentButton, CommentCard, EditorFor, commentLineOf, endsOn, extendTo, sameLine, type CommentLine, type CommentTools, type Editing, type EditorControl } from "./LineComments";
 
 const SIGN = { context: " ", added: "+", removed: "-" } as const;
+
+/** The editor a press on the comment button of `at` opens: a new comment there, or with Shift the open one widened to it. */
+function openAt(lines: Hunk["lines"], editing: Editing | undefined, at: CommentLine, shift: boolean): Editing {
+  const widened = shift && editing?.kind === "add" ? extendTo(lines, editing.at, at) : undefined;
+  return widened && editing?.kind === "add" ? { kind: "add", at: widened, draft: editing.draft } : { kind: "add", at, draft: "" };
+}
+
+/** The line a save writes on: the open editor's (a range read again from the hunk as it is now, so a
+ *  line a Refresh changed is quoted as it reads, and a range no longer in the hunk falls back to its last line), else `at`. */
+function savedAt(lines: Hunk["lines"], editing: Editing | undefined, at: CommentLine): CommentLine {
+  if (editing?.kind !== "add" || !sameLine(editing.at, at)) return at;
+  const range = editing.at.range;
+  return range ? (extendTo(lines, { ...at, line: range.start }, at) ?? at) : editing.at;
+}
 
 function HunkView({ hunk, tools, control }: { hunk: Hunk; tools?: CommentTools; control: EditorControl }) {
   const t = useT();
@@ -32,7 +46,7 @@ function HunkView({ hunk, tools, control }: { hunk: Hunk; tools?: CommentTools; 
         return (
           <View key={i}>
             <View testID={`diff-line-${line.kind}`} style={{ flexDirection: "row", gap: spacing.sm, backgroundColor: tint[line.kind] }}>
-              {tools ? at ? <AddCommentButton at={at} onPress={() => control.set({ kind: "add", at, draft: "" })} /> : <View style={{ width: 24 }} /> : null}
+              {tools ? at ? <AddCommentButton at={at} onPress={(shift) => control.set(openAt(hunk.lines, control.editing, at, shift))} /> : <View style={{ width: 24 }} /> : null}
               <Text testID="diff-old" variant="labelSmall" style={{ width: 48, textAlign: "end", color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
                 {line.old ?? ""}
               </Text>
@@ -53,7 +67,7 @@ function HunkView({ hunk, tools, control }: { hunk: Hunk; tools?: CommentTools; 
               </Text>
             ) : null}
             {tools ? tools.comments.filter((c) => endsOn(c, line)).map((c) => <CommentCard key={c.id} comment={c} tools={tools} control={control} />) : null}
-            {tools && at ? <EditorFor target={at} control={control} busy={tools.busy} save={(draft) => tools.onAdd(at, draft)} /> : null}
+            {tools && at ? <EditorFor target={at} control={control} busy={tools.busy} save={(draft) => tools.onAdd(savedAt(hunk.lines, control.editing, at), draft)} /> : null}
           </View>
         );
       })}

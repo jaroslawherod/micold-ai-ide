@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-ycfqul
+- **Worktree branch**: claude/project-thread-jpe8a1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5f2 PR open, waiting on CI and merge; then M5f3 (review drawer and hand marks, own tasks from T143).
+- **Next step**: M5f3 PR open: CI and merge, then M5g (own design pass).
 
 ## Pull requests
 
@@ -47,7 +47,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2124 | M5e6a | merged | b7f8647 |
 | #2125 | M5e6b | merged | 0d65d9a |
 | #2127 | M5f1 | merged | 644abd5 |
-| #2132 | M5f2 | open (draft) | — |
+| #2132 | M5f2 | merged | ece789e |
+| #2133 | M5f3 | draft | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -86,8 +87,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
 | M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
 | M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
-| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | open |
-| M5f3 | (own tasks) | full | review drawer and hand marks | — | pending |
+| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
+| M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | in review |
 | M5g | (own pass) | full | daemon connections, terminal extras, web view report, SC-006 | — | pending |
 
 ## Decisions
@@ -105,6 +106,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D8 | M5f2 | Which pull request does the Changes view offer, and does #2126 (GitHub reads to the orchestrator) change the client? | The one on the location's review row (`reviewStatus`); the client only calls `listPrChanges`, `prFileDiff`, `setReviewed`/`sendReview`/`editReview` with `pr` through `OrchestratorApi`, so moving the GitHub reads behind the orchestrator (PR #2131) changes no client code | unit | plan.md *M5f design*; issue #2126 |
 
 ## Review rounds
+
+- M5f3 round 1 (A high, B conformance, on fc3eb4872): fixed A F1 (failed list carries `pr`), F2 (answer note only while sent), F3 (range rebuilt at Save), F4 (pending Open dropped on manual switch, file pick, close), F5 (notes reset on location/close), F6 (discard closes only on success, error shown), F7 (STATUS shared); B F1 cycle-log rows, F2 `drift-M5f3.md`, F3 e2e: `cd apps/client && pnpm web:export:mock && PW_CHROMIUM_CHANNEL=chrome pnpm exec playwright test changes.spec.ts --project=chromium` = 7 passed. Re-run: jest 691, eslint, tsc, api-types --check. CI "web client" on fc3eb4872 failed only in the known `tests/sidebar/latency.test.tsx` timing flake (untouched file, not changed).
+- M5f3 review A and B: not run, this unit has no Agent tool (no fresh-context subagent); the orchestrator should run them on the PR diff. Self-checked: jest 686 (all), eslint, tsc, api-types --check, mock e2e changes.spec.ts chromium (Chrome channel) 7 passed incl. a real-browser Shift+click.
 
 - M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B (orchestrator, sonnet): CLEAN, one minor (not_in_pr checked before pr_moved; harmless).
 
@@ -218,6 +222,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.
 
 - 2026-12-04: M5f2 (T139–T142) done: review A 3 rounds (r3 nits only), review B r2 CLEAN. Local gate: scripts/gate.sh ran fmt and clippy (core, workspace) green, then stopped at `cargo nextest` (not installed); no Rust in this diff, so the Rust tests are left to CI. Client: jest 674 (one known sidebar latency timing flake, passed on re-run), eslint, tsc, api-types --check, mock e2e changes.spec.ts (chromium via Chrome channel, 6 passed). Next: CI and merge, then M5f3.
 - 2026-12-04: M5f1 merged #2127 644abd5 (CI green). Review B r1 CHANGES (drift note, task paths) fixed in 3dfc569, docs only, not re-reviewed. Next: M5f2 in a fresh thread with /speckit-autopilot resume.

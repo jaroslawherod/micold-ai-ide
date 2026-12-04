@@ -165,6 +165,13 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T141 [US4] Red then green: the review tools scoped to the source (`apps/client/src/features/review/useReview.ts`, `apps/client/src/features/review/ReviewBar.tsx`, `ChangesView.tsx`): marks, comments and the draft count of the shown pull request only, `add` anchored on the open diff's `pr` head, `setReviewed`, `sendReview` and `clear_sent` with `pr`; `apps/client/tests/changes/PrReview.test.tsx`
 - [x] T142 [US4] Mock e2e in `apps/client/e2e/changes.spec.ts` (switch to the pull request, comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Reviewing the changes* (a pull request)
 
+### M5f3: the review drawer and hand marks
+
+- [x] T143 [US4] Design pass for M5f3: plan.md *M5f3 design* (drawer as a panel in the Changes view, Open through the source's list, hand marks, discard, range comments; no protocol change)
+- [x] T144 [P] [US4] Red then green: `useReview` `mark` and `discardPending`, `add` with a range (`apps/client/src/features/review/useReview.ts`, `apps/client/src/components/LineComments.tsx`, `DiffView.tsx`: Shift+click widens the open comment to the line, same side and hunk); `apps/client/tests/review/useReview.test.tsx`, `apps/client/tests/changes/LineComments.test.tsx`
+- [x] T145 [US4] Red then green: the drawer `apps/client/src/features/review/ReviewDrawer.tsx` (every comment by source and file, Open, mark applied / answered with a note, Discard drafts after a second press) and its use in `ChangesView.tsx` (Comments (n) toggle, a pick waits for its source's list, `ListState.pr`, focused card, missing file named); `apps/client/tests/changes/ReviewDrawer.test.tsx`
+- [x] T146 [US4] en + pl for every M5f3 string (`apps/client/src/i18n/en.json`, `pl.json`); mock e2e in `apps/client/e2e/changes.spec.ts`; user guide `docs/user-guide/web-client.md` *Review comments drawer and hand marks*
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -173,7 +180,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
-- M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (tasks by its pass)
+- M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
 - M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
 
 ### M3a: structured backend (create, follow transcript, send prompt)
@@ -541,4 +548,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US4 acceptance scenario 1 (pull request); FR-040 (review)
 - **Verify**: `pnpm --filter @micold/client test -- tests/changes tests/review`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M5f1
+- **Tier**: full
+
+### M5f3: the review drawer and hand marks
+
+- **Tasks**: T143–T146
+- **Deliverable**: in the web client's Changes view a user opens a drawer of every review comment of the location (by source and file), goes to a comment's file and line, marks a sent comment applied or answered by hand, discards a source's drafts, and comments on a range of lines (Shift+click); en and pl
+- **Satisfies**: US4 acceptance scenario 1 (review drawer); FR-040 (review)
+- **Verify**: `pnpm --filter @micold/client test -- tests/changes tests/review`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5f2
 - **Tier**: full

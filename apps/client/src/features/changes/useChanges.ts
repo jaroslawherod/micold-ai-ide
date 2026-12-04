@@ -12,10 +12,11 @@ import { errorKeyOf } from "../session/errors";
 
 export type ListState =
   | { kind: "loading" }
-  | { kind: "failed"; reason: MessageId; offline: boolean }
+  | { kind: "failed"; reason: MessageId; offline: boolean; pr?: number }
   /** `stale`: the last list read, kept while the daemon is offline. `error`: a Refresh failed for
-   *  another reason (a timeout, say); the last list stays beside its message. */
-  | { kind: "ready"; list: Listing; stale: boolean; error?: MessageId };
+   *  another reason (a timeout, say); the last list stays beside its message. `pr`: the pull request
+   *  the list is of, absent for the working tree (#2061 M5f3: a drawer pick waits for its source's list). */
+  | { kind: "ready"; list: Listing; stale: boolean; error?: MessageId; pr?: number };
 /** A location's changes, or a pull request's files (no branch or base: `"base" in list` tells them apart). */
 export type Listing = ChangeList | PrChangeList;
 /** `pr`: the pull request as the diff was read from it, whose head a comment is anchored on. */
@@ -112,7 +113,7 @@ export function useChanges(project: Project, location: Location, pr?: number): C
         if (listToken.current !== mine) return;
         last.current = value;
         setRefreshing(false);
-        setList({ kind: "ready", list: value, stale: false });
+        setList({ kind: "ready", list: value, stale: false, pr });
         const open = selectedRef.current;
         if (!open) return;
         const still = value.files.find((f) => f.path === open.path);
@@ -130,9 +131,9 @@ export function useChanges(project: Project, location: Location, pr?: number): C
         setRefreshing(false);
         const offline = isOffline(err);
         const reason = changesErrorKey(err, pr !== undefined);
-        if (!last.current) setList({ kind: "failed", reason, offline });
-        else if (offline) setList({ kind: "ready", list: last.current, stale: true });
-        else setList({ kind: "ready", list: last.current, stale: false, error: reason });
+        if (!last.current) setList({ kind: "failed", reason, offline, pr });
+        else if (offline) setList({ kind: "ready", list: last.current, stale: true, pr });
+        else setList({ kind: "ready", list: last.current, stale: false, error: reason, pr });
       },
     );
   }, [orchestrator, project.daemonId, project.id, location.id, pr, read]);
