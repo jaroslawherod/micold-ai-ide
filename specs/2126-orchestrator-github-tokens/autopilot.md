@@ -12,7 +12,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M4 reviews A and B (orchestrator), then part 2: fixes, full gate, PR
+- **Next step**: M4 PR CI and merge (orchestrator)
 
 ## Pull requests
 
@@ -95,6 +95,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES A1 daemon log "command not found" (SC-008), A2 client replies hold no value, A3 haystacks non-empty, A5 identity from snapshot: fixed; A4 FR-021 rest recorded as follow-up (T058, T074, T075) |
 | B conformance | 1 | M3 | 6e77b5360 | M3 part 1 diff | CHANGES B1 MAJOR fake-github manifest moved from helm ci/ (chart-check feeds ci/*.yaml as values) to deploy/e2e/, references updated; B2 fake request size cap 64 MiB and 30 s read timeout; B3 image-smoke keeps stderr; B4 image_binaries tolerates whitespace: all fixed; round 2 pending (orchestrator) |
 
+- M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -102,13 +104,4 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M4 part 1 done on branch claude/project-thread-dbmvi9 (base 4a4ed19e8, main after #2139): T028-T034 implemented and ticked. Core `ProjectEntry`/`GitIdentity`/`Placement`/`pick_daemon`; migration 0003 (`project_registry`, `project_placements`, v0003 fixtures); `db/projects.rs`, `orchestrator/projects.rs`; requests `list_project_registry`, `update_project`; client `OrchestratorProjects.tsx` in the tokens section, en and pl; user guide. Scoped gate: fmt and clippy green; tests green except environment-only failures (root runs the two root_only permission tests in micold-core; `ssh-keygen` missing for `session_extras` signing test). Playwright SC-001 test not run locally (browser download blocked in the cloud); CI runs it. Next: reviews A and B on `4a4ed19e8...HEAD`, then part 2 (fixes, full gate, PR `Closes`-free, `Refs #2129`).
-
-## Open escalation
-
 None.
-
-## Follow-ups not done
-
-- FR-021 parts not in M3 (live script issue list, worktree from an issue, cross-project token isolation): T058 (B e2e: per-project token on clone and fetch, worktree from an issue), T074 (full FR-021) and T075 (live issue-list probe) cover them; M3 asserts the A-side flow only.
-- "could not read GitHub issues: gh: command not found" is a separate bug, handled elsewhere.

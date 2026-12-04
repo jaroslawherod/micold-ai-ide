@@ -19,7 +19,7 @@ use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, To
 use micold_core::protocol::messages::SecretText;
 use micold_core::scoped_credential::SecretToken;
 
-use super::db::projects::{RowChange, SqlProjectStore};
+use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
 use super::db::{SqlAuditStore, StoreHandle};
 use super::Clock;
@@ -273,9 +273,11 @@ impl TokenService {
             token: Some(name.as_ref().map(|(id, _)| id.as_str().to_owned())),
             ..RowChange::default()
         };
-        self.projects.update(project.as_str(), &change)?;
-        let target = name.map_or_else(String::new, |(_, name)| name);
-        self.audit(actor, MAPPED, &target, project.as_str());
+        let new_id = name.as_ref().map(|(id, _)| id.as_str());
+        if mapping_changed(self.projects.update(project.as_str(), &change)?, new_id)? {
+            let target = name.map_or_else(String::new, |(_, name)| name);
+            self.audit(actor, MAPPED, &target, project.as_str());
+        }
         self.list()
     }
 
@@ -343,6 +345,18 @@ impl TokenService {
         if let Err(error) = appended {
             tracing::warn!(action, token, error = %error, "token audit row not written");
         }
+    }
+}
+
+/// Whether a stored update moved the mapping to `new` (`UnknownToken` when the token vanished
+/// before the write transaction ran).
+pub(super) fn mapping_changed(
+    outcome: RowUpdate,
+    new: Option<&str>,
+) -> Result<bool, TokenFailure> {
+    match outcome {
+        RowUpdate::UnknownToken => Err(TokenFailure::UnknownToken),
+        RowUpdate::Done { old_token } => Ok(old_token.as_deref() != new),
     }
 }
 
@@ -416,6 +430,36 @@ mod tests {
         for value in values {
             assert!(!text.contains(value), "a log line holds a value");
         }
+    }
+
+    #[test]
+    fn a_mapping_is_audited_only_when_it_changes_and_other_fields_by_name() {
+        use micold_core::client_api::messages::ProjectPatch;
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let project = "remote:github.com/a/b";
+        let clear = ProjectPatch {
+            token: Some(None),
+            ..ProjectPatch::default()
+        };
+        service.update_project("t", project, &clear).unwrap();
+        let url = ProjectPatch {
+            repository_url: Some("https://github.com/a/b.git".into()),
+            ..ProjectPatch::default()
+        };
+        service.update_project("t", project, &url).unwrap();
+        let trail = SqlAuditStore::new(db, TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        assert!(!trail.iter().any(|e| e.action == MAPPED), "{trail:?}");
+        let updated: Vec<_> = trail
+            .iter()
+            .filter(|e| e.action == super::super::projects::PROJECT_UPDATED)
+            .collect();
+        assert_eq!(updated.len(), 1, "{trail:?}");
+        assert_eq!(updated[0].target, project);
+        assert_eq!(updated[0].detail, "repository_url");
     }
 
     #[test]

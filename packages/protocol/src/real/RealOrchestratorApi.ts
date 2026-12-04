@@ -892,7 +892,7 @@ function diffFromWire(diff: Extract<Wire.ServerMessage, { type: "file_diff" }>["
   };
 }
 
-/** A wire token row as the web sees it (#2126). */
+/** A wire registry project as the web sees it (#2126 M4). */
 function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
   return {
     identity: row.identity,
@@ -906,6 +906,7 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
   };
 }
 
+/** A wire token row as the web sees it (#2126). */
 function tokenEntry(row: Wire.GithubTokenRow): GithubTokenEntry {
   return { id: row.id, name: row.name, owner: row.owner ?? null, saved: row.saved, mappedProjects: [...row.mapped_projects] };
 }

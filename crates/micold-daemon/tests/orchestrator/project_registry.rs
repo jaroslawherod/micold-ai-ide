@@ -108,6 +108,41 @@ async fn an_unknown_token_or_a_bad_identity_or_git_identity_is_refused() {
                 "patch":{"git_identity":{"name":"Ada","email":"no-at"}}}),
             "refused",
         ),
+        (
+            4,
+            json!({"type":"update_project","project":APP,"patch":{"repository_url":"https://x-access-token:ghp_secret@github.com/acme-org/app.git"}}),
+            "refused",
+        ),
+        (
+            5,
+            json!({"type":"update_project","project":APP,"patch":{"repository_url":"https://ada@github.com/acme-org/app.git"}}),
+            "refused",
+        ),
+        (
+            6,
+            json!({"type":"update_project","project":APP,"patch":{"repository_url":"ext::sh -c touch% /tmp/pwned"}}),
+            "refused",
+        ),
+        (
+            7,
+            json!({"type":"update_project","project":APP,"patch":{"repository_url":"-uhttps://github.com/acme-org/app.git"}}),
+            "refused",
+        ),
+        (
+            8,
+            json!({"type":"update_project","project":APP,"patch":{"repository_url":"file:///etc"}}),
+            "refused",
+        ),
+        (
+            9,
+            json!({"type":"update_project","project":APP,"patch":{"default_branch":"--upload-pack=evil"}}),
+            "refused",
+        ),
+        (
+            10,
+            json!({"type":"update_project","project":APP,"patch":{"default_branch":"main\nx"}}),
+            "refused",
+        ),
     ] {
         let mut request = request;
         request["id"] = json!(n);

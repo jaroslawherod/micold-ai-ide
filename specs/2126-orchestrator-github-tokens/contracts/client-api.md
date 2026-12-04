@@ -12,7 +12,7 @@ generated (`scripts/api-types.sh`); `classify.rs` lists each request's access cl
 | `remove_github_token {token, confirm: bool}` | write | `github_token_list`, or `confirm_required {projects: [..]}` when mapped and not confirmed | triggers `TokenRevoke` (M5b) |
 | `map_project_token {project, token}` | write | `github_token_list` | M1 server side: `project` is a project identity, `token` an id or `null`; superseded in the client by `update_project` (M4) |
 | `list_project_registry` | read | `project_registry {projects: [{identity, name, repository_url?, default_branch?, git_identity?, token?, token_choice, placements: [{daemon, path}]}]}` | M4; `token_choice` is `mapped`, `by_owner`, `ambiguous` or `none` (FR-006); `get_project` (FR-026) is M8 |
-| `update_project {project, patch}` | write | `project_registry` | M4: `project` is the identity (`id` is the request's); adds the project when new; patch: `token` (id or `null`), `repository_url`, `default_branch`, `git_identity` (`{name, email}` or `null`), `placements` (replaces all); absent fields kept; unknown token or identity `not_found`, bad git identity or placement `refused`; Jira and review are M8 |
+| `update_project {project, patch}` | write | `project_registry` | M4: `project` is the identity (`id` is the request's); adds the project when new; patch: `token` (id or `null`), `repository_url`, `default_branch`, `git_identity` (`{name, email}` or `null`), `placements` (replaces all); absent fields kept; unknown token (checked inside the write transaction) or identity `not_found`; `refused` for a bad git identity, a `repository_url` that is not `https://`, `ssh://`, `git://` or `git@host:path` or holds credentials, control characters, whitespace or a leading `-`, a `default_branch` with a leading `-`, whitespace or control characters, more than 64 placements, a daemon id over 128 or a path over 1024 characters; an empty `path` means the daemon's own checkout location; Jira and review are M8 |
 | `get_held_tokens {daemon}` | read | `held_tokens {tokens: [{name, project, task}]}` | `unsupported` for a daemon without `work-order/1` |
 | existing `get_github_tokens`, `set_github_tokens`, `set_github_token` | unchanged scope | `unsupported {message_key: "github_tokens.moved"}` for a capable daemon (M6); old behaviour otherwise | FR-013 |
 
@@ -22,4 +22,4 @@ project), `token_rejected {token_name}` (GitHub 401), `no_daemon_online`, `unsup
 Every user text has `en` and `pl` keys in the client's catalogs; a test fails on a missing one (SC-006).
 
 **Audit** (FR-016): `token.added`, `token.replaced`, `token.removed`, `token.handed {token, project,
-task, daemon}`, `token.revoked`, in `db/audit.rs`; fields are names and ids, never values.
+task, daemon}`, `token.revoked`, `token.mapped` (only when the mapping changes), `project.updated {project, fields}` (field names, never values; M4), in `db/audit.rs`; fields are names and ids, never values.

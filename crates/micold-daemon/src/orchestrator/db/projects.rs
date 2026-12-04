@@ -37,10 +37,23 @@ pub struct RowChange {
     pub default_branch: Option<String>,
     /// The git author; `Some(None)` clears it.
     pub git_author: Option<Option<(String, String)>>,
-    /// The token mapping; `Some(None)` clears it. The caller checked the token exists.
+    /// The token mapping; `Some(None)` clears it. A token that does not exist when the write
+    /// transaction runs leaves the row unchanged ([`RowUpdate::UnknownToken`]).
     pub token: Option<Option<String>>,
     /// Every placement, replacing the old ones.
     pub placements: Option<Vec<(String, String)>>,
+}
+
+/// What [`SqlProjectStore::update`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowUpdate {
+    /// The change is stored; `old_token` is the mapping before it.
+    Done {
+        /// The token id the project was mapped to before the change.
+        old_token: Option<String>,
+    },
+    /// The change names a token that does not exist; nothing was written.
+    UnknownToken,
 }
 
 /// The registry rows of one tenant.
@@ -108,10 +121,29 @@ impl SqlProjectStore {
     }
 
     /// Apply `change` to project `identity`, adding its row when it is new, in one transaction.
-    pub fn update(&self, identity: &str, change: &RowChange) -> Result<(), StoreError> {
+    pub fn update(&self, identity: &str, change: &RowChange) -> Result<RowUpdate, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let (tenant, identity) = (self.tenant(), identity.to_owned());
+            if let Some(Some(token)) = &change.token {
+                let found: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM github_tokens WHERE tenant_id = $1 AND id = $2",
+                )
+                .bind(tenant.clone())
+                .bind(token.clone())
+                .fetch_one(&mut *tx)
+                .await?;
+                if found == 0 {
+                    return Ok(RowUpdate::UnknownToken);
+                }
+            }
+            let old_token: Option<String> = sqlx::query_scalar(
+                "SELECT token_id FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2",
+            )
+            .bind(tenant.clone())
+            .bind(identity.clone())
+            .fetch_optional(&mut *tx)
+            .await?;
             sqlx::query(
                 "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
                  VALUES ($1, $2, $3) ON CONFLICT (tenant_id, identity) DO NOTHING",
@@ -196,7 +228,7 @@ impl SqlProjectStore {
                 }
             }
             tx.commit().await?;
-            Ok(())
+            Ok(RowUpdate::Done { old_token })
         })
     }
 }
