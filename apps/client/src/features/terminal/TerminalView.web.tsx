@@ -84,9 +84,12 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
       term.open(container.current);
       exposeTerminal(container.current, term);
     }
-    // xterm takes the keyboard through its textarea: a click into the terminal focuses it.
+    // The user turns to this terminal: a pointer press on it, or a key typed into it. Not xterm's
+    // textarea taking focus, which the browser also gives back when the window is focused again
+    // (M5g2 review A F1): that would open a session nobody chose.
     const focusIn = () => focusInRef.current?.();
-    term.textarea?.addEventListener("focus", focusIn);
+    term.element?.addEventListener("pointerdown", focusIn);
+    term.textarea?.addEventListener("keydown", focusIn);
 
     let state: StreamState = initialStream();
     let handle: TerminalHandle | null = null;
@@ -210,7 +213,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     return () => {
       shown.current = () => undefined;
       disposed = true;
-      term.textarea?.removeEventListener("focus", focusIn);
+      term.element?.removeEventListener("pointerdown", focusIn);
+      term.textarea?.removeEventListener("keydown", focusIn);
       observer?.disconnect();
       offConnection();
       typed.dispose();
@@ -222,10 +226,13 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     };
   }, [orchestrator, daemon, sessionId]);
 
-  // Opened again by hand after Back/Forward: the shown terminal takes the keyboard now (T088).
+  // Opened again by hand after Back/Forward: the shown terminal takes the keyboard now (T088). No
+  // longer the terminal to type into (Back from the other of two panes, which stays shown): it gives
+  // the keyboard up, so keys do not reach a session the header does not name (M5g2 review A F1).
   const hadFocus = useRef(focus);
   useEffect(() => {
     if (focus && !hadFocus.current && active) terminal.current?.focus();
+    else if (!focus && hadFocus.current) terminal.current?.blur();
     hadFocus.current = focus;
   }, [focus, active]);
 

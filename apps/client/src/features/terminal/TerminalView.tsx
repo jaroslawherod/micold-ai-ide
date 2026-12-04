@@ -18,8 +18,8 @@ export interface TerminalViewProps {
   /** False when the session was reached by Back/Forward: keyboard focus stays with the app, not the
    * terminal (#2061 T088). */
   focus?: boolean;
-  /** Called when the terminal takes keyboard focus (a click into it): the other of two panes opens
-   * its session (M5g2). */
+  /** Called when the user turns to the terminal (a pointer press on it, or a key typed into it), not
+   * on a focus the browser gives back: the other of two panes opens its session (M5g2). */
   onFocusIn?: () => void;
 }
 

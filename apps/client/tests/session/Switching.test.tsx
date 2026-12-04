@@ -11,7 +11,7 @@ import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
-type Fake = { onData: (d: string) => void; written: string[]; focusIn: () => void };
+type Fake = { onData: (d: string) => void; written: string[]; on: Record<string, () => void>; blur: jest.Mock };
 const mockTerms: Fake[] = [];
 jest.mock("@xterm/xterm", () => ({
   Terminal: jest.fn(() => {
@@ -27,6 +27,7 @@ jest.mock("@xterm/xterm", () => ({
       dispose: jest.fn(),
       loadAddon: jest.fn(),
       focus: jest.fn(),
+      blur: jest.fn(),
       unicode: { activeVersion: "6" },
       options: {},
       modes: { bracketedPasteMode: false },
@@ -36,12 +37,11 @@ jest.mock("@xterm/xterm", () => ({
         fake.onData = cb;
         return { dispose: jest.fn() };
       },
-      textarea: {
-        addEventListener: (type: string, cb: () => void) => void (type === "focus" && (fake.focusIn = cb)),
-        removeEventListener: jest.fn(),
-      },
+      // Listeners by event type, on the terminal's element and its textarea alike.
+      element: { addEventListener: (type: string, cb: () => void) => void (fake.on[type] = cb), removeEventListener: jest.fn() },
+      textarea: { addEventListener: (type: string, cb: () => void) => void (fake.on[type] = cb), removeEventListener: jest.fn() },
     };
-    const fake: Fake = { onData: () => undefined, written: term.written, focusIn: () => undefined };
+    const fake: Fake = { onData: () => undefined, written: term.written, on: {}, blur: term.blur };
     mockTerms.push(fake);
     return term;
   }),
@@ -92,19 +92,22 @@ async function twoTerminals(count = 2) {
     };
   };
   const opened: SessionId[] = [];
-  const ui = (id: SessionId, mount = "first") => (
+  const ui = (id: SessionId, mount = "first", focus = true, wide = true) => (
     <SnapshotProvider>
-      <SessionContent key={mount} sessionId={id} onOpenSession={(next) => opened.push(next)} />
+      <SessionContent key={mount} sessionId={id} focus={focus} wide={wide} onOpenSession={(next) => opened.push(next)} />
     </SnapshotProvider>
   );
   const { view, rerender } = renderWithApi(ui(a), mock);
   await view;
   await act(async () => {});
-  const show = (id: SessionId) => act(async () => rerender(ui(id)));
+  const show = (id: SessionId, focus = true) => act(async () => rerender(ui(id, "first", focus)));
+  // Reached by Back/Forward: the terminal does not take the keyboard (T088).
+  const showFromHistory = (id: SessionId) => show(id, false);
+  const showNarrow = (id: SessionId) => act(async () => rerender(ui(id, "first", true, false)));
   // Mounted anew, as opening a session through the router does.
   const remount = (id: SessionId) => act(async () => rerender(ui(id, "again")));
   const openOf = (id: SessionId) => streams.filter((s) => s.session === id && s.open);
-  return { a, b, ids, show, remount, streams, openOf, opened };
+  return { a, b, ids, show, showFromHistory, showNarrow, remount, streams, openOf, opened };
 }
 
 describe("switching sessions", () => {
@@ -176,18 +179,50 @@ describe("two panes side by side (M5g2 T153)", () => {
     expect(screen.getAllByTestId("terminal-pane-activate")).toHaveLength(1);
   });
 
-  it("opens the other pane's session when it takes focus; the panes stay and nothing remounts", async () => {
+  const press = (term: number, type = "pointerdown") => act(async () => mockTerms[term]!.on[type]?.());
+
+  it("opens the other pane's session when it is pressed or typed into; the panes stay and nothing remounts", async () => {
     const { a, b, show, opened } = await sideBySide();
-    await act(async () => mockTerms[1]!.focusIn());
+    await press(1);
     expect(opened).toEqual([b]);
-    // The route's own pane taking focus opens nothing.
-    await act(async () => mockTerms[0]!.focusIn());
+    await press(1, "keydown");
+    expect(opened).toEqual([b, b]);
+    opened.length = 0;
+    await press(1);
+    expect(opened).toEqual([b]);
+    // The route's own pane pressed opens nothing.
+    await press(0);
     expect(opened).toEqual([b]);
     await show(b);
     expect(shownTerminals()).toHaveLength(2);
     expect(mockTerms).toHaveLength(2);
     await act(async () => fireEvent.press(screen.getByTestId("terminal-pane-activate")));
     expect(opened).toEqual([b, a]);
+  });
+
+  it("opens nothing when the other pane only takes focus (the window focused again)", async () => {
+    const { opened } = await sideBySide();
+    expect(mockTerms[1]!.on.focus).toBeUndefined();
+    await press(1, "focus");
+    expect(opened).toEqual([]);
+  });
+
+  it("Back from the pane the user pressed: that pane, still shown beside, gives up the keyboard (review A F1)", async () => {
+    const { a, b, show, showFromHistory } = await sideBySide();
+    await press(1);
+    await show(b);
+    expect(mockTerms[1]!.blur).not.toHaveBeenCalled();
+    await showFromHistory(a);
+    expect(shownTerminals()).toHaveLength(2);
+    expect(mockTerms[1]!.blur).toHaveBeenCalled();
+  });
+
+  it("is neither offered nor shown in the narrow layout (review A F3)", async () => {
+    const { a, showNarrow } = await sideBySide();
+    await showNarrow(a);
+    expect(screen.queryByTestId("terminal-split-open")).toBeNull();
+    expect(screen.queryByTestId("terminal-split-close")).toBeNull();
+    expect(shownTerminals()).toHaveLength(1);
   });
 
   it("goes back to one pane, closing the other's stream", async () => {

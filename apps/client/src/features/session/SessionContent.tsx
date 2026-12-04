@@ -65,12 +65,15 @@ export function SessionContent({
   onEnded,
   onOpenSession,
   focus = true,
+  wide = true,
 }: {
   sessionId: SessionId;
   onEnded?: () => void;
   /** Opens another session the usual way: the other of two panes, when it takes focus (M5g2). */
   onOpenSession?: (id: SessionId) => void;
   focus?: boolean;
+  /** False in the narrow layout: one column has no room for two terminals, so no side by side (M5g2). */
+  wide?: boolean;
 }) {
   const t = useT();
   const theme = useTheme();
@@ -92,8 +95,11 @@ export function SessionContent({
   const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
   const online = status === "online";
   useViewReport(daemon, sessionId, online);
-  const companion = companionOf(pair, sessionId, sessions);
-  const companionDaemon = companion ? sessionDaemon(snapshot, companion.id) : undefined;
+  // Side by side only in the wide layout, and only with a companion whose daemon is known (it could
+  // not be kept otherwise, leaving one pane under a split header).
+  const paired = wide ? companionOf(pair, sessionId, sessions) : undefined;
+  const companionDaemon = paired ? sessionDaemon(snapshot, paired.id) : undefined;
+  const companion = companionDaemon ? paired : undefined;
 
   useEffect(() => {
     if (!terminal || !daemon) return;
@@ -126,7 +132,7 @@ export function SessionContent({
             {t("session.unreachable")}
           </Text>
         ) : null}
-        {terminal ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
+        {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
         {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>

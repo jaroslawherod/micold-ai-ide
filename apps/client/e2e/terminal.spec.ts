@@ -7,18 +7,14 @@ const title = (page: Page) => page.getByTestId("session-title");
 // The mock's second session of a location is a terminal session (fixture.ts).
 const openTerminal = (page: Page, nth = 1) => page.getByTestId("session-row").nth(nth).click();
 
-test("a URL in terminal output opens in a new tab, without an opener", async ({ page }) => {
-  await page.addInitScript(() => {
-    const opened: unknown[][] = [];
-    (window as unknown as { opened: unknown[][] }).opened = opened;
-    window.open = (...args: unknown[]) => {
-      opened.push(args);
-      return null;
-    };
-  });
+test("a URL in terminal output opens in a new tab, without an opener", async ({ page, context }) => {
+  const url = "https://example.com/m5g2";
+  // The tab opened is a real one; its page is served here, not fetched.
+  await context.route(url, (route) => route.fulfill({ contentType: "text/html", body: "<p>m5g2</p>" }));
+  const popups: Page[] = [];
+  page.on("popup", (p) => popups.push(p));
   await signIn(page);
   await openTerminal(page);
-  const url = "https://example.com/m5g2";
   // The mock echoes what is typed.
   await page.locator(".xterm:visible").click();
   await page.keyboard.type(`${url} `);
@@ -41,12 +37,17 @@ test("a URL in terminal output opens in a new tab, without an opener", async ({ 
   expect(at).not.toBeNull();
   await page.mouse.move(at!.x, at!.y);
   await page.mouse.move(at!.x + 2, at!.y);
+  // The addon links the URL once the pointer has rested on it: click until a tab opens.
   await expect
     .poll(async () => {
-      await page.mouse.click(at!.x + 2, at!.y);
-      return page.evaluate(() => (window as unknown as { opened: unknown[][] }).opened);
+      if (popups.length === 0) await page.mouse.click(at!.x + 2, at!.y);
+      return popups.length;
     })
-    .toContainEqual([url, "_blank", "noopener,noreferrer"]);
+    .toBeGreaterThan(0);
+  const tab = popups[0]!;
+  await tab.waitForLoadState();
+  expect(tab.url()).toBe(url);
+  expect(await tab.evaluate(() => window.opener)).toBeNull();
 });
 
 test("two terminal sessions side by side: the open one active, a click into the other opens it", async ({ page }) => {
@@ -70,6 +71,8 @@ test("two terminal sessions side by side: the open one active, a click into the 
   await page.goBack();
   await expect(title(page)).toHaveText(first);
   await expect(panes).toHaveCount(2);
+  // The pane clicked into, still shown beside, no longer takes the keys (review A F1).
+  expect(await page.evaluate(() => !!document.activeElement?.closest(".xterm"))).toBe(false);
 
   await page.getByTestId("terminal-split-close").click();
   await expect(panes).toHaveCount(1);

@@ -1,6 +1,6 @@
 // Two terminal sessions side by side in the content pane (#2061 M5g2, T153, ledger D13). The active
 // pane is always the session the route names, so the header, Back/Forward and the view report act
-// on it unchanged; the other pane opens its session when it takes focus. Every kept terminal is
+// on it unchanged; the other pane opens its session when the user presses on it or types into it. Every kept terminal is
 // mounted in one row in kept order, so no xterm moves when the active pane changes. Opening a session
 // pushes a route that mounts the content pane anew, so the pair lives in a store, not in its state.
 import React, { useState } from "react";
