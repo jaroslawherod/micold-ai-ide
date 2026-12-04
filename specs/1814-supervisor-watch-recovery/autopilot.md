@@ -19,6 +19,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2148 | design (spec, plan, tasks) | merged | dff2f011c |
 | #2149 | M1 pure classifier (T001–T008) | merged | 87950d70e |
+| #2151 | M2 ladder, record, escalation (T009–T016) | merged | c8b24703f |
 
 ## Milestones
 
@@ -60,6 +61,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Handover
 
 M1 (PR #2149) squash-merged as 87950d70e (2026-12-04), reviews A and B clean, CI green. Next: Milestone M2 (T009–T016), then M3, close. M1 left `recover record` and `recover escalation` stubbed (exit 2) for M2. Branch claude/project-thread-bx59ht, merge main in before starting. jaro approved merging each PR on green CI. Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only (ccr/ready_for_review, PUT pulls/N/merge squash), never rebase or force-push, orchestrator dispatches reviewers (units have no Agent tool), record verdicts with record-verdict.sh before merge.
+
+M2 (PR #2151) squash-merged as c8b24703f (2026-12-04), reviews A and B done, CI green. Next: Milestone M3 (T017–T023), then close. Same cloud rules as above. Branch claude/project-thread-kymhvk.
 
 ## Open escalation
 
