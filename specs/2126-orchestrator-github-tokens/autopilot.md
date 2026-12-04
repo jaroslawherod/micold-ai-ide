@@ -9,7 +9,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Supervised**: no
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
-- **Sub-epic D**: remote daemons with resource limits (M11-M14), design on branch claude/project-thread-9hn06y; issue pending
+- **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
