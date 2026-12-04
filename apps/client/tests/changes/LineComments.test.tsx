@@ -140,9 +140,10 @@ describe("Line comments in the Changes view (#2061 M5f1)", () => {
     await fireEvent.changeText(screen.getByTestId("comment-input"), "first");
     await fireEvent.press(screen.getByTestId("comment-save"));
     await fireEvent.press(screen.getByLabelText("Comment on new line 1"));
-    await fireEvent.changeText(screen.getByTestId("comment-input"), "second, unsaved");
     await act(async () => finish!());
     await settle();
+    // Typing waits for the save (the editor is read-only while a write runs); the line-1 editor stays open.
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "second, unsaved");
     expect(screen.getByTestId("comment-input").props.value).toBe("second, unsaved");
     expect(screen.getByTestId("review-comment")).toHaveTextContent(/first/);
   });
@@ -188,6 +189,39 @@ describe("Line comments in the Changes view (#2061 M5f1)", () => {
     await settle();
     expect(screen.getByText("Loading the diff…")).toBeTruthy();
     expect(screen.queryByTestId("diff-show-anyway")).toBeNull();
+  });
+
+  it("keeps a new comment's text when Show anyway reads a diff that a Refresh made too large", async () => {
+    const mock = await open();
+    await fireEvent.press(screen.getByLabelText("Comment on new line 2"));
+    await fireEvent.changeText(screen.getByTestId("comment-input"), "keep me");
+    const real = mock.api.orchestrator.fileDiff.bind(mock.api.orchestrator);
+    let finish: (() => void) | undefined;
+    mock.api.orchestrator.fileDiff = (d, p, l, f, o) =>
+      o?.forceLarge ? new Promise((resolve, reject) => (finish = () => void real(d, p, l, f, o).then(resolve, reject))) : Promise.resolve({ kind: "too_large", added: 9000, removed: 1 });
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await settle();
+    expect(within(screen.getByTestId("comments-off-diff")).getByTestId("comment-input").props.value).toBe("keep me");
+    await fireEvent.press(screen.getByTestId("diff-show-anyway"));
+    await settle();
+    expect(screen.getByText("Loading the diff…")).toBeTruthy();
+    await act(async () => finish!());
+    await settle();
+    expect(screen.getByTestId("comment-input").props.value).toBe("keep me");
+  });
+
+  it("closes a draft's editor once a re-read shows it sent", async () => {
+    const mock = createMockApi();
+    let status: ReviewComment["status"] = "draft";
+    mock.api.orchestrator.getReview = async () => ({ comments: [comment({ status })], sending: false, marks: [] });
+    await open(mock);
+    await fireEvent.press(screen.getByTestId("comment-edit"));
+    expect(screen.getByTestId("comment-input")).toBeTruthy();
+    status = "sent";
+    await fireEvent.press(screen.getByTestId("changes-refresh"));
+    await settle();
+    expect(screen.queryByTestId("comment-input")).toBeNull();
+    expect(screen.getByTestId("review-comment")).toHaveTextContent(/Sent/);
   });
 
   it("matches a CRLF file's quote to its line", async () => {

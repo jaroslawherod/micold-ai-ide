@@ -67,6 +67,8 @@ export interface DiffViewProps {
   onShowAnyway?: () => void;
   /** The file's review comments and their writes; without it the diff takes no comments. */
   comments?: CommentTools;
+  /** The open comment editor, when the caller keeps it across the diff being read again; else the view keeps its own. */
+  editor?: EditorControl;
 }
 
 function Note({ id, values }: { id: MessageId; values?: Record<string, number> }) {
@@ -81,11 +83,12 @@ function Note({ id, values }: { id: MessageId; values?: Record<string, number> }
 /** The lines of `diff` a comment can be under. */
 const linesOf = (diff: FileDiff) => (diff.kind === "text" ? diff.hunks.flatMap((h) => h.lines) : []);
 
-export function DiffView({ diff, onShowAnyway, comments }: DiffViewProps) {
+export function DiffView({ diff, onShowAnyway, comments, editor }: DiffViewProps) {
   const t = useT();
   const theme = useTheme();
-  const [editing, set] = useState<Editing | undefined>(undefined);
-  const control: EditorControl = { editing, set };
+  const [own, setOwn] = useState<Editing | undefined>(undefined);
+  const control: EditorControl = editor ?? { editing: own, set: setOwn };
+  const { editing } = control;
   const lines = linesOf(diff);
   const off = comments ? comments.comments.filter((c) => !lines.some((l) => endsOn(c, l))) : [];
   // A new comment's editor whose line a re-read moved or removed stays open here, with its text; it

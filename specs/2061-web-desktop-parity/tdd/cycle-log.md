@@ -227,3 +227,6 @@ M5e6b red-run waiver (review round 1): T131 and T132 were written with their cod
 | A r2 F6 | the count includes current marks on files past the listed ones, up to `total` | same stash: failed | passed |
 | A r2 F7 | Show anyway shows the diff loading again (only a Refresh keeps the open diff) | same stash: failed | passed |
 | A r2 F5 | the location reset runs on a location change only, not on a new `orchestrator` | not testable (the provider's api is fixed for its life): not seen red | — |
+| A r3 F3, F4 | the open comment editor lives in `ChangesView` per file, so Show anyway (or the same row pressed again) keeps its text | with `apps/client/src` stashed to 169373a: failed | passed |
+| A r3 F6 | a draft's editor closes once a re-read shows the comment sent | same stash: failed | passed |
+| A r3 F5 | the editor is read-only while a write runs, so no text typed after Save is lost | covered by "closes only the editor whose comment was saved" (typing waits for the save) | passed |

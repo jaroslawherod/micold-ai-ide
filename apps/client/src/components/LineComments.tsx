@@ -92,7 +92,7 @@ export function CommentEditor({ value, onChange, busy, onSave, onCancel }: { val
   const t = useT();
   return (
     <View testID="comment-editor" style={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
-      <TextInput testID="comment-input" mode="outlined" dense multiline autoFocus label={t("review.comment.input")} accessibilityLabel={t("review.comment.input")} value={value} onChangeText={onChange} />
+      <TextInput testID="comment-input" mode="outlined" dense multiline autoFocus label={t("review.comment.input")} accessibilityLabel={t("review.comment.input")} value={value} onChangeText={onChange} editable={!busy} />
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <Button mode="contained" compact testID="comment-save" disabled={busy || value.trim() === ""} onPress={onSave}>
           {t("review.comment.save")}
@@ -129,7 +129,8 @@ export function CommentCard({ comment, tools, control }: { comment: ReviewCommen
   const theme = useTheme();
   const at = t("review.comment.at", { side: comment.side, line: comment.end });
   const status = t(STATUS[comment.status]);
-  if (isEditor(control.editing, comment.id)) return <EditorFor target={comment.id} control={control} busy={tools.busy} save={(draft) => tools.onEdit(comment.id, draft)} />;
+  // Only a draft is edited: once a re-read shows it sent, its card shows again.
+  if (comment.status === "draft" && isEditor(control.editing, comment.id)) return <EditorFor target={comment.id} control={control} busy={tools.busy} save={(draft) => tools.onEdit(comment.id, draft)} />;
   return (
     <View
       testID="review-comment"

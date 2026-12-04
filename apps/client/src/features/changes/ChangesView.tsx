@@ -3,7 +3,7 @@
 // then the changed files and the selected file's diff. Refresh re-reads them; an offline daemon
 // leaves the last list on screen, marked stale (FR-008). The working tree's review (#2061 M5f1):
 // reviewed marks on the rows and above the diff, line comments in the diff, and the send bar.
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { ChangeList, Location, Project } from "@micold/protocol";
@@ -13,7 +13,7 @@ import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
-import type { CommentTools } from "../../components/LineComments";
+import type { CommentTools, Editing, EditorControl } from "../../components/LineComments";
 import { MarkToggle, ReviewBar, workingTreeComments, workingTreeMarks } from "../review/ReviewBar";
 import { useReview } from "../review/useReview";
 import { useReviewStatus } from "../review/useReviewStatus";
@@ -97,6 +97,16 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
   const entry = review.state.kind === "ready" ? review.state.entry : undefined;
   const marks = useMemo(() => (entry ? workingTreeMarks(entry) : undefined), [entry]);
   const path = selected?.path;
+  // The open comment editor of the selected file, kept here so that the diff being read again (a
+  // Refresh, Show anyway, the same row pressed again) does not throw its text away.
+  const [editor, setEditor] = useState<{ path: string; editing?: Editing }>({ path: "" });
+  const control = useMemo((): EditorControl | undefined => {
+    if (path === undefined) return undefined;
+    return {
+      editing: editor.path === path ? editor.editing : undefined,
+      set: (next) => setEditor((was) => ({ path, editing: typeof next === "function" ? next(was.path === path ? was.editing : undefined) : next })),
+    };
+  }, [editor, path]);
   const tools = useMemo((): CommentTools | undefined => {
     if (!entry || path === undefined) return undefined;
     return {
@@ -139,7 +149,7 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
             {diff.kind === "ready" && list.stale ? <Notice testID="changes-diff-stale" id="changes.diff.stale" /> : null}
             {diff.kind === "ready" ? (
               <ScrollView horizontal={false}>
-                <DiffView key={selected?.path} diff={diff.diff} onShowAnyway={changes.showAnyway} comments={tools} />
+                <DiffView key={selected?.path} diff={diff.diff} onShowAnyway={changes.showAnyway} comments={tools} editor={control} />
               </ScrollView>
             ) : null}
           </View>
