@@ -1,0 +1,52 @@
+# Autopilot ledger — #1814 supervisor-watch-recovery
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: autopilot supervisor M3: watch loop with automatic recovery of dead and stuck sessions (issue #1814); labels: enhancement, in-progress, flow:feature
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #1814
+- **Worktree branch**: claude/project-thread-xmjcg1
+- **Started**: 2026-12-04
+- **Phase**: spec
+- **Next step**: review the spec (fresh reviewer), then clarify
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+|---|---|---|---|---|---|
+| Spec review | 1 | spec | 35f343d129dec4f7a292fdc5f6df37931876132f | 0efe05be41905512a43f8a2398284c4a868e84b8:35f343d129dec4f7a292fdc5f6df37931876132f | pending (reviewer to run, orchestrator) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+None.
