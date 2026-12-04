@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
 - **Phase**: implement (M1)
-- **Next step**: orchestrator diff review of M1 (head in the unit's return), open the M1 PR, merge, then M2
+- **Next step**: milestone M2 (T020–T032); see Handover
 
 ## Pull requests
 
