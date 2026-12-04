@@ -37,8 +37,8 @@ unattended queue must survive a killed session.
 
 **Independent Test**: fixture run-status JSON (`running`, ledger phase `milestones`) with a session
 list that lacks the run's session id (or lists it `stopped`); assert the classification is
-`restart`, one intervention row is written, and the second consecutive death of the same run past the
-restart cap yields `escalate`, not a third restart.
+`restart` and one intervention row is written, and that with the cap at 2 the third death of the same
+run (two `restart` rows already, whatever progress lay between them) yields `escalate`, not a third restart.
 
 **Acceptance Scenarios**:
 
@@ -50,7 +50,8 @@ restart cap yields `escalate`, not a third restart.
    classifies it, **Then** the result is the same as for an absent session.
 3. **Given** a run that is `done` (ledger phase `done`, PR merged), **When** its session has ended,
    **Then** nothing is restarted: a finished session is not dead.
-4. **Given** a run restarted the maximum number of times that is dead again, **When** the supervisor
+4. **Given** a run already restarted the cap number of times (counted over its whole life, progress
+   between deaths notwithstanding) that is dead again, **When** the supervisor
    classifies it, **Then** it does not restart it a further time: it escalates the run as
    non-convergence (User Story 3).
 
@@ -124,7 +125,8 @@ healthy run; assert `clear-resume`, never `restart`, and that a run under the ca
    the result is `clear-resume`: `/clear` then `/speckit-autopilot resume`, in that order, to that
    session, recorded as one intervention.
 2. **Given** a run that is both over the cap and stalled, **When** classified, **Then** `clear-resume`
-   is chosen, and it counts as that run's interrupt-and-resume step in the ladder.
+   is chosen, and it counts as that run's interrupt-and-resume rung in the stall ladder. A run over the
+   cap but not stalled gets `clear-resume` too, and it advances no rung (the stall ladder is untouched).
 3. **Given** no context size is available for a session, **When** classified, **Then** the run is
    never treated as over the cap.
 
@@ -189,7 +191,7 @@ row per action with run, time and kind, and that a second classification continu
   started. An unreadable or empty session list is never read as "every session dead": no restart
   happens on a failed read (it is reported once, and the wake counts as `none`).
 - **Failure.** A `create_session`, `send_session_input` or `interrupt_session` that fails is
-  recorded in the row's Note and counts as an action taken (so a failing call is not repeated on each
+  recorded in the run's row of the supervisor ledger runs table (`supervisor.sh ledger set <n> Note "<error>"`; the *Interventions* table has no Note column) and counts as an action taken (so a failing call is not repeated on each
   wake); the next wake takes the next rung or escalates. A `not_found` on a send means the session is
   gone: classified as dead on the next wake.
 - **Concurrency (Principle II).** Two runs stalled at the same wake are handled one at a time in
@@ -206,6 +208,12 @@ row per action with run, time and kind, and that a second classification continu
   foreign run respectively; only the actions whose data is present are possible.
 - **Done during recovery.** A restart of a run whose ledger says `done` is refused.
 
+## Clarifications
+
+### Session 2026-12-04
+
+- Q: Is one idle limit enough, given a healthy `waiting-ci` run? → A: idle-stall detection applies to `running` only; `waiting-ci` is stalled only when run-status reports `stuck` (PR-state limits of #1806). _(agent-resolved: review round 1 F5, `rules/waiting.md` *PR states and dwell limits*)_
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -214,6 +222,12 @@ row per action with run, time and kind, and that a second classification continu
   ref, `starting` or `running` row) on each watcher wake, from that run's `run-status.sh --json` and
   the session metadata of `list_sessions` (never a transcript), into exactly one of `none`,
   `restart`, `nudge`, `interrupt-resume`, `clear-resume`, `escalate`, `route`, `report`.
+- **FR-001a**: Recovery MUST replace *Restart* step 4 (Liveness: dead `running` row becomes `lost`) and
+  the sentence "Never unblock or restart a `stuck`, `blocked` or `lost` run yourself" of *Report* in
+  `.claude/skills/autopilot-supervisor/SKILL.md`: a dead session is classified before any `lost`
+  mapping and restarted per FR-002/FR-003. `lost` stays only for run-status exit 2 or 3, a
+  `dead-no-ledger` run past Grace, and an escalated run (FR-006); a `dead-no-ledger` run within Grace is
+  `none`. `blocked` is still never restarted.
 - **FR-002**: A run whose session id is absent from the session list, or listed stopped, while its
   run-status state is not `done`, MUST be classified `restart`. An empty or unreadable session list
   MUST NOT classify any run `restart`.
@@ -221,7 +235,8 @@ row per action with run, time and kind, and that a second classification continu
   `/speckit-autopilot resume`, store the new id in the row's Session cell, and leave the run's
   branch, ledger and PRs alone. It MUST be refused for a `done` run.
 - **FR-004**: A live run whose run-status state is `stuck`, or whose session has been idle longer
-  than the dwell limit while its state is none of `asking`, `blocked` or `done`, MUST be classified
+  than the idle limit while its state is `running` (never `waiting-ci`, `asking`, `blocked`, `done`:
+  a run waiting on CI is stalled only when run-status says `stuck`), MUST be classified
   as stalled. A stalled run MUST first be nudged (`nudge`: one `send_session_input` with a short
   fixed text), and MUST NOT be nudged again while one dwell limit has not passed since the nudge.
 - **FR-005**: A run still stalled one dwell limit after its nudge MUST be classified
@@ -232,7 +247,8 @@ row per action with run, time and kind, and that a second classification continu
   run leaves the stalled or dead state.
 - **FR-007**: A live run over the context cap MUST be classified `clear-resume` (`/clear`, then
   `/speckit-autopilot resume`, to that session), never `restart`. It MUST count as the run's
-  `interrupt-resume` rung. A session with no context size reported is never over the cap.
+  `interrupt-resume` rung only when the run was also stalled; for an over-cap run that is not stalled
+  it advances no rung. To avoid a loop, a run is `clear-resume`d at most once per `since` value. A session with no context size reported is never over the cap.
 - **FR-008**: A run in `asking` MUST be classified `route` and a run in `blocked` `report`; neither
   is ever nudged, interrupted or restarted. A run whose open PR has red CI or conflicts, but whose
   state is not `stuck` and whose session is live and not idle past the limit, MUST be classified
@@ -245,11 +261,13 @@ row per action with run, time and kind, and that a second classification continu
   position of a run MUST be derived from those rows and the run's current state, so a restarted
   supervisor continues it.
 - **FR-011**: Progress (a run-status state other than stalled, or a changed `since` timestamp) MUST
-  reset the run's ladder; the rows stay as history.
+  reset only the run's stall rungs (nudge, interrupt-resume); the rows stay as history. Restarts are
+  counted over the run's whole life (all its `restart` rows) and are never reset, so the (cap+1)-th
+  death escalates.
 - **FR-012**: The loop MUST be event driven: it waits through `supervisor-watch.sh` (one background
-  wait, no polling, no repeated `gh pr checks`). The watcher MUST wake the supervisor also for a
-  run whose session died or went idle, not only for a change of run-status state, within one watcher
-  ceiling. Waking on `CEILING` MUST be enough to detect a death or an idle past the limit.
+  wait, no polling, no repeated `gh pr checks`). `supervisor-watch.sh` stays unchanged (it prints only `CHANGED` or `CEILING`);
+  the supervisor MUST run the classification on every wake, `CEILING` included, so a death or an idle
+  past the limit is acted on within one watcher ceiling even when run-status state did not change.
 - **FR-013**: The supervisor MUST act only on runs of which it is the parent (`runs-of-parent.sh
   --check`) and MUST NOT take over a run's PR or work (`rules/ownership.md`). A run of another parent,
   none, or a `removed` one is not classified; a `removed` one is reported.
@@ -294,8 +312,8 @@ row per action with run, time and kind, and that a second classification continu
 - The session list reports, per session, an id and a status; it MAY report a last-activity time, a
   context size and a parent. Where a field is absent the action that needs it is not taken (Edge
   Cases). [NEEDS CLARIFICATION: where does the supervisor read a session's context size on main? `context.py` reads local transcripts of the same worktree only; is a context size part of `list_sessions` or `get_session` metadata, or must the supervisor read the transcript size of the run's worktree?]
-- The dwell limit for an idle session defaults to 30 minutes; a `stuck` run uses the PR-state limit
-  of #1806 already inside `run-status.sh`. [NEEDS CLARIFICATION: is one idle dwell limit for sessions acceptable, or does a session waiting on a long CI run (60 minutes in `rules/waiting.md`) need a per-state limit so a healthy `waiting-ci` run is never nudged?]
+- The idle limit for a `running` session defaults to 30 minutes; a `stuck` run uses the PR-state limit
+  of #1806 already inside `run-status.sh`; `waiting-ci` is excluded from idle detection (see Clarifications).
 - The restart cap is 2 restarts per run before escalation, and the context cap defaults to 150000
   tokens, the cap of `rules/context.md`. [NEEDS CLARIFICATION: confirm 2 restarts and a 30-minute idle limit as defaults, or name others.]
 - A resume is `/speckit-autopilot resume`, as the issue states; `rules/resume.md` finds the run's
