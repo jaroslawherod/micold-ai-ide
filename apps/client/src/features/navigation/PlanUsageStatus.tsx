@@ -1,8 +1,9 @@
 // The Claude plan usage of one online daemon in the status bar (#2061 M6c2, T257): its headline
 // window and when it resets, read from the daemon every minute. A window at or over the daemon's
 // warning threshold shows in the error colour with a note, so the warning does not rest on colour
-// alone. The accessible label lists every window.
+// alone. The accessible label and the web tooltip list every window; a window past its reset is left out.
 import React, { useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { Daemon, PlanUsage, PlanWindow } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
@@ -47,7 +48,10 @@ export function PlanUsageStatus({ daemon, showDaemon }: { daemon: Daemon; showDa
   const { locale } = useTranslator();
   const theme = useTheme();
   const usage = usePlanUsage(daemon.id, daemon.status === "online");
-  if (!usage || usage.windows.length === 0) return null;
+  if (!usage) return null;
+  const nowSeconds = Date.now() / 1000;
+  const windows = usage.windows.filter((w) => w.resetsAt === undefined || w.resetsAt > nowSeconds);
+  if (windows.length === 0) return null;
 
   const resets = (w: PlanWindow): string | null => {
     if (w.resetsAt === undefined) return null;
@@ -60,18 +64,21 @@ export function PlanUsageStatus({ daemon, showDaemon }: { daemon: Daemon; showDa
   const warns = (w: PlanWindow) => w.usedTenths >= usage.warnPercent * 10;
   const line = (w: PlanWindow) => [t("status.plan.window", { window: nameOf(w), percent: percentOf(w) }), warns(w) ? t("status.plan.warn") : null, resets(w)].filter(Boolean).join(" · ");
 
-  const headline = usage.windows[Math.min(usage.headline, usage.windows.length - 1)]!;
-  const warning = usage.windows.some(warns);
+  const headline = windows[Math.min(usage.headline, windows.length - 1)]!;
+  const warning = windows.some(warns);
   const text = showDaemon ? t("status.plan.daemon", { daemon: daemon.name, text: line(headline) }) : line(headline);
-  const all = usage.windows.map(line).join("; ");
-  return (
+  const all = windows.map(line).join("; ");
+  const label = `${t("status.plan.label")}: ${showDaemon ? `${daemon.name}: ` : ""}${all}`;
+  const element = (
     <Text
       testID={`status-bar-plan-${daemon.id}`}
       variant="labelSmall"
-      accessibilityLabel={`${t("status.plan.label")}: ${showDaemon ? `${daemon.name}: ` : ""}${all}`}
+      accessibilityLabel={label}
       style={{ color: warning ? theme.colors.error : theme.colors.onSurfaceVariant, fontWeight: warning ? "bold" : "normal" }}
     >
       {text}
     </Text>
   );
+  // react-native-web does not pass `title` on Text, so the web tooltip is a plain element around it.
+  return Platform.OS === "web" ? React.createElement("div", { title: label, style: { display: "contents" } }, element) : element;
 }

@@ -390,7 +390,8 @@ open the picked session; **Esc** closes it.
   resets, checked again every minute. With several daemons online each is named first. A window at
   or over the daemon's warning threshold turns the label bold and red and adds "near the limit".
   Nothing shows while the daemon's plan usage setting is off or it has read no usage yet; a session
-  has to report it first. Hover or use a screen reader for every window.
+  has to report it first. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
+  its reset is left out.
 
 ## Settings
 

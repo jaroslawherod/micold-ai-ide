@@ -746,7 +746,7 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T256 [US3] Red then green, API: `getPlanUsage` on the real client and the mock with `control.setPlanUsage` (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts`; `packages/protocol/tests/real/planUsage.test.ts`); the schema and generated types regenerated (`packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`)
 - [x] T257 [US3] Red then green, status bar: `PlanUsageStatus.tsx` per online daemon, refreshed every minute, warning look and words (`apps/client/src/features/navigation/PlanUsageStatus.tsx`, `apps/client/src/features/navigation/StatusBar.tsx`; `apps/client/tests/navigation/planUsage.test.tsx`)
 - [x] T258 [US3] en + pl for every M6c2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` (status bar)
-- [ ] T259 [US3] Reviews A and B for M6c2, findings fixed
+- [x] T259 [US3] Reviews A and B for M6c2, findings fixed (round 1 of both done; fixes in the "M6c2 review round 1 fixes" commit)
 
 ### M6c3: what M6c2 left (T260 onward, not built)
 

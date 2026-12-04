@@ -126,4 +126,5 @@ async fn a_daemon_that_is_not_listed_is_refused() {
         .ask(json!({"id":1,"type":"get_plan_usage","daemon":"nope"}))
         .await;
     assert_eq!(reply["type"], "error", "{reply}");
+    assert_eq!(reply["code"], "not_found", "{reply}");
 }

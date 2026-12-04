@@ -2,6 +2,7 @@
 // window and its reset, a warning look at the daemon's threshold, a refresh every minute, and
 // nothing while the daemon holds no usage; in both languages.
 import React from "react";
+import { Platform } from "react-native";
 import { act, screen } from "@testing-library/react-native";
 import type { PlanUsage } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -49,6 +50,24 @@ it("shows the headline window with its percent, and every window to a screen rea
   expect(label).toHaveTextContent(/: Plan 5-hour: 42% · resets \d/);
   expect(label).not.toHaveTextContent("near the limit");
   expect(label).toHaveProp("accessibilityLabel", expect.stringMatching(/Claude plan usage: .*Plan 5-hour: 42%.*; Plan weekly: 50%/));
+});
+
+it("leaves out a window past its reset and lists the rest in a tooltip", async () => {
+  const past = Math.floor(Date.now() / 1000) - 60;
+  const held = usage(500);
+  held.windows[0] = { ...held.windows[0]!, resetsAt: past };
+  const { id } = await openWith({ ...held, headline: 1 });
+  const label = screen.getByTestId(`status-bar-plan-${id}`);
+  expect(label).toHaveProp("accessibilityLabel", expect.not.stringContaining("5-hour"));
+  expect(label.parent).not.toHaveProp("title");
+  const web = Platform.OS;
+  Platform.OS = "web";
+  try {
+    const again = await openWith({ ...held, headline: 1 });
+    expect(screen.getByTestId(`status-bar-plan-${again.id}`).parent).toHaveProp("title", expect.stringMatching(/Claude plan usage: .*Plan weekly: 50%/));
+  } finally {
+    Platform.OS = web;
+  }
 });
 
 it("warns at the daemon's threshold, in words and not only in colour", async () => {

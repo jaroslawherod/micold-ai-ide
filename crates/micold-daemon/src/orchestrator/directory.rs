@@ -2471,7 +2471,6 @@ impl LinkDirectory for InProcess {
     }
 }
 
-/// A daemon's settings by the web's names (contracts/settings-ws.md).
 /// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
 /// desktop's indicator picks; `None` once none is (#2061 M6c2).
 fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
@@ -2493,6 +2492,7 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
     })
 }
 
+/// A daemon's settings by the web's names (contracts/settings-ws.md).
 fn web_settings(settings: &DaemonSettings) -> Settings {
     Settings {
         pull_requests: settings.pr_status_enabled,
