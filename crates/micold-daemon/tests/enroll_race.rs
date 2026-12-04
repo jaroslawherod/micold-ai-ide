@@ -31,8 +31,8 @@ fn race(backend: &impl FullBackend) {
     let tenant = TenantId::new(None);
     let service = Arc::new(EnrollmentService::new(
         tenant.clone(),
-        backend.auth(&tenant).into(),
-        backend.audit(&tenant).into(),
+        backend.auth(&tenant),
+        backend.audit(&tenant),
         Arc::new(BuiltinCa::generate(NOW).unwrap().0),
         CertLifetime::default(),
     ));

@@ -240,6 +240,8 @@ on a host or SSH daemon and an error in a container or pod (V14). A live reload 
 | `orchestrator.cert_file` | none | This daemon's client certificate. Given with `key_file`. |
 | `orchestrator.key_file` | none | Secret. The certificate's private key. Given with `cert_file`. |
 | `orchestrator.enrollment_token_file` | none | Secret. A one-time token that enrolls the daemon. |
+| `orchestrator.ca_sha256` | none | The SHA-256 of the orchestrator's CA certificate, 64 lower-case hex characters. Pins the CA when there is no `ca_file` yet. |
+| `orchestrator.enroll_url` | none | The `https://` address `micold-daemon enroll` enrolls at, the `enroll_url` the orchestrator showed with the token. |
 
 Rules, each reported as `file:line:column: message` with exit status 2:
 
@@ -252,8 +254,15 @@ Rules, each reported as `file:line:column: message` with exit status 2:
 - **O4**: give `enrollment_token_file` or the `cert_file`/`key_file` pair, not both: the token
   enrolls, the certificate is the result. Reported at the `enrollment_token_file` key.
 - **O5**: give one of them. Reported at the `[orchestrator]` header.
+- **O6**: `ca_sha256` is 64 lower-case hexadecimal characters. Reported at the `ca_sha256` value.
 - **V4**: every path is absolute, so a relative or empty one is refused at its value.
 - An unknown key, or a value of the wrong type, is refused as in every other table.
+
+`micold-daemon enroll` (see [Enrolling a daemon with a token](remote-daemons.md#enrolling-a-daemon-with-a-token))
+generates the key, writes `key_file` (mode `0600`), `cert_file` and, when it was given only a
+fingerprint, `ca_file`, and prints the `[orchestrator]` table to put in `daemon.toml`. The key never
+leaves the machine, and no file holds the token after the daemon has enrolled, so delete the token
+file.
 
 ```text
 daemon.toml:12:1: `[orchestrator]` needs `enrollment_token_file`, or `cert_file` and `key_file`: add one
