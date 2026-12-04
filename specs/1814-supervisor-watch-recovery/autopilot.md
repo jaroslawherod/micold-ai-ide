@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1814
 - **Worktree branch**: claude/project-thread-xmjcg1
 - **Started**: 2026-12-04
-- **Phase**: tasks written, analyzed; tasks review pending
-- **Next step**: tasks review (orchestrator dispatches reviewer, rubrics/tasks.md), then design PR
+- **Phase**: tasks review clean; design PR next
+- **Next step**: open design PR
 
 ## Pull requests
 
@@ -43,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 1 | plan | 7d2dbcbbbe879087c9a8c2c1470b37b57bca8e05 | 111576dd09c7f07540d96cb61a179bc6161f686b:da10929174b0657b1922828f5ae7406c0e1397d2 | CHANGES: 1 MEDIUM 1 LOW (fixed) |
 | Plan review | 2 | plan fix diff | 492af74c14b5216c45bbb5616035806e2ef3a512 | 232b188e309d621fddeefb884ec971dbf96cfbe4:7d2dbcbbbe879087c9a8c2c1470b37b57bca8e05 | CLEAN: 2 MINOR (fixed, prose only) |
 | Tasks review | 1 | tasks | aa4ea4a50841252aff523b2b9cd52375616098bd | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | pending |
+| Tasks review | 1 | tasks | a8878db218e1ff3c725b5e42fd72465f2ff88966 | 2882ea3564c351a6d0da526970bbf1861d5ef47c:aa4ea4a50841252aff523b2b9cd52375616098bd | CLEAN: 3 MINOR (fixed, prose only) |
 
 ## Declined review findings
 
