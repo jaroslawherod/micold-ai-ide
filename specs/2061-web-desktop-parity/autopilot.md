@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-xuj4z1
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M5g3a built, PR to open by the orchestrator; then M5g3b add by enrollment (own design pass, D12/D14), then M5g4 SC-006 sign-off, each in a fresh thread with /speckit-autopilot resume.
+- **Next step**: M5g3a PR #2137 open, round 1 fixed; scoped round 2 (A and B, sonnet), CI, merge; then M5g3b add by enrollment (own design pass, D12/D14), then M5g4 SC-006 sign-off, each in a fresh thread with /speckit-autopilot resume.
 
 ## Pull requests
 
@@ -192,6 +192,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 1 | M5g2 | bdb3afbb1adec0f454159120f4c9acc1fb556645 | 84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218 | CHANGES: F1 MAJOR fixed, F2 MINOR fixed |
 | A | 2 | M5g2 | cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | 7122590293167eaffc927a1c329b7ccfae318dbd:cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | CLEAN (scoped, sonnet; F1-F3 fixed) |
 | B | 2 | M5g2 | cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | 7122590293167eaffc927a1c329b7ccfae318dbd:cc09388cb8bc8f46acd18fa7b84cd1552acb0c00 | CLEAN (scoped, sonnet; drift note and real-popup e2e) |
+| A | 1 | M5g3a | 65cc6b3e387b8492aeeebfa8bd64501419198169 | c10ddf861c95dd245908bd90d3affc250e09b664:0d729ecdd5330c023c57452c967570194faaa034 | CHANGES: 3 MINOR (mock parity, reconnect no-op test, reset_link bool), all fixed |
+| B | 1 | M5g3a | 65cc6b3e387b8492aeeebfa8bd64501419198169 | c10ddf861c95dd245908bd90d3affc250e09b664:0d729ecdd5330c023c57452c967570194faaa034 | CHANGES: F1 MAJOR milestone entry, F2 MAJOR cycle-log, F3 MINOR ledger, all fixed |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -247,6 +249,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+- 2026-12-04: M5g3a review round 1 fixed on PR #2137: A F1-F3 (mock refuses `daemon_online` only when online and always has `lastSeen`; the offline-reconnect test drops the daemon so the no-op path is reached; `reset_link`'s false is accepted, commented) and B F1-F3 (`### M5g3a` and `### M5g3b` under *Milestones* in tasks.md, `drift-M5g3a.md`, cycle-log rows with red evidence, ledger). Checks: `ws_daemons` 3 passed, jest daemons 6, protocol 172, eslint, tsc, scripts/gate.sh fmt+clippy; Rust workspace tests left to CI (cargo-nextest missing). Next: orchestrator runs scoped round 2 on the fix diff, CI, merge; then M5g3b, M5g4.
 - 2026-12-04: M5g3a (T155–T161) built: Rust `Registry::forget`/`reset`, `Hub::reset_link`, three client API requests, client Daemons section, en+pl, mock e2e (2 passed). Local: jest 718 (one i18n list updated), eslint, tsc, `ws_daemons` 3 passed, core lib tests pass, scripts/gate.sh fmt and clippy (see PR body); Rust workspace tests left to CI (cargo-nextest missing). No Agent tool here: reviews A and B are for the orchestrator. Next: orchestrator opens the PR from the body file, runs reviews A and B, CI, merge; then M5g3b (own design pass: enrollment) and M5g4.
 - 2026-12-04: M5g2 merged #2135 ba9aa6c (CI green). Review A r1 1 MAJOR (pane focus after Back) + 2 MINOR, B r1 1 MAJOR (drift note) + 1 MINOR, all fixed in bdb3afb; r2 scoped A+B CLEAN. Next: M5g3 in a fresh thread with /speckit-autopilot resume (branch from this ledger commit; set Worktree branch).
 - 2026-12-04: M5g2 r1 fixes pushed on PR #2135 (bdb3afb): A F1-F3, B F1-F2 (see *Review rounds*). Next: scoped round 2 of A and B on the fix diff (snapshot in the unit's return), CI, merge.
