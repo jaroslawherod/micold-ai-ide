@@ -600,6 +600,34 @@ migration upload happens on first link; M5g3's design is re-read against #2131's
 paths in a terminal; Q-M5g-2 adding a daemon from the web; Q-M5g-3 split panes. They block M5g2,
 M5g3 (scope) and M5g4, not M5g1.
 
+## M5g2 design (T151, 2026-12-04)
+
+jaro's answers (ledger D11, D13) cut M5g2 to two client-only items; no protocol, orchestrator or
+daemon change.
+
+- **Clickable links.** `@xterm/addon-web-links` 0.12.0 (latest on npm at build time, no peer
+  dependency, the line of xterm 6; pinned exact like the other addons) is loaded by `TerminalView`
+  with its own handler `openLink` (`src/platform/openLink.ts`): `window.open(uri, "_blank",
+  "noopener,noreferrer")`, so the page opened gets no `window.opener`. The addon matches `http`
+  and `https` URLs only; nothing else becomes a link.
+- **Two panes side by side.** A terminal session's header gains **Side by side** (shown when
+  another terminal session is listed): a menu of the other terminal sessions; picking one shows
+  both in the content pane, in two columns. The *active* pane is always the session the route
+  names, so the header (name, rename, end), the breadcrumb, Back/Forward, Alt+Up/Down and the view
+  report (M5g1) act on it unchanged; it is outlined in the primary colour and takes the keyboard.
+  Clicking into the other pane (or its **Switch to** button) opens that session the usual way
+  (`onOpenSession`, a history entry), so it becomes the active one and the panes stay where they
+  are. **One pane** goes back to one. The pair lives in `SessionContent` state beside the kept
+  terminals; both members are kept terminals, mounted in one row in kept order, so no xterm moves
+  or remounts when the active pane changes. The pair shows only while the route session is in it and
+  both are listed terminal sessions; opening any other session shows that one alone, and coming back
+  to a member shows the pair again. Both panes' streams are open (`active` on `TerminalView` means
+  shown); only the active one has `focus`. Rejected: an independent second route parameter (two
+  sources of truth for Back/Forward and the view report); structured sessions in a pane (the
+  inventory item is terminal split panes).
+- **Dropped (D11, for SC-006):** files dropped onto a terminal and pasted file paths. A browser
+  gives no file path for a dropped file; pasting text already works (T035).
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

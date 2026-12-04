@@ -1,5 +1,5 @@
-// A terminal session's live terminal (#2061 US1 scenarios 2-4): xterm with fit and unicode11, 10 000
-// lines of scrollback. On open it replays the retained output, then continues live; after a lost
+// A terminal session's live terminal (#2061 US1 scenarios 2-4): xterm with fit, unicode11 and web
+// links, 10 000 lines of scrollback. On open it replays the retained output, then continues live; after a lost
 // connection it resumes from the next unseen position (stream.ts). Input goes out only while live.
 import "@xterm/xterm/css/xterm.css";
 import React, { useEffect, useRef, useState } from "react";
@@ -7,11 +7,13 @@ import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import type { TerminalHandle, TerminalPosition } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
+import { openLink } from "../../platform/openLink";
 import { spacing } from "../../theme/tokens.generated";
 import { isSessionStepKey } from "../navigation/keys";
 import { refusalMessage } from "../session/errors";
@@ -74,6 +76,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
+    // A URL in the output is a link: a click opens it in a new tab, without an opener (M5g2).
+    term.loadAddon(new WebLinksAddon(openLink));
     if (container.current) {
       term.open(container.current);
       exposeTerminal(container.current, term);
