@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #1814
-- **Worktree branch**: claude/project-thread-bx59ht
+- **Worktree branch**: claude/project-thread-kymhvk
 - **Started**: 2026-12-04
-- **Phase**: M2 implemented, review A and B pending (orchestrator dispatches)
-- **Next step**: reviews A and B of M2, then merge; then M3 (T017–T023)
+- **Phase**: M3 implemented, review A and B pending (orchestrator dispatches)
+- **Next step**: reviews A and B of M3, open the M3 PR, merge; then close
 
 ## Pull requests
 
@@ -27,8 +27,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | 1 | tasks | analyze F1 (death re-arm), F2 (idle episode vs own input) | F1: `recovered` after `dead-cap` records a `restart` row; F2: idle episode start = last_activity minus 60 s; F3-F7, F9, F10 fixed in spec/contract/tasks; F8, F11-F13 left (notes) | agent | speckit-analyze |
 | M1 | T001–T008 | full | Pure classifier (`recover limits`, `recover classify`, stateless rules) | #2149 | merged |
-| M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | pending | implemented, in review |
-| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | - | planned |
+| M2 | T009–T016 | full | Ladder over Interventions rows, `recover record`, escalated marker, escalation text | #2151 | merged |
+| M3 | T017–T023 | full | Skill and docs, Watcher on every wake, quickstart fixture run | pending | implemented, in review |
 
 ## Decisions
 
@@ -60,9 +60,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1 (PR #2149) squash-merged as 87950d70e (2026-12-04), reviews A and B clean, CI green. Next: Milestone M2 (T009–T016), then M3, close. M1 left `recover record` and `recover escalation` stubbed (exit 2) for M2. Branch claude/project-thread-bx59ht, merge main in before starting. jaro approved merging each PR on green CI. Cloud: no mise, gate.sh stops at missing cargo-nextest, gh REST only (ccr/ready_for_review, PUT pulls/N/merge squash), never rebase or force-push, orchestrator dispatches reviewers (units have no Agent tool), record verdicts with record-verdict.sh before merge.
-
-M2 (PR #2151) squash-merged as c8b24703f (2026-12-04), reviews A and B done, CI green. Next: Milestone M3 (T017–T023), then close. Same cloud rules as above. Branch claude/project-thread-kymhvk.
+None. (M2 merged as c8b24703f via #2151; M3 unit continued from the earlier handover on branch claude/project-thread-kymhvk.)
 
 ## Open escalation
 

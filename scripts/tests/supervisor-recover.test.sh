@@ -287,7 +287,7 @@ check "recover: escalate records, marks the Note and reports the escalation text
   has Recover Report '`escalate`.*Note "escalated: <reason>".*recover escalation'
 check "recover: recovered after dead-cap records a restart row" 0 'recovered' has Recover Report '`recovered`.*dead-cap.*restart'
 check "recover: not_found blanks the Session cell" 0 'not_found' has Recover Report 'not_found.*Session ""'
-check "recover: a failed effect leaves the row and a Note, never retried" 0 'failure' has Recover Report 'leaves the row.*never retr'
+check "recover: a failed effect leaves the row and a Note, never retried" 0 'Failure' has Recover Report 'leaves the row.*never retr'
 check "recover: blocked is never restarted" 0 'blocked' has Recover Report '`blocked`.*never restart'
 check "restart: step 4 runs Recover, never turns a dead row into lost" 0 '^ok$' \
   bash -c 'l=$(grep -E "^4\. " <<<"$0"); grep -qF "*Recover*" <<<"$l" && ! grep -q "State lost" <<<"$l" && echo ok' "$(sec Restart Recover)"

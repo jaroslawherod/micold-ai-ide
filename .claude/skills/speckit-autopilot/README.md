@@ -11,7 +11,9 @@
 
 Many issues at once, under a cap and a resource gate: the `autopilot-supervisor` skill
 (`.claude/skills/autopilot-supervisor/SKILL.md`) starts one `/speckit-autopilot #<n> supervised`
-session per queued issue and records them in `.autopilot/supervisor.md`.
+session per queued issue and records them in `.autopilot/supervisor.md`. On every wake it recovers
+its dead and stalled runs (restart, nudge, interrupt and resume, or escalate once; `supervisor.sh
+recover`, `specs/1814-supervisor-watch-recovery`).
 
 You give one prompt or one GitHub issue. The agent picks the lightest flow that fits, does the
 work, reviews every artifact and diff itself, and merges to `main`. It asks you only for decisions
