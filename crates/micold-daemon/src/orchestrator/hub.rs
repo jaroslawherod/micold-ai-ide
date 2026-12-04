@@ -6,7 +6,7 @@
 //! queue ends that route with `slow-consumer` and nothing else (FR-004).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytes::Bytes;
@@ -44,11 +44,16 @@ pub struct LinkOut {
 }
 
 struct RouteOut {
-    /// Toward the client, drained by `pump`. Unbounded: `waiting` counts what it holds, and a
-    /// route past [`ROUTE_QUEUE`] waiting frames ends as too slow, except while it takes a relink's
-    /// replay, which the daemon's backlog bounds (#1730).
+    /// Toward the client, drained by `pump`. Unbounded: a route with [`ROUTE_QUEUE`] live frames
+    /// waiting ends as too slow. A relink's replay, which the daemon's backlog bounds, does not
+    /// count, nor do the live frames queued behind it until the replay is drained (#1730).
     queue: mpsc::UnboundedSender<Bytes>,
-    waiting: Arc<AtomicUsize>,
+    /// Frames queued so far.
+    queued: u64,
+    /// Frames the pump has handed to the client's writer so far.
+    drained: Arc<AtomicU64>,
+    /// `queued` after the last replayed frame: what the client must drain before live frames count.
+    replay_mark: u64,
     /// The last seq of the daemon's replay after a relink: frames up to it are let in past the
     /// queue's limit.
     replay_end: u64,
@@ -379,8 +384,8 @@ impl Hub {
         if fresh {
             let after_loss = inner.parked.contains_key(&key.daemon);
             let (queue, rx) = mpsc::unbounded_channel();
-            let waiting = Arc::new(AtomicUsize::new(0));
-            let pump = tokio::spawn(pump(rx, client_tx, Arc::clone(&waiting))).abort_handle();
+            let drained = Arc::new(AtomicU64::new(0));
+            let pump = tokio::spawn(pump(rx, client_tx, Arc::clone(&drained))).abort_handle();
             let (to_link, link_rx) = mpsc::channel(TO_LINK_QUEUE);
             let forwarder = Resender::spawn(
                 link_rx,
@@ -396,7 +401,9 @@ impl Hub {
                 (key.daemon.clone(), link_conn),
                 RouteOut {
                     queue,
-                    waiting,
+                    queued: 0,
+                    drained,
+                    replay_mark: 0,
                     replay_end: 0,
                     pump,
                     to_link,
@@ -538,9 +545,10 @@ impl Hub {
                         };
                         let payload = Bytes::from(client_form(&header, inner, out.json));
                         // The daemon's own seq tells a replayed frame from a live one.
-                        let room = out.waiting.load(Ordering::Acquire) < ROUTE_QUEUE
-                            || seq <= out.replay_end;
-                        if room && queue_frame(out, payload) {
+                        let replayed = seq <= out.replay_end;
+                        if (replayed || live_waiting(out) < ROUTE_QUEUE as u64)
+                            && queue_frame(out, payload, replayed)
+                        {
                             // Answered only once the frame is queued: a frame that never was
                             // leaves its request pending, so it is reported `unknown`.
                             out.seq = client_seq;
@@ -673,26 +681,34 @@ pub fn orchestrator_frame(
     Bytes::from(payload)
 }
 
-/// Queue `frame` toward the route's client, counting it first: the pump may take it, and count it
-/// out, before `send` returns.
-fn queue_frame(out: &RouteOut, frame: Bytes) -> bool {
-    out.waiting.fetch_add(1, Ordering::AcqRel);
+/// Live frames waiting toward the route's client: those queued after the last replayed one and
+/// not yet drained. The queue is in order, so the replay drains first.
+fn live_waiting(out: &RouteOut) -> u64 {
+    let drained = out.drained.load(Ordering::Acquire).max(out.replay_mark);
+    out.queued.saturating_sub(drained)
+}
+
+/// Queue `frame` toward the route's client; a `replayed` one moves the replay mark past it.
+fn queue_frame(out: &mut RouteOut, frame: Bytes, replayed: bool) -> bool {
     if out.queue.send(frame).is_err() {
-        out.waiting.fetch_sub(1, Ordering::AcqRel);
         return false;
+    }
+    out.queued += 1;
+    if replayed {
+        out.replay_mark = out.queued;
     }
     true
 }
 
-/// Pump a route's queue into its client's writer.
+/// Pump a route's queue into its client's writer, counting each frame handed over.
 async fn pump(
     mut rx: mpsc::UnboundedReceiver<Bytes>,
     client: mpsc::Sender<Bytes>,
-    waiting: Arc<AtomicUsize>,
+    drained: Arc<AtomicU64>,
 ) {
     while let Some(frame) = rx.recv().await {
         let sent = client.send(frame).await.is_ok();
-        waiting.fetch_sub(1, Ordering::AcqRel);
+        drained.fetch_add(1, Ordering::AcqRel);
         if !sent {
             break;
         }
@@ -701,10 +717,10 @@ async fn pump(
 
 /// End a route in order: the `tail` frames queue behind what is already waiting, and the pump
 /// ends by itself when the queue closes. Nothing already queued is dropped.
-fn finish(out: RouteOut, tail: Vec<Bytes>) {
+fn finish(mut out: RouteOut, tail: Vec<Bytes>) {
     out.forwarder.abort();
     for frame in tail {
-        if !queue_frame(&out, frame) {
+        if !queue_frame(&mut out, frame, false) {
             break;
         }
     }

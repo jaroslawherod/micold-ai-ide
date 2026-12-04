@@ -141,6 +141,41 @@ async fn a_lost_link_parks_its_routes_until_a_relink_without_them() {
     );
 }
 
+/// #1730: a relink's replay longer than the route queue, and the live frames right behind it, do
+/// not end a route whose client has not read yet.
+#[tokio::test]
+async fn a_long_replay_and_the_live_frames_behind_it_fit() {
+    let s = setup();
+    assert!(s.hub.link_lost(&s.daemon, None).is_some());
+    let replay = 4 * ROUTE_QUEUE as u64;
+    let position = micold_core::orchestrator::ConnPosition {
+        conn: ConnectionId(s.link_conn),
+        oldest_seq: 1,
+        next_seq: replay + 1,
+        inbound_last: 0,
+        ended: false,
+    };
+    let (tx, _rx) = mpsc::channel(WRITER_QUEUE);
+    s.hub.link_up(&s.daemon, tx, &[position]);
+    let inner = control_payload(&DaemonMsg::Pong { nonce: 0 }).unwrap();
+    for seq in 1..=replay + ROUTE_QUEUE as u64 {
+        s.hub.from_daemon(&s.daemon, s.link_conn, seq, None, &inner);
+    }
+    assert_eq!(s.hub.route_count(), 1, "the route is not ended as too slow");
+    s.hub.from_daemon(
+        &s.daemon,
+        s.link_conn,
+        replay + ROUTE_QUEUE as u64 + 1,
+        None,
+        &inner,
+    );
+    assert_eq!(
+        s.hub.route_count(),
+        0,
+        "past the queue, live frames still end it"
+    );
+}
+
 /// F2 and F5: the answer that does not fit is not counted as answered, so it is `unknown`; the
 /// route ends `slow-consumer` with the frames before it kept and no gap in the numbering.
 #[tokio::test]
