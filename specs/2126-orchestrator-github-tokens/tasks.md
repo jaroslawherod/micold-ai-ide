@@ -29,12 +29,12 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M2 GitHub reads in the orchestrator (US6 reads, FR-018)
 
-- [ ] T016 [US6] Red: integration with loopback fake GitHub and no `gh` on PATH: issue list, review status, pull request changes, head, file diff each return data using the project's mapped token; 401/403/404/429 map to `GithubRefusal` naming the token (not its value)
-- [ ] T017 [P] [US6] Characterization test (green before and after): local mode still uses `gh` through `github_reads.rs` (`crates/micold-daemon/tests/`)
-- [ ] T018 [P] [US6] Red jest in `apps/client`: ambiguity and no-token shown with a clear text, en and pl keys exist
-- [ ] T019 [US6] Implement `orchestrator/github_api.rs` (ureq REST, `MICOLD_GITHUB_API_URL` override, `Authorization: Bearer`)
-- [ ] T020 [US6] Route the five reads in orchestrator mode through `github_api.rs`, token chosen per project with `choose_project_token`; `github_reads.rs` keeps `gh` for local mode only; client texts for ambiguity and no-token, en and pl (green for T016-T018)
-- [ ] T021 [US6] User guide update (reads need no `gh` on the orchestrator) in `docs/user-guide/orchestrator-mode.md`
+- [x] T016 [US6] Red: integration with loopback fake GitHub and no `gh` on PATH: issue list, review status, pull request changes, head, file diff each return data using the project's mapped token; 401/403/404/429 map to `GithubRefusal` naming the token (not its value)
+- [x] T017 [P] [US6] Characterization test (green before and after): local mode still uses `gh` through `github_reads.rs` (`crates/micold-daemon/tests/`)
+- [x] T018 [P] [US6] Red jest in `apps/client`: ambiguity and no-token shown with a clear text, en and pl keys exist
+- [x] T019 [US6] Implement `orchestrator/github_api.rs` (ureq REST, `MICOLD_GITHUB_API_URL` override, `Authorization: Bearer`)
+- [x] T020 [US6] Route the five reads in orchestrator mode through `github_api.rs`, token chosen per project with `choose_project_token`; `github_reads.rs` keeps `gh` for local mode only; client texts for ambiguity and no-token, en and pl (green for T016-T018)
+- [x] T021 [US6] User guide update (reads need no `gh` on the orchestrator) in `docs/user-guide/orchestrator-mode.md`
 
 ### M3 e2e of A and the image smoke test (US7, FR-020, FR-022)
 

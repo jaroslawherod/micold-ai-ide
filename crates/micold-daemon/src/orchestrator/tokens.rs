@@ -15,7 +15,9 @@ use micold_core::github_token_store::{
 };
 use micold_core::orchestrator::{AuditStore, NewAuditEntry, StoreError, TenantId};
 use micold_core::project_identity::ProjectIdentity;
+use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, TokenCandidate};
 use micold_core::protocol::messages::SecretText;
+use micold_core::scoped_credential::SecretToken;
 
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
 use super::db::{SqlAuditStore, StoreHandle};
@@ -84,6 +86,26 @@ impl From<StoreError> for TokenFailure {
 
 fn io_failure(error: &std::io::Error) -> TokenFailure {
     TokenFailure::Store(format!("the token directory: {}", error.kind()))
+}
+
+/// The token a project reads GitHub with, as [`TokenService::choose`] finds it.
+pub enum ChosenToken {
+    /// Token `name`, whose value is `value`.
+    Token {
+        /// Its name, for refusals and logs.
+        name: String,
+        /// Its value; never logged.
+        value: SecretToken,
+    },
+    /// The chosen token `name` has no saved value.
+    Unsaved {
+        /// Its name.
+        name: String,
+    },
+    /// Two or more tokens declare the repository's owner and none is mapped: their names.
+    Ambiguous(Vec<String>),
+    /// No mapping and no owner match.
+    None,
 }
 
 /// The token store of one orchestrator.
@@ -248,6 +270,51 @@ impl TokenService {
         let target = name.map_or_else(String::new, |(_, name)| name);
         self.audit(actor, MAPPED, &target, project.as_str());
         self.list()
+    }
+
+    /// The token project `identity`, whose repository `repo_owner` owns, reads GitHub with
+    /// (#2126, FR-006, FR-018): its mapping, else the one token declared for that owner.
+    pub fn choose(&self, identity: &str, repo_owner: &str) -> Result<ChosenToken, TokenFailure> {
+        let rows = self.rows.list()?;
+        let parsed: Vec<(TokenId, Option<TokenOwner>, &str)> = rows
+            .iter()
+            .filter_map(|row| {
+                let id = TokenId::parse(&row.id)?;
+                let owner = TokenOwner::parse(row.owner.as_deref()).ok().flatten();
+                Some((id, owner, row.name.as_str()))
+            })
+            .collect();
+        let mapped = self
+            .rows
+            .mappings()?
+            .into_iter()
+            .find(|(project, _)| project == identity)
+            .and_then(|(_, token)| TokenId::parse(&token));
+        let candidates: Vec<TokenCandidate<'_>> = parsed
+            .iter()
+            .map(|(id, owner, _)| TokenCandidate {
+                id,
+                owner: owner.as_ref(),
+            })
+            .collect();
+        let name_of = |id: &TokenId| {
+            parsed
+                .iter()
+                .find(|(known, _, _)| known == id)
+                .map_or_else(String::new, |(_, _, name)| (*name).to_owned())
+        };
+        let id = match choose_project_token(mapped.as_ref(), Some(repo_owner), &candidates) {
+            ProjectTokenChoice::Mapped(id) | ProjectTokenChoice::ByOwner(id) => id,
+            ProjectTokenChoice::Ambiguous(ids) => {
+                return Ok(ChosenToken::Ambiguous(ids.iter().map(name_of).collect()))
+            }
+            ProjectTokenChoice::None => return Ok(ChosenToken::None),
+        };
+        let name = name_of(&id);
+        match self.files.read(&id).map_err(|e| io_failure(&e))? {
+            Some(value) => Ok(ChosenToken::Token { name, value }),
+            None => Ok(ChosenToken::Unsaved { name }),
+        }
     }
 
     /// The id and name of token `id`, when it exists.

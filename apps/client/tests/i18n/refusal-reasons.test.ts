@@ -47,6 +47,10 @@ const REASONS = [
   "timed_out",
   "github_unavailable",
   "github_failed",
+  // The orchestrator's own GitHub reads (#2126 M2, orchestrator/github_api.rs).
+  "no_github_token",
+  "github_token_ambiguous",
+  "token_refused",
   "invalid_token",
   "invalid_mapping",
   // Reviewed marks and pull request files (#2061 M5e3, M5e5).

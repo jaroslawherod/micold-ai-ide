@@ -63,3 +63,42 @@ implementation.
   concurrent Postgres add gets `duplicate_name`): no deterministic test without a hook between
   two statements; the existing duplicate-name tests (`no_log_line_carries_a_value`,
   `github_tokens.rs`) cover the single-writer path and stay green.
+
+## M2 — T016–T021
+
+### T016 orchestrator reads with the project's token — red, then green
+
+- red: `tests/orchestrator/ws_github_api.rs` with `ApiOptions::github_api` plumbed (no routing):
+  `cargo test -p micold-daemon --test orchestrator -- ws_github_api` → 2 failed:
+  - `the_five_reads_are_answered_from_github_with_the_projects_token` — `list_issues` answered
+    `"error"`, not `"issues"` (the read was relayed to the daemon, which has no GitHub source).
+  - `each_refusal_names_the_token_and_never_its_value` — reason `no_access`, expected
+    `no_github_token`.
+- green: after T019/T020 the same command passes (2 passed), and `ws_github`, `ws_review_pr`,
+  `ws_changes` (the relay path without a token store) still pass.
+
+### T017 local mode keeps `gh` — characterization
+
+- `github_reads_local::local_mode_reads_issues_through_the_daemons_own_gh` passed before the
+  change (with the red run above) and after it.
+
+### T018 client texts — red, then green
+
+- red: `pnpm --filter ./apps/client test -- tests/i18n/github-token-refusals.test.ts` → 7 failed
+  (each of `no_github_token`, `github_token_ambiguous`, `token_refused` mapped to
+  `refusal.unknown`; no en or pl text).
+- green: `pnpm --filter ./apps/client test -- tests/i18n` → 105 passed.
+
+### Review A round 1 fixes (part 2)
+
+- F1 red: `ws_github_api::the_repository_is_the_one_the_daemon_chose_not_the_identity` (override,
+  SSH alias, `origin` off GitHub) → failed `no_github_remote` on the override case;
+  `project_identity_row::the_project_row_carries_the_github_repository_the_daemon_reads` and
+  `protocol_roundtrip::a_project_row_without_a_github_repository_decodes_with_none` did not compile
+  (no `github_repo`). Green after `ProjectSnapshot.github_repo`: `cargo test -p micold-daemon --test
+  orchestrator github` 13 passed, `--test project_identity_row` 3 passed.
+- F2: `github_api::tests::only_the_failed_requests_status_decides_the_refusal` (404 then 502 →
+  `github_failed`); under the old first-refusal latch it reads `no_access`. Written with the fix.
+- Review B F1: the test daemon's GitHub source is injected as `None`, so a read relayed to it is
+  refused whatever `gh` the host has. PATH is left alone: it is process-wide in a test binary
+  whose other tests run `git` in parallel.

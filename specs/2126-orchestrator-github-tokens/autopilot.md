@@ -9,24 +9,25 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Supervised**: no
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
-- **Worktree branch**: claude/project-thread-729a2p
+- **Worktree branch**: claude/project-thread-kz4b0s
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M1 review B round 2 (sonnet, fix diff 3043115105..35fdfbad7) by the orchestrator; review A needs no new round (MINOR only); then CI green and mark PR #2136 ready
+- **Next step**: M2 scoped re-review of A on the fix diff (orchestrator), then CI and merge of the M2 PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2131 | Design | merged | 3de3c6054 |
-| #2136 | M1 (draft until reviews are clean) | open | |
+| #2136 | M1 | merged | fb5877c1b |
+| #2138 | M2 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | token store, API, web section, version range | #2136 | in review |
-| M2 | T016–T021 | full | GitHub reads in orchestrator | | pending |
+| M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
+| M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | pr |
 | M3 | T022–T027 | full | e2e of A, image smoke test | | pending |
 | M4 | T028–T034 | full | project registry, mapping control | | pending |
 | M5a | T035–T041 | full | work orders, session from a work order | | pending |
@@ -58,6 +59,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M1: token id field on the wire is `token`, not `id` (the request envelope owns `id`); the reply is `github_token_list` (`github_tokens` is the per-daemon reply). contracts/client-api.md updated. Mapping table `project_tokens` keyed by project identity (migration 0002, both dialects); `map_project_token` is server side only, the client control is M4.
 - M1: T005's i18n check is a jest test in `apps/client/tests/i18n/catalog.test.ts` (the catalogs live in the client), not a Rust core test. T007's link-level check is covered by the existing `tests/orchestrator/version_mismatch.rs` (production range = PV only, so link behaviour is unchanged); the range is unit-tested on `Registry::claim_within`.
 - M1: red and green were written together per behaviour (no separate red run recorded); Playwright T014 written but not run locally: the cloud proxy blocks cdn.playwright.dev, CI runs it.
+- M2 (unit, 2026-12-04): the orchestrator sends the very `gh api` requests (same GraphQL documents, REST diff) over HTTP through `GhCli::over(HttpGh)` instead of hand-written REST (plan D3 drift, drift-M2.md): one set of queries and readers for both modes. M3's fake GitHub must serve `POST /graphql`. New refusal reasons `no_github_token`, `github_token_ambiguous`, `token_refused` (401); 403/404 `no_access`, 429 `rate_limited`; the message names the token. Settings (PR status, issues on) still come from the daemon's `Welcome` until M8. A JSON-registry orchestrator (no token store, tests only) still relays the reads to the daemon.
+- M2 part 2 (unit, 2026-12-04): review A F1: the daemon names each project's GitHub repository (`ProjectSnapshot.github_repo`, `choose_remote` + SSH alias resolution, cached with the identity); the orchestrator reads it and falls back to the identity's `remote:` form when absent (`serde(default)`). No protocol bump (additive JSON field; equal schema hashes are required at hello anyway). Review B F1: the test daemon's GitHub source is injected as none instead of emptying PATH (process-wide in a parallel test binary).
 
 ## Review rounds
 
@@ -83,6 +86,10 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | B conformance | 1 | 2136 | 3043115105bea1f1abd445f2506d0c2b74e39b5c | 691ab4bf404c14cba9226aefb2e342249214a6ca:3043115105bea1f1abd445f2506d0c2b74e39b5c | CHANGES F1 drift-M1.md, F2 cycle-log red proven (Rust compile-red exception), F3 T005/T007 edited: fixed in 35fdfbad79040271a659eae4fa32cd7c85ba2e13; F4 Playwright left to CI; round 2 pending |
 | code-review-A | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), A F1-F3 MINOR resolved |
 | conformance-B | 2 | 2136 | 35fdfbad79040271a659eae4fa32cd7c85ba2e13 | 3043115105..35fdfbad7 | CLEAN: scoped (sonnet), B F1-F3 resolved, F4 Playwright left to CI |
+| merge-resolution | 3 | 2136 | 2825409bfb33295a669bf3c54940f5ae32c1dd44 | 2825409bf^1..2825409bf | CLEAN: scoped (sonnet), conflict resolution in directory.rs; 1 MINOR pre-existing duplicate i18n keys |
+| A code-review | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CHANGES F1 MAJOR repo from identity only (override, SSH alias, origin off GitHub): fixed, ProjectSnapshot.github_repo; F2 MINOR 404 latch: fixed, last request's status; F3 MINOR base_url duplicate: fixed, ApiBase::as_str; scoped round 2 pending (orchestrator) |
+| B conformance | 1 | M2 | c590581386af12b0ae22e8609c8cb2456adcb8c8 | 4a9cc7e42011c2d99358add2275a4a55cc38cce4:c590581386af12b0ae22e8609c8cb2456adcb8c8 | CLEAN F1 MINOR no gh on PATH: test daemon's GitHub source injected None (PATH is process-wide) |
+| code-review-A | 2 | 2138 | 6ba998a4af315c8221b595c316b77c37e92b2d0e | c590581386..6ba998a4a | CLEAN: scoped (sonnet), A F1 MAJOR and F2-F3 MINOR resolved, B F1 MINOR resolved |
 
 ## Declined review findings
 

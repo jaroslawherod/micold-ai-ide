@@ -23,6 +23,7 @@ pub mod config;
 pub mod db;
 pub mod directory;
 pub mod feed;
+pub mod github_api;
 pub mod hub;
 pub mod link;
 pub mod list;
@@ -498,8 +499,11 @@ async fn serve(
     let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
     // Served until this future ends.
     let _api = api.map(|api| {
-        let directory =
-            Arc::new(directory::InProcess::new(Arc::clone(&shared)).with_tokens(tokens));
+        let directory = Arc::new(
+            directory::InProcess::new(Arc::clone(&shared))
+                .with_tokens(tokens)
+                .with_github_api(api.options.github_api.clone()),
+        );
         AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,

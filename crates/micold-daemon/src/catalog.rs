@@ -25,6 +25,7 @@ use std::time::{Instant, SystemTime};
 
 use micold_core::fs_scan::FolderScanner;
 use micold_core::git::{parse_remote_list, Git, GitCli};
+use micold_core::github::{choose_remote, GithubRepo, RemoteChoice};
 use micold_core::mcp::policy::CrossSessionAccess;
 use micold_core::origin::{
     validate_origin, OriginNode, OriginRejected, OriginStatus, SessionOrigin,
@@ -184,8 +185,14 @@ pub struct Catalog {
     daemon: WireDaemonId,
     /// Project identities read from git config, kept for [`IDENTITY_TTL`] so a snapshot does not
     /// run git for every project each time (#1723).
-    identities: Mutex<std::collections::BTreeMap<PathBuf, (Instant, ProjectIdentity)>>,
+    identities: Mutex<std::collections::BTreeMap<PathBuf, (Instant, RemoteFacts)>>,
+    /// The SSH host aliases of github.com the user's machine resolved (#1475), shared with
+    /// [`crate::state::DaemonState`], for the repository a project row names (#2126).
+    github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
 }
+
+/// What a project's git config says about it: its identity and its GitHub repository.
+type RemoteFacts = (ProjectIdentity, Option<GithubRepo>);
 
 /// How long a derived project identity is reused before git config is read again, so a remote or
 /// `micold.projectId` change shows within this time without a daemon restart.
@@ -250,19 +257,32 @@ impl Catalog {
         self.identities.lock().expect("identity cache").clear();
     }
 
+    /// The SSH host aliases of github.com this catalog resolves remotes with (#1475, #2126); the
+    /// daemon's state holds the same set.
+    pub fn github_aliases(&self) -> Arc<Mutex<std::collections::BTreeSet<String>>> {
+        Arc::clone(&self.github_aliases)
+    }
+
+    /// Forget every cached identity and repository, so the next snapshot reads git again.
+    pub fn forget_identities(&self) {
+        self.identities.lock().expect("identity cache").clear();
+    }
+
     /// The identity of project `path` (#1723, FR-008), from its local git config: the
     /// `micold.projectId` override, else its remote, else its own per-daemon identity. A project
     /// that is not a git repository, or whose config cannot be read, has no remote and no override.
-    fn project_identity(&self, git: &dyn Git, path: &Path, is_git_repo: bool) -> ProjectIdentity {
+    /// Beside it, the GitHub repository the daemon reads for it (#2126, FR-018), chosen from the
+    /// same remotes as [`crate::github_reads`] chooses it.
+    fn project_identity(&self, git: &dyn Git, path: &Path, is_git_repo: bool) -> RemoteFacts {
         let cached = self
             .identities
             .lock()
             .expect("identity cache")
             .get(path)
             .filter(|(at, _)| at.elapsed() < IDENTITY_TTL)
-            .map(|(_, identity)| identity.clone());
-        if let Some(identity) = cached {
-            return identity;
+            .map(|(_, facts)| facts.clone());
+        if let Some(facts) = cached {
+            return facts;
         }
         // Git runs outside the cache lock, so one slow repository does not hold up the others.
         let mut read_ok = true;
@@ -285,14 +305,24 @@ impl Catalog {
         };
         let identity =
             ProjectIdentity::derive(&remotes, override_value.as_deref(), &self.daemon, path);
+        let known = self
+            .github_aliases
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let repo = match choose_remote(&crate::state::resolve_ssh_aliases_known(&known, remotes)) {
+            RemoteChoice::Github { repo, .. } => Some(repo),
+            RemoteChoice::NoGithubRemote => None,
+        };
+        let facts = (identity, repo);
         // A failed read is not remembered: the next snapshot asks git again.
         if read_ok {
             self.identities
                 .lock()
                 .expect("identity cache")
-                .insert(path.to_path_buf(), (Instant::now(), identity.clone()));
+                .insert(path.to_path_buf(), (Instant::now(), facts.clone()));
         }
-        identity
+        facts
     }
 
     /// The id every projected row carries (#1723).
@@ -317,6 +347,7 @@ impl Catalog {
             origin_events: Vec::new(),
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
+            github_aliases: Arc::default(),
         }
     }
 
@@ -344,6 +375,7 @@ impl Catalog {
             origin_events: Vec::new(),
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
+            github_aliases: Arc::default(),
         }
     }
 
@@ -491,9 +523,11 @@ impl Catalog {
                     })
                     .collect();
 
+                let (identity, github_repo) = self.project_identity(git, &p.path, p.is_git_repo);
                 ProjectSnapshot {
                     daemon: self.daemon.clone(),
-                    identity: self.project_identity(git, &p.path, p.is_git_repo),
+                    identity,
+                    github_repo,
                     pane_layout: self
                         .workspace
                         .pane_layouts
