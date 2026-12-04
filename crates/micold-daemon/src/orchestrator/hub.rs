@@ -64,6 +64,8 @@ struct RouteOut {
     receiver: Receiver,
     /// The last seq acknowledged to the daemon.
     acked: u64,
+    /// Opened on a silent link whose routes were parked: the daemon may never have seen it.
+    after_loss: bool,
 }
 
 #[derive(Default)]
@@ -77,15 +79,7 @@ struct Inner {
     ended: HashSet<ClientKey>,
     /// Daemons whose link was lost while they had routes, each with the token of that loss: the
     /// routes wait for a relink to resume them, or for `RESUME_WINDOW` to end them (#1730).
-    parked: HashMap<WireDaemonId, Parked>,
-}
-
-/// A daemon's routes waiting for a relink.
-struct Parked {
-    /// The token of the loss that parked them.
-    token: u64,
-    /// The silent link, unhooked so no new route opens on it; put back if it answers again.
-    silent: Option<LinkOut>,
+    parked: HashMap<WireDaemonId, u64>,
 }
 
 /// The shared routing state.
@@ -162,51 +156,34 @@ impl Hub {
     pub fn link_lost(&self, daemon: &WireDaemonId, unhook: Option<u64>) -> Option<u64> {
         let token = self.id();
         let mut inner = self.lock();
-        let silent = match unhook {
-            Some(generation) => {
-                if inner
-                    .links
-                    .get(daemon)
-                    .is_some_and(|l| l.generation == generation)
-                {
-                    inner.links.remove(daemon);
-                } else {
-                    return None;
-                }
-                None
+        if let Some(generation) = unhook {
+            if inner
+                .links
+                .get(daemon)
+                .is_some_and(|l| l.generation == generation)
+            {
+                inner.links.remove(daemon);
+            } else {
+                return None;
             }
-            // Silent, not gone: unhooked too, so a relink's routes cannot open on it before
-            // `link_up` (they are refused `offline` meanwhile); `unpark` puts it back.
-            None => inner.links.remove(daemon),
-        };
+        }
         if inner.parked.contains_key(daemon) || !inner.out.keys().any(|(d, _)| d == daemon) {
-            if let Some(link) = silent {
-                inner.links.insert(daemon.clone(), link);
-            }
             return None;
         }
-        inner
-            .parked
-            .insert(daemon.clone(), Parked { token, silent });
+        inner.parked.insert(daemon.clone(), token);
         Some(token)
     }
 
     /// The link of `daemon` that went silent answers again: its routes, still on it, are live.
     pub fn unpark(&self, daemon: &WireDaemonId) {
-        let mut inner = self.lock();
-        if let Some(Parked {
-            silent: Some(link), ..
-        }) = inner.parked.remove(daemon)
-        {
-            inner.links.entry(daemon.clone()).or_insert(link);
-        }
+        self.lock().parked.remove(daemon);
     }
 
     /// The resume window of the loss `token` is over: end its routes, unless a relink resumed them.
     pub fn expire(&self, daemon: &WireDaemonId, token: u64) {
         {
             let mut inner = self.lock();
-            if inner.parked.get(daemon).map(|p| p.token) != Some(token) {
+            if inner.parked.get(daemon) != Some(&token) {
                 return;
             }
             inner.parked.remove(daemon);
@@ -262,6 +239,7 @@ impl Hub {
             );
             inner.parked.remove(daemon);
             let mut held = Vec::new();
+            let mut fresh = Vec::new();
             let mut gone = Vec::new();
             for ((d, link_conn), out) in &mut inner.out {
                 if d != daemon {
@@ -271,6 +249,11 @@ impl Hub {
                     Some(position) => {
                         out.replay_end = position.next_seq.saturating_sub(1);
                         held.push((*link_conn, out.receiver.last_seq(), position.inbound_last));
+                    }
+                    // Opened on the silent old link after the loss, never answered: it starts over
+                    // on this link from its first frame.
+                    None if out.after_loss && out.receiver.last_seq() == 0 => {
+                        fresh.push(*link_conn);
                     }
                     None => gone.push(*link_conn),
                 }
@@ -289,9 +272,12 @@ impl Hub {
             if !streams.is_empty() {
                 let _ = link.try_send(frame);
             }
-            for (conn, _, inbound_last) in &held {
-                if let Some(out) = inner.out.get(&(daemon.clone(), *conn)) {
-                    out.forwarder.attach(link.clone(), *inbound_last);
+            let attach = held
+                .iter()
+                .map(|(conn, _, inbound_last)| (*conn, *inbound_last));
+            for (conn, inbound_last) in attach.chain(fresh.iter().map(|conn| (*conn, 0))) {
+                if let Some(out) = inner.out.get(&(daemon.clone(), conn)) {
+                    out.forwarder.attach(link.clone(), inbound_last);
                 }
             }
             let mut ended = Vec::new();
@@ -391,6 +377,7 @@ impl Hub {
         };
         let (link_conn, fresh) = inner.routes.open(key);
         if fresh {
+            let after_loss = inner.parked.contains_key(&key.daemon);
             let (queue, rx) = mpsc::unbounded_channel();
             let waiting = Arc::new(AtomicUsize::new(0));
             let pump = tokio::spawn(pump(rx, client_tx, Arc::clone(&waiting))).abort_handle();
@@ -418,6 +405,7 @@ impl Hub {
                     seq: 0,
                     receiver: Receiver::default(),
                     acked: 0,
+                    after_loss,
                 },
             );
         }
@@ -425,11 +413,18 @@ impl Hub {
     }
 
     /// End the route of `key` with `reason`, as a refusal of its daemon ends it: its client gets
-    /// `OutcomeUnknown` for each pending request and `StreamEnded`; the daemon's link, if any, is
-    /// told to close the conn.
-    pub fn end_route(&self, key: &ClientKey, reason: StreamEndReason) {
+    /// `OutcomeUnknown` for each pending request (`req`, the refused one, included) and
+    /// `StreamEnded`; the daemon's link, if any, is told to close the conn.
+    pub fn end_route(&self, key: &ClientKey, req: Option<u64>, reason: StreamEndReason) {
         let (dropped, out, link) = {
             let mut inner = self.lock();
+            // The refused request is answered `unknown` with the others.
+            if let (Some(req), Some(link_conn)) = (req, inner.routes.link_conn(key)) {
+                inner.routes.forwarded(&key.daemon, link_conn, req);
+            }
+            // Its client's next frames on the conn are dropped until it closes the conn, as for a
+            // route ended too slow, so the conn's numbering never restarts.
+            inner.ended.insert(key.clone());
             let Some(dropped) = inner.routes.close(key) else {
                 return;
             };

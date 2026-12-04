@@ -257,7 +257,7 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
         match (why, shared.hub().holds_route(&key)) {
             (_, false) => return refuse(shared, &key, json, header.req, why),
             (RouteRefusal::Offline, true) => {}
-            (_, true) => return shared.hub().end_route(&key, why.stream_end()),
+            (_, true) => return shared.hub().end_route(&key, header.req, why.stream_end()),
         }
     }
     let inner = match routed.body {
