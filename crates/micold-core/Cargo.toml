@@ -28,9 +28,11 @@ kube-fake = []
 # #1537: the retired `MICOLD_DATA_DIR` is read only with this feature, which the crate's own tests
 # turn on (a dev-dependency on itself) and the daemon's `test-env` forwards.
 test-env = []
+# #1729 (research R5): `CertLifetime::unchecked_for_tests`, so a test can issue a 10-minute
+# certificate. Enabled only through a dev-dependency, so no release build can.
+test-support = []
 
 [dependencies]
-x509-parser = { workspace = true }
 serde = { workspace = true }
 # #1732 (research R3): the client API's JSON Schema is derived from its Rust types.
 schemars = { version = "1", default-features = false, features = ["derive", "std"] }
@@ -63,6 +65,11 @@ futures-util = { workspace = true }
 base64 = { workspace = true }
 # Feature 1521: the daemon configuration file (`daemon_config`).
 toml = { workspace = true }
+# #1729: the built-in CA (`orchestrator::ca`) and the random bytes of tokens and serials.
+rcgen = { workspace = true }
+x509-parser = { workspace = true }
+getrandom = { workspace = true }
+time = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 # `geteuid`/`setsid` for endpoint ownership verification + detached spawn, and
@@ -70,8 +77,7 @@ toml = { workspace = true }
 libc = { workspace = true }
 
 [dev-dependencies]
-rcgen = { workspace = true }
-micold-core = { path = ".", features = ["test-env"] }
+micold-core = { path = ".", features = ["test-env", "test-support"] }
 tempfile = { workspace = true }
 # Feature 686: phase bounds are tested on a paused clock.
 tokio = { workspace = true, features = ["test-util"] }

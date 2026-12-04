@@ -31,8 +31,6 @@ ssh-real-runtime = ["micold-core/ssh-real-runtime"]
 test-env = ["micold-core/test-env"]
 
 [dependencies]
-tokio-rustls = { workspace = true }
-x509-parser = { workspace = true }
 micold-core = { workspace = true }
 # Transport + runtime (plan W1, tasks T015-T020).
 tokio = { workspace = true }
@@ -70,17 +68,26 @@ sha1 = { workspace = true }
 # kube's `ws` feature; the handshake only, no TLS (loopback until #1733).
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 
+# #1729: the enrollment endpoint (rustls server), the `enroll` subcommand (rustls client, CSR) and
+# the CA files (`orchestrator::ca_files`).
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+rcgen = { workspace = true }
+x509-parser = { workspace = true }
+getrandom = { workspace = true }
+time = { workspace = true }
+sha2 = { workspace = true }
+
 [target.'cfg(unix)'.dependencies]
 # Ownership/mode verification for the `/tmp` endpoint fallback (protocol.md §1, FR-030).
 libc = { workspace = true }
 
 [dev-dependencies]
-rcgen = { workspace = true }
 postcard = { workspace = true }
 # Turns `test-env` on for the daemon's own tests, the spawned binary included.
 micold-daemon = { path = ".", features = ["test-env"] }
 # `sandbox_real_no_user_credentials.rs` builds its host with `sandbox::hostile_host` (#1002).
-micold-core = { workspace = true, features = ["kube-fake"] }
+micold-core = { workspace = true, features = ["kube-fake", "test-support"] }
 tempfile = { workspace = true }
 # `store_migrations.rs` checks a refused SQLite file is byte-identical (#1948, SC-002).
 sha2 = { workspace = true }
@@ -105,6 +112,32 @@ workspace = true
 [[test]]
 name = "orchestrator"
 path = "tests/orchestrator/main.rs"
+
+# #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
+# backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
+[[test]]
+name = "orchestrator_store_enroll"
+path = "tests/orchestrator_store_enroll.rs"
+
+[[test]]
+name = "enroll_race"
+path = "tests/enroll_race.rs"
+
+[[test]]
+name = "ca_files"
+path = "tests/ca_files.rs"
+
+[[test]]
+name = "enroll_http"
+path = "tests/enroll_http.rs"
+
+[[test]]
+name = "enroll_cli"
+path = "tests/enroll_cli.rs"
+
+[[test]]
+name = "enroll_secret_scan"
+path = "tests/enroll_secret_scan.rs"
 
 [[test]]
 name = "orchestrator_route"

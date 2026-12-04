@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Decisions of the autopilot supervisor skill, reproducible from fixtures: the supervisor ledger
 # (.autopilot/supervisor.md) and the start gate and queue. Prints; never calls gh or MCP.
-# Usage: supervisor.sh <ledger init|owner|set|get|table | next | touches | overlap | gate | map | retry | check-owner | route add|next|state|answer|gate|compose|sent|overdue|target|drop|table> [--ledger <file>] ...
+# Usage: supervisor.sh <ledger init|owner|set|get|table | next | touches | overlap | gate | map | retry | check-owner | route add|next|state|answer|gate|compose|sent|overdue|target|drop|table | recover limits|classify|record|escalation> [--ledger <file>] ...
 # Exit: 0 answered, 1 gate FAIL, 2 usage error or malformed ledger.
-# Contract: specs/1813-supervisor-skill/contracts/supervisor-cli.md (bash 3.2: no associative arrays)
+# Contract: specs/1813-supervisor-skill/contracts/supervisor-cli.md (bash 3.2: no associative arrays);
+# recover: specs/1814-supervisor-watch-recovery/contracts/recover-cli.md
 STATES="queued starting running done failed lost skipped"
 FIELDS="Issue State Touches Worktree Session Started Tries Note Parent"
 LEDGER=".autopilot/supervisor.md"
@@ -290,9 +291,11 @@ owner_cmd() {
 }
 
 . "$(dirname "${BASH_SOURCE[0]}")/supervisor-route.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/supervisor-recover.sh"
 
 case "$cmd" in
   route) route_cmd "$@" ;;
+  recover) recover_cmd "$@" ;;
   map) map_cmd "$@" ;;
   retry) retry_cmd "$@" ;;
   check-owner) owner_cmd "$@" ;;

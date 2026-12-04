@@ -512,6 +512,22 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * See [`Settings::default_prompt_template`] (#2061 M6c).
+       */
+      default_prompt_template?: string | null;
+      /**
+       * See [`Settings::env_include_enabled`].
+       */
+      env_include_enabled?: boolean | null;
+      /**
+       * See [`Settings::env_include_script_path`].
+       */
+      env_include_script_path?: string | null;
+      /**
+       * See [`Settings::env_include_timeout_secs`]; the daemon clamps it.
+       */
+      env_include_timeout_secs?: number | null;
+      /**
        * See [`Settings::github_issues`].
        */
       github_issues?: boolean | null;
@@ -2312,10 +2328,29 @@ export interface ReviewMark {
  */
 export interface Settings {
   /**
+   * The text a new worktree's first prompt starts from (`default_prompt_template`), with the
+   * placeholders `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for
+   * none (#2061 M6c).
+   */
+  default_prompt_template: string;
+  /**
    * The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
    * names it.
    */
   default_provider: string;
+  /**
+   * The environment-include script is sourced for new sessions (`env_include_enabled`, #2061
+   * M6a1).
+   */
+  env_include_enabled: boolean;
+  /**
+   * The script it sources (`env_include_script_path`).
+   */
+  env_include_script_path: string;
+  /**
+   * How long it may run, in seconds, as the daemon keeps it (`env_include_timeout_secs`).
+   */
+  env_include_timeout_secs: number;
   /**
    * The GitHub issues integration is on.
    */

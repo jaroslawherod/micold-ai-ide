@@ -55,7 +55,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
-| M1 | A | F9 unused deps `tokio-rustls`, `x509-parser`, `rcgen` | T001 is in M1's range by tasks.md; M2 uses them. Unused crate deps raise no lint |
+| M1 | A | F9 unused deps `tokio-rustls`, `x509-parser`, `rcgen` | Moot after merging main: #1729 (merged) added the same workspace deps; M1 now adds none (T001 satisfied by #1729) |
 | M1 | A | F7 T009 "gap None" not implemented | Decision 4: no conn survives an orchestrator restart to carry it; T009 text amended |
 
 ## Handover

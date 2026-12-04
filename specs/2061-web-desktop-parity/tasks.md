@@ -181,7 +181,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
 - M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
-- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass)
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras (T151–T154); M5g3 daemon connections, cut by plan.md *M5g3 design*: M5g3a list, forget, reconnect (T155–T161), M5g3b add by enrollment (own pass); M5g4 closing SC-006 (tasks by each pass); M6b large editor and commands fallback (T230–T236), M6c cut by plan.md *M6c design*: M6c1 settings half of the default template (T238, T250); M6c2 raw events, new-worktree prefill, spawn tree, plan usage (T251–T254)
 
 ### M5g1: the web view report
 
@@ -290,6 +290,22 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T082 [US2] Red then green: the orchestrator relays `list_tickets` (optional `search`) → `tickets`; read access; contracts/projects-ws.md; generated client types
 - [x] T083 [US2] Red then green (M4c3b): the protocol client's `listTickets(daemon, project, search?)`, real and mock; New worktree dialog *From a Jira ticket* beside M4c2's issue picker, branch named from the ticket as the desktop does; the ten Jira refusals translated; en+pl
 - [x] T084 [US2] Stack e2e (M4c3b): a project without a Jira connection says why in the ticket picker; user guide section
+
+### M6a1: environment-include settings
+
+- [x] T200 [US4] Design pass for M6a: plan.md *M6a design* (cut M6a1 environment-include settings, M6a2 project setup command, M6a3 start script; the sandbox bring-up needs nothing in the web)
+- [x] T201 [US4] Red then green: `Settings` and `SettingsChange` carry `env_include_enabled`, `env_include_script_path`, `env_include_timeout_secs` (`crates/micold-core/src/client_api/messages.rs`; schema and TypeScript regenerated); `InProcess` reads them from the `Welcome` and sends them in the one `SettingsSet` (`crates/micold-daemon/src/orchestrator/directory.rs`); `crates/micold-daemon/tests/orchestrator/ws_settings.rs` (changed, clamped timeout read back, a second client sees it)
+- [x] T202 [P] [US4] Red then green: the three fields on `DaemonSettings`/`SettingsChange` (`packages/protocol/src/api.ts`), real and mock (`RealOrchestratorApi.ts`, `mock/index.ts`); `packages/protocol/tests/real/settings.test.ts`
+- [x] T203 [US4] Red then green: **Environment include** group in `DaemonSettingsSection` (`apps/client/src/features/settings/DaemonSettingsSection.tsx`, `apps/client/src/features/settings/EnvIncludeSettings.tsx`: switch, script path, timeout seconds, **Save**); `apps/client/tests/settings/envInclude.test.tsx`
+- [x] T204 [US4] en + pl for every M6a1 string; user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a1*
+
+### M6a2: project setup command (provisional)
+
+- [ ] T210 [US4] Design pass for M6a2 (output stream shape; run state on the worktree row; one failure notification), then tasks written here
+
+### M6a3: start script (provisional)
+
+- [ ] T220 [US4] Design pass for M6a3 (`daemon_config` `Startup`, `StartupReport` in the daemon details), then tasks written here
 
 ## Dependencies
 
@@ -636,3 +652,84 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `scripts/check-criteria-observables.sh specs/2061-web-desktop-parity/spec.md`; every inventory line of spec.md appears in the plan's table
 - **Depends on**: M5g3a
 - **Tier**: docs
+
+### M6a1: environment-include settings
+
+- **Tasks**: T200–T204
+- **Deliverable**: each daemon's settings in the web client show the environment-include switch, script path and timeout (seconds) as the daemon holds them, and saving them changes them on the daemon (the timeout as the daemon clamps it), as the desktop's Settings did; en and pl
+- **Satisfies**: FR-040 (settings, #2061 inventory M4 env-include scripts); ledger D16 item 2
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_settings`; `pnpm --filter @micold/client test -- tests/settings/envInclude`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5g4
+- **Tier**: full
+
+### M6a2: project setup command (provisional)
+
+- **Tasks**: T210
+- **Deliverable**: set, run and stop a project's setup command and read its output from the web client (cut by its design pass)
+- **Satisfies**: FR-040 (sandbox project setup); ledger D16 item 2
+- **Verify**: set by its design pass
+- **Depends on**: M6a1
+- **Tier**: full
+
+### M6a3: start script (provisional)
+
+- **Tasks**: T220
+- **Deliverable**: edit a daemon's start script and read its last startup report from the web client (cut by its design pass)
+- **Satisfies**: FR-040 (start scripts); ledger D16 item 2
+- **Verify**: set by its design pass
+- **Depends on**: M6a1
+- **Tier**: full
+
+### M6b: large editor and commands fallback
+
+- **Tasks**: T230–T236
+- **Deliverable**: in the web client's composer a **Large editor** button opens a modal copy of the draft (Done or Ctrl/Cmd+Enter writes it back, Cancel or Escape drops it, pictures untouched), and a draft of `/` and a name lists Claude Code's fallback commands (arrows, Enter/Tab/press fill `/<name> `, Escape closes; terminal-only commands show why, fill nothing and are not sent); en and pl; client only
+- **Satisfies**: FR-040 (composer extras, #2061 inventory M3); ledger D16 item 3
+- **Verify**: `pnpm --filter @micold/client test -- tests/transcript`; `pnpm --filter @micold/client typecheck`; `pnpm --filter @micold/client lint`
+- **Depends on**: M5g4
+- **Tier**: full
+
+### M6c1: default prompt template in settings
+
+- **Tasks**: T238, T250
+- **Deliverable**: the default prompt template is a daemon setting read and saved over the settings relay and edited in the web Settings with placeholder help; en and pl
+- **Satisfies**: FR-040 (composer extras, #2061 inventory M3); ledger D16 item 3
+- **Verify**: `pnpm --filter @micold/client test -- tests/settings`; `cargo test -p micold-daemon --test orchestrator ws_settings`
+- **Depends on**: M6b
+- **Tier**: full
+
+### M6c2: raw events, new-worktree prefill, spawn tree, plan usage (next cut)
+
+- **Tasks**: T251–T254
+- **Deliverable**: raw event view, the new-worktree dialog's first prompt prefilled from the default template, the spawn tree of subagent runs, and the Claude plan usage in the status bar; each needs a daemon or wire change; en and pl
+- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Depends on**: M6c1
+- **Tier**: full
+
+### M6b: large editor and commands fallback
+
+- [x] T230 [US3] Design pass for M6b: plan.md *M6b design* (each *Open for jaro* 3 item against the web client and the desktop at `f2deb55ff^`; cut M6b client-only, M6c next)
+- [x] T231 [US3] Red then green: `apps/client/src/features/transcript/commands.ts`: the fallback list, `paletteQuery`, `narrow`, `terminalOnlyOf` (`apps/client/tests/transcript/commands.test.ts`)
+- [x] T232 [US3] Red then green: the palette in the composer: open on `/name`, arrows, Enter/Tab/press accept, Escape closes, terminal-only row fills nothing, a terminal-only draft is refused, other drafts sent as written (`apps/client/src/features/transcript/CommandPalette.tsx`, `apps/client/src/features/transcript/Composer.tsx`; `apps/client/tests/transcript/commandPalette.test.tsx`)
+- [x] T233 [US3] Red then green: large editor dialog (`apps/client/src/features/transcript/LargeEditor.tsx`): Done and Ctrl/Cmd+Enter write back, Cancel and Escape drop, text only, pictures kept (`apps/client/tests/transcript/largeEditor.test.tsx`)
+- [x] T234 [US3] en + pl for every M6b string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`; palette note, rows' reasons, large editor); pseudo-locale and catalog tests stay green
+- [x] T235 [US3] User guide `docs/user-guide/web-client.md` (slash commands, large editor); plan.md *M5g4* table rows for the large editor and commands fallback updated; ledger notes in the return
+- [ ] T236 [US3] Reviews A and B, findings fixed
+
+### M6c: raw events, default template, spawn tree, plan usage (cut by plan.md *M6c design*)
+
+M6c is built in slices, each a PR. Slice M6c1 (this pass) delivers the settings half of T238; the
+rest is M6c2 (T250 onward), each item its own pass.
+
+- [x] T237 [US3] Superseded, moved to T251: Raw events: daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [x] T238 [US3] Composer default template, settings half (M6c1): settings relay field (`Settings.default_prompt_template`, `SettingsChange`, `ws_settings.rs`), Settings field with placeholder help (`PromptTemplateField.tsx`), en + pl; the prefill of the new-worktree dialog is T252 (M6c2)
+- [x] T239 [US3] Superseded, moved to T253: Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
+- [x] T240 [US3] Superseded, moved to T254: Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
+- [ ] T250 [US3] Reviews A and B for M6c1, findings fixed
+
+### M6c2: what M6c1 left (T251 onward, not built)
+
+- [ ] T251 [US3] Raw events (T237): daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [ ] T252 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a daemon render request over `PromptTemplate` (`micold-core/src/prompt_template.rs`) with the dialog's issue, branch, type and name facts; en + pl
+- [ ] T253 [US3] Spawn tree (T239): the `SubagentStart` hook carries no parent id, so the parent must come from the session transcript's parent tool call (desktop `insights.rs`); design first, then `AgentRow` parent id on the wire, mock, real, nested rows, en + pl
+- [ ] T254 [US3] Plan usage (T240): the daemon holds `UsageReading` (`state.rs` `welcome_plan_usage`, `PlanUsageChanged`) but the orchestrator relays none of it; add a client API type and push, the status-bar label and the warning look, en + pl

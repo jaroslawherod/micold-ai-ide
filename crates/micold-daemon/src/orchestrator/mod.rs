@@ -15,13 +15,15 @@ use std::time::Instant;
 use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::daemon_config::DatabaseConfig;
 use micold_core::endpoint::Endpoint;
-use micold_core::orchestrator::{BindScope, Registry, RegistryStore, Snapshot};
+use micold_core::orchestrator::{BindScope, Registry, RegistryStore, Snapshot, TenantId};
 
 pub mod authz;
+pub mod ca_files;
 pub mod client;
 pub mod config;
 pub mod db;
 pub mod directory;
+pub mod enroll_http;
 pub mod feed;
 pub mod github_api;
 pub mod hub;
@@ -157,12 +159,27 @@ pub async fn run(
         Some(addr) => Some(Ops::bind(addr).await?),
         None => None,
     };
+    let enroll_host = config.enroll_host();
+    let enroll = match (config.enroll_listen, enroll_host) {
+        (Some(addr), Some(host)) => Some(
+            enroll_http::EnrollListener::bind(
+                addr,
+                enroll_http::EnrollSettings {
+                    data_dir: config.data_dir.clone(),
+                    host,
+                    lifetime: config.cert_lifetime,
+                },
+            )
+            .await?,
+        ),
+        _ => None,
+    };
     let api = match config.api_addr {
         Some(addr) => Some(ApiListener::bind(addr, config.allow_origins).await?),
         None => None,
     };
     let opened = open_store(database, config.data_dir, Arc::new(SystemClock));
-    run_ops_first(config.endpoint, ops, api, opened).await
+    run_ops_first(config.endpoint, ops, api, enroll, opened).await
 }
 
 /// The client API's listener (#1732), bound, and who may use it.
@@ -201,10 +218,16 @@ async fn run_ops_first(
     endpoint: Endpoint,
     ops: Option<Ops>,
     api: Option<ApiListener>,
+    enroll: Option<enroll_http::EnrollListener>,
     opened: impl std::future::Future<Output = io::Result<Opened>>,
 ) -> io::Result<()> {
     let running = ops.map(Ops::start);
     let opened = opened.await?;
+    if let Some(enroll) = enroll {
+        enroll
+            .start(Arc::clone(&opened.handle), TenantId::default())
+            .await?;
+    }
     serve(
         endpoint,
         Arc::new(SystemClock),
@@ -282,7 +305,8 @@ async fn open_store(
         let tokens = tokens::TokenService::open(Arc::clone(&handle), &data_dir, clock)
             .map_err(|e| io::Error::other(e.to_string()))?;
         Ok::<_, io::Error>(Opened {
-            store: Arc::new(db::SqlRegistryStore::new(handle)),
+            store: Arc::new(db::SqlRegistryStore::new(Arc::clone(&handle))),
+            handle,
             tokens: Arc::new(tokens),
         })
     })
@@ -293,6 +317,8 @@ async fn open_store(
 /// The opened store: the registry and the GitHub token store over it (#2126).
 struct Opened {
     store: Arc<dyn RegistryStore>,
+    /// The open database, for the enrollment endpoint's stores (#1729).
+    handle: Arc<db::StoreHandle>,
     tokens: Arc<tokens::TokenService>,
 }
 
@@ -809,7 +835,7 @@ mod tests {
         let (ops, addr) = ops_on_loopback().await;
         let endpoint = config::endpoint_at(dir.path().join("o.sock"));
         let never = std::future::pending::<io::Result<Opened>>();
-        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, never));
+        let task = tokio::spawn(run_ops_first(endpoint, Some(ops), None, None, never));
         assert!(ops::tests::get(addr, "/healthz")
             .await
             .starts_with("HTTP/1.1 200 "));
