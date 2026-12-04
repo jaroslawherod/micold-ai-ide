@@ -286,3 +286,11 @@ request wording; the one that passed is "offers no switch where the location has
 | T160 | en + pl strings; mock e2e `daemons.spec.ts` | written after the code | passed |
 | M5g3a A r1 F1 | mock refuses `daemon_online` only for an online daemon and always reports `lastSeen`, as the real registry does | not asserted separately (mock parity fix) | passed |
 | M5g3a A r1 F2 | reconnect of an offline daemon whose link ended is `ok` (`an_offline_daemon_is_forgotten_and_leaves_the_list`: the daemon is dropped, no silent link kept) | the earlier test kept a registered silent link, so the no-op path was not reached | passed |
+| T231 | `paletteQuery`, `narrow`, `terminalOnlyOf`, the fallback list (`commands.test.ts`) | red first: `Cannot find module '../../src/features/transcript/commands'` | passed |
+| T232 | palette in the composer: open and narrow, empty note, arrows and wrap, Enter/Tab/press accept, Escape, terminal-only row fills nothing, terminal-only draft refused, other slash text sent, Polish (`commandPalette.test.tsx`) | red first: 7 of 7 failed (`Unable to find an element with testID: command-row-...`), before `Composer.tsx` held the palette | passed |
+| T233 | large editor: copy, Done, Cancel, Ctrl/Cmd+Enter, Escape, pictures kept, disabled, Polish (`largeEditor.test.tsx`) | red first: 6 of 6 failed (`Unable to find an element with testID: composer-expand`) | passed |
+| M6b A r1 F1 | `commands.none` says Ctrl+Enter or Cmd+Enter sends (en + pl, asserted in `commandPalette.test.tsx`) | written with the fix | passed |
+| M6b A r1 F2 | Enter/Tab/press on a terminal-only row shows the refusal alert and fills nothing (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
+| M6b A r1 F3 | Enter on an open palette is consumed and picks; after Escape Enter is not consumed so it adds a line break (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
+
+Note: the M6b red runs (T231-T233) were not committed separately; the evidence for them is the failure messages logged above.
