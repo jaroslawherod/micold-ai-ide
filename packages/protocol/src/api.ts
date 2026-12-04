@@ -37,6 +37,8 @@ export interface OrchestratorApi {
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
   setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
+  /** Reports the session this window has in view with keyboard focus, or `null` when none: the daemon then reads the session, so its `attention` clears, and counts no attention event for it. Replaces the last report; best effort, so a failure is only a stale report (#2061 M5g1). */
+  reportView(ref: TerminalRef | null): Promise<void>;
   /** Adds a git repository root on a daemon as a project; the feed upserts it (#2061 M4b). */
   addProject(daemon: DaemonId, path: string): Promise<void>;
   /** Adds a GitHub repository by URL: the daemon clones it; resolves with the project at once (#2081). */

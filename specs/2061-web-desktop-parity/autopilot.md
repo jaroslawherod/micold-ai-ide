@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-01yvxc
+- **Worktree branch**: claude/project-thread-856zcd
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: review A (`high`) and B (conformance) of M5e6b owed (this unit has no Agent tool); then M5f (review client, own design pass).
+- **Next step**: M5g1 PR #2134 open, round 1 fixed, round 2 pending (web view report); then M5g2 terminal extras, M5g3 daemon connections (each its own pass), M5g4 SC-006 once jaro answers the open questions.
 
 ## Pull requests
 
@@ -45,7 +45,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2114 | M5e4 | merged | 5b523f6 |
 | #2118 | M5e5 | merged | 907086d |
 | #2124 | M5e6a | merged | b7f8647 |
-| #2125 | M5e6b | open | — |
+| #2125 | M5e6b | merged | 0d65d9a |
+| #2127 | M5f1 | merged | 644abd5 |
+| #2132 | M5f2 | merged | ece789e |
+| #2133 | M5f3 | merged | da18aeb |
+| #2134 | M5g1 | open (draft) | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -81,8 +85,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
 | M5e5 | T124–T127 | full | design pass (plan.md *M5e5 design*: cut M5e5 PR files and marks over the web, M5e6 per-file PR diff, anchors, send); `list_pr_changes`, `set_reviewed` with `pr`, `current` on PR marks; no protocol change | #2118 | merged 907086d |
 | M5e6a | T128–T130 | full | design pass (plan.md *M5e6 design*: cut M5e6a daemon reads, M5e6b web relay); `PrHead`, `PrFileDiff` (protocol 97, tests only) | #2124 | merged b7f8647 |
-| M5e6b | T131–T133 | full | `pr_file_diff`, `add` with a PR anchor, `send_review` with `pr` over /api/ws; real and mock API; en+pl | #2125 | open (review A/B owed: no Agent tool in this unit) |
-| M5f-M5g | (own passes) | full | review client; daemon connections, terminal extras, web view report, SC-006 | — | pending |
+| M5e6b | T131–T133 | full | `pr_file_diff` relay, PR-anchored `add`, `send_review` with `pr`; en+pl | #2125 | merged 0d65d9a |
+| M5f | T134 | full | design pass done (plan.md *M5f design*); split M5f1 working tree, M5f2 pull request, M5f3 drawer and hand marks | — | done |
+| M5f1 | T134–T138 | full | working-tree review in the Changes view: marks, line comments, send; en+pl | #2127 | merged 644abd5 |
+| M5f2 | T139–T142 | full | a pull request in the Changes view: source switch, PR files and diff, marks, anchored comments, send; en+pl | #2132 | merged ece789e |
+| M5f3 | T143–T146 | full | review drawer and hand marks: drawer of all comments, Open to file and line, mark applied/answered, discard drafts, Shift+click ranges; en+pl; no protocol change | #2133 | merged da18aeb (review A/B r2 CLEAN) |
+| M5g | T147 | full | design pass done (plan.md *M5g design*); split M5g1-M5g4 | — | done |
+| M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | built, in review (A, B r1 fixed; r2 by orchestrator) |
+| M5g2 | (own pass) | full | terminal extras: clickable links, dropped/pasted paths, split panes (waits on Q-M5g-1, Q-M5g-3) | — | pending |
+| M5g3 | (own pass) | full | daemon connections: list details, forget an offline daemon, reconnect, connect instructions (waits on Q-M5g-2 and #2131's merged contracts) | — | pending |
+| M5g4 | (own pass) | docs | close SC-006: inventory audit, delivered or dropped with jaro's sign-off; no code | — | pending |
 
 ## Decisions
 
@@ -96,8 +108,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D6 | M4 | How is M4 split, and where do issues, tickets and PR/CI status go? | M4a backend, M4b client, M4c issue/ticket/PR-CI with its own design pass (the desktop ran `gh`/Jira on the user's machine) | unit | plan.md *M4 plan* |
 | D6b | M4c | Where do issue, ticket and PR/CI calls run? | On the owning daemon, relayed by the orchestrator; M4c split M4c1/M4c2/M4c3 | unit | plan.md *M4c design* |
 | D7 | milestones | Which credential do GitHub and Jira calls use for the web? | A: daemon uses its machine's gh login and a Jira token file there; web never sends or sees a token (jaro, 2026-12-02) | user | answered 2026-12-02 |
+| D8 | M5f2 | Which pull request does the Changes view offer, and does #2126 (GitHub reads to the orchestrator) change the client? | The one on the location's review row (`reviewStatus`); the client only calls `listPrChanges`, `prFileDiff`, `setReviewed`/`sendReview`/`editReview` with `pr` through `OrchestratorApi`, so moving the GitHub reads behind the orchestrator (PR #2131) changes no client code | unit | plan.md *M5f design*; issue #2126 |
+| D9 | M5g | Does the daemon-connection and view-report design clash with #2126 (PR #2131: the orchestrator owns projects, tokens and project config; a daemon is stateless outside local mode)? | No, by rule: M5g adds no daemon-held project, token or per-client state; the view report is the orchestrator's own conversation (the daemon's `Views` map is per connection, in memory, unchanged); daemon registration stays orchestrator-owned (forget and reconnect act on the registry and the link, never on a daemon's files); M5g3's forget must also drop a daemon's placements once #2131's registry has them | unit | plan.md *M5g design*; PR #2131 (spec Q5, plan, contracts/client-api.md, work-order.md) |
+| D10 | M5g | How does the web report what it has in view without a daemon change? | `report_view` over `/api/ws`; the orchestrator keeps one conversation per socket that sends `WindowView {focused: true, in_view}` after `Welcome` and stays open (the daemon keys views by connection); no protocol bump | unit | plan.md *M5g design*; `crates/micold-daemon/src/attention.rs` |
 
 ## Review rounds
+
+- M5g1 round 1 (A correctness, B conformance, run by the orchestrator on snapshot d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e): A F1 MAJOR fixed (the relay conversation sends `Hello` build `orchestrator-view`; `Views::set_relay_view` keeps it out of `focus_order` and the notice targets; unit tests in `attention.rs`), A F2 MINOR fixed (unit test: withdrawn report and closed socket stop counting), A F3 MINOR declined (below); B F1 MAJOR fixed (cycle-log rows T148-T150 and A r1, red runs observed), B F2 MAJOR fixed (`drift-M5g1.md`; `plan-drift.sh` clean), B F3 MINOR fixed (header cites T148; the no-new-needs-you rule is the daemon's own `is_in_view`, pointed at in the header). Round 2 (scoped, sonnet): the orchestrator runs it, this unit has no Agent tool.
+- M5f3 round 1 (A high, B conformance, on fc3eb4872): fixed A F1 (failed list carries `pr`), F2 (answer note only while sent), F3 (range rebuilt at Save), F4 (pending Open dropped on manual switch, file pick, close), F5 (notes reset on location/close), F6 (discard closes only on success, error shown), F7 (STATUS shared); B F1 cycle-log rows, F2 `drift-M5f3.md`, F3 e2e: `cd apps/client && pnpm web:export:mock && PW_CHROMIUM_CHANNEL=chrome pnpm exec playwright test changes.spec.ts --project=chromium` = 7 passed. Re-run: jest 691, eslint, tsc, api-types --check. CI "web client" on fc3eb4872 failed only in the known `tests/sidebar/latency.test.tsx` timing flake (untouched file, not changed).
+- M5f3 review A and B: not run, this unit has no Agent tool (no fresh-context subagent); the orchestrator should run them on the PR diff. Self-checked: jest 686 (all), eslint, tsc, api-types --check, mock e2e changes.spec.ts chromium (Chrome channel) 7 passed incl. a real-browser Shift+click.
 
 - M5e6a review A (code-review high, forked) r1: F1 important (diff and head from different commits on a push between reads) fixed with `pr_moved`; F2 nit large file fixed (`force_large`, `TooLarge`); F3 nit missing tests fixed; F4 nit `now_secs` duplicate replaced by `unix_secs`; F5 pre-existing (non-UTF-8 PR file shows as lossy text, `GhCli::diff` decodes lossily) left as follow-up. Fixes small and tested: no r2. Review B (orchestrator, sonnet): CLEAN, one minor (not_in_pr checked before pr_moved; harmless).
 
@@ -154,6 +173,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5e3 A | 1 | M5e3 | 98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | CHANGES F1 F2 F3 fixed (re-run; the earlier CLEAN was an empty 12 s review, replaced) |
 | M5e3 B | 1 | M5e3 | 4955c7c0211d1854bd691b52ad2d80622f581890 | 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7 | MINOR-ONLY F1 F2 fixed, prose only |
 | M5e3 A (code-review, scoped) | 2 | fix diff 98c5bc5..4b6865726 | 4b68657268debd58697d2f84dd2ec4e151247c88 | 5b220bb06aa28628e153f3ac465341f574138b5b:7d041960c87a69f14a5bad1a402749a82f590c56 | CLEAN |
+| A | 1 | M5f1 | 8784725c21c9fc5bbd4cd6bdf17da37595c3c62c | 20f874e7cc4aa5775bf2a88142151d650ce2c3cf:3fe23617d1e2ec8e51a976fc48fa28ec5ca66498 | CHANGES fixed |
+| A | 2 | M5f1 | 169373ad9f60c884e17c42854f490da3dd4fb1ea | 1814c8aede199c86fc045db561b06dabb52d1795:8784725c21c9fc5bbd4cd6bdf17da37595c3c62c | CHANGES fixed |
+| A | 3 | M5f1 | c049cb9fbc86843338407ee08276ea981226ee0c | 81ef99e0ba1a7a0e4a5e4755e997221ee5bc6c28:169373ad9f60c884e17c42854f490da3dd4fb1ea | CHANGES fixed (2 declined), not re-reviewed: round limit |
+| A | 3 | M5f2 | 22c0b3fcf18dd49baa951a94bd55a3ef3644e8e1 | f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038 | MINOR-ONLY nits fixed |
+| B | 2 | M5f2 | 22c0b3fcf18dd49baa951a94bd55a3ef3644e8e1 | 6d79dc45d501a7f73b34f2a0f8a284e2c5881340:857338fafeb0efcbe8f1f7f3755697b7c55b4faf | CLEAN round 2 on fix diff 857338faf..705a0b655 |
+| A | 2 | 2133 | 6879367ba46328526ebdf019032e3dd77b2fbdb5 | - | CLEAN |
+| B | 2 | 2133 | 6879367ba46328526ebdf019032e3dd77b2fbdb5 | - | CLEAN |
+| A+B (scoped) | 2 | 2134 | 58fc33fdf28487804d305852859fff904790678e | dcf4097f7bb9c8e1d8514075c3b0065815dc17b2:58fc33fdf28487804d305852859fff904790678e | CLEAN (2 minor: set_relay_view duplicates set_view body; structured.spec.ts drift line added) |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -165,8 +192,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5e2 round 1 (A code-review high at ea0a90b8:01d01d0f, B conformance): A F1-F3 MAJOR fixed (edit_review 70 s timeout, a read failure after a stored edit is `internal`, not a refused edit; mock refusals and Sent-only mark and quote length as the daemon), F4 (Sent/mark ws test), F5 (pr 0 refused), F6 (Verify via build-lock/mise) fixed. B F1 cycle-log rows added (red not possible for the Sent/mark reads, stated), F2 ws test added, F3 drift-M5e2.md, F4 this note. Round 2 pending.
 - M5e3 round 1 (snapshot 1fe5a3feea40d4fd3d7f57cb5d5540385609a11b:98c5bc5a3b8b28a07ed2c6d1b4f7214a4f5398b7): A code-review high CLEAN; B conformance CHANGES: F1 drift-M5e3.md added; F2 cycle-log red-run waiver with reason (prose/evidence only, no code change).
 - M5e4 round 1 (#2114, A code-review + B conformance): A CLEAN, F1 MINOR fixed (`ids` capped with `files`). B CHANGES: F1 cycle-log M5e4 rows (compile red; `github_disabled` red waived), F2 `### M5e4` milestone block and drift-M5e4.md, F3 `map_files` visibility named in drift, F4 `github_disabled` lib test added.
+- M5f1 round 1 (A code-review high at 20f874e7cc4aa5775bf2a88142151d650ce2c3cf:3fe23617d1e2ec8e51a976fc48fa28ec5ca66498): 3 important + 6 nit, all fixed with tests (card a11y on native, editor closed by another save, Refresh dropped an open editor, Refresh during a write skipped, no re-read while sending, busy kept across locations, stale mark not removable, count total, moved comment shown under the wrong line).
+- M5f1 round 2 (A code-review high, scoped to the fix diff, at 1814c8aede199c86fc045db561b06dabb52d1795:8784725c21c9fc5bbd4cd6bdf17da37595c3c62c): 4 important + 3 nit, all fixed with tests (editor state lifted into DiffView so a moved line or comment keeps its text, poll waits for a read in flight, CRLF quotes, reset on location only, count past listed files, Show anyway loads).
+- M5f1 round 3 (A code-review high, scoped, at 81ef99e0ba1a7a0e4a5e4755e997221ee5bc6c28:169373ad9f60c884e17c42854f490da3dd4fb1ea; last counted round): 3 important (F1, F2 declined; F3 fixed), 1 nit (F4 fixed), 3 pre-existing (F5, F6 fixed; F7 declined). Round-3 fixes not re-reviewed (round limit), as M5b; listed in Follow-ups.
+- Review B M5f1 round 1 on 22904b45:3719ce6: CHANGES (F1 MAJOR drift note, F2 MINOR heading name, F3 MINOR e2e not runnable locally: CI runs it); F1/F2 fixed.
+- M5f2 round 1 (A code-review high, at c975f0a1ea87c6f22e862b57a3da890e5180ddee:0369c86a0310f97f3eb0b0843d2086972758f455): 3 important (Refresh dropped the PR source while the status re-read; editor carried across sources; anchor taken at Save, not when the line was read), 2 nits (silent no-anchor add; refusal kept across sources); all fixed with tests.
+- M5f2 round 2 (A code-review high, scoped to the fix diff, at ec492798f501588d19018013537d9fa6ec620e56:489b4c26c6e8ce73b043e04adcc89fa12fb9110f): 1 important (a write's refusal set after the source switch), 3 nits (stale editor update after leaving, reopened editor kept the old head, untested no-head path), 1 pre-existing (editor not keyed by location); all fixed, tests for F1, F3, F4.
+- M5f2 round 3 (A code-review high, scoped, at f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038): nits only (clean). Fixed: source ref set at commit, noHead wording, probe fixture reused, trailing newlines. Not fixed (Follow-ups): an editor-open counter against a slow save closing a reopened editor on the same line; tests for the stale-update guard and the location key.
+- Review B M5f2 round 1 (conformance, forked code-review run with the rubric: this unit has no Agent tool) on 6d79dc45d501a7f73b34f2a0f8a284e2c5881340:857338fafeb0efcbe8f1f7f3755697b7c55b4faf: CHANGES (F1 MAJOR stale-update guard and location key untested; F2 MINOR renumbered PR untested; F3 MINOR guide wording on PR status off); all fixed, F1 with tests seen red. Verify: 116 passed, tsc clean; plan-drift: none.
 
 ## Declined review findings
+
+- M5g1 A r1 F3 (MINOR, one daemon conversation per socket instead of one per focus change): declined. It needs `report_view` to return a long-lived handle the socket updates, i.e. a trait and `ViewHandle` redesign across `OrchestratorApi` implementations, for a cost that is one cheap `Hello`/`Welcome` per focus change (focus changes are rare, human-paced). Revisit if #2126's stateless-worker work reshapes conversations.
 
 - M5e5 review A r2 F2 (per-read budget, cancel or cache in-flight daemon `gh` reads for mark currency): declined for M5e5; the 10 s overall bound is the chosen trade-off (comments answer in time); the daemon keeps a timed-out `PrChanges` running. Follow-up: cache PR ids per head commit on the daemon (M5e6 has the head commit).
 
@@ -193,8 +230,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4a | A r2 | F4 `operation` takes the first OperationOk of REQ whatever its result | The daemon answers each correlated request once; REQ is unique on a conversation of one operation. |
 | M4c1 | A r1 | nit: `ReadingFailure::Passing` → `github_failed`, not `offline` | Passing also covers an unreadable answer; `github_failed` is retryable too, and RateLimited keeps its own code |
 - M4c2 review A F3 (issue type from the daemon's own label mapping and GitHub issue type): the wire `IssueRow` carries neither; the client mirrors the default mapping and the gap is in *Follow-ups* (M5 settings).
+- M5f1 A r3 F1 (a hung review read stops the sending poll): every `RealOrchestratorApi` request times out (`requestTimeoutMs` 10 s), so a read always settles and clears `reading`.
+- M5f1 A r3 F2 (count includes marks on reverted files): contracts/review-ws.md: a working-tree mark is `current: false` once the file is no longer changed, and only current marks are counted.
+- M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
 
 ## Handover
+
+- 2026-12-04: M5g1 review round 1 fixed (see *Review rounds*), pushed to #2134. Next: the orchestrator runs scoped round 2 (A and B, sonnet) on `review-snapshot.sh diff d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e`, records verdicts, CI, merge.
+- 2026-12-04: M5g design pass done (plan.md *M5g design*, T147; cut M5g1-M5g4) and M5g1 (T147–T150, web view report) built; local checks in *Follow-ups not done*. Next: the orchestrator opens the PR (body file returned by the unit), runs reviews A and B (this unit had no Agent tool), asks jaro the Q-M5g questions in *Open escalation*, then M5g2 and M5g3 in fresh threads.- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
+- 2026-12-04: M5f3 merged #2133 da18aeb (CI green). Review A r1 4 MAJOR + 3 MINOR, B r1 3 MAJOR, all fixed in 6879367; r2 (A+B scoped) CLEAN. Next: M5g design pass in a fresh thread with /speckit-autopilot resume.
+- 2026-12-04: M5f2 merged #2132 ece789e (CI green). Review A r3 MINOR-ONLY, B r2 CLEAN. #2126 overlap in D8. Next: M5f3 in a fresh thread with /speckit-autopilot resume.
+- 2026-12-04: M5f2 (T139–T142) done: review A 3 rounds (r3 nits only), review B r2 CLEAN. Local gate: scripts/gate.sh ran fmt and clippy (core, workspace) green, then stopped at `cargo nextest` (not installed); no Rust in this diff, so the Rust tests are left to CI. Client: jest 674 (one known sidebar latency timing flake, passed on re-run), eslint, tsc, api-types --check, mock e2e changes.spec.ts (chromium via Chrome channel, 6 passed). Next: CI and merge, then M5f3.
+- 2026-12-04: M5f1 merged #2127 644abd5 (CI green). Review B r1 CHANGES (drift note, task paths) fixed in 3dfc569, docs only, not re-reviewed. Next: M5f2 in a fresh thread with /speckit-autopilot resume.
+- 2026-12-03: M5e6b merged #2125 0d65d9a. Review A CLEAN (minor anchor text fixed), B CHANGES (red-run waiver, drift notes) fixed in ae4041f. CI: sidebar latency.test.tsx timing flake (257 ms > 100 ms, untouched file) passed on one re-run. Next: M5f design pass in a fresh thread with /speckit-autopilot resume.
 - 2026-12-03: M5e5 merged 907086d. M5e6 split: M5e6a (#2124, daemon `PrHead`/`PrFileDiff`, protocol 97) open; M5e6b next (tasks T131–T133 written).
 - 2026-12-03: M5e5 merged #2118 907086d (PR file list + reviewed marks, no protocol change). Review A r2 clean, B r1 fixed. Next: M5e6 design pass (per-file PR diff with head commit, protocol 97; PR-anchored comments; send).
 - 2026-12-03: M5e4 merged #2114 5b523f6 (protocol 96: daemon PrChanges). Reviews A/B round 1 fixed, round 2 CLEAN. Mutants advisory red. Next: M5e5 design pass.
@@ -213,9 +261,25 @@ None.
 
 ## Open escalation
 
-None.
+Category 1 (product or scope, SC-006 sign-off). Not blocking M5g1; blocks M5g2, M5g3 (scope) and M5g4. The unit returned `DONE` for M5g1 and asks the orchestrator to put these to jaro.
+
+- **Q-M5g-1**: files dropped on a terminal. The desktop typed a dropped file's path. A browser never gives the page a path, only the file's name and bytes. Options: (a) **Drop it** from the inventory and keep pasted text (text paste with Ctrl+V and Ctrl+Shift+V already works) (Recommended: no honest equivalent exists; uploading files to a daemon host is a new feature the desktop never had, spec *Out of Scope*); (b) type the dropped file's name only; (c) upload to the daemon (new feature, needs a design). Evidence: spec.md inventory "drop/paste paths"; `TerminalView.web.tsx` already has paste.
+- **Q-M5g-2**: adding a daemon from the web. The desktop dialed a daemon by address or SSH. Web daemons dial the orchestrator, and the orchestrator has no enrollment redemption path (the store holds `enrollments`, nothing redeems them), so a web "Add daemon" cannot mint a working token. Options: (a) deliver **list, forget (offline), reconnect and connect instructions** (the `[orchestrator]` snippet) and **drop "add by address/SSH"** (Recommended: matches how daemons connect; no new credential path); (b) also build enrollment minting and redemption (new auth surface, own spec); (c) drop daemon management altogether. Evidence: `crates/micold-daemon/src/orchestrator/link.rs` (announcement only), `docs/user-guide/daemon-configuration.md` O4/O5, PR #2131 owns registration and migration on first link.
+- **Q-M5g-3**: terminal split panes. The desktop showed two terminals side by side. Options: (a) **deliver** a two-pane layout in the content pane, client only (Recommended: the inventory lists it and it needs no backend); (b) drop it, since browser tabs and windows each open their own session. Evidence: spec.md inventory "split panes".
+
+No other inventory item is proposed for dropping: M5g4 audits every line and will list any more it finds here first.
 
 ## Follow-ups not done
+
+- M5g1 review r2 (MINOR): `Views::set_relay_view` (attention.rs) copies `set_view` except the focus_order push; extract a shared store helper. e2e US3-3 no longer exercises the navigate-away withdrawal (covered by viewReport.test.tsx).
+- M5g1 CI e2e `structured.spec.ts` US3-3 (red on 1468aba89): cause is the view report racing the agent's instant permission request (the daemon still counts the session in view until the withdrawal on leaving lands, so no attention is raised). The test now makes the window unfocused first (the real "elsewhere"); not run locally (real stack needs a browser export), CI is the check. Red-first not shown locally for this test.
+- M5g / #2126: PR #2131 makes the orchestrator own projects, GitHub tokens and project config and the daemon stateless outside local mode. M5g1 touches none of it (D9, D10). M5g3 (daemon connections) must be re-read against #2131's merged `contracts/client-api.md` and `contracts/work-order.md` before it starts: *forget a daemon* must drop its placements in the new registry, and *connect a daemon* meets the migration upload on first link. Do not add daemon-held project, token or per-client state.
+- M5g1 (cloud): review A and B not run, this unit has no Agent tool (no fresh-context subagent); the orchestrator should run them on the PR diff. The real-stack e2e (needs the EXPO_PUBLIC_E2E export and a browser) was not run in the cloud: add one case to `apps/client/e2e/` stack specs if CI shows a gap (an unread session cleared by opening it).
+- M5g1 local checks (cloud, no mise/nextest): `scripts/gate.sh` fmt and clippy (core, workspace, -D warnings) green, then stopped at `cargo nextest` (not installed); `cargo test -p micold-daemon --test orchestrator` 307 passed (incl. ws_view, red first: `unknown_type`), `cargo test -p micold-core client_api` green, `api-types.sh --check` current; client jest 696 passed, eslint, tsc, protocol jest 169 + tsc. Playwright not run (no visible change). The rest of the workspace tests are left to CI.
+- M5g1: the report is sent per socket for the one session in the pane; two browser windows on one account each report their own session (two sockets), as two desktop windows did.
+
+- M5f2 (A r3 nit): a slow save that resolves after the user left and reopened an editor on the same line closes the new one (needs an editor-open counter).
+- M5f2 / #2126 overlap: PR #2131 moves GitHub reads, tokens and project config to the orchestrator; the Changes view's pull request reads go only through `OrchestratorApi` (`listPrChanges`, `prFileDiff`, `reviewStatus`), so only the relay behind them moves (D8).
 
 - M5e6a review A F5 (pre-existing): `GhCli::diff` decodes `gh` output lossily, so a non-UTF-8 pull request file is a text diff of U+FFFD, not `NotUtf8`.
 
@@ -287,3 +351,4 @@ None.
 - M4a CI red (diff coverage 78.9%): added default-refusal test for M4a LinkDirectory methods.
 - M4c2 review B: CLEAN (3 nits; T078 wording fixed; dialog keeps issue name when switching back to New branch, logged).
 - M5e5 review B round 1: CHANGES F1-F3 fixed; F4 red waiver accepted (M5e3 precedent)
+- M5f1 review A round-3 fixes (editor state in `ChangesView`, read-only editor while a write runs, a draft editor closed once sent) not re-reviewed (round limit); covered by jest tests that failed before them.

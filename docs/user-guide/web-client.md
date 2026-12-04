@@ -148,8 +148,11 @@ attention** list and carry a **Needs you** flag. Choose **Allow notifications** 
 notification when a session needs you while the page is hidden; clicking it opens that session. The
 session open in your pane is not flagged.
 
-Known gap: a session's attention clears only when a desktop window has it in view; the web client
-does not yet report what it shows, so it stays flagged until then.
+The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
+clears when the session is open in a browser window that has focus, and no new **Needs you** is
+raised for it while you look at it. A window without focus (another window or tab, or a minimised
+one) reports nothing, and the session is flagged again the next time it needs you. Two windows each
+report their own session.
 
 ## Starting, typing in and ending sessions
 
@@ -291,6 +294,55 @@ the next Refresh after the daemon is back replaces them. When a Refresh fails fo
 last list stays beside the message. A read that fails says why in its own words: the location no longer exists, it is
 not a git repository, the worktree's directory was removed, a git command failed, or the daemon took
 too long to answer. Without access to the project, the read is refused as the other project reads are.
+
+### Reviewing the changes
+
+The Changes view is also where you review a location's working tree and hand your comments to its
+agent. A bar under the header says how many of the listed files you have reviewed and how many draft
+comments are waiting.
+
+- **Reviewed marks.** **Mark reviewed**, above the selected file's diff, marks the file reviewed on the
+  change it has now; its row then says "reviewed". When the file changes again, the row says "changed
+  since review" and the button becomes **Mark reviewed again**. **Unmark reviewed** removes the mark.
+- **Line comments.** Each line of a diff has a **+** button ("Comment on new line 12", or "old line"
+  for a removed line). It opens a box under the line; **Save comment** adds a draft on that line. A
+  file's comments show under the line they are on, with their state (Draft, Sent, Applied, Answered)
+  and the agent's reply once it reported one. A draft can be edited or deleted; a sent comment can
+  not. A comment whose line is no longer in the diff is listed above it under "Comments on lines not
+  in this diff", so none is hidden.
+- **Send to session** types the working tree's drafts into the location's session as one review
+  prompt; they then show as Sent. It is off when there are no drafts or while a send is running
+  ("Sending the review to the session…"). **Clear sent** removes the comments already sent.
+
+**Refresh** reads the comments and marks again with the list. When the daemon refuses a change (the
+file has no change to mark, the daemon is busy, ...), the bar says why and nothing changes.
+
+#### Reviewing a pull request
+
+When the worktree's branch has a pull request (its PR badge shows in the header), a switch above the
+header picks **Working tree** or **Pull request #n**. On the pull request the list is the pull
+request's changed files, read from GitHub by the daemon, and the header names the pull request and,
+once a file is open, the commit its diff was read at ("Diff read at commit 1a2b3c4"). Marks, line
+comments, **Send to session** and **Clear sent** work as above, on the pull request's own comments
+and marks: each source keeps its own, and a comment is tied to the commit its line was read at.
+
+If the pull request was pushed to while a diff was loading, the view asks you to read it again
+(**Refresh**). With pull request status turned off on the daemon there is no switch, and the header
+says "PR status off"; if it is turned off while a pull request is shown, the list says so. When the
+branch no longer has the pull request (or has another one), the view goes back to the working tree.
+
+#### Review comments drawer and hand marks
+
+**Comments (n)** above the file list opens a drawer with every review comment of the location,
+grouped by source (the working tree, then each pull request) and file. **Open** goes to the
+comment's file, on its source, and marks its card; it is off for a pull request the location does
+not have now, and says so when the file is no longer among the changed files. A comment that was
+sent can be marked **applied** or **answered** by hand when you handled it yourself (an answer
+needs your reply text). **Discard drafts** removes one source's drafts after a second press; sent
+comments stay.
+
+To comment on several lines, press the **+** of the first line, then hold **Shift** and press the
+**+** of the last line (same side, same hunk). The comment then reads "new lines 2–4".
 
 ## Going to a session quickly
 

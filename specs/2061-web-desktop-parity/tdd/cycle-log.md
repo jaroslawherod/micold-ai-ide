@@ -199,3 +199,78 @@ M5e3 red-run waiver (review B round 1 F2): T117–T120 were written with their c
 | T133 | real and mock `prFileDiff`, `editReview` anchor, `sendReview` with `pr`; en and pl refusal text | red run after the fact: with `RealOrchestratorApi.ts` reverted to the M5e6a version, `jest packages/protocol/tests/real/review.test.ts` fails: `TypeError: api.prFileDiff is not a function` (1 failed, 162 passed); restored, 163 passed | client jest 599 passed, lint and typecheck clean |
 
 M5e6b red-run waiver (review round 1): T131 and T132 were written with their code. T131 is a round-trip over new message variants: without the types the test does not compile (E0599), so no assertion can fail. T132 was run against `directory.rs`, `ws.rs` and `review_relay.rs` reverted to M5e6a: the daemon crate fails to build (E0027 on `ReviewEdit::Add` missing `pr`, because the core types stay), so the contract tests cannot run red on behaviour; the new refusal reasons (`pr_not_found`, `not_in_pr`, `pr_moved`, `invalid_input`) have no code path before the change. T133 has a real red run (above) for `prFileDiff`; the mock and i18n tests were not seen red and are waived on the same ground as M5e3's.
+
+### M5f1
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T135 | `useReview`: read on open, writes replace the entry, a refused write keeps it with its reason, one write at a time, a left location's answer dropped, Refresh re-reads | `jest tests/review/useReview`: suite failed, `Cannot find module '../../src/features/review/useReview'` | 9 passed |
+| T136 | rows say "reviewed" / "changed since review"; "n of m files reviewed"; mark, mark again, unmark; a pull request's mark ignored; `not_changed` in words; pl | `jest tests/changes/Review* tests/changes/LineComments`: 19 of 20 failed, `Unable to find an element with testID: review-progress` / `review-mark` (the pull request's-mark test passed vacuously) | 5 passed |
+| T137 | comment button per line, `add` on the new or old side with its quote, blank not saved, Cancel, edit and delete a draft, a sent comment's status and reply, off-diff comments listed, other files and pull requests left out; pl | same red run: `Unable to find an element with testID: diff-comment-line` (by label "Comment on new line 2") | 7 passed |
+| T138 | send bar: no drafts off, count, send, clear sent, a pull request's drafts not counted, sending state, refused send and failed read in words, Refresh re-reads; pl; mock e2e (comment, mark, send) | same red run: `review-drafts` / `review-send` not found | 8 passed; Playwright chromium `changes.spec.ts` "review a worktree" passed |
+
+| Fix | Behavior | Red | Green |
+|---|---|---|---|
+| A r1 F2 | saving one line's comment closes only that line's editor | with `apps/client/src` stashed to 3fe2361: failed (the line-1 editor closed) | passed |
+| A r1 F3 | a Refresh keeps the open diff, and the editor under it, until the re-read answers | same stash: failed (`comment-input` gone while the re-read ran) | passed |
+| A r1 F4 | a Refresh during a write reads once the write answers | same stash: failed (1 read, not 2) | passed |
+| A r1 F5 | the entry is read again every 2 s while `sending` | same stash: failed | passed |
+| A r1 F6 | a location change forgets the running write | same stash: failed (`busy` stayed true) | passed |
+| A r1 F7 | a mark the file changed since can be removed | same stash: failed (no `review-unmark`) | passed |
+| A r1 F8 | the count uses the list's `total`, and is hidden until the list is read | same stash: failed | passed |
+| A r1 F9 | a comment whose line no longer reads as quoted is listed off the diff | same stash: failed | passed |
+| A r1 F1 | the comment card's screen-reader label wraps the text only, not Edit and Delete (native) | not testable in jest's host tree (no screen reader): not seen red | — |
+| A r2 F1 | a new comment's editor keeps its text when a Refresh moves its line (listed off the diff) and saves on the line it was opened on | with `apps/client/src` stashed to 8784725: failed | passed |
+| A r2 F2 | a slow read is not replaced by each sending-poll tick | same stash: failed (`sending` stayed true) | passed |
+| A r2 F3 | a draft's edit keeps its text when a re-read moves the comment off the diff | same stash: failed | passed |
+| A r2 F4 | a CRLF quote matches its line (`\r` stripped, as `anchor::bare`) | same stash: failed | passed |
+| A r2 F6 | the count includes current marks on files past the listed ones, up to `total` | same stash: failed | passed |
+| A r2 F7 | Show anyway shows the diff loading again (only a Refresh keeps the open diff) | same stash: failed | passed |
+| A r2 F5 | the location reset runs on a location change only, not on a new `orchestrator` | not testable (the provider's api is fixed for its life): not seen red | — |
+| A r3 F3, F4 | the open comment editor lives in `ChangesView` per file, so Show anyway (or the same row pressed again) keeps its text | with `apps/client/src` stashed to 169373a: failed | passed |
+| A r3 F6 | a draft's editor closes once a re-read shows the comment sent | same stash: failed | passed |
+| A r3 F5 | the editor is read-only while a write runs, so no text typed after Save is lost | covered by "closes only the editor whose comment was saved" (typing waits for the save) | passed |
+
+## M5f2 (T139–T142): a pull request in the Changes view
+
+Red at 09e63e39c (tests committed before the code): 13 of 14 failed, each for the missing switch
+(`Unable to find an element with testID: changes-source-pr`) or `changesErrorKey` lacking the pull
+request wording; the one that passed is "offers no switch where the location has no pull request".
+
+| Task | Behaviour | Red | Green |
+|---|---|---|---|
+| T139 | the list from `listPrChanges`, a file's diff from `prFileDiff` (not `fileDiff`) with its head | failed (no switch) | passed |
+| T139 | switching back starts the working tree afresh; the pull request's late answer is dropped | failed | passed |
+| T139 | `github_disabled` on a pull request read says pull request status is off; `pr_moved` asks for a reload | failed | passed |
+| T140 | the switch shows only with a pull request on the location's row, and falls back once the row has none | failed | passed |
+| T140 | the header names the pull request and the head commit its diff was read at; Polish | failed | passed |
+| T141 | `add` anchored on the diff's head; only the pull request's comments, drafts and marks counted | failed | passed |
+| T141 | `setReviewed`, `sendReview` and `clear_sent` carry `pr` | failed | passed |
+| T142 | mock e2e `review a pull request` (chromium, Chrome channel) | written after the code | passed |
+| A r1 F1 | a Refresh keeps the pull request, its open file and comment editor, even while the status re-read fails | with `apps/client/src` stashed to 0369c86a0: failed | passed |
+| A r1 F2 | a comment editor does not carry from the working tree to the pull request's same file | same stash: failed | passed |
+| A r1 F3 | a comment is anchored on the head its line was read at, after a Refresh read a later head | same stash: failed | passed |
+| A r1 F5 | a refusal is dropped when the source changes | same stash: failed | passed |
+| A r1 F4 | a pull request comment with no head says why (`review.comment.noHead`) | not reachable from the UI once F3 holds the head: not seen red | — |
+| A r2 F1 | a write's refusal is not shown once the source changed while it ran | with `useReview.ts` stashed to 489b4c26c: failed (`refusal.busy` shown) | passed |
+| A r2 F3 | a comment editor opened again after a Refresh read a later head anchors on that head | with `ChangesView.tsx` stashed to 489b4c26c: failed (anchored on the old head) | passed |
+| A r2 F4 | a pull request `add` without an anchor writes nothing and says why | passed on 489b4c26c too (the behaviour was there, untested) | passed |
+| A r2 F2, F5 | a stale editor update after leaving the source changes nothing; the editor is keyed by location too | see B r1 F1 below | — |
+| A r3 | nits only: the source recorded at commit, `review.comment.noHead` worded for both causes, the probe fixture reused | refactor, green throughout | passed |
+| B r1 F1 | a save that answers after the user left its source leaves the other source's editor open | with `ChangesView.tsx` at 489b4c26c: failed (the editor closed) | passed |
+| B r1 F1 | a comment editor does not carry to another location's same file | same: failed (the editor showed) | passed |
+| B r1 F2 | a row whose pull request is another number goes back to the working tree | passed at 489b4c26c too (covered behaviour, untested) | passed |
+| T143 | design pass (plan.md *M5f3 design*) | not a behaviour | — |
+| T144 | `useReview` `mark`, `discardPending`, ranged `add`; Shift+click range (`extendTo`) | written with the code, then run: green (red not observed for this first cut, stated honestly) | passed |
+| T145 | the drawer and its Open / hand marks / discard in `ChangesView` | written with the code, green (red not observed for the first cut) | passed |
+| T146 | en + pl; mock e2e `the review drawer and hand marks` (chromium, `PW_CHROMIUM_CHANNEL=chrome`) | written after the code | passed |
+| A r1 F1 | Open works while the other source's list has failed | with `apps/client/src` stashed to fc3eb4872: failed | passed |
+| A r1 F2 | the answer note closes once the comment is not sent | same stash: failed | passed |
+| A r1 F3 | a range is quoted as the diff reads at Save | same stash: failed | passed |
+| A r1 F4 | a pending Open is dropped on a manual source switch | passed at fc3eb4872 too in the mock (its list resolves in order); the fix is by construction | passed |
+| A r1 F6 | the discard question stays open when refused, with the reason | same stash: failed | passed |
+| T148 | `report_view` marks an unread session read; half, unknown, not-a-session reports refused; empty report ok (`ws_view.rs`) | red first: `unknown_type` (request not yet known), before the request, `LinkDirectory::report_view` and `ViewHandle` | passed |
+| T149 | `reportView` on the real API (`transcript.test.ts`) | with `RealOrchestratorApi.ts` at origin/main: failed (`api.reportView is not a function`) | passed |
+| T150 | `useViewReport` reports while focused, online and connected; withdraws on unmount (`viewReport.test.tsx`) | with `useViewReport.ts` removed: failed (`Cannot find module`) | passed |
+| A r1 F1 | a view relay is no notice or reveal target, and counts as in view while it lasts (`attention.rs` unit tests) | red first: `Views::set_relay_view` did not exist (does not compile); the relay of the first cut was in `focus_order` by construction | passed |
+| A r1 F2 | a withdrawn report or closed socket stops counting as in view | same unit test (`remove`, unfocused report) | passed |

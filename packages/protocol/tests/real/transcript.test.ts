@@ -166,3 +166,21 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_effort"));
   });
 });
+
+describe("RealOrchestratorApi report_view (#2061 M5g1)", () => {
+  it("reports the session in view, or none, each resolving on ok", async () => {
+    const { api, transport, lastId } = await connected();
+    const seen = api.reportView({ daemon: d1, session: s9 });
+    expect(transport.sent.at(-1)).toMatchObject({ type: "report_view", daemon: "d1", session: "s9" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(seen).resolves.toBeUndefined();
+    const none = api.reportView(null);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "report_view" });
+    expect(transport.sent.at(-1)).not.toHaveProperty("session");
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(none).resolves.toBeUndefined();
+    const refused = api.reportView({ daemon: d1, session: s9 });
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "daemon_offline", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "daemon_offline"));
+  });
+});

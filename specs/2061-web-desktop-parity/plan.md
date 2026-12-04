@@ -486,6 +486,120 @@ web relay, the anchor, the send and the client strings.
   orchestrator reads `PrHead`, then `ReviewSend {pr}`); real and mock `OrchestratorApi`; en and
   pl text for `pr_not_found` and `not_in_pr`.
 
+## M5f design (T134, 2026-12-04)
+
+M5f is the review client on the M5e2..M5e6b relay. The Changes view of #2098 (a location's changed
+files and one file's diff) is already the desktop's review tab without the review, so M5f adds the
+review to it instead of a second screen. As one PR it is well past 800 lines (marks, line comments,
+send, a pull request as a second source, the comments drawer), so it is cut by source and by tool:
+
+- **M5f1 (T134-T138): the working tree's review in the Changes view.** `features/review/useReview.ts`
+  holds the location's `ReviewEntry` (`getReview` when the view opens and on Refresh; every write
+  answers the entry read after it, which replaces the held one; an answer for a location the user
+  left is dropped by token, as `useChanges`). Writes run one at a time; a refused one keeps the
+  entry and shows its reason (`errorKeyOf`, which already words `not_changed` and the daemon's
+  kinds).
+  - **Marks**: each row of the file list says "reviewed" when the location has a working-tree mark
+    (`pr` absent) on its path and the mark is `current`, "changed since review" when `current` is
+    false; the header counts "n of m reviewed". Above the selected file's diff a toggle marks or
+    unmarks it (`setReviewed`).
+  - **Line comments**: each line of a text diff has a comment button; it opens an inline editor
+    under the line; Save sends `add` with `side` `old` for a removed line (its old number) and
+    `new` otherwise, `start` = `end` = that number, `quote` the line's text. The file's comments
+    (working tree, same path) show under the line their `end` is on, with their status (draft,
+    sent, applied, answered) and reply; a draft can be edited (`set_text`) and deleted. A comment
+    whose line is not in the diff now is listed above the hunks, so none is hidden.
+  - **Send**: a bar under the header counts the working tree's drafts; **Send to session**
+    (`sendReview`) is off with none, while a write runs or while `sending`; **Clear sent**
+    (`clear_sent`) shows when sent comments exist.
+  - en and pl for every string; jest for the hook and each tool; the mock e2e (`e2e/changes.spec.ts`)
+    comments a line, marks the file and sends; user guide *Reviewing the changes*.
+- **M5f2 (own tasks): a pull request in the same view.** When the location's review row has a
+  pull request, a switch picks **Working tree** or **Pull request #n**: the list from
+  `listPrChanges`, a file's diff from `prFileDiff` (its `pr` head kept to anchor `add`), marks and
+  send with `pr`, and the pull request refusals (`github_disabled`, `pr_moved`, ...) in words.
+- **M5f3 (own tasks): the review drawer and hand marks.** A drawer listing every comment of the
+  location across files and sources (selecting one opens its file at its line), marking a sent
+  comment applied or answered by hand (`mark`), discarding pending drafts (`discard_pending`), and
+  a line range for one comment (Shift+click to extend).
+
+### M5f3 design (T143, 2026-12-04)
+
+- **Drawer**: a panel in the Changes view (not a modal, so the diff stays usable), opened by
+  **Comments (n)**. It lists the whole entry (`ReviewEntry.comments`, every source) by source then
+  file. No protocol change: `mark`, `discard_pending` and ranged `add` are in `ReviewEdit` already.
+- **Open**: a comment of another source switches the source (only the location's own pull request
+  is reachable, as D8: calls go through `OrchestratorApi` only). The pick waits (`ChangesView`
+  `wanted`) until `useChanges` reports a list of that source (`ListState.pr`), then selects the file
+  and marks the card (`CommentTools.focus`, scrolled into view on web); a file no longer changed is
+  named.
+- **Hand marks**: a sent comment gets Mark applied (empty note) and Mark answered (note required, as
+  the daemon); writes go through `useReview.mark`, which answers the entry read after it.
+- **Discard**: per source, two presses (`discardPending(pr?)`); sent comments stay.
+- **Range**: Shift+click on a line's comment button widens the open editor to that line when it is on
+  the same side and in the same hunk (`extendTo`); `add` sends `start` and the quote of every line.
+
+Not planned: judging comments outdated in the client (`send_review` keeps an empty `outdated`; the
+daemon relocates working-tree drafts itself, W16).
+
+## M5g design (T147, 2026-12-04)
+
+M5g is the last of M5: what the web client still lacks of the #2061 inventory (daemon connection
+management, terminal extras, the web view report) and the close of SC-006. It is four PRs, cut by
+what each delivers (milestones.md rule 3); each later one writes its own tasks when it starts.
+
+- **M5g1 (T147-T150): the web view report.** The daemon keeps one `WindowView` per connection
+  (feature 039) and clears a session's `unread` when a window reports it in view. Web sockets
+  never reported, so a session's `attention` cleared only from a desktop window (ledger M3d, M3e).
+  `report_view {daemon?, session?}` over `/api/ws` (write, `may_drive`) names the session this
+  socket's window shows with focus; none means nothing in view. The orchestrator keeps one
+  `ViewHandle` per socket (`orchestrator/view.rs`): a conversation of its own with the session's
+  daemon that sends `WindowView {focused: true, in_view}` after the `Welcome` and stays open, so
+  the daemon's per-connection report lives exactly as long as the socket's report (replaced by the
+  next, dropped with the socket). No protocol bump, no state held beyond the socket. One small daemon
+  rule (review A F1): the conversation's `Hello` is built `orchestrator-view`, and the daemon keeps
+  such a connection out of `focus_order` and the reveal and Session error notice targets, so a
+  desktop window still gets them while a web window has focus. The client (`useViewReport`, in `SessionContent`) reports while the window has focus
+  (`focus`, `blur`, `visibilitychange`), the session's daemon is online and the connection is
+  up; it withdraws on unmount (the Changes view, the Overview, another session) and reports again
+  after a reconnect. Rejected: reporting from the attention list's hook (it is mounted for the
+  sidebar, not for what the pane shows); a daemon-side per-web-client record (daemon state, and
+  #2131 makes the daemon stateless).
+- **M5g2: terminal extras (FR-040).** Clickable links in terminal output (`@xterm/addon-web-links`,
+  latest 0.12.0 at design time, matching xterm 6; a link opens in a new tab with `noopener`);
+  files dropped on the terminal and pasted paths (see Q-M5g-1: a browser gives no path for a
+  dropped file); split panes (two sessions side by side in the content pane, one active;
+  client-only). Cut again when it passes about 800 lines.
+- **M5g3: daemon connections.** Desktop dialed daemons (a host address, an SSH target); the web's
+  daemons dial the orchestrator (`[orchestrator]` in `daemon.toml`, announcement, enrollment), so
+  the desktop's add, remove and reconnect become orchestrator-side operations only:
+  *list* (name, kind, version, last seen, health: `ListDaemons` already carries name and status;
+  it gains version and last seen), *forget* an offline daemon (`RegistryStore::remove` and its
+  projects and session rows; an online daemon is refused), *reconnect* (the orchestrator drops
+  the daemon's link so it dials again; a no-op for an offline daemon) and *connect a daemon*
+  (the `[orchestrator]` snippet and what the orchestrator needs to accept it). Minting an
+  enrollment token needs a redemption path the orchestrator does not have (the store holds
+  `enrollments`; nothing redeems them): see Q-M5g-2.
+- **M5g4: close SC-006.** Audit every inventory line of spec.md against the delivered milestones,
+  list each as delivered (PR) or dropped (jaro's sign-off), update the spec, the user guide's
+  parity table and the ledger. No code.
+
+**Overlap with #2126 (PR #2131, `specs/2126-orchestrator-github-tokens`).** That feature moves
+projects, GitHub tokens, GitHub reads and all project configuration into the orchestrator and makes
+a daemon outside local mode a stateless worker. M5g stays clear of it by rule: M5g adds **no
+daemon-held project, token or per-client state** (the view report is the orchestrator's own
+conversation, the daemon's own `Views` map already existed); daemon registration stays
+orchestrator-owned (the registry the orchestrator already keeps; forget and reconnect act on it
+and on the link, never on a daemon's files); and nothing in M5g reads or writes `projects.json`,
+`settings.json` or the M5d2 token file. Where the two meet: *forget a daemon* must also drop that
+daemon's placements once #2126's registry has them, and *connect a daemon* is where #2126's
+migration upload happens on first link; M5g3's design is re-read against #2131's merged
+`contracts/work-order.md` and `contracts/client-api.md` before it starts (ledger D9, Follow-ups).
+
+**Questions for jaro (SC-006 sign-off, ledger *Open escalation*):** Q-M5g-1 dropped files and
+paths in a terminal; Q-M5g-2 adding a daemon from the web; Q-M5g-3 split panes. They block M5g2,
+M5g3 (scope) and M5g4, not M5g1.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

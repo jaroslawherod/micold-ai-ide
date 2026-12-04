@@ -150,6 +150,28 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T132 [US4] Red then green: `LinkDirectory::pr_file_diff`, `add` with a pull request anchor, `send_review` with `pr` (`PrHead` then `ReviewSend`); `tests/orchestrator/ws_review_pr.rs`: diff with head, `pr_not_found`, `not_in_pr`, anchored comment, send
 - [x] T133 [US4] Red then green: `OrchestratorApi` `prFileDiff`, `editReview` add with `pr`, `sendReview` with `pr`, real and mock; en and pl text for `pr_not_found`, `not_in_pr`, `pr_moved`; `contracts/review-ws.md`
 
+### M5f1: the working tree's review in the Changes view
+
+- [x] T134 [US4] Design pass for M5f: plan.md *M5f design* (cut M5f1 working-tree review in the Changes view, M5f2 a pull request in the same view, M5f3 review drawer and hand marks; no protocol change)
+- [x] T135 [P] [US4] Red then green: `apps/client/src/features/review/useReview.ts` (entry read on open and Refresh, writes one at a time each replacing the entry, a refused write keeps it and shows its reason, an answer for a left location dropped); `apps/client/tests/review/useReview.test.tsx`
+- [x] T136 [US4] Red then green: reviewed marks in the Changes view (`apps/client/src/components/ChangedFileList.tsx`, `apps/client/src/features/changes/ChangesView.tsx`): "reviewed" and "changed since review" on file rows, "n of m reviewed" in the header, a mark/unmark toggle above the selected file's diff, `not_changed` shown; `apps/client/tests/changes/ReviewMarks.test.tsx`
+- [x] T137 [US4] Red then green: line comments in `apps/client/src/components/DiffView.tsx`: a comment button per text line, an inline editor, `add` with side/line/quote, the file's working-tree comments under their line with status and reply, edit and delete of a draft, comments off the diff listed above the hunks; `apps/client/tests/changes/LineComments.test.tsx`
+- [x] T138 [US4] Red then green: the send bar (drafts count, **Send to session**, **Clear sent**, sending state); en + pl for every M5f1 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); `apps/client/tests/changes/ReviewSend.test.tsx`; mock e2e in `apps/client/e2e/changes.spec.ts` (comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Reviewing the changes*
+
+### M5f2: a pull request in the Changes view
+
+- [x] T139 [US4] Red then green: `useChanges` with a pull request as its source (`apps/client/src/features/changes/useChanges.ts`): the list from `listPrChanges`, a file's diff from `prFileDiff` with the `pr` head it was read at kept beside it, a source change resets the selection and drops the other source's answers, the pull request refusals (`github_disabled` as pull request status off, `pr_moved`, `pr_not_found`, `not_in_pr`, `pr_too_large`) in words; `apps/client/tests/changes/PrSource.test.tsx`
+- [x] T140 [US4] Red then green: the source switch in `apps/client/src/features/changes/ChangesView.tsx`: **Working tree** / **Pull request #n** when the location's review row has a pull request, back to the working tree once the row has none (or another number); in pull request mode the header names the pull request and the head commit its diff was read at instead of the branch and base; en + pl for every M5f2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); `apps/client/tests/changes/PrSource.test.tsx`
+- [x] T141 [US4] Red then green: the review tools scoped to the source (`apps/client/src/features/review/useReview.ts`, `apps/client/src/features/review/ReviewBar.tsx`, `ChangesView.tsx`): marks, comments and the draft count of the shown pull request only, `add` anchored on the open diff's `pr` head, `setReviewed`, `sendReview` and `clear_sent` with `pr`; `apps/client/tests/changes/PrReview.test.tsx`
+- [x] T142 [US4] Mock e2e in `apps/client/e2e/changes.spec.ts` (switch to the pull request, comment a line, mark the file, send); user guide `docs/user-guide/web-client.md` *Reviewing the changes* (a pull request)
+
+### M5f3: the review drawer and hand marks
+
+- [x] T143 [US4] Design pass for M5f3: plan.md *M5f3 design* (drawer as a panel in the Changes view, Open through the source's list, hand marks, discard, range comments; no protocol change)
+- [x] T144 [P] [US4] Red then green: `useReview` `mark` and `discardPending`, `add` with a range (`apps/client/src/features/review/useReview.ts`, `apps/client/src/components/LineComments.tsx`, `DiffView.tsx`: Shift+click widens the open comment to the line, same side and hunk); `apps/client/tests/review/useReview.test.tsx`, `apps/client/tests/changes/LineComments.test.tsx`
+- [x] T145 [US4] Red then green: the drawer `apps/client/src/features/review/ReviewDrawer.tsx` (every comment by source and file, Open, mark applied / answered with a note, Discard drafts after a second press) and its use in `ChangesView.tsx` (Comments (n) toggle, a pick waits for its source's list, `ListState.pr`, focused card, missing file named); `apps/client/tests/changes/ReviewDrawer.test.tsx`
+- [x] T146 [US4] en + pl for every M5f3 string (`apps/client/src/i18n/en.json`, `pl.json`); mock e2e in `apps/client/e2e/changes.spec.ts`; user guide `docs/user-guide/web-client.md` *Review comments drawer and hand marks*
+
 ### M5b-M5g (tasks written by each one's own pass)
 
 - M5b navigation: back/forward over opened sessions (browser history), keyboard moves in the sidebar, session header and breadcrumb, status bar
@@ -158,8 +180,15 @@ Each pair below is red then green: the test task is committed and run failing be
 - M5d settings in the web client (tasks above, T100–T103); shows `pull_requests: false` as "PR status off"; issue type from the daemon's own label mapping
 - M5d2 GitHub token: paste a fine-grained token per daemon, per-daemon opt-in, used by the daemon's git and `gh` (tasks above, T104–T108)
 - M5e review backend, cut by plan.md *M5e design*: M5e daemon read (T109–T112); M5e2 web relay of comments; M5e3 working-tree marks and send (T116–T120); M5e4 pull request diff, its marks and send; M5f review client (tasks by each pass)
-- M5f review tab and drawer in the web client
-- M5g daemon connection management, terminal extras (clickable links, split panes, dropped paths), web view report (attention clears from the web); SC-006 sign-offs
+- M5f review client, cut by plan.md *M5f design*: M5f1 working-tree review in the Changes view (T134–T138); M5f2 a pull request in the same view (T139–T142); M5f3 review drawer and hand marks (T143–T146)
+- M5g cut by plan.md *M5g design*: M5g1 web view report (T147–T150); M5g2 terminal extras; M5g3 daemon connections; M5g4 closing SC-006 (tasks by each pass)
+
+### M5g1: the web view report
+
+- [x] T147 [US4] Design pass for M5g: plan.md *M5g design* (cut M5g1 view report, M5g2 terminal extras, M5g3 daemon connections, M5g4 SC-006; overlap with #2126 recorded; SC-006 questions)
+- [x] T148 [US4] Red then green: `report_view` request (`crates/micold-core/src/client_api/messages.rs`, `classify.rs` write, `KINDS`), `LinkDirectory::report_view` and `InProcess` (`crates/micold-daemon/src/orchestrator/directory.rs`), the socket's `ViewHandle` (`orchestrator/view.rs`, `ws.rs`); `crates/micold-daemon/tests/orchestrator/ws_view.rs` (an unread session reported in view is read; half, unknown and empty reports); schema and TypeScript regenerated
+- [x] T149 [P] [US4] Red then green: `reportView` on `OrchestratorApi`, real (`RealOrchestratorApi.ts`) and mock; `packages/protocol/tests/real/transcript.test.ts`
+- [x] T150 [US4] Red then green: `useViewReport` (`apps/client/src/features/attention/useViewReport.ts`, `platform/focus.ts`) used by `SessionContent`: reports while the window has focus, the daemon is online and the connection is up, withdraws on unmount; `apps/client/tests/attention/viewReport.test.tsx`; user guide *Sessions that need you*; `contracts/structured-ws.md` *Report what is in view*
 
 ### M3a: structured backend (create, follow transcript, send prompt)
 
@@ -508,4 +537,40 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: FR-040 (review, server side)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_review`; `scripts/build-lock.sh cargo test -p micold-core --lib client_api`; `pnpm --filter @micold/client test -- packages/protocol`; `scripts/api-types.sh --check`
 - **Depends on**: M5e6a
+- **Tier**: full
+
+### M5f1: the working tree's review in the Changes view
+
+- **Tasks**: T134–T138
+- **Deliverable**: design pass (plan.md *M5f design*: cut M5f1, M5f2, M5f3); in the web client's Changes view a user marks a working-tree file reviewed (and sees "changed since review"), comments on a diff line, edits or deletes a draft, and sends the drafts to the location's session; en and pl
+- **Satisfies**: US4 acceptance scenario 1 (working tree); FR-040 (review)
+- **Verify**: `pnpm --filter @micold/client test -- tests/review tests/changes`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5e6b
+- **Tier**: full
+
+### M5f2: a pull request in the Changes view
+
+- **Tasks**: T139–T142
+- **Deliverable**: in the web client's Changes view of a worktree with a pull request, a user switches to **Pull request #n**, sees its files and a file's diff, marks files reviewed, comments on a line (anchored on the head commit the diff was read at) and sends the pull request's drafts to the location's session; the pull request refusals in words; en and pl
+- **Satisfies**: US4 acceptance scenario 1 (pull request); FR-040 (review)
+- **Verify**: `pnpm --filter @micold/client test -- tests/changes tests/review`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5f1
+- **Tier**: full
+
+### M5f3: the review drawer and hand marks
+
+- **Tasks**: T143–T146
+- **Deliverable**: in the web client's Changes view a user opens a drawer of every review comment of the location (by source and file), goes to a comment's file and line, marks a sent comment applied or answered by hand, discards a source's drafts, and comments on a range of lines (Shift+click); en and pl
+- **Satisfies**: US4 acceptance scenario 1 (review drawer); FR-040 (review)
+- **Verify**: `pnpm --filter @micold/client test -- tests/changes tests/review`; `pnpm --filter @micold/client e2e -- changes.spec.ts`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5f2
+- **Tier**: full
+
+### M5g1: the web view report
+
+- **Tasks**: T147–T150
+- **Deliverable**: a session open in a focused browser window is read on its daemon: its `needs you` flag clears and no new one is raised while the window shows it; a window without focus reports nothing
+- **Satisfies**: FR-030 (attention, from the web); ledger follow-ups M3d and M3e
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_view`; `pnpm --filter @micold/client test -- tests/attention`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
+- **Depends on**: M5f3
 - **Tier**: full

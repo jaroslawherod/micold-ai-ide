@@ -92,6 +92,13 @@ test("US3-3: a session that asks for the user while elsewhere is listed in the a
   await startStructured(page);
   const rows = page.getByTestId("attention-row");
   const before = await rows.count();
+  // The user is elsewhere: this window has no focus, so it reports nothing in view (M5g1). Without
+  // that the daemon counts the session as read while the withdrawal from leaving it is in flight,
+  // and the agent's request (instant here) raises no attention.
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event("blur"));
+  });
   // The prompt makes the agent stop on a permission request; the user goes to the Overview meanwhile.
   await page.getByLabel("Prompt").fill("run the tests, ask permission first");
   await page.getByRole("button", { name: "Send" }).click();

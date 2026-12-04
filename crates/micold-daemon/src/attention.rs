@@ -24,6 +24,9 @@ pub struct Views {
     /// The connections that reported `focused: true`, in the order they last did, most recent
     /// last (FR-012). A connection is listed once, and leaves when it ends.
     focus_order: Vec<ClientId>,
+    /// The connections that only relay a web window's view (#2061 M5g1): they count as a window
+    /// in view, but are never in `focus_order` and never a notice target.
+    relays: std::collections::HashSet<ClientId>,
 }
 
 impl Views {
@@ -54,8 +57,28 @@ impl Views {
         in_view.filter(|session| before != Some(*session))
     }
 
+    /// As [`Self::set_view`] for a connection that relays a web window's view: the report counts
+    /// as in view, but the connection is not put in focus order, so a reveal or a Session error
+    /// notice still reaches a window that shows it.
+    pub fn set_relay_view(&mut self, client: ClientId, view: WindowView) -> Option<SessionId> {
+        self.relays.insert(client);
+        let in_view = if view.focused { view.in_view } else { None };
+        let before = self
+            .views
+            .insert(
+                client,
+                WindowView {
+                    focused: view.focused,
+                    in_view,
+                },
+            )
+            .and_then(|last| last.in_view);
+        in_view.filter(|session| before != Some(*session))
+    }
+
     /// Forget `client`'s report: its connection ended.
     pub fn remove(&mut self, client: ClientId) {
+        self.relays.remove(&client);
         self.views.remove(&client);
         self.focus_order.retain(|listed| *listed != client);
     }
@@ -78,10 +101,13 @@ impl Views {
     /// last reported keyboard focus; else the lowest-numbered connection that reported a view;
     /// else `None`, when no window is connected.
     pub fn error_notice_target(&self) -> Option<ClientId> {
-        self.focus_order
-            .last()
-            .copied()
-            .or_else(|| self.views.keys().min().copied())
+        self.focus_order.last().copied().or_else(|| {
+            self.views
+                .keys()
+                .filter(|client| !self.relays.contains(client))
+                .min()
+                .copied()
+        })
     }
 
     /// Forget what was granted and what is pending for `session`: the session was removed, and
@@ -613,6 +639,46 @@ mod tests {
         views.remove(SECOND_WINDOW);
 
         assert_eq!(views.focus_order(), [FIRST_WINDOW]);
+    }
+
+    /// #2061 M5g1: a web window's relay counts as in view, but a desktop window keeps the reveals
+    /// and Session error notices, and the session counts again once the relay ends.
+    #[test]
+    fn a_view_relay_counts_as_in_view_but_is_no_notice_or_reveal_target() {
+        const RELAY: ClientId = 5;
+        let watched = session(7);
+        let mut views = Views::default();
+        views.set_view(FIRST_WINDOW, focused());
+
+        views.set_relay_view(RELAY, viewing(watched));
+
+        assert!(views.is_in_view(watched));
+        assert_eq!(views.focus_order(), [FIRST_WINDOW]);
+        assert_eq!(views.error_notice_target(), Some(FIRST_WINDOW));
+        assert_eq!(views.reveal_target(None, 9), FIRST_WINDOW);
+
+        views.set_relay_view(
+            RELAY,
+            WindowView {
+                focused: false,
+                in_view: None,
+            },
+        );
+        assert!(
+            !views.is_in_view(watched),
+            "a withdrawn report is not in view"
+        );
+        views.set_relay_view(RELAY, viewing(watched));
+        views.remove(RELAY);
+        assert!(!views.is_in_view(watched), "a closed socket is not in view");
+    }
+
+    /// With only a relay connected, no window is a notice target.
+    #[test]
+    fn a_view_relay_alone_is_no_error_notice_target() {
+        let mut views = Views::default();
+        views.set_relay_view(5, viewing(session(1)));
+        assert_eq!(views.error_notice_target(), None);
     }
 
     /// U63 (FR-012, US3-6): the window that holds the project is the target, whoever has focus.
