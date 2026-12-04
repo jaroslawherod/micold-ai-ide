@@ -138,6 +138,12 @@ export interface DaemonSettings {
   defaultProvider: string;
   /** The text a new worktree's first prompt starts from, with `{issue}` `{issue_title}` `{issue_body}` `{branch}` `{type}` `{name}`; empty for none (#2061 M6c). */
   defaultPromptTemplate: string;
+  /** The environment-include script is sourced for new sessions (#2061 M6a1). */
+  envIncludeEnabled: boolean;
+  /** The script it sources. */
+  envIncludeScriptPath: string;
+  /** How long it may run, in seconds, as the daemon keeps it (the daemon clamps what is sent). */
+  envIncludeTimeoutSecs: number;
 }
 
 /** The settings `updateSettings` changes; an absent one is left as it is. */

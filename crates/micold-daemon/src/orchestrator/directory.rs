@@ -1443,9 +1443,9 @@ impl InProcess {
         let set = ClientMsg::SettingsSet {
             req: REQ,
             scrollback_lines: None,
-            env_include_enabled: None,
-            env_include_script_path: None,
-            env_include_timeout_secs: None,
+            env_include_enabled: change.env_include_enabled,
+            env_include_script_path: change.env_include_script_path.clone(),
+            env_include_timeout_secs: change.env_include_timeout_secs,
             default_ai_cli: None,
             default_prompt_template: change.default_prompt_template.clone(),
             pi_activity_component: None,
@@ -2451,6 +2451,9 @@ fn web_settings(settings: &DaemonSettings) -> Settings {
         save_terminal_history: settings.save_terminal_history,
         default_provider: provider_id(settings.default_ai_cli),
         default_prompt_template: settings.default_prompt_template.clone(),
+        env_include_enabled: settings.env_include_enabled,
+        env_include_script_path: settings.env_include_script_path.clone(),
+        env_include_timeout_secs: settings.env_include_timeout_secs,
     }
 }
 

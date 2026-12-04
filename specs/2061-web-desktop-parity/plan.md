@@ -779,6 +779,45 @@ escalation*):
 5. Orchestrator config, GitHub API base, container name: left to daemon and deployment
    configuration. Drop from the web?
 
+## M6a design (2026-12-04)
+
+Ledger D16 item 2: deliver what the desktop had for project start scripts, env-include scripts and
+sandbox project setup. Desktop (git history before #2048, `f2deb55ff^`): `features/setup.rs` and
+`shell/setup.rs` (per-project setup command, feature 1289, run in a new worktree with a live output
+view, a row tag and one failure notification), `shell/env_include.rs` with Settings fields (feature
+011: enabled, script path, timeout; feature 035 reports a missing script), `ui/daemon_details_dialog.rs`
+with Settings -> Daemons -> Start script (feature 1533: the script, its run policy and the last
+`StartupReport`), `features/sandbox.rs` (container bring-up state; the web has no host to bring up:
+the orchestrator and daemons own it, so nothing to build).
+
+What the daemon and orchestrator already expose: the daemon wire has all of it (`SettingsSet`
+carries `env_include_*`; `ProjectSetupSet`, `SetupRun`, `SetupStop`, `SetupOutputWatch`,
+`SetupChanged`, `SetupOutput`; `StartupReport` in the daemon details). The client API (`/api/ws`)
+and the web client expose none: `Settings` has six switches, no setup message, no start script.
+So no daemon wire change is needed; each slice adds client API messages (schema and TypeScript
+regenerated), `InProcess` relays them, and a client section. en + pl in each.
+
+Cut (each its own PR, in this order; each slice is observable):
+
+- **M6a1 environment-include settings.** `Settings` and `SettingsChange` gain `env_include_enabled`,
+  `env_include_script_path`, `env_include_timeout_secs`, relayed by the existing
+  `get_settings`/`update_settings` (one `SettingsSet`); the daemon clamps the timeout, and the reply
+  shows what it kept. Client: an **Environment include** group in each daemon's settings (switch,
+  script path field, timeout field, saved with **Save**). No new message kinds.
+- **M6a2 project setup command.** Per project: set or clear the command (`ProjectSetupSet`), run and
+  stop it at a worktree (`SetupRun`, `SetupStop`), the per-location run state (`SetupChanged`) as a
+  tag on the worktree row, and the output of the latest run (`SetupOutputWatch`). Provisional; its
+  own design pass decides the output stream's shape (a watch on the socket, like the terminal).
+- **M6a3 start script.** Settings -> Daemons -> Start script: the script, its run policy and the last
+  startup report (outcome, tail) per daemon. Provisional; its own design pass reads the
+  `daemon_config` `Startup` section and the daemon-details wire.
+
+Not delivered, no question for jaro: the sandbox bring-up state (`features/sandbox.rs`) is the
+desktop starting a local container; in the web the orchestrator links daemons and the Daemons
+section (M5g3a) already shows their status. The script-path check (feature 035: a missing script is
+reported) is a follow-up of M6a1 if the daemon exposes it; M6a1 shows the saved path and the daemon's
+timeout only.
+
 ## M6b design (T230, 2026-12-04)
 
 Decision D16 item 3 asks to check *Open for jaro* 3 (transcript selection and raw events, composer

@@ -396,6 +396,11 @@ its settings file, the switch stays where it was and the dialog says it did not 
   starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
   and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
   The new-worktree dialog does not fill it in yet.
+- **Environment include.** Each daemon's section has a switch, a script path and a timeout in
+  seconds. While the switch is on, the daemon sources that shell script before it starts a session
+  and gives the session the variables the script sets (for example your version manager's `PATH`).
+  **Save** applies all three at once; the daemon keeps the timeout between 1 and 60 seconds and the
+  field shows what it kept. A change affects sessions started afterwards.
 - **Daemons.** The top of the dialog lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
