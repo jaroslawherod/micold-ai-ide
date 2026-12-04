@@ -68,6 +68,8 @@ toml = { workspace = true }
 # #1729: the built-in CA (`orchestrator::ca`) and the random bytes of tokens and serials.
 rcgen = { workspace = true }
 x509-parser = { workspace = true }
+# #1729 M2: verifies a daemon's link proof of key possession (R12); already in the tree via rcgen.
+ring = { workspace = true }
 getrandom = { workspace = true }
 time = { workspace = true }
 

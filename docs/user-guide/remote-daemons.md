@@ -204,3 +204,30 @@ It writes `daemon.key` (mode `0600`), `daemon.crt` and, when you gave a fingerpr
 | `id_mismatch` | The token was made for another daemon id. |
 | `the server was not verified against the pinned CA` | The server is not the orchestrator you pinned. Nothing was sent. |
 | `rate_limited` | Too many failed attempts from this address; wait a minute. |
+
+### Renewal and identity on the link
+
+With `cert_file`, `key_file` and `ca_file` set in `[orchestrator]`, the daemon presents its
+certificate when its link to the orchestrator opens and signs a fresh challenge with its key, so a
+copied certificate without the key does not link. The orchestrator takes the daemon id from the
+certificate: an id announced in `[daemon] id` that differs is ignored, logged and recorded in the
+audit trail as `link.identity_mismatch`. The daemon refuses a challenge that names another CA than
+the one in `ca_file`, and a renewed certificate that does not chain to it. On the local socket the
+orchestrator is trusted as the socket's owner; over the network, the TLS link proves the server.
+
+Certificates are short-lived (24 hours by default, see `--cert-lifetime`). Two thirds into its
+lifetime the daemon asks for a new one over the open link, with a new key: the link and every
+session stay up, and the new key and certificate replace the files. When the orchestrator is down
+the daemon tries again when it links back, then after 1, 2, 4 … seconds, at most 5 minutes apart.
+A certificate that expired while the daemon was away cannot be renewed: enroll the daemon again.
+
+## Revoking a daemon
+
+Revoking a daemon is permanent: its id and every certificate it holds that has not expired are
+revoked in one step, with the reason you give, and the step is recorded in the audit trail. Its
+link closes within 5 seconds on every orchestrator replica sharing the database, and every later
+link or renewal from it is refused as `revoked`; the daemon reports `refused (revoked)`. A daemon id
+that enrolled can no longer link without its certificate either.
+
+To bring the machine back, enroll it again with a new token: it gets a new daemon id. Revoking from
+Settings → Daemons arrives with the web token screen of the same feature.

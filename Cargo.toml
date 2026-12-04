@@ -51,6 +51,7 @@ directories = "6.0.0"
 # draws token and serial bytes (already in `Cargo.lock` through `uuid`).
 rcgen = { version = "0.14.11", default-features = false, features = ["pem", "x509-parser", "ring"] }
 x509-parser = { version = "0.18.1", features = ["verify"] }
+ring = "0.17.14"
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 getrandom = "0.4"

@@ -15,7 +15,11 @@ use std::time::Instant;
 use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::daemon_config::DatabaseConfig;
 use micold_core::endpoint::Endpoint;
+use micold_core::orchestrator::enroll::EnrollmentService;
 use micold_core::orchestrator::{BindScope, Registry, RegistryStore, Snapshot, TenantId};
+
+/// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
+const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub mod authz;
 pub mod ca_files;
@@ -91,6 +95,8 @@ pub struct Shared {
     hub: hub::Hub,
     /// Poked when the registry changes, so the client API's feed polls at once (research R8).
     changed: tokio::sync::Notify,
+    /// Certificates at connect, renewal and revocation (#1729 M2); none without a CA.
+    enrollment: std::sync::OnceLock<Arc<EnrollmentService>>,
 }
 
 impl Shared {
@@ -101,7 +107,38 @@ impl Shared {
             saves,
             hub: hub::Hub::default(),
             changed: tokio::sync::Notify::new(),
+            enrollment: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Check certificates on links, renew them and close revoked daemons' links with `service`
+    /// (#1729 M2). Spawns the 2 s revocation poll and the hub's revocation watch, which end when
+    /// this orchestrator is dropped. A second call changes nothing.
+    pub(crate) fn attach_enrollment(self: &Arc<Self>, service: Arc<EnrollmentService>) {
+        if self.enrollment.set(Arc::clone(&service)).is_err() {
+            return;
+        }
+        hub::watch_revocations(Arc::downgrade(self), service.revocations().subscribe());
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(REVOCATION_POLL);
+            loop {
+                every.tick().await;
+                if weak.strong_count() == 0 {
+                    return;
+                }
+                let service = Arc::clone(&service);
+                let polled = tokio::task::spawn_blocking(move || service.poll_revocations()).await;
+                if let Ok(Err(e)) = polled {
+                    tracing::warn!(error = %e, "revocation poll failed");
+                }
+            }
+        });
+    }
+
+    /// The enrollment service, when this orchestrator has a CA.
+    pub(crate) fn enrollment(&self) -> Option<&Arc<EnrollmentService>> {
+        self.enrollment.get()
     }
 
     /// Hand the snapshot a mutating registry call returned, after the lock is released, to the
@@ -224,11 +261,14 @@ async fn run_ops_first(
 ) -> io::Result<()> {
     let running = ops.map(Ops::start);
     let opened = opened.await?;
-    if let Some(enroll) = enroll {
-        enroll
-            .start(Arc::clone(&opened.handle), TenantId::default())
-            .await?;
-    }
+    let enrollment = match enroll {
+        Some(enroll) => Some(
+            enroll
+                .start(Arc::clone(&opened.handle), TenantId::default())
+                .await?,
+        ),
+        None => None,
+    };
     serve(
         endpoint,
         Arc::new(SystemClock),
@@ -236,6 +276,7 @@ async fn run_ops_first(
         running,
         api,
         Some(opened.tokens),
+        enrollment,
     )
     .await
 }
@@ -352,6 +393,7 @@ pub async fn run_configured_with_api(
         None,
         Some(api),
         Some(opened.tokens),
+        None,
     )
     .await
 }
@@ -392,7 +434,16 @@ pub async fn run_with(
     clock: Arc<dyn Clock>,
     store: Arc<dyn RegistryStore>,
 ) -> io::Result<()> {
-    serve(config::endpoint_at(socket), clock, store, None, None, None).await
+    serve(
+        config::endpoint_at(socket),
+        clock,
+        store,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
 }
 
 /// [`run_with`], serving the client API on `api` too (tests bind their own).
@@ -408,6 +459,7 @@ pub async fn run_with_api(
         store,
         None,
         Some(api),
+        None,
         None,
     )
     .await
@@ -488,6 +540,12 @@ impl Detached {
         })
     }
 
+    /// Check certificates, renew them and close revoked links with `service` (#1729 M2).
+    pub fn with_enrollment(self, service: Arc<EnrollmentService>) -> Self {
+        self.shared.attach_enrollment(service);
+        self
+    }
+
     /// Serve one connection until it ends, as an accepted one is.
     pub fn serve<S>(
         &self,
@@ -507,6 +565,7 @@ async fn serve(
     ops: Option<RunningOps>,
     api: Option<ApiListener>,
     tokens: Option<Arc<tokens::TokenService>>,
+    enrollment: Option<Arc<EnrollmentService>>,
 ) -> io::Result<()> {
     // Held until this future ends, so the ops listener closes with the orchestrator.
     let readiness = ops.as_ref().map(|ops| Arc::clone(&ops.readiness));
@@ -524,6 +583,9 @@ async fn serve(
     .map_err(io::Error::other)?
     .map_err(io::Error::other)?;
     let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
+    if let Some(enrollment) = enrollment {
+        shared.attach_enrollment(enrollment);
+    }
     // Served until this future ends.
     let _api = api.map(|api| {
         let directory = Arc::new(
@@ -810,6 +872,7 @@ mod tests {
             Some(ops.start()),
             None,
             None,
+            None,
         ));
         assert!(ops::tests::get(addr, "/healthz")
             .await
@@ -860,6 +923,7 @@ mod tests {
             Arc::new(SystemClock),
             store,
             Some(ops.start()),
+            None,
             None,
             None,
         )

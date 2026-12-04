@@ -36,6 +36,17 @@ pub const MIN_LIFETIME: Duration = Duration::from_secs(3600);
 pub const MAX_LIFETIME: Duration = Duration::from_secs(7 * 24 * 3600);
 /// The lifetime when none is configured.
 pub const DEFAULT_LIFETIME: Duration = Duration::from_secs(24 * 3600);
+/// When a certificate valid `not_before..not_after` (Unix seconds) is due for renewal: two thirds
+/// into its lifetime, counted from its issue, not from the backdated `not_before` (FR-011).
+pub fn renewal_due(not_before: u64, not_after: u64) -> u64 {
+    let issued = if not_after.saturating_sub(not_before) > BACKDATE_SECS {
+        not_before + BACKDATE_SECS
+    } else {
+        not_before
+    };
+    issued + not_after.saturating_sub(issued) * 2 / 3
+}
+
 /// The CA certificate is valid this long (ten years).
 const CA_LIFETIME_SECS: u64 = 10 * 365 * 24 * 3600;
 
@@ -382,7 +393,7 @@ fn random_serial() -> Result<[u8; 16], CaError> {
 }
 
 /// Big-endian `serial` as lower-case hex without leading zeros, as parsers print an integer.
-fn serial_hex(serial: &[u8]) -> String {
+pub(crate) fn serial_hex(serial: &[u8]) -> String {
     let text = hex(serial);
     let trimmed = text.trim_start_matches('0');
     if trimmed.is_empty() { "0" } else { trimmed }.to_owned()
@@ -412,7 +423,8 @@ fn csr_der(input: &[u8]) -> Result<Vec<u8>, CaError> {
         return Err(CaError::MalformedCsr);
     }
     if !text.starts_with(b"-----BEGIN") {
-        return Ok(text.to_vec());
+        // DER is binary: its last bytes may be ASCII whitespace values, so never trim it.
+        return Ok(input.to_vec());
     }
     let (_, pem) = x509_parser::pem::parse_x509_pem(text).map_err(|_| CaError::MalformedCsr)?;
     match pem.label.as_str() {
@@ -423,7 +435,7 @@ fn csr_der(input: &[u8]) -> Result<Vec<u8>, CaError> {
 
 /// The accepted key kinds (R2): ECDSA P-256 and P-384, Ed25519. Anything else, RSA included, is
 /// refused.
-fn key_kind(algorithm: &AlgorithmIdentifier<'_>) -> Result<KeyKind, CaError> {
+pub(crate) fn key_kind(algorithm: &AlgorithmIdentifier<'_>) -> Result<KeyKind, CaError> {
     match algorithm.algorithm.to_id_string().as_str() {
         "1.3.101.112" => Ok(KeyKind::Ed25519),
         "1.2.840.10045.2.1" => {
@@ -544,6 +556,13 @@ mod tests {
     }
 
     #[test]
+    fn renewal_is_due_two_thirds_into_the_lifetime_from_issue() {
+        // Issued at 1_000 for 600 s, backdated 60 s.
+        assert_eq!(renewal_due(940, 1_600), 1_400);
+        assert_eq!(renewal_due(0, 30), 20);
+    }
+
+    #[test]
     fn p256_p384_and_ed25519_csrs_sign_into_a_cert_chaining_to_the_ca_with_one_daemon_san() {
         let ca = ca();
         let ca_der = parse_cert(ca.ca_certificate());
@@ -620,15 +639,30 @@ mod tests {
 
     #[test]
     fn a_tampered_csr_is_refused_as_a_bad_signature() {
-        let pem = csr_pem(&PKCS_ECDSA_P256_SHA256);
-        let mut der = x509_parser::pem::parse_x509_pem(pem.as_bytes())
-            .unwrap()
-            .1
-            .contents;
-        // Flip the last byte of the signature itself.
-        let at = der.len() - 1;
-        der[at] ^= 0x01;
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "tamper-me");
+        let mut der = params.serialize_request(&key).unwrap().der().to_vec();
+        // Change one letter of the signed subject name: the structure still parses, so only
+        // the signature check can refuse it. Tampering the signature bytes instead could
+        // break its DER encoding and flake as MalformedCsr.
+        let at = der.windows(9).position(|w| w == b"tamper-me").unwrap();
+        der[at] = b'T';
         assert_eq!(ValidCsr::parse(&der).unwrap_err(), CaError::BadCsrSignature);
+    }
+
+    #[test]
+    fn a_der_csr_ending_in_a_whitespace_byte_is_not_trimmed() {
+        // A DER CSR ends in signature bytes, which can be 0x20, 0x0a and so on.
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        let der = (0..2000)
+            .map(|_| params.serialize_request(&key).unwrap().der().to_vec())
+            .find(|der| der.last().is_some_and(u8::is_ascii_whitespace))
+            .expect("a signature ending in a whitespace byte within 2000 tries");
+        assert!(ValidCsr::parse(&der).is_ok());
     }
 
     #[test]
