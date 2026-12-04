@@ -22,7 +22,7 @@ Each example round-trips in `client_api::messages` tests.
 ## Replies
 
 ```json
-{"id":1,"type":"settings","settings":{"pull_requests":false,"github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,"save_terminal_history":false,"default_provider":"claude_code"}}
+{"id":1,"type":"settings","settings":{"pull_requests":false,"github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,"save_terminal_history":false,"default_provider":"claude_code","default_prompt_template":""}}
 ```
 
 | Field | Daemon setting |
@@ -34,6 +34,16 @@ Each example round-trips in `client_api::messages` tests.
 | `notifications` | `desktop_notifications` |
 | `save_terminal_history` | `save_terminal_history` |
 | `default_provider` | `default_ai_cli` (read only here) |
+
+## M6a1: environment include (client API only, no daemon wire change)
+
+```json
+{"id":4,"type":"update_settings","daemon":"d1","env_include_enabled":false,"env_include_script_path":"/home/u/.profile","env_include_timeout_secs":30}
+```
+
+`settings` replies carry `env_include_enabled`, `env_include_script_path` and
+`env_include_timeout_secs` (the daemon's `env_include_*`). They travel in the same one
+`SettingsSet`; the daemon clamps the timeout to 1..=60 and the reply shows the value it kept.
 
 ## M5c2: Jira token and label mapping (protocol 91)
 
