@@ -92,6 +92,14 @@ type GithubSourceFactory =
 /// One input batch held while its session starts: serial, bytes and the targeted process.
 type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
 
+/// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
+/// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
+type TaskSessionEnv = (
+    micold_core::work_order::TaskId,
+    Vec<(String, String)>,
+    Vec<String>,
+);
+
 /// At most this many SSH aliases of github.com are held (#1475).
 const MAX_SSH_GITHUB_ALIASES: usize = 256;
 
@@ -99,6 +107,12 @@ const MAX_SSH_GITHUB_ALIASES: usize = 256;
 pub struct DaemonState {
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
+    /// field: a git helper's answer never waits on `inner`.
+    task_tokens: crate::task_tokens::TaskTokens,
+    /// The session environment of each worktree a work order started a session in, by working
+    /// directory: the task's git environment ([`crate::credential_config::task_env`]).
+    task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -1341,6 +1355,10 @@ impl DaemonState {
                 plan_usage_reported: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
+            task_tokens: crate::task_tokens::TaskTokens::in_base(
+                &crate::task_tokens::TaskTokens::base_dir(),
+            ),
+            task_session_env: Mutex::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -2581,10 +2599,101 @@ impl DaemonState {
     /// nothing in practice: nobody sets `PI_OFFLINE` by accident, and someone who sets it
     /// deliberately means it.
     fn ai_cli_env_for(&self, cwd: &Path, provider: AiCli) -> Vec<(String, String)> {
-        self.ai_cli_env_overlay(
+        let mut env = self.ai_cli_env_overlay(
             with_launch_env(self.env_include_vars_for(cwd), provider),
             provider,
-        )
+        );
+        env.extend(self.task_env_for(cwd));
+        env
+    }
+
+    /// The tokens held for the work orders in hand (#2126 M5b).
+    pub fn task_tokens(&self) -> &crate::task_tokens::TaskTokens {
+        &self.task_tokens
+    }
+
+    /// The git environment of the task whose session runs in `cwd`: empty when no work order
+    /// started one there. The names come from [`crate::credential_config::task_env`].
+    fn task_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+        self.task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .map(|(_, env, _)| env.clone())
+            .unwrap_or_default()
+    }
+
+    /// The git boundary of a worktree create in `cwd`: with the credential of the task a work order
+    /// started there (#2126 M5b, FR-011) for the commands that reach a remote, else a plain one.
+    /// Nothing is written to a git config file: the pairs and variables live on those commands.
+    pub fn git_for_create(&self, cwd: &Path) -> micold_core::git::GitCli {
+        let held = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .map(|(_, env, config)| (config.clone(), env.clone()));
+        match held {
+            Some((config, env)) => micold_core::git::GitCli::with_extras(config, env),
+            None => GitCli::new(),
+        }
+    }
+
+    /// The task a work order started in `cwd`, while it lives.
+    pub fn task_at(&self, cwd: &Path) -> Option<micold_core::work_order::TaskId> {
+        self.task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .map(|(task, _, _)| task.clone())
+    }
+
+    /// Hold `token` for `task`, whose session will run in `cwd` (FR-008, FR-011): its git
+    /// environment is added to that session's. The token is the project's, or none.
+    pub fn begin_session_task(
+        &self,
+        task: &micold_core::work_order::TaskId,
+        project: &str,
+        token: Option<&micold_core::work_order::HandedToken>,
+        cwd: &Path,
+    ) -> std::io::Result<()> {
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A live task in `cwd` keeps it: a second order must neither take over its environment
+        // nor, failing, end it.
+        if sessions.get(cwd).is_some_and(|(live, _, _)| live != task) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("a task is already running in {}", cwd.display()),
+            ));
+        }
+        let held = self.task_tokens.hold(task, project, token)?;
+        let helper = crate::project_clone::Job::helper_of(self);
+        let base = self.with_clones(|clones, _| clones.base_or_github());
+        let env = crate::credential_config::task_env(&base, &helper, &held);
+        // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
+        // (unless `[git] ssh_to_https` is off); without one nothing is rewritten.
+        let ssh_to_https = self
+            .config_current()
+            .is_none_or(|c| c.git.ssh_to_https.unwrap_or(true));
+        let rewrites = if token.is_some() {
+            crate::credential_config::ssh_rewrites(&base, ssh_to_https)
+        } else {
+            Vec::new()
+        };
+        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
+        Ok(())
+    }
+
+    /// The task is over: drop its holding, its socket and its session environment (FR-009).
+    pub fn end_task(&self, task: &micold_core::work_order::TaskId) {
+        self.task_tokens.end(task);
+        self.task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, (id, _, _)| id != task);
     }
 
     /// `env` with `which`'s configured `[[ai.cli]]` overlay added (`with_configured_env`), or
@@ -7288,110 +7397,110 @@ impl DaemonState {
         // One resolution serves the check and the spawn (#441): looked up twice, an invalidation
         // landing in between (a Settings save, a worktree delete) gave the spawn another
         // environment than the one the CLI was found in, and re-ran the script.
-        let ai_cli_env =
-            if plan.mode == TerminalMode::AiCli {
-                let provider = plan.provider.provider();
-                // Checked ahead of the `PATH` walk below (#1532, contract row `enabled`, FR-009):
-                // a CLI the configuration disables is refused for that reason, never reported as
-                // "not on PATH" when it may be installed and found just fine — the two causes
-                // need two sentences, or the log and the refusal shown to the user describe an
-                // attempt that did not happen.
-                if self.ai_cli_disabled(plan.provider) {
-                    let reason = format!(
-                        "{} is disabled in the daemon's configuration",
-                        provider.display_name()
-                    );
+        let ai_cli_env = if plan.mode == TerminalMode::AiCli {
+            let provider = plan.provider.provider();
+            // Checked ahead of the `PATH` walk below (#1532, contract row `enabled`, FR-009):
+            // a CLI the configuration disables is refused for that reason, never reported as
+            // "not on PATH" when it may be installed and found just fine — the two causes
+            // need two sentences, or the log and the refusal shown to the user describe an
+            // attempt that did not happen.
+            if self.ai_cli_disabled(plan.provider) {
+                let reason = format!(
+                    "{} is disabled in the daemon's configuration",
+                    provider.display_name()
+                );
+                tracing::warn!(
+                    session = %id.0,
+                    cli = provider.command(),
+                    "AI CLI disabled in the configuration; not starting"
+                );
+                self.refuse_and_forget_env(id, &plan.cwd, &reason);
+                return Err(io::Error::new(io::ErrorKind::NotFound, reason));
+            }
+            let resolved = self.spawn_env_for(&plan.cwd);
+            if !provider.is_available(&session_path(&resolved.vars))
+                || !self
+                    .only_offered(vec![plan.provider])
+                    .contains(&plan.provider)
+            {
+                // Is there a folder to have looked in (037 M2 review F2)? The script cannot be
+                // sourced in a directory that does not exist, and `env_include::resolve` reports
+                // that attempt as timed out. Without this a session whose folder was deleted was
+                // refused for a script that "timed out" there, and never reached the sentence that
+                // names the folder. Asked only once the CLI was not found: a start that finds it
+                // goes on as before, and learns of the folder from the refused spawn below, as a
+                // Regular session does.
+                if !plan.cwd.is_dir() {
+                    let reason = folder_gone(&plan.cwd);
                     tracing::warn!(
                         session = %id.0,
-                        cli = provider.command(),
-                        "AI CLI disabled in the configuration; not starting"
+                        cwd = %plan.cwd.display(),
+                        "session folder is gone; not starting"
                     );
                     self.refuse_and_forget_env(id, &plan.cwd, &reason);
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
-                let resolved = self.spawn_env_for(&plan.cwd);
-                if !provider.is_available(&session_path(&resolved.vars))
-                    || !self
-                        .only_offered(vec![plan.provider])
-                        .contains(&plan.provider)
-                {
-                    // Is there a folder to have looked in (037 M2 review F2)? The script cannot be
-                    // sourced in a directory that does not exist, and `env_include::resolve` reports
-                    // that attempt as timed out. Without this a session whose folder was deleted was
-                    // refused for a script that "timed out" there, and never reached the sentence that
-                    // names the folder. Asked only once the CLI was not found: a start that finds it
-                    // goes on as before, and learns of the folder from the refused spawn below, as a
-                    // Regular session does.
-                    if !plan.cwd.is_dir() {
-                        let reason = folder_gone(&plan.cwd);
-                        tracing::warn!(
-                            session = %id.0,
-                            cwd = %plan.cwd.display(),
-                            "session folder is gone; not starting"
-                        );
-                        self.refuse_and_forget_env(id, &plan.cwd, &reason);
-                        return Err(io::Error::new(io::ErrorKind::NotFound, reason));
-                    }
-                    let image = image_reference();
-                    let reason = micold_core::cli_reason::start_refusal(
-                        plan.provider,
-                        resolved.env,
-                        place(&image),
-                        AttemptDir::Dir(&plan.cwd),
-                        launch,
-                    );
-                    tracing::warn!(
-                        session = %id.0,
-                        cli = provider.command(),
-                        env = ?resolved.env,
-                        "AI CLI not on PATH; not starting"
-                    );
-                    self.refuse_and_forget_env(id, &plan.cwd, &reason);
-                    return Err(io::Error::new(io::ErrorKind::NotFound, reason));
-                }
-
-                // FR-008 / T046: the CLI is installed, but is the conversation still there? A row the
-                // user is clicking Start on was offered because a conversation existed at startup; it
-                // can be deleted afterwards, by the CLI or by hand, and nothing tells us.
-                //
-                // Gated on `resumable` — the record having been marked at startup — for two reasons.
-                // It is the only state in which absence is *news*: a session created but never used
-                // has no recorded conversation either, and refusing that would break `Fresh`-adjacent
-                // resumes of sessions the daemon never saw a transcript for. And it keeps the check to
-                // one stat() on the path a user actually clicks.
-                //
-                // Reported, not silently started fresh: reusing the id for a new conversation would
-                // put the user in an empty session wearing the old one's title (spec clarification
-                // 2026-08-16).
-                //
-                // Not for a provider that mints its own ids (feature 488, FR-006): a session of one
-                // that never recorded a conversation (or whose binding was never made) is not "gone",
-                // it simply starts fresh, which is what its launch arguments already do.
-                if launch == LaunchMode::Resume
-                    && plan.resumable
-                    && provider.identity() == ConversationIdentity::AppAssigned
-                {
-                    let gone = Self::conversation_gone(provider, &plan.cwd, plan.resume_handle);
-                    if gone {
-                        let reason = conversation_gone_text(provider);
-                        tracing::warn!(
-                            session = %id.0,
-                            cli = provider.command(),
-                            "no recorded conversation to resume; not starting"
-                        );
-                        // FR-008a (BUG-1795): the row can never start, so it is removed, persistently,
-                        // rather than left listed with a reason only the start's error carried.
-                        self.remove_dead_session(id);
-                        return Err(io::Error::new(io::ErrorKind::NotFound, reason));
-                    }
-                }
-                Some(self.ai_cli_env_overlay(
-                    with_launch_env(resolved.vars, plan.provider),
+                let image = image_reference();
+                let reason = micold_core::cli_reason::start_refusal(
                     plan.provider,
-                ))
-            } else {
-                None
-            };
+                    resolved.env,
+                    place(&image),
+                    AttemptDir::Dir(&plan.cwd),
+                    launch,
+                );
+                tracing::warn!(
+                    session = %id.0,
+                    cli = provider.command(),
+                    env = ?resolved.env,
+                    "AI CLI not on PATH; not starting"
+                );
+                self.refuse_and_forget_env(id, &plan.cwd, &reason);
+                return Err(io::Error::new(io::ErrorKind::NotFound, reason));
+            }
+
+            // FR-008 / T046: the CLI is installed, but is the conversation still there? A row the
+            // user is clicking Start on was offered because a conversation existed at startup; it
+            // can be deleted afterwards, by the CLI or by hand, and nothing tells us.
+            //
+            // Gated on `resumable` — the record having been marked at startup — for two reasons.
+            // It is the only state in which absence is *news*: a session created but never used
+            // has no recorded conversation either, and refusing that would break `Fresh`-adjacent
+            // resumes of sessions the daemon never saw a transcript for. And it keeps the check to
+            // one stat() on the path a user actually clicks.
+            //
+            // Reported, not silently started fresh: reusing the id for a new conversation would
+            // put the user in an empty session wearing the old one's title (spec clarification
+            // 2026-08-16).
+            //
+            // Not for a provider that mints its own ids (feature 488, FR-006): a session of one
+            // that never recorded a conversation (or whose binding was never made) is not "gone",
+            // it simply starts fresh, which is what its launch arguments already do.
+            if launch == LaunchMode::Resume
+                && plan.resumable
+                && provider.identity() == ConversationIdentity::AppAssigned
+            {
+                let gone = Self::conversation_gone(provider, &plan.cwd, plan.resume_handle);
+                if gone {
+                    let reason = conversation_gone_text(provider);
+                    tracing::warn!(
+                        session = %id.0,
+                        cli = provider.command(),
+                        "no recorded conversation to resume; not starting"
+                    );
+                    // FR-008a (BUG-1795): the row can never start, so it is removed, persistently,
+                    // rather than left listed with a reason only the start's error carried.
+                    self.remove_dead_session(id);
+                    return Err(io::Error::new(io::ErrorKind::NotFound, reason));
+                }
+            }
+            // A work order's task gives the session its own git environment (#2126 M5b, FR-011).
+            let mut env = self
+                .ai_cli_env_overlay(with_launch_env(resolved.vars, plan.provider), plan.provider);
+            env.extend(self.task_env_for(&plan.cwd));
+            Some(env)
+        } else {
+            None
+        };
 
         let size = self.desired_size(id);
         let cwd = plan.cwd.clone();

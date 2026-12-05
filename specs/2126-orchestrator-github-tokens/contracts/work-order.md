@@ -2,7 +2,7 @@
 
 ## Capabilities (FR-025, D7)
 
-`LinkAnnouncement.capabilities`: daemon sends `work-order/1`; the orchestrator's verdict carries
+`LinkAnnouncement.capabilities`: daemon sends `work-order/1` and (M5b) `task-token/1` (a token field in an order, the `clone` kind, `TokenUpdate`, `TokenRevoke`, `EndTask`); built as drift-M5b.md says: no `WorkOrderAck`, the order is answered as the operation it is; the orchestrator's verdict carries
 `migration/1` in `LinkVerdict::Accepted { capabilities }` (new field, `serde(default)`; D7). A peer
 whose protocol version is in `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` links (D13); a new
 message is sent to a peer only after it announced the matching capability. Absent: the older behaviour (old daemon: orchestrator keeps its projection, starts work

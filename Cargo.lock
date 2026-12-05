@@ -1161,6 +1161,7 @@ dependencies = [
  "libc",
  "micold-core",
  "micold-daemon",
+ "micold-e2e",
  "notify",
  "portable-pty",
  "postcard",
