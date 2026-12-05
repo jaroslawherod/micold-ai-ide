@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-ysxci2 (taken over 2026-12-05 from claude/project-thread-yfsyat)
+- **Worktree branch**: claude/project-thread-ysxci2
 - **Started**: 2026-12-04
 - **Phase**: M3
 - **Next step**: milestone M3 (T032–T036) dispatched 2026-12-05 in thread branch claude/project-thread-ysxci2.
