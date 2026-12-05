@@ -968,6 +968,9 @@ mod tests {
 
     // --- timing (T032) ---
 
+    /// Rounds the timing test runs; it judges the fastest one.
+    const TIMING_ROUNDS: usize = 5;
+
     #[test]
     fn every_rule_together_is_fast_on_a_large_review() {
         let order: Vec<NavFile> = (0..200)
@@ -989,24 +992,30 @@ mod tests {
             })
             .collect();
         let selected = path("src/m199.rs");
-        let started = Instant::now();
-        let file = step_file(&order, Some(&selected), Dir::Next);
-        let hunk = step_hunk(
-            &order,
-            Some(&selected),
-            SelectedDiff::Hunks(2),
-            Some(1),
-            Dir::Next,
-        );
-        let ordered = comment_order(&facts, &order);
-        let comment = step_comment(&ordered, &order, Some(&selected), Some(id(250)), Dir::Next);
-        let next = next_unreviewed(&order, Some(&selected), |p| p.as_str() != "src/m100.rs");
-        let elapsed = started.elapsed();
-        assert!(file.is_some() && hunk != HunkMove::Nothing && comment.is_some());
-        assert_eq!(next, Unreviewed::Select(path("src/m100.rs")));
+        // Wall time on a shared, coverage-instrumented CI runner swings with
+        // load (#2178): time several rounds and judge the fastest, which is the
+        // code's own cost. An algorithmic slowdown shows in every round, so the guard holds.
+        let mut fastest = Duration::MAX;
+        for _ in 0..TIMING_ROUNDS {
+            let started = Instant::now();
+            let file = step_file(&order, Some(&selected), Dir::Next);
+            let hunk = step_hunk(
+                &order,
+                Some(&selected),
+                SelectedDiff::Hunks(2),
+                Some(1),
+                Dir::Next,
+            );
+            let ordered = comment_order(&facts, &order);
+            let comment = step_comment(&ordered, &order, Some(&selected), Some(id(250)), Dir::Next);
+            let next = next_unreviewed(&order, Some(&selected), |p| p.as_str() != "src/m100.rs");
+            fastest = fastest.min(started.elapsed());
+            assert!(file.is_some() && hunk != HunkMove::Nothing && comment.is_some());
+            assert_eq!(next, Unreviewed::Select(path("src/m100.rs")));
+        }
         assert!(
-            elapsed < Duration::from_millis(50),
-            "SC-003: one press of each rule on 200 files and 500 comments took {elapsed:?}"
+            fastest < Duration::from_millis(50),
+            "SC-003: one press of each rule on 200 files and 500 comments took {fastest:?} (fastest of {TIMING_ROUNDS} rounds)"
         );
     }
 }
