@@ -74,3 +74,33 @@ async fn the_template_renders_against_the_new_worktree_and_its_issue_title() {
     assert_eq!(unknown["type"], "error", "{unknown}");
     assert_eq!(unknown["code"], "not_found", "{unknown}");
 }
+
+/// The web's whole delivery path: `create_session` with a `prompt` reaches the daemon as
+/// `SessionCreate.first_prompt`, and a structured session gets it as its first user message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_created_sessions_prompt_reaches_its_cli() {
+    crate::structured::fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let created = ws
+        .ask(
+            json!({"id":2,"type":"create_session","daemon":"d1","project":project,
+            "location":root,"kind":{"provider":"claude_code"},"structured":true,
+            "prompt":"Fix #42 first"}),
+        )
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let delivered = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !crate::structured::stdin_lines(dir.path())
+            .iter()
+            .any(|l| l.contains("Fix #42 first"))
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(delivered.is_ok(), "the CLI never got the first prompt");
+}

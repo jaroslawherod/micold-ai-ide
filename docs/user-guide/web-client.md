@@ -267,7 +267,10 @@ default prompt template (Settings, **Default first prompt**) filled in for the n
 issue or ticket number and title, branch, type and name (the issue's body is not filled in here).
 Change it as you like; **Start** types exactly what the field holds into the agent once it is ready.
 Leave it empty to type nothing. With no template on the daemon the field starts empty. The issue's
-title is filled in only while the branch keeps the name made from the issue.
+title is filled in only while the branch keeps the name made from the issue. The prompt is not typed
+when the agent would first ask whether to trust the folder, or is not ready for input within the
+daemon's first-prompt wait; the session starts all the same, and the daemon's log says why (as for
+the desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
@@ -424,7 +427,7 @@ its settings file, the switch stays where it was and the dialog says it did not 
 - **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
   starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
   and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
-  The new-worktree dialog does not fill it in yet.
+  A new worktree's session step fills it in as its **First prompt** (see *Projects and worktrees*).
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session
   and gives the session the variables the script sets (for example your version manager's `PATH`).

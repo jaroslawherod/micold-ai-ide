@@ -27,7 +27,7 @@ use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
-    StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeStatus,
+    StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
@@ -815,17 +815,8 @@ impl InProcess {
                 "a terminal session cannot be structured",
             ));
         }
-        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
         let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(not_found)?;
-        let dir = location
-            .strip_prefix(&format!("{project}#"))
-            .filter(|d| d.is_empty() || found.worktrees.iter().any(|w| w.dir_name == *d))
-            .ok_or_else(not_found)?;
+        let (found, dir, _) = find_location(&catalog, project, location)?;
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -1525,25 +1516,14 @@ impl InProcess {
         location: &str,
         issue_title: Option<&str>,
     ) -> Result<Option<String>, ApiError> {
-        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
         let (conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(not_found)?;
-        let dir = location
-            .strip_prefix(&format!("{project}#"))
-            .ok_or_else(not_found)?;
-        let mut facts = if dir.is_empty() {
-            WorktreeFacts::default()
-        } else {
-            let worktree = found
-                .worktrees
-                .iter()
-                .find(|w| w.dir_name == dir)
-                .ok_or_else(not_found)?;
-            WorktreeFacts::for_worktree(dir, worktree.branch.as_deref().unwrap_or_default())
+        let (_, dir, worktree) = find_location(&catalog, project, location)?;
+        let branch = worktree
+            .and_then(|w| w.branch.as_deref())
+            .unwrap_or_default();
+        let mut facts = match worktree {
+            Some(_) => WorktreeFacts::for_worktree(dir, branch),
+            None => WorktreeFacts::default(),
         };
         facts.issue_title = issue_title.unwrap_or_default().to_owned();
         let template = conversation
@@ -1681,17 +1661,8 @@ impl InProcess {
         project: &str,
         location: &str,
     ) -> Result<(Conversation, std::path::PathBuf, Option<String>), ApiError> {
-        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
         let (conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
-        let dir = location
-            .strip_prefix(&format!("{project}#"))
-            .filter(|d| d.is_empty() || found.worktrees.iter().any(|w| w.dir_name == *d))
-            .ok_or_else(not_found)?;
+        let (found, dir, _) = find_location(&catalog, project, location)?;
         let worktree = (!dir.is_empty()).then(|| dir.to_owned());
         Ok((conversation, found.path.clone(), worktree))
     }
@@ -2798,6 +2769,33 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
             })
             .collect(),
     })
+}
+
+/// The project `project` names in `catalog` and the location `location` names in it: its worktree
+/// directory (`""` for the project root) and that worktree's row. `not_found` for either unknown.
+fn find_location<'c>(
+    catalog: &'c CatalogSnapshot,
+    project: &str,
+    location: &str,
+) -> Result<(&'c ProjectSnapshot, &'c str, Option<&'c WorktreeSnapshot>), ApiError> {
+    let found = catalog
+        .projects
+        .iter()
+        .find(|p| project_id(p) == project)
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+    let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
+    let dir = location
+        .strip_prefix(&format!("{project}#"))
+        .ok_or_else(not_found)?;
+    if dir.is_empty() {
+        return Ok((found, "", None));
+    }
+    let worktree = found
+        .worktrees
+        .iter()
+        .find(|w| w.dir_name == dir)
+        .ok_or_else(not_found)?;
+    Ok((found, worktree.dir_name.as_str(), Some(worktree)))
 }
 
 /// A daemon's settings by the web's names (contracts/settings-ws.md).

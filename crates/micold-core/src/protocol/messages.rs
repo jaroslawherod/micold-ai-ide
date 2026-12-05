@@ -831,8 +831,8 @@ pub enum ClientMsg {
         permission_mode: PermissionMode,
         /// The session's first input, typed once its CLI is ready, as a new worktree's session
         /// definition types it (feature 776; #2061 M6c3). Absent or blank types nothing. The
-        /// answer does not wait for it, and it is never logged. Always written (postcard is not
-        /// self-describing); a frame without it decodes as `None`.
+        /// answer does not wait for it, and it is never logged. Always written: postcard is not
+        /// self-describing, so a peer's frame must carry it (JSON without it reads as `None`).
         #[serde(default)]
         first_prompt: Option<String>,
     },

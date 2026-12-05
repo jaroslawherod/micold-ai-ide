@@ -14,15 +14,15 @@ jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 const RENDERED = "Fix #42 Login crashes on an empty password";
 
-/** The session step after a worktree made from issue #42, with the render and the create recorded. */
-async function afterNewWorktree(fromIssue = true) {
+/** The session step after a worktree made from issue #42, with the render and the create recorded; `answer` is what the render resolves to. */
+async function afterNewWorktree(fromIssue = true, answer: () => Promise<string | null> = async () => RENDERED) {
   const mock = createMockApi();
   const rendered: unknown[][] = [];
   const created: unknown[][] = [];
   const orchestrator = mock.api.orchestrator;
-  orchestrator.renderPromptTemplate = async (...args) => {
+  orchestrator.renderPromptTemplate = (...args) => {
     rendered.push(args);
-    return RENDERED;
+    return answer();
   };
   const realCreate = orchestrator.createSession;
   orchestrator.createSession = (where, kind, options) => {
@@ -103,6 +103,27 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     await press(within(dialog).getByRole("button", { name: "Create" }));
     await act(async () => {});
     expect(titles).toEqual([undefined]);
+  });
+
+  it("keeps text typed before a late render arrives", async () => {
+    let resolve: (text: string | null) => void = () => undefined;
+    const { created } = await afterNewWorktree(true, () => new Promise((r) => (resolve = r)));
+    const dialog = screen.getByTestId("new-session-dialog");
+    await press(within(dialog).getByRole("radio", { name: "claude_code" }));
+    await act(async () => fireEvent.changeText(screen.getByTestId("new-session-first-prompt"), "Mine"));
+    await act(async () => resolve(RENDERED));
+    expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("Mine");
+    await press(within(dialog).getByRole("button", { name: "Start" }));
+    expect(created).toEqual([[{ provider: "claude_code" }, { prompt: "Mine" }]]);
+  });
+
+  it("leaves the field empty when the render fails, and still starts", async () => {
+    const { created } = await afterNewWorktree(true, () => Promise.reject(new Error("offline")));
+    const dialog = screen.getByTestId("new-session-dialog");
+    await press(within(dialog).getByRole("radio", { name: "claude_code" }));
+    expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("");
+    await press(within(dialog).getByRole("button", { name: "Start" }));
+    expect(created).toEqual([[{ provider: "claude_code" }]]);
   });
 
   it("starts a plain terminal with no prompt", async () => {

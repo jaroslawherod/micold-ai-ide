@@ -237,6 +237,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f2 round 3 (A code-review high, scoped, at f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038): nits only (clean). Fixed: source ref set at commit, noHead wording, probe fixture reused, trailing newlines. Not fixed (Follow-ups): an editor-open counter against a slow save closing a reopened editor on the same line; tests for the stale-update guard and the location key.
 - Review B M5f2 round 1 (conformance, forked code-review run with the rubric: this unit has no Agent tool) on 6d79dc45d501a7f73b34f2a0f8a284e2c5881340:857338fafeb0efcbe8f1f7f3755697b7c55b4faf: CHANGES (F1 MAJOR stale-update guard and location key untested; F2 MINOR renumbered PR untested; F3 MINOR guide wording on PR status off); all fixed, F1 with tests seen red. Verify: 116 passed, tsc clean; plan-drift: none.
 - M5g2 round 1 (A code-review high, B conformance, run by the orchestrator on snapshot `84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218`): CHANGES both. A F1 MAJOR fixed (the other pane opens its session on `pointerdown` on `term.element` or `keydown` in its textarea, not on textarea focus, so a window refocus opens nothing; `focus` true->false calls `terminal.blur()`, so Back from a pressed companion leaves it unfocused; Switching tests + e2e check after Back). A F2 MINOR fixed (no companion unless its daemon resolves). A F3 MINOR fixed (`wide` prop: no Side by side and no split in the narrow layout; test). B F1 MAJOR fixed (`drift-M5g2.md`). B F2 MINOR fixed (link e2e observes a real popup, served by `context.route`, with `window.opener` null). Checks at bdb3afb: jest session+terminal 74 passed, eslint, tsc, mock e2e terminal.spec.ts + navigation.spec.ts chromium (Chrome channel) 5 passed. Round 2 (scoped, sonnet) on the fix diff: owed, run by the orchestrator.
+- M6c3 round 1, A (code-review high, forked skill: this unit has no Agent tool) at d98a159d735d707bca914c67097098a72bb80751:7342706a8c2a3c83085d68d8989174d6708843d6: 1 important (schema and generated TS not yet regenerated: regenerated), 4 nits: mock render now refuses a template that does not parse; the issue title is sent only while the branch keeps the name made from the issue (test); guide sentence on old daemons replaced; `{issue_body}` empty on the web declined (see below). Fixed in 986264207.
+- M6c3 round 1, B (conformance, forked code-review skill with the rubric) at 7f7ce71d10d53881526a6fb6e0c64ec09c7544db:af5584a823b1b9dd6246ce919165d00433d879ef: CHANGES. F1 MAJOR guide contradiction and untyped-prompt cases: fixed (prose). F2 MAJOR cycle-log red: client and protocol reds observed after the fact (suites against `origin/main` sources, a guard mutation), Rust reds are compile failures on `origin/main`, recorded as such. F3 MAJOR delivery path untested: orchestrator test `a_created_sessions_prompt_reaches_its_cli` (structured first user message) added. F4 MINOR late and failed render tests added. F5 MINOR `find_location` helper shared by `create`, `changes_location` and `prefill`. F6 MINOR doc comment corrected. Round 2 (scoped, on the fix diff) next.
 
 ## Declined review findings
 
@@ -270,6 +272,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F1 (a hung review read stops the sending poll): every `RealOrchestratorApi` request times out (`requestTimeoutMs` 10 s), so a read always settles and clears `reading`.
 - M5f1 A r3 F2 (count includes marks on reverted files): contracts/review-ws.md: a working-tree mark is `current: false` once the file is no longer changed, and only current marks are counted.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
+- M6c3 A F2 (nit): `{issue_body}` renders empty on the web while MCP reads the body. Declined for this PR: the web's issue and ticket rows carry no body (FR-004 renders an absent fact empty); documented in the user guide and plan.md *M6c3 design*. A body read would be its own request; listed in Follow-ups.
 
 ## Handover
 
@@ -316,6 +319,7 @@ None.
 
 ## Follow-ups not done
 
+- M6c3: `{issue_body}` in the web's first prompt prefill (needs an issue body read for the dialog's issue or ticket).
 - micold-core `orchestrator::ca::tests::a_tampered_csr_is_refused_as_a_bad_signature` (from #2153/#1729) is nondeterministic (MalformedCsr vs BadCsrSignature); reported to #1729.
 - Sandbox script-path check (feature 035) still open.
 - M5g2 (pre-existing, found by its e2e): each `router.push` of `?session=` mounts the home page anew, so the kept terminals of T063 (`visited` in `SessionContent`) do not survive a session switch in the real app; only the shown session's xterm exists. `router.navigate` keeps the page but breaks Back (navigation.spec.ts). The M5g2 pane pair is in a store to survive it.
