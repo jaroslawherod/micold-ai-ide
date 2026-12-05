@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-j6nphh
 - **Started**: 2026-12-05
 - **Phase**: spec
-- **Next step**: clarify unit: resolve the 3 [NEEDS CLARIFICATION] markers (FR-038, FR-040, FR-045) in specs/2126-orchestrator-github-tokens/spec.md
+- **Next step**: round 2 re-review (orchestrator, sonnet), then clarify unit: resolve the 3 [NEEDS CLARIFICATION] markers (FR-038, FR-040, FR-045) in specs/2126-orchestrator-github-tokens/spec.md
 
 ## Pull requests
 
@@ -30,12 +30,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D0 | spec | Where does E live? | Extends specs/2126-orchestrator-github-tokens/ (precedent: sub-epic D, 35f343d, PR #2141), appended text labelled Sub-epic E, no specs/2175-* dir | orchestrator override | prompt of this unit |
+| D1 | spec | FR-046 upgrade behaviour for an install with no allowlist? | Basics plus daemon-set variables only, plus a one-time notice listing dropped variable names (never values) | recommended default, per orchestrator | review round 1 F2 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-| Review B M1 | 1 | M1 | <git rev-parse HEAD, 40 hex> | <review-snapshot.sh tree:head> | CHANGES: 2 MAJOR |
+| Spec review (sub-epic E) | 1 | E spec | 57bc168 | b61ddb7952d41a1e1679f30b956e0b7f0c2cde78:ab1cbaca8a27b0e8fc1e198850e769949e180853 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
+
+Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
 
 ## Declined review findings
 

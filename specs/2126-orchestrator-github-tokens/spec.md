@@ -410,15 +410,19 @@ script that print their environment do not show it; add it to the allowlist and 
 1. **Given** a daemon whose environment has a variable not on the allowlist, **When** a session or a
    setup script starts, **Then** it does not see that variable.
 2. **Given** a variable named in the allowlist, **When** a session or a setup script starts, **Then** it
-   sees the daemon's value, or the value given for it in the work order.
+   sees the daemon's value. The work order carries allowlist names only, never values, so it cannot
+   inject a value that bypasses FR-037 to FR-039.
 3. **Given** `PATH`, `HOME`, `LANG` and the daemon's per-session variables (task socket, hook URL and
    token, terminal settings), **When** a session starts, **Then** they are present with no allowlist
    entry.
-4. **Given** an allowlist entry whose name looks like a secret carrier handled by another rule (the
-   handed token, FR-002), **When** it is saved, **Then** it is refused with a message pointing to the
-   credential relay or the token store.
-5. **Given** an existing install with no allowlist configured, **When** it upgrades, **Then** behaviour
-   is as the open question in FR-045 decides, and the person is told once.
+4. **Given** an allowlist entry named `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_ASKPASS`, or any name starting
+   with `MICOLD_` (FR-045), **When** it is saved, **Then** it is refused with the message "This
+   variable is set by the daemon or carries a credential; use the token store or an upstream credential
+   instead", and nothing is saved.
+5. **Given** an existing install with no allowlist configured, **When** it upgrades (FR-046), **Then**
+   its sessions and setup scripts get only the basics, the daemon-set variables and the allowlist
+   (empty), and the person sees one notice, once, listing the names of the variables the daemon had that
+   are no longer passed on (names only, never values).
 
 ---
 
@@ -443,6 +447,24 @@ script that print their environment do not show it; add it to the allowlist and 
 - **Migration edge cases (FR-024)**: two daemons serving one repository; one daemon with two paths of
   one repository; a token name collision; an interrupted migration that is retried; sessions in
   flight at the moment of migration.
+- **Sub-epic E, empty**: no allowlist (only basics and daemon-set variables pass); no upstream credential
+  mapped to a project (no relay entry, nothing else changes); an allowlist name absent from the daemon's
+  environment (left unset, FR-047).
+- **Sub-epic E, failure**: the upstream is unreachable or times out (the agent gets an error naming the
+  credential, no retry with another host, no value in the message); the relay's loopback port is taken
+  (the daemon picks another or the session starts without that entry and says so, never fails
+  silently); the orchestrator cannot deliver the credential (the session does not start with a stale
+  one).
+- **Sub-epic E, concurrency (Principle II)**: two sessions of one project on one daemon each get their
+  own relay token and neither works on the other's upstream; two clients edit one credential or the
+  allowlist at once (last write wins, a reader never sees a half-written value); a call in flight when
+  the credential is replaced finishes with the old value or fails, never mixes.
+- **Sub-epic E, browser differences (Principle VI)**: the credential value field is password-type, not
+  kept by autofill or history and cleared after saving; the allowlist editor accepts, trims and
+  validates names the same way in Chromium, Firefox and Safari.
+- **Sub-epic E, daemon restart**: the daemon sweeps all relay state (held credentials, per-session
+  tokens, ports) on start; a per-session token from before the restart is refused (`403`); the
+  orchestrator re-sends the work order with fresh tokens, as in the stateless restart case.
 - **Stateless daemon restart mid-task**: the daemon, holding no registry and sweeping its token on
   start, loses the work order of a task in flight; the orchestrator notices the lost link, marks the
   task interrupted, and re-sends the work order with a fresh token on reconnect (or tells the user
@@ -615,9 +637,9 @@ script that print their environment do not show it; add it to the allowlist and 
   task, ended with the task, swept on start). The daemon MUST NOT receive an upstream credential for a
   project it has no work for.
 - **FR-040**: The daemon MUST run a relay on loopback that serves, per session and per upstream, a
-  localhost address and a per-session token. The session's MCP configuration (the existing per-session
-  binding file, and any other server the session is configured with) MUST contain only that address and
-  token. [NEEDS CLARIFICATION: does the relay cover only HTTP and streamable-HTTP upstream servers, or
+  localhost address and a per-session token. The MCP configuration the daemon itself writes for the
+  session (the binding from `micold_core::mcp::binding::plan` plus the relay entries) MUST contain only
+  that address and token. MCP servers a person configured in their own CLI settings are not policed. [NEEDS CLARIFICATION: does the relay cover only HTTP and streamable-HTTP upstream servers, or
   also stdio servers the agent would otherwise launch with the secret in its environment? The spec
   assumes HTTP and streamable-HTTP only.]
 - **FR-041**: On each call the daemon MUST check the per-session token (a mismatch is a bare `403` that
@@ -639,12 +661,18 @@ script that print their environment do not show it; add it to the allowlist and 
   start script (#1533), MUST NOT be passed on.
 - **FR-045**: The allowlist MUST be configured and shown in the client. [NEEDS CLARIFICATION: is the
   allowlist per project (in the registry, FR-023), per role or session kind, or per session? The spec
-  assumes a per-project list with a daemon-wide default, carried in the work order.] A name that is on the
-  denylist of FR-002 carriers (the handed token and relay credentials) is refused.
+  assumes a per-project list with a daemon-wide default, carried in the work order.] The work order
+  carries allowlist names only, never values; the daemon reads each value from its own environment. The
+  daemon refuses, on save and again when applying a work order, these names: `GH_TOKEN`, `GITHUB_TOKEN`,
+  `GIT_ASKPASS`, and every name starting with `MICOLD_` (this covers `MICOLD_TOKEN_PATH` and
+  `MICOLD_ORCHESTRATOR_SOCKET` and any variable the daemon sets for the session). The message shown is
+  "This variable is set by the daemon or carries a credential; use the token store or an upstream
+  credential instead".
 - **FR-046**: The new rule MUST apply identically to a session started in local mode without an
-  orchestrator (Constitution IV), from the daemon's own configuration. The upgrade behaviour for an
-  install with no allowlist (inherit as today, or the basics only) is chosen in clarify and MUST be told
-  to the person once; it MUST NOT silently remove a variable a running workflow needs without that notice.
+  orchestrator (Constitution IV), from the daemon's own configuration. For an install
+  with no allowlist configured, an upgrade MUST pass the basics only (plus daemon-set variables) and MUST
+  show one notice, once, listing the names (never values) of the variables the daemon had that are no
+  longer passed on, with how to allowlist them. It MUST NOT silently drop a variable without that notice.
 - **FR-047**: A variable named in the allowlist but absent from the daemon's environment MUST be left
   unset, not set empty. A session MUST show which names it received (never values) so a person can see
   why a tool lacks a variable.
@@ -658,6 +686,12 @@ script that print their environment do not show it; add it to the allowlist and 
 - **Work order**: what the orchestrator sends a daemon for one task: repository URL, base branch, branch, issue details, git identity, Jira and review settings and the per-task token.
 - **Project mapping** (part of the registry entry): project identity (forge, owner, repository) to a token name or none.
 - **Hand-over**: a token delivered to one daemon for one session or task of a project; it ends with it.
+- **Upstream credential** (sub-epic E): unique name, upstream URL, auth kind, value (write-only), and the
+  projects it is mapped to (zero or more).
+- **Per-session relay token** (sub-epic E): a secret the daemon issues for one session and one upstream;
+  it lives only in that session's MCP configuration and dies with the session or a daemon restart.
+- **Allowlist entry** (sub-epic E): one environment variable name, in a project's list or the daemon-wide
+  default; never a value.
 
 ## Success Criteria *(mandatory)*
 
@@ -717,7 +751,9 @@ script that print their environment do not show it; add it to the allowlist and 
 - Sub-epic D: Windows and macOS remote hosts; GPU limits; network bandwidth limits; hard filesystem
   quotas (storage is measured and the session paused, not blocked by the filesystem); a daemon running
   each session as a separate Pod or VM; automatic scaling of remote machines.
-- Sub-epic E: the child-to-parent agent contract and stored decision gates (agent tree design); OAuth
+- Sub-epic E: the credential relay requires an orchestrator (local mode, Constitution IV, has no
+  upstream credential store and no relay entries; the env allowlist still applies there, FR-046); MCP
+  servers a person configured in their own CLI settings (FR-040); the child-to-parent agent contract and stored decision gates (agent tree design); OAuth
   flows that need a person to log in (the orchestrator stores and refreshes tokens, it does not run a
   consent screen) unless FR-038 widens this; relaying any protocol other than HTTP-based MCP and plain HTTP
   upstreams; per-user upstream credentials; hardware-backed or external secret stores.
