@@ -60,6 +60,18 @@ export function formatRelativeTime(locale: string, value: number, unit: Relative
   return value < 0 ? `${n} ${noun} ago` : `in ${n} ${noun}`;
 }
 
+/** A date and time of day in `locale`, in the browser's time zone; ISO when `Intl.DateTimeFormat` is missing. */
+export function formatDateAndTime(locale: string, date: Date): string {
+  try {
+    if (typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
+      return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+    }
+  } catch {
+    // fall through to ISO
+  }
+  return date.toISOString().slice(0, 16).replace("T", " ");
+}
+
 /** A date in `locale`; ISO date when `Intl.DateTimeFormat` is missing. */
 export function formatDateTime(locale: string, date: Date): string {
   try {
