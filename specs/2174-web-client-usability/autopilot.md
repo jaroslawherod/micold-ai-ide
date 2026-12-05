@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-p6imvl
 - **Started**: 2026-12-05
 - **Phase**: verify
-- **Next step**: M1a reviews A (code-review high) and B (conformance, sonnet) on snapshot adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9; prompts in /tmp/scratch-2174/review-A-r1.md and review-B-r1.md (no Agent tool in the unit). Then fix, record verdicts, full gate, push claude/project-thread-p6imvl; orchestrator opens the PR from /tmp/scratch-2174/pr-title.txt and pr-body.md
+- **Next step**: M1a round-2 re-reviews A and B (sonnet, scoped to the fix diff 6d2b1b9..3858b50); prompts in /tmp/scratch-2174/review-A-r2.md and review-B-r2.md (no Agent tool in the unit). Then record verdicts, gate, write pr-body.md, push claude/project-thread-p6imvl; the orchestrator opens the PR
 
 ## Pull requests
 
@@ -63,13 +63,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
 | Tasks review | 1 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F3, F5, F6 fixed in 2368d4249; F4 kept whole, reason in D15 |
 | Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 (the diff the reviewer was given) | CLEAN (sonnet, scoped; 1 MINOR: snapshot range recorded here, corrected) |
-| Review A M1a (code-review high) | 1 | origin/main...6d2b1b9 | 6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | pending: dispatched by the orchestrator |
-| Review B M1a (conformance, sonnet) | 1 | origin/main...6d2b1b9 | 6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | pending: dispatched by the orchestrator |
+| Review A M1a (code-review high) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (opus; 2 MAJOR, 5 MINOR); F1-F5, F7 fixed in 3858b50; F6 comment fixed, behaviour declined (see Declined) |
+| Review B M1a (conformance, sonnet) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (sonnet; 1 MAJOR, 3 MINOR); F1, F2 fixed in drift-M1a.md (3858b50), F4 fixed; F3 needs no fix |
 
 ## Declined review findings
 
-| Milestone | Review | Finding | Why declined |
-|---|---|---|---|
+- Review A M1a r1 F6 [MINOR] (dialogStack: `defaultPrevented` can never be true in the window capture listener, so inner widgets cannot take Escape first): comment corrected (3858b50); behaviour kept. The capture phase is required because react-native-web's TextInput stops Escape from bubbling (research R4), and no M1a widget inside a dialog needs Escape for itself. The check still covers another capture listener on `window` that ran first.
+- Review B M1a r1 F3 [MINOR] (latency.test.tsx rewritten): the reviewer asked for no fix; the change narrows the query to the tree's rows only, reason in drift-M1a.md.
 
 ## Handover
 
@@ -77,7 +77,7 @@ None.
 
 ## Open escalation
 
-M1a unit, reviews (per the orchestrator's cloud override): the unit has no Agent tool, so reviews A and B of M1a are not dispatched. Prompts: /tmp/scratch-2174/review-A-r1.md (code-review skill, high, origin/main...HEAD) and /tmp/scratch-2174/review-B-r1.md (conformance rubric, model sonnet). Run both on snapshot adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 and continue the unit with their verdicts.
+None.
 
 ## Follow-ups not done
 
