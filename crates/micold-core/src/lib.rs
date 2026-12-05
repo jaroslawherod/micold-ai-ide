@@ -113,6 +113,7 @@ pub mod tokens;
 pub mod tooltip;
 pub mod typeahead;
 pub mod unix_time;
+pub mod work_order;
 pub mod workspace;
 pub mod worktree;
 pub mod worktree_branches;

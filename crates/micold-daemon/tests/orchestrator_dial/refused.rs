@@ -12,7 +12,7 @@ use std::time::Duration;
 use micold_core::orchestrator::dial::MAX_JITTER;
 use micold_core::orchestrator::{LinkStatus, LinkVerdict, RefuseReason};
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
-use micold_core::protocol::version::PROTOCOL_VERSION;
+use micold_core::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use micold_core::ssh::reconnect::MAX_DELAY;
 use micold_daemon::orchestrator_link::{announcement, spawn, spawn_as};
 use tokio::time::Instant;
@@ -122,18 +122,21 @@ async fn an_older_daemon_is_listed_needs_update_while_it_retries_at_the_capped_d
     let captured = Captured::for_this_thread();
     let config = link_to(&orchestrator.socket);
     let mut older = announcement(&config);
-    older.protocol_version = PROTOCOL_VERSION - 1;
+    older.protocol_version = MIN_COMPATIBLE_PROTOCOL_VERSION - 1;
     let handle = spawn_as(&config, older).expect("enabled spawns a task");
 
     status_is(&handle, LinkStatus::Refused(RefuseReason::VersionMismatch)).await;
     let record = record_when(&orchestrator, "hostbox", |r| r["health"] == "needs-update").await;
-    assert_eq!(record["protocol_version"], PROTOCOL_VERSION - 1);
+    assert_eq!(
+        record["protocol_version"],
+        MIN_COMPATIBLE_PROTOCOL_VERSION - 1
+    );
     assert_eq!(handle.state().attempts, 1);
     assert!(
         handle
             .state()
             .detail
-            .contains(&(PROTOCOL_VERSION - 1).to_string()),
+            .contains(&(MIN_COMPATIBLE_PROTOCOL_VERSION - 1).to_string()),
         "{:?}",
         handle.state()
     );
@@ -151,7 +154,10 @@ async fn an_older_daemon_is_listed_needs_update_while_it_retries_at_the_capped_d
         LinkStatus::Refused(RefuseReason::VersionMismatch)
     );
     let record = record_when(&orchestrator, "hostbox", |r| r["health"] == "needs-update").await;
-    assert_eq!(record["protocol_version"], PROTOCOL_VERSION - 1);
+    assert_eq!(
+        record["protocol_version"],
+        MIN_COMPATIBLE_PROTOCOL_VERSION - 1
+    );
     let log = captured.text();
     assert_eq!(
         log.matches("orchestrator link refused").count(),

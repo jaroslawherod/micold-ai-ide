@@ -10,10 +10,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2126
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
-- **Worktree branch**: claude/project-thread-kz4b0s
+- **Worktree branch**: claude/project-thread-7kgzi4
 - **Started**: 2026-12-04
 - **Phase**: implement
-- **Next step**: M4 PR CI and merge (orchestrator)
+- **Next step**: M5a reviews A and B (orchestrator thread), then part 2 unit
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2136 | M1 | merged | fb5877c1b |
 | #2138 | M2 | merged | c6c21ad95 |
 | #2139 | M3 | merged | 4a4ed19e8 |
-| #2144 | M4 | open | |
+| #2144 | M4 | merged | 1545dc5b1 |
 
 ## Milestones
 
@@ -32,8 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T015 | full | token store, API, web section, version range | #2136 | merged |
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
-| M4 | T028–T034 | full | project registry, mapping control | #2144 | PR open |
-| M5a | T035–T041 | full | work orders, session from a work order | | pending |
+| M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
+| M5a | T035–T041 | full | work orders, session from a work order | | part 1 pushed |
 | M5b | T042–T048 | full | per-task token hand-over | | pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
@@ -69,6 +69,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M2 (unit, 2026-12-04): the orchestrator sends the very `gh api` requests (same GraphQL documents, REST diff) over HTTP through `GhCli::over(HttpGh)` instead of hand-written REST (plan D3 drift, drift-M2.md): one set of queries and readers for both modes. M3's fake GitHub must serve `POST /graphql`. New refusal reasons `no_github_token`, `github_token_ambiguous`, `token_refused` (401); 403/404 `no_access`, 429 `rate_limited`; the message names the token. Settings (PR status, issues on) still come from the daemon's `Welcome` until M8. A JSON-registry orchestrator (no token store, tests only) still relays the reads to the daemon.
 - M2 part 2 (unit, 2026-12-04): review A F1: the daemon names each project's GitHub repository (`ProjectSnapshot.github_repo`, `choose_remote` + SSH alias resolution, cached with the identity); the orchestrator reads it and falls back to the identity's `remote:` form when absent (`serde(default)`). No protocol bump (additive JSON field; equal schema hashes are required at hello anyway). Review B F1: the test daemon's GitHub source is injected as none instead of emptying PATH (process-wide in a parallel test binary).
 - M4: registry tables are new (`project_registry`, `project_placements`, migration 0004; 0003 is #1729's enrollment CA), not columns on the existing `projects` table, which holds each daemon's reported projects keyed by daemon (`daemon_id NOT NULL`); the mapping stays in `project_tokens` (0002) and 0004 adds a registry row for every mapped identity, so the M1 mapping moves in without loss and the shipped-version chain test (no table loses rows) holds. A stored empty name is derived from the identity. Requests are `list_project_registry` and `update_project {project, patch}` (reply `project_registry`): `list_projects`/`projects` exist per daemon, and `id` is the envelope's. An invalid git identity or placement is `refused` (no new error code). Placements are entered by daemon id and path in the client; `pick_daemon` is pure in core and used from M5a. contracts/client-api.md updated.
+- M5a part 3 (unit, 2026-12-05): merged origin/main into the PR branch. #1729 took PROTOCOL_VERSION 99 (cert renewal), so #2126 work orders move to 100 (MIN_COMPATIBLE stays 97); docs of both kept in version.rs and schema_hash.rs. `worktree` keeps the registry lookup and sends #2061's setup first; dial.rs keeps main's challenge check on `Accepted { .. }`. CI's ws_terminal gap timeout passes locally and M5a does not touch terminal code: flaky, not ours.
 
 ## Review rounds
 
@@ -113,7 +114,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+None. M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR #2161 opened (draft). Merged origin/main (#1730 took protocol 98): work orders now 99, MIN_COMPATIBLE stays 97; link_drop verdict match and two version-pin tests updated.
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 

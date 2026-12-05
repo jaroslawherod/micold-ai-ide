@@ -118,7 +118,10 @@ impl Incoming {
 
     /// `Accepted`, switched to the wire codec: the daemon's `Hello` is next.
     pub async fn accepted(mut self) -> Wire {
-        self.verdict(&LinkVerdict::Accepted).await;
+        self.verdict(&LinkVerdict::Accepted {
+            capabilities: Default::default(),
+        })
+        .await;
         Wire {
             framed: self.framed.map_codec(|_| DaemonCodec::new()),
         }

@@ -809,6 +809,7 @@ mod tests {
             capabilities: BTreeSet::new(),
             tenant: None,
             streams: Vec::new(),
+            boot_id: None,
         };
 
         let link = shared.update(

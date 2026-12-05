@@ -139,6 +139,21 @@ impl Api {
         self.daemon_with(id, catalog, |_| {}).await
     }
 
+    /// Daemon `id` linked with `catalog` as a daemon of #2126 M1-M4 links: one protocol version
+    /// behind, announcing no `work-order/1`; once it is listed online.
+    pub async fn older_daemon(&self, id: &str, mut catalog: Catalog) -> LinkedDaemon {
+        catalog.set_daemon_id(id.parse().unwrap());
+        let state = Arc::new(DaemonState::new(catalog));
+        let daemon = LinkedDaemon::link_announcing(&self.orchestrator, id, state, |a| {
+            a.protocol_version = micold_core::protocol::version::PROTOCOL_VERSION - 1;
+            a.capabilities
+                .remove(micold_core::work_order::CAP_WORK_ORDER);
+            a.boot_id = None;
+        });
+        daemon.listed_online(&self.orchestrator).await;
+        daemon
+    }
+
     /// [`Self::daemon`], with its state set up by `setup` before it links.
     pub async fn daemon_with(
         &self,
