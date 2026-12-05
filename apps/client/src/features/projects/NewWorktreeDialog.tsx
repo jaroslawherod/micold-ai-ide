@@ -95,7 +95,9 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   const create = () => {
     if (busy || !ready) return;
     const [branch, from]: [string, WorktreeSource] = existing && chosen ? [chosen.name, chosen.remote ? { remote: chosen.remote } : "local"] : [name.trim(), "new"];
-    const issueTitle = source === "issue" || source === "ticket" ? pickedRow.current?.row.title : undefined;
+    // The picked issue's title, while the branch is still the one named from it: an edited name may
+    // no longer refer to that issue.
+    const issueTitle = (source === "issue" || source === "ticket") && name.trim() === autoName.current ? pickedRow.current?.row.title : undefined;
     run(
       () => orchestrator.createWorktree(project.daemonId, project.id, branch, from),
       (location) => onCreated(location, issueTitle),

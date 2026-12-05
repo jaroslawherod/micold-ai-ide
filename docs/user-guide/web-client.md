@@ -266,8 +266,8 @@ When you choose an agent there (not **Terminal**), a **First prompt** field show
 default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
 issue or ticket number and title, branch, type and name (the issue's body is not filled in here).
 Change it as you like; **Start** types exactly what the field holds into the agent once it is ready.
-Leave it empty to type nothing. With no template on the daemon the field starts empty. A daemon older
-than this client (protocol 100) needs an update before the prompt reaches it.
+Leave it empty to type nothing. With no template on the daemon the field starts empty. The issue's
+title is filled in only while the branch keeps the name made from the issue.
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.

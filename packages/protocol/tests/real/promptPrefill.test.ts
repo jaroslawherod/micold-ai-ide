@@ -53,5 +53,9 @@ describe("mock prompt prefill (#2061 M6c3)", () => {
     expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBeNull();
     await orchestrator.updateSettings(d1, { defaultPromptTemplate: "Fix {issue_title} on {branch} {{ok}}" });
     expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBe("Fix Crash on  {ok}");
+    for (const bad of ["Fix {issuee_title}", "Fix {", "Fix }"]) {
+      await orchestrator.updateSettings(d1, { defaultPromptTemplate: bad });
+      expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBeNull();
+    }
   });
 });

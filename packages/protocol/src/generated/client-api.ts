@@ -87,6 +87,12 @@ export type ClientRequest1 =
        */
       project: string;
       /**
+       * The session's first input, typed once its CLI is ready (a structured session's first
+       * user message); absent or blank types nothing, and a plain terminal takes none (#2061
+       * M6c3, contracts/prompt-prefill-ws.md).
+       */
+      prompt?: string | null;
+      /**
        * Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).
        */
       structured?: boolean;
@@ -512,6 +518,25 @@ export type ClientRequest1 =
        */
       daemon: string;
       type: "get_plan_usage";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The title of the issue or ticket the worktree was made from, when the client holds it.
+       */
+      issue_title?: string | null;
+      /**
+       * The worktree's location id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "render_prompt_template";
     }
   | {
       /**
@@ -1381,6 +1406,14 @@ export type ServerMessage1 =
        */
       settings: Settings;
       type: "settings";
+    }
+  | {
+      /**
+       * The rendered prompt; absent when the daemon has no template, it does not parse, or it
+       * renders blank.
+       */
+      text?: string | null;
+      type: "rendered_prompt";
     }
   | {
       type: "plan_usage";

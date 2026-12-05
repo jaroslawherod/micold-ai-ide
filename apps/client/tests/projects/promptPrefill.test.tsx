@@ -80,6 +80,31 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     expect(created).toEqual([[{ provider: "claude_code" }, { prompt: "  Only this\n" }]]);
   });
 
+  it("sends no issue title once the branch named from the issue was changed", async () => {
+    const mock = createMockApi();
+    const titles: unknown[] = [];
+    mock.api.orchestrator.renderPromptTemplate = async (_d, _p, _l, title) => {
+      titles.push(title);
+      return null;
+    };
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <Sidebar />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    await press(screen.getByRole("button", { name: "New worktree in project-11" }));
+    const dialog = screen.getByTestId("new-worktree-dialog");
+    await press(within(dialog).getByRole("radio", { name: "From a GitHub issue" }));
+    await press(screen.getByRole("radio", { name: "#42 Login crashes on an empty password" }));
+    await act(async () => fireEvent.changeText(screen.getByTestId("worktree-branch-name"), "spike"));
+    await press(within(dialog).getByRole("button", { name: "Create" }));
+    await act(async () => {});
+    expect(titles).toEqual([undefined]);
+  });
+
   it("starts a plain terminal with no prompt", async () => {
     const { created } = await afterNewWorktree();
     await press(within(screen.getByTestId("new-session-dialog")).getByRole("button", { name: "Start" }));

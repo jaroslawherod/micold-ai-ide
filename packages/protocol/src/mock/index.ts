@@ -550,8 +550,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return planUsage.get(daemon) ?? null;
       },
       async renderPromptTemplate(daemon, _project, _location, issueTitle) {
-        // The mock names no worktree facts: only `{issue_title}` has a value; `{{`/`}}` are braces.
-        const text = settingsOf(daemon).defaultPromptTemplate.replace(/\{\{|\}\}|\{([a-z_]+)\}/g, (m: string, name: string | undefined) => (name === undefined ? m.charAt(0) : name === "issue_title" ? (issueTitle ?? "") : ""));
+        // As `PromptTemplate::parse`: an unknown placeholder or a stray brace renders nothing. The mock
+        // names no worktree facts: only `{issue_title}` has a value; `{{`/`}}` are braces.
+        const known = ["issue", "issue_title", "issue_body", "branch", "type", "name"];
+        let text = "";
+        for (const [token, name] of settingsOf(daemon).defaultPromptTemplate.matchAll(/\{\{|\}\}|\{([^{}]*)\}|[{}]|[^{}]+/g)) {
+          if (token === "{{" || token === "}}") text += token.charAt(0);
+          else if (name !== undefined && known.includes(name)) text += name === "issue_title" ? (issueTitle ?? "") : "";
+          else if (token.startsWith("{") || token.startsWith("}")) return null;
+          else text += token;
+        }
         return text.trim() ? text : null;
       },
       async updateSettings(daemon, change) {
