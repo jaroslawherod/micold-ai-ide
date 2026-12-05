@@ -823,7 +823,7 @@ rest is M6c2 (T250 onward), each item its own pass.
 ### M6c3b: raw events
 
 - [x] T266 [US3] Raw events (T237): `read_session`/`open_transcript` option for the entries `client_api::content::entries` leaves out (thinking, system init and status, unreadable lines) with the CLI's raw line; a "Show raw events" toggle in the transcript (desktop `structured/transcript/visibility.rs`); mock and real; en + pl; user guide
-- [ ] T267 [US3] Reviews A and B for M6c3b, findings fixed
+- [x] T267 [US3] Reviews A and B for M6c3b, findings fixed
 
 ### M6c3c: spawn tree
 
