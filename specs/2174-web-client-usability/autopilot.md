@@ -65,6 +65,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 (the diff the reviewer was given) | CLEAN (sonnet, scoped; 1 MINOR: snapshot range recorded here, corrected) |
 | Review A M1a (code-review high) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (opus; 2 MAJOR, 5 MINOR); F1-F5, F7 fixed in 3858b50; F6 comment fixed, behaviour declined (see Declined) |
 | Review B M1a (conformance, sonnet) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (sonnet; 1 MAJOR, 3 MINOR); F1, F2 fixed in drift-M1a.md (3858b50), F4 fixed; F3 needs no fix |
+| Review A M1a (code-review high) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | pending: scoped re-review (sonnet), prompt /tmp/scratch-2174/review-A-r2.md, dispatched by the orchestrator |
+| Review B M1a (conformance, sonnet) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | pending: scoped re-review with Verify (sonnet), prompt /tmp/scratch-2174/review-B-r2.md, dispatched by the orchestrator |
 
 ## Declined review findings
 
@@ -77,7 +79,7 @@ None.
 
 ## Open escalation
 
-None.
+M1a unit, round-2 reviews (cloud override): the unit has no Agent tool, so the scoped re-reviews of the round-1 fixes are not dispatched. Prompts: /tmp/scratch-2174/review-A-r2.md (code-review high, scoped to the fix diff, model sonnet) and /tmp/scratch-2174/review-B-r2.md (conformance rubric with Verify, model sonnet). Run both on snapshot 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 and continue the unit with their verdicts.
 
 ## Follow-ups not done
 
