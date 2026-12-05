@@ -82,6 +82,7 @@ pub const KINDS: &[&str] = &[
     "map_project_token",
     "list_project_registry",
     "update_project",
+    "get_held_tokens",
 ];
 
 /// Whether `request` reads or changes.
@@ -109,6 +110,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetStartup { .. }
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
+        | RequestBody::GetHeldTokens { .. }
         | RequestBody::ListGithubTokens
         | RequestBody::ListProjectRegistry
         | RequestBody::GetLabelMapping { .. }
@@ -204,7 +206,7 @@ mod tests {
             "report_view" => r#","daemon":"d","session":"s""#,
             "list_providers" | "get_settings" | "get_plan_usage" | "get_startup"
             | "get_startup_script" | "update_settings" | "get_label_mapping"
-            | "get_github_tokens" => r#","daemon":"d""#,
+            | "get_github_tokens" | "get_held_tokens" => r#","daemon":"d""#,
             "set_startup_script" => r#","daemon":"d","script":null"#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
             "set_github_tokens" => r#","daemon":"d","enabled":true"#,
@@ -285,6 +287,7 @@ mod tests {
             "get_jira_token",
             "get_label_mapping",
             "get_github_tokens",
+            "get_held_tokens",
             "list_github_tokens",
             "list_project_registry",
         ];

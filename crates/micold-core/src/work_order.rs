@@ -31,6 +31,9 @@ pub const CAP_WORK_ORDER: &str = "work-order/1";
 /// [`CAP_WORK_ORDER`] gets orders with no token and no clone order.
 pub const CAP_TASK_TOKEN: &str = "task-token/1";
 
+/// The daemon's capability: it answers [`ClientMsg::HeldTokensList`] (#2126 M6, FR-017).
+pub const CAP_HELD_TOKENS: &str = "held-tokens/1";
+
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
 

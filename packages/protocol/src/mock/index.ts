@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -27,6 +27,8 @@ export interface MockControl {
   setStartup(daemon: DaemonId, startup: DaemonStartup): void;
   /** Makes a daemon's start script read-only, as a daemon with no configuration file or a container or pod daemon is (#2061 M6a3b). */
   setStartupEditable(daemon: DaemonId, editable: boolean): void;
+  /** Sets what the daemon holds (#2126 M6); `null` makes it a daemon too old to report it (`unsupported`, the default). */
+  setHeldTokens(daemon: DaemonId, tokens: HeldTokenEntry[] | null): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
   /** Stores a prompt template as written on the daemon's machine, past the orchestrator's parse check: a bad one renders nothing (1161 FR-013). */
@@ -119,6 +121,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
+  // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
+  const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
   // The orchestrator's named tokens (#2126): values are dropped, only "saved" is kept.
   let tokenStore: GithubTokenEntry[] = [];
   let tokenSerial = 0;
@@ -641,6 +645,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
         else jiraTokens.add(project);
         return jiraTokens.has(project);
       },
+      async getHeldTokens(daemon) {
+        const held = heldTokens.get(daemon);
+        if (!held) throw new ApiError("refused", "unsupported");
+        return held.map((h) => ({ ...h }));
+      },
       async getGithubTokens(daemon) {
         return { ...(githubTokens.get(daemon) ?? { enabled: false, saved: false }) };
       },
@@ -775,6 +784,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setStartupEditable: (daemon, editable) => {
       if (editable) readOnlyStartups.delete(daemon);
       else readOnlyStartups.add(daemon);
+    },
+    setHeldTokens: (daemon, tokens) => {
+      if (tokens) heldTokens.set(daemon, tokens);
+      else heldTokens.delete(daemon);
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;

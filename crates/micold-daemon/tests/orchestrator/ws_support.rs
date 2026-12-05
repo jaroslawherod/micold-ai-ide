@@ -163,6 +163,8 @@ impl Api {
             a.capabilities
                 .remove(micold_core::work_order::CAP_TASK_TOKEN);
             a.capabilities
+                .remove(micold_core::work_order::CAP_HELD_TOKENS);
+            a.capabilities
                 .remove(micold_daemon::startup_edit::CAPABILITY);
             a.boot_id = None;
         });

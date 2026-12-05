@@ -28,6 +28,16 @@ What M6 built differs from plan.md and the contracts here; later milestones read
   `message_key`: the client maps refusal reasons to its own keys, `refusal.githubTokensMoved`, en
   and pl). An older daemon keeps them (`ws_settings` now drives that test through an older daemon).
 
+## Held tokens (T051, T052, T054)
+
+- Capability `held-tokens/1` (not `work-order/1`) gates `get_held_tokens`: a daemon of M5a/M5b takes
+  work orders but cannot answer `ClientMsg::HeldTokensList`. The answer is
+  `OperationResult::HeldTokens { tokens: [HeldToken {name, project, task}] }` over the conversation
+  (the pattern of the other per-daemon reads), not a new `DaemonMsg`. Protocol 103 -> 104.
+- The client asks `get_held_tokens` and shows the held list (with the "moved" note) when it answers;
+  on `unsupported` it shows the old per-daemon block and a "needs a newer daemon" note; on any other
+  failure the old block, which reports its own load failure. The client reads no capability.
+
 ## Files beyond the task lines
 
 - `apps/client/src/features/session/errors.ts`: the `github_tokens_moved` reason's key.
@@ -38,3 +48,6 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-daemon/tests/orchestrator/task_tokens_git.rs`: `task_env`'s new argument.
 - `crates/micold-daemon/tests/orchestrator/ws_session_token.rs`: T057a and the held-tokens tests.
 - `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: the per-daemon token on an older daemon; the refusal for a capable one.
+- `crates/micold-daemon/src/orchestrator_link/mod.rs`: announces `held-tokens/1`.
+- `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, `packages/protocol/tests/{api.test.ts,real/settings.test.ts}`: `getHeldTokens`, mock `setHeldTokens`.
+- `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 104 pins.

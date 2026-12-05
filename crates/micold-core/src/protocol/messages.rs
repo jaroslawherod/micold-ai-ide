@@ -640,6 +640,13 @@ pub enum ClientMsg {
         /// The task.
         task_id: crate::work_order::TaskId,
     },
+    /// What this daemon holds now (#2126 M6, FR-017, SC-007): the name, project and task of each
+    /// handed token, never a value. Answered [`OperationResult::HeldTokens`]. Sent only to a daemon
+    /// that announced `held-tokens/1`.
+    HeldTokensList {
+        /// Correlation id.
+        req: u64,
+    },
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -2592,6 +2599,18 @@ pub struct SessionSummary {
     pub effort: crate::structured::effort::EffortChoice,
 }
 
+/// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
+/// value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct HeldToken {
+    /// The token's name.
+    pub name: String,
+    /// The identity of the project the work is for.
+    pub project: String,
+    /// The task's id.
+    pub task: String,
+}
+
 /// One agent run on a [`SessionSummary`] — the stored form, unchanged (feature 552).
 pub type AgentRunSummary = crate::agent_run::AgentRun;
 
@@ -3113,6 +3132,12 @@ pub enum OperationResult {
         enabled: bool,
         /// A token is stored.
         saved: bool,
+    },
+    /// The answer to [`ClientMsg::HeldTokensList`] (#2126 M6, FR-017): in task order, never a
+    /// value.
+    HeldTokens {
+        /// The held tokens.
+        tokens: Vec<HeldToken>,
     },
     /// The answer to [`ClientMsg::LabelMappingGet`] and [`ClientMsg::LabelMappingSet`] (#2061
     /// M5c2).

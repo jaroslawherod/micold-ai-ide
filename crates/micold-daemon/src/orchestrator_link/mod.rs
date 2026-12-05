@@ -42,6 +42,8 @@ const CAPABILITIES: &[&str] = &[
     // Task sockets are Unix sockets: a daemon without them takes no token (review A F7).
     #[cfg(unix)]
     micold_core::work_order::CAP_TASK_TOKEN,
+    #[cfg(unix)]
+    micold_core::work_order::CAP_HELD_TOKENS,
     crate::startup_edit::CAPABILITY,
 ];
 

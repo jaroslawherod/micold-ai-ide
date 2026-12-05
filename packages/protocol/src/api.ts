@@ -102,6 +102,8 @@ export interface OrchestratorApi {
   setGithubTokensEnabled(daemon: DaemonId, enabled: boolean): Promise<GithubTokensState>;
   /** Stores a GitHub token on the daemon's machine, or removes it with `null`; a blank one is refused `invalid_token`. */
   setGithubToken(daemon: DaemonId, token: string | null): Promise<GithubTokensState>;
+  /** The GitHub tokens the daemon holds for its work now, in task order, never a value (#2126 M6, FR-017); refused `unsupported` by a daemon too old to report them. */
+  getHeldTokens(daemon: DaemonId): Promise<HeldTokenEntry[]>;
   /** The orchestrator's named GitHub tokens, in name order; a value is never read back (#2126). */
   listGithubTokens(): Promise<GithubTokenEntry[]>;
   /** Stores a new named token, for a repository owner or none; refused `duplicate_name`, `invalid_name`, `invalid_owner`, `invalid_token` or `forbidden`. */
@@ -134,6 +136,16 @@ export interface OrchestratorApi {
 export interface GithubTokensState {
   enabled: boolean;
   saved: boolean;
+}
+
+/** One token a daemon holds for a task (#2126 M6, FR-017): never its value. */
+export interface HeldTokenEntry {
+  /** The token's name. */
+  name: string;
+  /** The identity of the project the work is for. */
+  project: string;
+  /** The task's id. */
+  task: string;
 }
 
 /** One of the orchestrator's GitHub tokens (#2126): never its value. */

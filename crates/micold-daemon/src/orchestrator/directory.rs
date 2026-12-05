@@ -27,10 +27,10 @@ use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
 use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
-    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
-    OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
-    StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeSnapshot,
-    WorktreeStatus,
+    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
+    ListRows, OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess,
+    SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle,
+    WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
@@ -414,6 +414,14 @@ pub trait LinkDirectory: Send + Sync {
         change: GithubTokensChange<'a>,
     ) -> BoxFuture<'a, Result<GithubTokensState, ApiError>> {
         let _ = (daemon, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// The GitHub tokens `daemon` holds for its work now, never a value (#2126 M6, FR-017).
+    fn held_tokens<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<HeldToken>, ApiError>> {
+        let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
     /// `daemon`'s label mapping, after replacing it with `entries` when given (#2061 M5c2).
@@ -1795,6 +1803,19 @@ impl InProcess {
                 Ok(GithubTokensState { enabled, saved })
             }
             _ => Err(ApiError::new(ErrorCode::Internal, "no GitHub tokens state")),
+        }
+    }
+
+    /// The tokens `daemon` holds now (#2126 M6, FR-017); `unsupported` for a daemon that did not
+    /// announce `held-tokens/1`.
+    async fn held_tokens_of(&self, daemon: &str) -> Result<Vec<HeldToken>, ApiError> {
+        if !self.announced(daemon, micold_core::work_order::CAP_HELD_TOKENS) {
+            return Err(unsupported());
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        match Self::github(&mut conversation, &ClientMsg::HeldTokensList { req: REQ }).await? {
+            OperationResult::HeldTokens { tokens } => Ok(tokens),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no held tokens")),
         }
     }
 
@@ -3237,6 +3258,13 @@ impl LinkDirectory for InProcess {
         token: Option<Option<&'a SecretText>>,
     ) -> BoxFuture<'a, Result<bool, ApiError>> {
         self.token(daemon, project, token).boxed()
+    }
+
+    fn held_tokens<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<HeldToken>, ApiError>> {
+        self.held_tokens_of(daemon).boxed()
     }
 
     fn github_tokens<'a>(

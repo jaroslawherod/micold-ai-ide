@@ -445,6 +445,13 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// The GitHub tokens the daemon holds for its work now: name, project and task, never a value
+    /// (#2126 M6, FR-017); answered `held_tokens`, refused `unsupported` by a daemon too old to
+    /// report them.
+    GetHeldTokens {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Turn the daemon's "GitHub tokens" opt-in on or off; answered `github_tokens` (#2061 M5d2).
     SetGithubTokens {
         /// The daemon's id.
@@ -1279,6 +1286,7 @@ impl RequestBody {
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
             | Self::GetGithubTokens { daemon }
+            | Self::GetHeldTokens { daemon }
             | Self::SetGithubTokens { daemon, .. }
             | Self::SetGithubToken { daemon, .. }
             | Self::GetLabelMapping { daemon }
@@ -1696,6 +1704,11 @@ pub enum ServerBody {
         enabled: bool,
         /// A token is stored.
         saved: bool,
+    },
+    /// The answer to `get_held_tokens` (#2126 M6, FR-017): in task order, never a value.
+    HeldTokens {
+        /// The held tokens.
+        tokens: Vec<crate::protocol::messages::HeldToken>,
     },
     /// The orchestrator's named GitHub tokens, in name order (#2126, FR-001). Never a value.
     GithubTokenList {

@@ -92,10 +92,10 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 
 - [x] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test
 - [ ] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
-- [ ] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests answer `unsupported` only for a work-order-capable daemon, an older daemon keeps them
-- [ ] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
+- [x] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests answer `unsupported` only for a work-order-capable daemon, an older daemon keeps them
+- [x] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
 - [ ] T053 [US4] Implement `migration.rs`, `orchestrator/migrate_daemon.rs`, `migrations` table, daemon `migration.pending` marker, Upload/Ack/Complete/Confirmed messages (contracts/migration.md, format 1)
-- [ ] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
+- [x] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
 - [ ] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
 - [ ] T056 [US4] User guide migration note and `daemon-configuration.md` update
 - [ ] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept

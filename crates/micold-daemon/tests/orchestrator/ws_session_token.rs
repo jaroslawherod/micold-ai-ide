@@ -166,7 +166,6 @@ async fn an_older_daemons_session_gets_no_token() {
 /// project and task of each token held now, never a value; an empty list once the work ends; an
 /// older daemon cannot report them.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "#2126 M6 T054: `get_held_tokens` is not served yet (see the ledger's Handover)"]
 async fn a_daemons_held_tokens_match_its_holdings_and_carry_no_value() {
     fake_stream_cli();
     let s = stand();
@@ -209,7 +208,6 @@ async fn a_daemons_held_tokens_match_its_holdings_and_carry_no_value() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "#2126 M6 T054: `get_held_tokens` is not served yet (see the ledger's Handover)"]
 async fn an_older_daemon_cannot_report_held_tokens() {
     let s = stand();
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;

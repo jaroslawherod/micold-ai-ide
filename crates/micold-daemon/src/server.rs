@@ -18,9 +18,9 @@ use micold_core::project::validate_rename;
 use micold_core::protocol::codec::{DaemonCodec, Frame};
 use micold_core::protocol::handshake;
 use micold_core::protocol::messages::{
-    BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, LogSink, MergedBranchQuery,
-    OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal, TerminalLogCursor,
-    TerminalRef, WindowView,
+    BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, HeldToken, LogSink,
+    MergedBranchQuery, OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal,
+    TerminalLogCursor, TerminalRef, WindowView,
 };
 use micold_core::setup::SetupStart;
 use micold_core::terminal::LaunchMode;
@@ -2461,6 +2461,19 @@ where
                         .map(|saved| OperationResult::JiraToken { saved });
                     send_refusable_answer(&state, id, req, answer);
                 });
+            }
+            ClientMsg::HeldTokensList { req } => {
+                let tokens = state
+                    .task_tokens()
+                    .held()
+                    .into_iter()
+                    .map(|row| HeldToken {
+                        name: row.token_name,
+                        project: row.project,
+                        task: row.task_id.to_string(),
+                    })
+                    .collect();
+                send_refusable_answer(state, id, req, Ok(OperationResult::HeldTokens { tokens }));
             }
             ClientMsg::GithubTokensState { req } => {
                 let state = Arc::clone(state);

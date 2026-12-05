@@ -1716,6 +1716,24 @@
           "type": "object"
         },
         {
+          "description": "The GitHub tokens the daemon holds for its work now: name, project and task, never a value\n(#2126 M6, FR-017); answered `held_tokens`, refused `unsupported` by a daemon too old to\nreport them.",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_held_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Turn the daemon's \"GitHub tokens\" opt-in on or off; answered `github_tokens` (#2061 M5d2).",
           "properties": {
             "daemon": {
@@ -2978,6 +2996,29 @@
         "name",
         "saved",
         "mapped_projects"
+      ],
+      "type": "object"
+    },
+    "HeldToken": {
+      "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
+      "properties": {
+        "name": {
+          "description": "The token's name.",
+          "type": "string"
+        },
+        "project": {
+          "description": "The identity of the project the work is for.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "project",
+        "task"
       ],
       "type": "object"
     },
@@ -5522,6 +5563,27 @@
             "type",
             "enabled",
             "saved"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_held_tokens` (#2126 M6, FR-017): in task order, never a value.",
+          "properties": {
+            "tokens": {
+              "description": "The held tokens.",
+              "items": {
+                "$ref": "#/definitions/HeldToken"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "held_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens"
           ],
           "type": "object"
         },

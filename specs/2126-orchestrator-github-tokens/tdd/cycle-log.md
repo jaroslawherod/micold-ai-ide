@@ -179,3 +179,10 @@ Review fixes (round 1, A and B), red first:
   written with their code (compile-time red: the kind and `refresh` did not exist).
 - T057b: `a_shell_in_a_tasks_location_gets_its_git_environment_and_ssh_rewrite` (compile-time red:
   `shell_env_for` did not exist).
+- T051 red: `ws_session_token::a_daemons_held_tokens_match_its_holdings_and_carry_no_value` and
+  `an_older_daemon_cannot_report_held_tokens` were written in part 1 and kept `#[ignore]` (the
+  request did not parse: `unknown type get_held_tokens`); green in part 2 with the request, the
+  daemon's `HeldTokensList` answer and the `held-tokens/1` capability, ignore removed.
+- T052 red: `apps/client/tests/settings/heldTokens.test.tsx`, 4 of 4 failing (no
+  `settings-held-tokens-d1`, no keys, `setHeldTokens` not on the mock); green with
+  `HeldTokens.tsx` (`DaemonGithubTokens`) and the en and pl strings.

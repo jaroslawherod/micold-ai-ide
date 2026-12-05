@@ -11,7 +11,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 import { useRequest } from "../projects/useRequest";
 import { EnvIncludeSettings } from "./EnvIncludeSettings";
-import { GithubTokens } from "./GithubTokens";
+import { DaemonGithubTokens } from "./HeldTokens";
 import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
 import { PromptTemplateField } from "./PromptTemplateField";
@@ -83,7 +83,7 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
       {settings ? <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={setSettings} /> : null}
       {settings ? <EnvIncludeSettings daemon={daemon.id} settings={settings} onSaved={setSettings} /> : null}
       <StartupScript key={daemon.id} daemon={daemon.id} />
-      <GithubTokens daemon={daemon.id} />
+      <DaemonGithubTokens daemon={daemon.id} />
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}
     </View>

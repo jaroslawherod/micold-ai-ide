@@ -656,6 +656,13 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_held_tokens";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The opt-in.
        */
@@ -1517,6 +1524,13 @@ export type ServerMessage1 =
        */
       saved: boolean;
       type: "github_tokens";
+    }
+  | {
+      /**
+       * The held tokens.
+       */
+      tokens: HeldToken[];
+      type: "held_tokens";
     }
   | {
       /**
@@ -2883,6 +2897,24 @@ export interface StartupRunReason {
    * What kind of failure.
    */
   kind: StartupRunReasonKind;
+}
+/**
+ * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
+ * value.
+ */
+export interface HeldToken {
+  /**
+   * The token's name.
+   */
+  name: string;
+  /**
+   * The identity of the project the work is for.
+   */
+  project: string;
+  /**
+   * The task's id.
+   */
+  task: string;
 }
 /**
  * One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
