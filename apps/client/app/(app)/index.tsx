@@ -30,6 +30,10 @@ export default function Index() {
   );
 }
 
+/** The least height an open session gets before its pane scrolls as a whole: a terminal's 320 px
+ * minimum and its frame, the session header, the breadcrumb and the Overview link, in px. */
+const MIN_SESSION_HEIGHT = 600;
+
 function Home() {
   const t = useT();
   const theme = useTheme();
@@ -64,6 +68,8 @@ function Home() {
   );
   useSessionStepShortcut(step);
   const [settings, setSettings] = useState(false);
+  // The session pane's height as laid out, for its least height below (wide layout).
+  const [paneHeight, setPaneHeight] = useState(0);
   const [switcher, setSwitcher] = useState(false);
   // The Overview's empty state offers these two (2174 T007).
   const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
@@ -101,9 +107,9 @@ function Home() {
   const overview = (estimatedWidth: number) => (
     <View testID="overview-pane" style={{ flex: wide ? 1 : undefined, minWidth: 0, padding: pad }}>
       {changesOf ? (
-        <ChangesView project={changesOf.project} location={changesOf.location} onClose={() => setChangesOf(undefined)} />
+        <ChangesView project={changesOf.project} location={changesOf.location} width={estimatedWidth} onClose={() => setChangesOf(undefined)} />
       ) : open ? (
-        <View style={{ gap: spacing.md }}>
+        <View style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
           <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
             {t("overview.title")}
           </Button>
@@ -129,8 +135,23 @@ function Home() {
             {header}
             <View testID="home-body" style={{ flex: 1, flexDirection: "row" }}>
               <ScrollView style={{ width: SIDEBAR_WIDTH, flexGrow: 0 }}>{sidebar}</ScrollView>
-              {/* Focusable so the keyboard can scroll it whatever it shows (axe scrollable-region-focusable). */}
-              <ScrollView focusable accessibilityLabel={t("overview.title")} style={{ flex: 1 }}>{overview(width - SIDEBAR_WIDTH - 2 * pad)}</ScrollView>
+              {/* An open session fills the pane and scrolls inside it, its composer pinned below (2174
+                  FR-027). Anything else scrolls as a whole: focusable so the keyboard can scroll it
+                  whatever it shows (axe scrollable-region-focusable). */}
+              {open && !changesOf ? (
+                // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a
+                // terminal's minimum height or the composer is never cut off (Review A M1b F3).
+                <ScrollView
+                  testID="session-scroll"
+                  style={{ flex: 1 }}
+                  onLayout={(e) => setPaneHeight(e.nativeEvent.layout.height)}
+                  contentContainerStyle={paneHeight > 0 ? { height: Math.max(paneHeight, MIN_SESSION_HEIGHT) } : { flexGrow: 1 }}
+                >
+                  {overview(width - SIDEBAR_WIDTH - 2 * pad)}
+                </ScrollView>
+              ) : (
+                <ScrollView focusable accessibilityLabel={t("overview.title")} style={{ flex: 1 }}>{overview(width - SIDEBAR_WIDTH - 2 * pad)}</ScrollView>
+              )}
             </View>
           </>
         ) : (

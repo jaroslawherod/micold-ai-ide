@@ -11,6 +11,7 @@ import type { DaemonId, Session, SessionId, Snapshot } from "@micold/protocol";
 import { create } from "zustand";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { TerminalPasteAction } from "../terminal/paste";
 import { TerminalView } from "../terminal/TerminalView";
 import type { KeptTerminal } from "./keptTerminals";
 import { sessionLabel } from "./label";
@@ -104,7 +105,7 @@ export function TerminalPanes({ kept, active, companion, sessions, online, focus
   const split = !!active && !!companion;
   const anyShown = kept.some((v) => v.id === active);
   return (
-    <View testID="terminal-panes" accessibilityLabel={split ? t("terminal.panes.label") : undefined} style={anyShown ? { flexDirection: "row", gap: spacing.md } : { display: "none" }}>
+    <View testID="terminal-panes" accessibilityLabel={split ? t("terminal.panes.label") : undefined} style={anyShown ? { flex: 1, minHeight: 0, flexDirection: "row", gap: spacing.md } : { display: "none" }}>
       {kept.map((v) => {
         const isActive = v.id === active;
         const shown = isActive || (split && v.id === companion?.id);
@@ -120,9 +121,14 @@ export function TerminalPanes({ kept, active, companion, sessions, online, focus
                   {t("terminal.pane.active", { name })}
                 </Text>
               ) : (
-                <Button testID="terminal-pane-activate" mode="text" compact onPress={activate} accessibilityLabel={t("terminal.pane.activate", { name })} style={{ alignSelf: "flex-start" }}>
-                  {t("terminal.pane.activate", { name })}
-                </Button>
+                // The session header's Paste reaches the active pane only, so the companion has its own
+                // (Review A M1b F5).
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                  <Button testID="terminal-pane-activate" mode="text" compact onPress={activate} accessibilityLabel={t("terminal.pane.activate", { name })} style={{ alignSelf: "flex-start" }}>
+                    {t("terminal.pane.activate", { name })}
+                  </Button>
+                  <TerminalPasteAction sessionId={v.id} />
+                </View>
               )
             ) : null}
             <TerminalView daemon={v.daemon} sessionId={v.id} active={shown} focus={isActive && focus} online={online(v.daemon)} {...(shown && activate ? { onFocusIn: activate } : {})} />

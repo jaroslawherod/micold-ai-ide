@@ -84,3 +84,43 @@ Red and green commands run from `apps/client`.
   checked row stays listed first under a search; Start waits for providers and settings; the stack
   ignores `isComposing`. The attention list reads the board's needs-you set; the counts row waits
   for the first snapshot. 27 suites, 206 tests pass.
+
+## M1b
+
+### C1 — keyboard platform and ChoiceChip (T022, T023, T027, T028)
+- Tests: `tests/platform/keyboard.test.ts` (4), `tests/components/ChoiceChip.test.tsx` (4)
+- Red: `pnpm test --testPathPatterns "ChoiceChip|platform/keyboard"` against stubs (`isMac` false,
+  `ChoiceChip` rendering null): `Expected: true / Received: false` … `Unable to find an element with
+  testID: chip` … `Tests: 6 failed, 2 passed, 8 total`
+- Green: `src/platform/keyboard.ts`, `src/components/ChoiceChip.tsx`; `Tests: 8 passed, 8 total`
+- Notes: with Paper's `Menu` kept mounted, its first open in a fresh process rendered no items (its
+  mount-time hide animation finished after the open and unrendered the portal); the menu is now
+  mounted only while open, and the chip takes focus back on close.
+
+### C2 — pinned composer, effort chip, send hint (T024, T029)
+- Tests: `tests/transcript/composerLayout.test.tsx` (6)
+- Red: `pnpm test --testPathPatterns composerLayout` on the old transcript: `Unable to find an element
+  with testID: transcript-scroll` … `composer-actions` … `effort-chip` … `composer-hint` …
+  `Tests: 6 failed, 6 total`
+- Green: `TranscriptView` (own `ScrollView`, composer below it), `Composer` (effort chip beside Send,
+  hint), `EffortPicker.tsx` deleted; `pnpm test --testPathPatterns "transcript/|composerLayout|SessionContent"`:
+  `Tests: 84 passed, 84 total`
+
+### C3 — framed terminal, placeholder, Paste in the header (T025, T030)
+- Tests: `tests/terminal/placeholder.test.tsx` (6), `tests/session/sessionHeader.test.tsx` (3)
+- Red: `pnpm test --testPathPatterns "terminal/placeholder|sessionHeader|session/TerminalView.test"`
+  against a stub `paste.tsx`: `Unable to find an element with testID: terminal-frame` … `received value
+  must be a host instance` (no placeholder) … `Unable to find an element with testID: session-header` …
+  `Tests: 8 failed, 23 passed, 31 total` ("goes away with the first output" passed on red: there was
+  no placeholder to remove)
+- Green: `TerminalView.web.tsx` frame and placeholder states, `paste.tsx`, `SessionContent` header;
+  `Tests: 111 passed, 111 total`
+
+### C4 — Changes opens on its first file, side by side from 600 px (T031, T033)
+- Tests: `tests/changes/initialSelection.test.tsx` (4)
+- Red: `pnpm test --testPathPatterns initialSelection`: `"selected": false` (expected true) …
+  `Unable to find an element with testID: changes-body` … `Tests: 3 failed, 1 passed, 4 total`
+- Green: `useChanges` selects the first file of a location's or source's first list; `ChangesView`
+  row layout from `BREAKPOINT`; 10 existing Changes tests followed FR-030 (drift-M1b.md);
+  `pnpm test`: `Tests: 969 passed, 969 total`. Chromium e2e: `60 passed` (composer, terminal,
+  changes and pseudo specs included).

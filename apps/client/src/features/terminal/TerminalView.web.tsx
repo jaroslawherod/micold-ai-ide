@@ -1,10 +1,12 @@
 // A terminal session's live terminal (#2061 US1 scenarios 2-4): xterm with fit, unicode11 and web
 // links, 10 000 lines of scrollback. On open it replays the retained output, then continues live; after a lost
-// connection it resumes from the next unseen position (stream.ts). Input goes out only while live.
+// connection it resumes from the next unseen position (stream.ts). Input goes out only while live. It
+// sits in a framed surface whose placeholder says it is connecting, open with no output yet, or why it
+// was refused, until the first output (2174 FR-029); its Paste action is in the session header (paste.tsx).
 import "@xterm/xterm/css/xterm.css";
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import { Text, useTheme } from "react-native-paper";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -17,6 +19,7 @@ import { openLink } from "../../platform/openLink";
 import { spacing } from "../../theme/tokens.generated";
 import { isSessionStepKey } from "../navigation/keys";
 import { refusalMessage } from "../session/errors";
+import { registerPaste } from "./paste";
 import { initialStream, onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
 import type { TerminalViewProps } from "./TerminalView";
 
@@ -36,6 +39,9 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
+/** What the screen holds: nothing before the stream opens, nothing while open, or output. */
+type Screen = "connecting" | "empty" | "output";
+
 export function TerminalView({ daemon, sessionId, active = true, online = true, focus = true, onFocusIn }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
@@ -44,10 +50,10 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   const container = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "open" });
   const [refusal, setRefusal] = useState<MessageId | null>(null);
+  const [screen, setScreen] = useState<Screen>("connecting");
   const [pasteRefused, setPasteRefused] = useState(false);
   // Typing while the connection is down is not sent (FR-009); say so until the stream is live again.
   const [inputRefused, setInputRefused] = useState(false);
-  const pasteRef = useRef<() => void>(() => undefined);
   // Switching sessions closes a hidden terminal's stream and reopens it from `next` when shown again.
   const activeRef = useRef(active);
   const focusRef = useRef(focus);
@@ -67,6 +73,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   colorsRef.current = colors;
 
   useEffect(() => {
+    // A new stream (another orchestrator or daemon) starts with an empty screen.
+    setScreen("connecting");
     const term = new Terminal({
       scrollback: SCROLLBACK_LINES,
       allowProposedApi: true,
@@ -102,8 +110,14 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     };
     const run = (actions: StreamAction[]) => {
       for (const action of actions) {
-        if (action.type === "write") term.write(action.data);
-        else if (action.type === "clear") term.reset();
+        if (action.type === "write") {
+          term.write(action.data);
+          if (action.data.length > 0) setScreen("output");
+        } else if (action.type === "clear") {
+          // A reset empties the screen: the placeholder shows again until new output (Review A M1b F6).
+          term.reset();
+          setScreen("empty");
+        }
         else if (action.type === "gap") term.write(`\r\n${gapText.current("terminal.gap", { count: action.to - action.from })}\r\n`);
         else open(action.from);
       }
@@ -133,7 +147,9 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
         const wasLive = state.connection === "live";
         const step = onEvent(state, event);
         state = step.state;
+        if (event.type === "output" && event.data.length > 0) setScreen("output");
         if (event.type === "opened") {
+          setScreen((was) => (was === "output" ? was : "empty"));
           setStatus({ kind: "open" });
           setRefusal(null);
           setInputRefused(false);
@@ -187,7 +203,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
         () => !disposed && setPasteRefused(true),
       );
     };
-    pasteRef.current = paste;
+    const offPaste = registerPaste(sessionId, paste);
     term.attachCustomKeyEventHandler((e) => {
       // Alt+Up/Down step through the sessions (#2061 T089): xterm leaves them to the page.
       if (isSessionStepKey(e)) return false;
@@ -213,6 +229,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     return () => {
       shown.current = () => undefined;
       disposed = true;
+      offPaste();
       term.element?.removeEventListener("pointerdown", focusIn);
       term.textarea?.removeEventListener("keydown", focusIn);
       observer?.disconnect();
@@ -266,11 +283,6 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
           {note}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button testID="terminal-paste" mode="text" compact onPress={() => pasteRef.current()} accessibilityLabel={t("terminal.paste")}>
-          {t("terminal.paste")}
-        </Button>
-      </View>
       {inputRefused && status.kind === "reconnecting" ? (
         <Text testID="terminal-input-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
           {t("terminal.inputRefused")}
@@ -281,12 +293,30 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
           {t("terminal.pasteRefused")}
         </Text>
       ) : null}
-      {refusal ? (
+      {refusal && screen === "output" ? (
         <Text accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
           {t(refusal)}
         </Text>
       ) : null}
-      <View ref={(node) => void (container.current = node as unknown as HTMLElement | null)} testID="terminal-screen" style={{ flex: 1, minHeight: 320 }} />
+      <View
+        testID="terminal-frame"
+        style={{ flex: 1, minHeight: 320, borderWidth: 1, borderColor: theme.colors.outlineVariant, borderRadius: theme.roundness * 3, backgroundColor: theme.colors.surface, padding: spacing.sm, overflow: "hidden" }}
+      >
+        <View ref={(node) => void (container.current = node as unknown as HTMLElement | null)} testID="terminal-screen" style={{ flex: 1, minHeight: 300 }} />
+        {screen === "output" ? null : (
+          <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, start: 0, end: 0, alignItems: "center", justifyContent: "center", padding: spacing.md }}>
+            <Text
+              testID="terminal-placeholder"
+              accessibilityRole={refusal ? "alert" : undefined}
+              accessibilityLiveRegion="polite"
+              variant="bodyMedium"
+              style={{ color: refusal ? theme.colors.error : theme.colors.onSurfaceVariant, textAlign: "center" }}
+            >
+              {refusal ? t(refusal) : t(screen === "connecting" ? "terminal.connecting" : "terminal.noOutput")}
+            </Text>
+          </View>
+        )}
+      </View>
     </View>
   );
 }

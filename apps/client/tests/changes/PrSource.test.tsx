@@ -64,6 +64,8 @@ describe("A pull request in the Changes view (#2061 M5f2)", () => {
     const prFileDiff = jest.spyOn(mock.api.orchestrator, "prFileDiff");
     const fileDiff = jest.spyOn(mock.api.orchestrator, "fileDiff");
     await open(mock);
+    // The working tree opened on its first file (2174 FR-030); from here on only the PR is read.
+    fileDiff.mockClear();
     await press("changes-source-pr");
     await fireEvent.press(screen.getAllByTestId("changed-file").find((r) => String(r.props.accessibilityLabel).startsWith("src/app.ts"))!);
     await settle();
@@ -73,14 +75,14 @@ describe("A pull request in the Changes view (#2061 M5f2)", () => {
     expect(screen.getByTestId("changes-pr-head")).toHaveTextContent("Diff read at commit abababa");
   });
 
-  it("switching back starts the working tree afresh, with no file selected", async () => {
+  it("switching back starts the working tree afresh, on its first file", async () => {
     await open();
     await press("changes-source-pr");
     await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
     await settle();
     await press("changes-source-worktree");
     expect(screen.getAllByTestId("changed-file")).toHaveLength(6);
-    expect(screen.getByText("Select a file to see its diff.")).toBeTruthy();
+    expect(screen.getByTestId("changes-diff").props.accessibilityLabel).toBe("Diff of docs/guide.md");
     expect(screen.queryByTestId("changes-pr-head")).toBeNull();
     expect(screen.getByTestId("changes-base")).toHaveTextContent("compared with main");
   });

@@ -8,24 +8,24 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-p6imvl
+- **Worktree branch**: claude/project-thread-6amwf3
 - **Started**: 2026-12-05
-- **Phase**: pr
-- **Next step**: PR #2181 CI red (Firefox only, smoke.spec.ts:68 Tab bound); fixed in c0b20a2 (test bound 20 -> 40, drift-M1a.md row), not pushed. Orchestrator runs Review A round 3 from /tmp/scratch-2174/review-A-r3.md (sonnet); on CLEAN the unit records it and pushes c0b20a2+ledger, then the orchestrator waits on CI and merges
+- **Phase**: milestone
+- **Next step**: M1b reviews done (round 2 CLEAN, two prose-only MINORs fixed), branch pushed; orchestrator opens the M1b PR from /tmp/scratch-2174/pr-title and pr-body, records its number here, waits on CI and merges
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
-| #2181 | M1a | open, ready; CI red in Firefox (smoke.spec.ts:68), fix c0b20a2 awaiting re-review | — |
+| #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | PR open; red-CI fix c0b20a2 awaiting Review A r3 |
-| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | PR pending (branch pushed) | reviews CLEAN; on 42c0670f7, M1a's merge |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
@@ -52,6 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
 | D15 | tasks | Plan's M1, M3, M4 exceed one session (31, 50, 23 tasks): split now or keep four? | Split at the plan's own lines into M1a/M1b, M3a/M3b, M4a/M4b: seven PRs. Departs from the 3-4 milestone preference; the constitution's task-size gate is a MUST and plan.md pre-authorised the M3/M4 split. Interim: M3a's navigation icon hides the sidebar, M3b adds the modal drawer below 600 px, M4b the rail. Tasks review 1 F4 (M3a has 27 tasks): kept whole, no further split: the user prefers fewer milestones/PRs, and M3a's two stories share one shell (AppShell's Settings icon opens the page), so a split would add an eighth PR for no new deliverable | agent-resolved | speckit-analyze C1 (HIGH); constitution Task-size gate; plan.md Milestones |
 | D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
+| D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. spec.md FR-030 and US9 scenario 2 now say "when the Changes pane is 600 px or wider" (Review B M1b r2 F1); the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; Review B M1b r2 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
 
 ## Review rounds
 
@@ -69,6 +70,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1a (code-review high) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped; no findings) |
 | Review B M1a (conformance, sonnet) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped, Verify re-run; 1 MINOR F1 declined, see Declined) |
 | Review A M1a (code-review high) | 3 | M1a red-CI fix | c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | 5a5ab7754ee82b40d4a9930fc24bd82e6719616e:c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | CLEAN (sonnet, scoped; no findings) |
+| Review A M1b (code-review high) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F6 all fixed in 9058a542e, e2e checks 8ac80d61a; F1 reads FR-030's 600 px as the pane's width (D17) |
+| Review B M1b (conformance, sonnet) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CLEAN (sonnet; no BLOCKER or MAJOR; Verify: jest 969, Chromium composer/terminal/changes/pseudo 22 passed) |
+| Review A M1b (code-review high) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; no findings) |
+| Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; Verify: jest 977, lint 0, typecheck 0, web:export:mock 0, Chromium composer/terminal/changes/pseudo 23 passed; plan-drift no MISSING. 2 MINOR, both fixed, prose only, no new round: F1 spec.md FR-030 and US9 scenario 2 say "Changes pane 600 px or wider" (D17); F2 user guide's pinned-composer condition now names both the 600 px window width and the session pane's 600 px least height (`MIN_SESSION_HEIGHT`), not width alone) |
 
 ## Declined review findings
 
@@ -78,7 +83,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+None. (Previous: M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.)
 
 ## Open escalation
 
@@ -86,8 +91,12 @@ None.
 
 ## Follow-ups not done
 
-- M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1); fits M1b, which touches the same area.
+- M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1). Not folded into M1b: no M1b task touches attention.ts or its tests (M1b is composer, terminal, Changes); fits M4a (sidebar tree) or a chore.
 - M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
+- M1b unit: `scripts/gate.sh` at 4b1a2fc88: fmt, clippy (core, workspace) and doctests passed; GATE_EXIT=101 at `cargo nextest` (not installed), as in M1a, so `scripts/tests/*.test.sh` did not run. The diff is client-only: client lint, typecheck, jest (969) and the Chromium e2e suite (60, incl. composer, terminal, changes, pseudo) passed. Firefox/WebKit left to CI.
+- M1b unit (review fixes): the round-1 fix tests were written with their fixes, not run red first (drift-M1b.md); F4 (ChoiceChip focus back after a pick) has no automated test.
+- M1b unit (review fixes): client lint, typecheck, jest (977) and a fresh `web:export:mock` + Chromium e2e (60; composer.spec 3 incl. two new checks) passed at 8ac80d61a. `scripts/gate.sh` not re-run: no Rust changed since its fmt/clippy pass at 4b1a2fc88, and it stops at `cargo nextest` here.
+- M1b unit: below 600 px the composer is not pinned (the home route is one scrolling page until M3b's phone levels); recorded in drift-M1b.md and the user guide.
 - M1a unit (2026-12-05): `Choice` (radio/checkbox) renders no `aria-checked` on the web (react-native-web ignores `accessibilityState.checked`), so screen readers and Playwright cannot read a kind or location pick. Pre-existing; not in M1a's tasks.
 - M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.
 - Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.

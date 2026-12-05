@@ -155,3 +155,33 @@ test("the pseudo-locale transforms the triage Overview and the New session searc
   expect(await plainTextIn(page, "new-session-dialog")).toEqual([]);
   expect(await search.getAttribute("placeholder")).not.toBe("Search locations");
 });
+
+// 2174 T034 (SC-009): the composer's hint and effort chip, the terminal's placeholder and Paste, and
+// the Changes view show no untransformed string.
+test("the pseudo-locale transforms the composer, the terminal frame and the Changes view", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("composer-hint")).toBeVisible();
+  await expect(page.getByTestId("composer-hint")).not.toHaveText(/to send$/);
+  await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");
+  await page.getByTestId("effort-chip").click();
+  const items = await page.getByRole("menuitem").allTextContents();
+  expect(items.length).toBeGreaterThan(0);
+  expect(items.filter((t) => /^(Default|Low|Medium|High|Extra high|Max)$/.test(t))).toEqual([]);
+  await page.keyboard.press("Escape");
+  expect(await plainTextIn(page, "session-content")).toEqual([]);
+
+  await page.getByTestId("session-row").nth(1).click();
+  await expect(page.locator('[data-testid="terminal-placeholder"]:visible')).not.toHaveText("No output yet");
+  await expect(page.getByTestId("terminal-paste")).not.toHaveText("Paste");
+  expect(await plainTextIn(page, "session-content")).toEqual([]);
+
+  // The first project's second worktree, feature-2 (its label is transformed, its name is data).
+  await page.getByTestId("project-section").first().getByTestId("location-changes").and(page.locator('[aria-label*="feature-2"]')).click();
+  await expect(page.getByTestId("changes-view")).toBeVisible();
+  await expect(page.getByTestId("diff-line-added").first()).toBeVisible();
+  expect(await plainTextIn(page, "changes-view")).toEqual([]);
+});

@@ -309,7 +309,7 @@ shown beside the list; at 390 px the list shows first and a tapped file opens as
 
 1. **Given** a worktree with changed files, **When** its Changes view opens, **Then** the first file
    in the list is selected and its diff is shown. (Q11)
-2. **Given** a wide window, **When** the Changes view renders, **Then** the file list and the diff sit
+2. **Given** a Changes pane 600 px or wider, **When** the Changes view renders, **Then** the file list and the diff sit
    side by side. (Q11)
 3. **Given** a worktree with no changes, **When** its Changes view opens, **Then** it says there are
    no changes and selects nothing. (Q11)
@@ -532,8 +532,9 @@ collapsing the drawer to the rail widens the content pane by the difference.
 - **FR-029**: A terminal session MUST render in a framed surface, show "Connecting…" before the
   connection opens and "No output yet" while connected without output, and place Paste in its
   header row. (Q10)
-- **FR-030**: The Changes view MUST select the first changed file on open and, from 600 px up, show
-  the list and the diff side by side; below 600 px it MUST show the file list first, with the first
+- **FR-030**: The Changes view MUST select the first changed file on open and, when the Changes pane
+  is 600 px or wider, show the list and the diff side by side; when the pane is narrower it MUST show
+  the file list first, with the first
   file marked, and open a tapped file's diff as its own level with a back arrow to the list. (Q11)
 
 **Keyboard (B6)**

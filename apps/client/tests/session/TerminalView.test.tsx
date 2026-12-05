@@ -2,72 +2,17 @@
 // mockFit resizes the session, the ended state blocks input and shows the exit status; en and pl.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { daemonId, type TerminalEvent, type TerminalHandle, type TerminalPosition } from "@micold/protocol";
+import { daemonId, type TerminalEvent, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { exposeTerminal, pasteBytes, TerminalView } from "../../src/features/terminal/TerminalView.web";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { bytes, mockTerm, mount } from "../support/terminal";
 
-type KeyHandler = (e: { type: string; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; preventDefault?: () => void }) => boolean;
-const mockTerm = {
-  cols: 80,
-  rows: 24,
-  written: [] as string[],
-  dataCb: (() => undefined) as (data: string) => void,
-  open: jest.fn(),
-  write(data: Uint8Array | string) {
-    this.written.push(typeof data === "string" ? data : String.fromCharCode(...data));
-  },
-  reset: jest.fn(),
-  dispose: jest.fn(),
-  loadAddon: jest.fn(),
-  focus: jest.fn(),
-  unicode: { activeVersion: "6" },
-  options: {} as Record<string, unknown>,
-  modes: { bracketedPasteMode: false },
-  keyCb: (() => true) as KeyHandler,
-  attachCustomKeyEventHandler(cb: KeyHandler) {
-    mockTerm.keyCb = cb;
-  },
-  onBinary: () => ({ dispose: jest.fn() }),
-  onData(cb: (d: string) => void) {
-    mockTerm.dataCb = cb;
-    return { dispose: jest.fn() };
-  },
-};
-const mockFit = { fit: jest.fn(() => Object.assign(mockTerm, { cols: 120, rows: 40 })) };
-jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => mockTerm) }));
-jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => mockFit) }));
+jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => require("../support/terminal").mockTerm) }));
+jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => require("../support/terminal").mockFit) }));
 jest.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: jest.fn(() => ({})) }));
 jest.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: jest.fn((handler: unknown) => ({ handler })) }));
-
-const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
-
-async function mount(props: { focus?: boolean } = {}) {
-  mockTerm.written = [];
-  const mock = createMockApi();
-  const sent: { data: string; serial: number }[] = [];
-  const resized: [number, number][] = [];
-  let emit: (e: TerminalEvent) => void = () => undefined;
-  const handle: TerminalHandle = {
-    write: (data, serial) => sent.push({ data: String.fromCharCode(...data), serial }),
-    resize: (cols, rows) => resized.push([cols, rows]),
-    close: jest.fn(),
-    onOutput: (cb) => {
-      emit = cb;
-      return () => undefined;
-    },
-  };
-  const opens: (TerminalPosition | undefined)[] = [];
-  mock.api.orchestrator.openTerminal = (_ref, from) => {
-    opens.push(from);
-    return handle;
-  };
-  const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} {...props} />, mock);
-  await view;
-  const send = (e: TerminalEvent) => act(async () => emit(e));
-  return { sent, resized, send, mock, opens };
-}
 
 describe("TerminalView (web)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));

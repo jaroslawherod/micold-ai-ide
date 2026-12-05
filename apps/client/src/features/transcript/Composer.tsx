@@ -1,14 +1,17 @@
 // The prompt box under a transcript (#2061 T052): Ctrl+Enter or Cmd+Enter sends, Enter alone makes a
 // new line. Nothing is sent while disconnected (FR-009); a refused prompt keeps its text and says so.
 // Pictures are picked or dropped (#2061 T060), checked against the daemon's limits, and sent with it.
+// Below the field: the effort chip beside Send, and a hint naming the send shortcut (2174 FR-028).
 import React, { useEffect, useRef, useState } from "react";
 import { View, type TextInputKeyPressEvent } from "react-native";
-import { Button, Chip, Text, TextInput } from "react-native-paper";
+import { Button, Chip, Text, TextInput, useTheme } from "react-native-paper";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
+import { ChoiceChip } from "../../components/ChoiceChip";
+import { modKeyLabel } from "../../platform/keyboard";
 import { errorKeyOf } from "../session/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../platform/files";
 import { admitPicture, promptImages, type Picture } from "./attachments";
@@ -22,18 +25,74 @@ type KeyPress = TextInputKeyPressEvent & { nativeEvent: { ctrlKey?: boolean; met
 /** A terminal-only command that was typed to be sent: not sent, and why. */
 type Refused = { name: string; why: MessageId };
 
+/** Claude Code's levels, least to most (micold_core::structured::effort::EFFORT_LEVELS). */
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+const DEFAULT_EFFORT = "default";
+
+const EFFORT_LABEL: Record<(typeof EFFORT_LEVELS)[number] | typeof DEFAULT_EFFORT, MessageId> = {
+  default: "effort.default",
+  low: "effort.low",
+  medium: "effort.medium",
+  high: "effort.high",
+  xhigh: "effort.xhigh",
+  max: "effort.max",
+};
+
+/** A structured session's reasoning effort (#2061 T057, FR-030) as a chip: the agent's default or one
+ * of Claude Code's levels. The chip names the session row's choice; a refused change says so. */
+function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }) {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<MessageId | null>(null);
+  const current = effort ?? DEFAULT_EFFORT;
+  const choose = (value: string) => {
+    if (busy) return;
+    setBusy(true);
+    setFailure(null);
+    orchestrator.setEffort({ daemon, session: sessionId }, value === DEFAULT_EFFORT ? null : value).then(
+      () => setBusy(false),
+      (err: unknown) => {
+        setBusy(false);
+        setFailure(errorKeyOf(err));
+      },
+    );
+  };
+  // A level a later CLI reports, outside the known list, is shown by its own name.
+  const known: readonly string[] = [DEFAULT_EFFORT, ...EFFORT_LEVELS];
+  const values = known.includes(current) ? known : [...known, current];
+  const label = (v: string) => (Object.hasOwn(EFFORT_LABEL, v) ? t(EFFORT_LABEL[v as keyof typeof EFFORT_LABEL]) : v);
+  return (
+    <>
+      <ChoiceChip testID="effort-chip" label={t("effort.current", { level: label(current) })} value={current} options={values.map((v) => ({ value: v, label: label(v) }))} onChange={choose} disabled={!enabled || busy} />
+      {failure ? (
+        <View accessible accessibilityRole="alert">
+          <Text variant="bodySmall">{t("effort.failed")}</Text>
+          <Text variant="bodySmall">{t(failure)}</Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 export interface ComposerProps {
   daemon: DaemonId;
   sessionId: SessionId;
+  /** The session row's effort level; absent is the agent's default (#2061 T057). */
+  effort?: string | undefined;
   /** False while sending is not possible (disconnected, or the transcript ended). */
   enabled: boolean;
   connected: boolean;
   /** The file picker; the browser's by default. */
   pickFiles?: () => Promise<PickedFile[]>;
+  /** Called when a prompt is sent, before the orchestrator answers. */
+  onSend?: () => void;
 }
 
-export function Composer({ daemon, sessionId, enabled, connected, pickFiles = browserPick }: ComposerProps) {
+export function Composer({ daemon, sessionId, effort, enabled, connected, pickFiles = browserPick, onSend }: ComposerProps) {
   const t = useT();
+  const theme = useTheme();
   const { orchestrator } = useApi();
   const [text, setText] = useState("");
   const [pictures, setPictures] = useState<Picture[]>([]);
@@ -98,6 +157,7 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
     const sent = pictures;
     setBusy(true);
     setFailure(null);
+    onSend?.();
     orchestrator.sendPrompt({ daemon, session: sessionId }, prompt, promptImages(sent)).then(
       () => {
         setBusy(false);
@@ -177,13 +237,18 @@ export function Composer({ daemon, sessionId, enabled, connected, pickFiles = br
           </Text>
         </View>
       ) : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+      <View testID="composer-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
         <Button testID="composer-attach" mode="outlined" onPress={() => void pickFiles().then((files) => attachRef.current(files))} disabled={!enabled || busy} accessibilityLabel={t("attach.action")}>
           {t("attach.action")}
         </Button>
         <Button testID="composer-expand" mode="outlined" onPress={() => setEditing(true)} disabled={!enabled || busy} accessibilityLabel={t("editor.open")}>
           {t("editor.open")}
         </Button>
+        <View style={{ flex: 1 }} />
+        <Text testID="composer-hint" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          {t("composer.hint", { key: modKeyLabel() })}
+        </Text>
+        <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
         <Button testID="composer-send" mode="contained" onPress={send} disabled={!canSend} accessibilityLabel={t("composer.send")}>
           {t("composer.send")}
         </Button>

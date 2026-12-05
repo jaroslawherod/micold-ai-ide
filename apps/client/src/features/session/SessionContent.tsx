@@ -1,5 +1,6 @@
 // An opened session: a structured session's live transcript and composer (#2061 T053), or a terminal
-// session's terminal, under a header with the session's name and actions.
+// session's terminal, under a header with the session's name and actions (a terminal's Paste among
+// them, 2174 FR-029).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
@@ -9,6 +10,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useViewReport } from "../attention/useViewReport";
 import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { TerminalPasteAction } from "../terminal/paste";
 import { TranscriptView } from "../transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
 import { type KeptTerminal, showTerminal } from "./keptTerminals";
@@ -117,13 +119,13 @@ export function SessionContent({
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
 
   return (
-    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ gap: spacing.md }}>
+    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
       {place ? (
         <Text testID="session-breadcrumb" variant="labelMedium" numberOfLines={1} accessibilityLabel={t("session.breadcrumb", { path: place })} style={{ color: theme.colors.onSurfaceVariant }}>
           {place}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+      <View testID="session-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
           {session ? sessionLabel(session, t) : ""}
         </Text>
@@ -132,6 +134,7 @@ export function SessionContent({
             {t("session.unreachable")}
           </Text>
         ) : null}
+        {terminal ? <TerminalPasteAction sessionId={sessionId} /> : null}
         {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
         {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />

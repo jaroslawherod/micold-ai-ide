@@ -4,6 +4,7 @@
 // leaves the last list on screen, marked stale (FR-008). The review (#2061 M5f1): reviewed marks on
 // the rows and above the diff, line comments in the diff, and the send bar. A location whose review
 // row has a pull request can switch the source to it (#2061 M5f2): its files, diffs, marks and comments.
+// It opens on the first file's diff; from 600 px the list and the diff sit side by side (2174 FR-030).
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
@@ -13,6 +14,7 @@ import { DiffView } from "../../components/DiffView";
 import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
+import { isWide, useLayout } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { isEditor, type CommentTools, type Editing, type EditorControl } from "../../components/LineComments";
 import { MarkToggle, ReviewBar, commentsOf, marksOf } from "../review/ReviewBar";
@@ -97,6 +99,10 @@ export interface ChangesViewProps {
   project: Project;
   location: Location;
   onClose: () => void;
+  /** The pane's width; the window's when absent. The list and the diff sit side by side only in a
+   * pane of `BREAKPOINT` or more, so beside the sidebar the diff keeps a usable width (Review A
+   * M1b F1). */
+  width?: number;
 }
 
 /** Working tree or Pull request #n: shown while the location's review row has a pull request. */
@@ -119,8 +125,13 @@ function SourceSwitch({ number, pr, onChange }: { number: number; pr: boolean; o
   );
 }
 
-export function ChangesView({ project, location, onClose }: ChangesViewProps) {
+/** The file list's width beside the diff, in a pane of `BREAKPOINT` or more. */
+const LIST_WIDTH = 320;
+
+export function ChangesView({ project, location, onClose, width }: ChangesViewProps) {
   const t = useT();
+  const { width: windowWidth } = useLayout();
+  const wide = isWide(width ?? windowWidth);
   // The header's PR and CI badge, and the pull request the source switch offers; a Refresh
   // (`generation`) reads it again with the list.
   const [generation, setGeneration] = useState(0);
@@ -266,12 +277,14 @@ export function ChangesView({ project, location, onClose }: ChangesViewProps) {
       {changes.dropped ? <Notice testID="changes-dropped" id="changes.dropped" values={{ path: changes.dropped }} /> : null}
       {list.kind === "ready" && list.list.files.length === 0 ? <Notice id="changes.empty" /> : null}
       {list.kind === "ready" && list.list.files.length > 0 ? (
-        <View style={{ gap: spacing.md }}>
-          <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={(file) => {
-              setWanted(undefined);
-              changes.select(file);
-            }} omitted={list.list.omitted} reviewed={marks} />
-          <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={{ gap: spacing.sm }}>
+        <View testID="changes-body" style={wide ? { flexDirection: "row", alignItems: "flex-start", gap: spacing.md } : { gap: spacing.md }}>
+          <View testID="changes-list" style={wide ? { width: LIST_WIDTH, flexShrink: 0 } : undefined}>
+            <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={(file) => {
+                setWanted(undefined);
+                changes.select(file);
+              }} omitted={list.list.omitted} reviewed={marks} />
+          </View>
+          <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={wide ? { flex: 1, minWidth: 0, gap: spacing.sm } : { gap: spacing.sm }}>
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
             {selected ? <MarkToggle review={review} path={selected.path} /> : null}
             {diff.kind === "loading" ? <Notice id="changes.diff.loading" /> : null}

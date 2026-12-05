@@ -94,10 +94,12 @@ test("US3 (#2061 T268, FR-040): a subagent's run is in the spawn tree, its entri
 test("FR-030: the effort is switched and the session keeps it", async ({ page }) => {
   await signIn(page);
   await startStructured(page);
-  const picker = page.getByTestId("effort-picker");
-  await picker.getByRole("button", { name: "High", exact: true }).click();
+  // The effort chip beside Send opens the levels (2174 FR-028).
+  const chip = page.getByTestId("effort-chip");
+  await chip.click();
+  await page.getByRole("menuitem", { name: "High", exact: true }).click();
   // The label follows the session row the feed upserts, so the daemon kept the choice.
-  await expect(picker.getByTestId("effort-current")).toHaveText("Effort: High", { timeout: 30_000 });
+  await expect(chip).toHaveText("Effort: High", { timeout: 30_000 });
 });
 
 test("US3-3: a session that asks for the user while elsewhere is listed in the attention list", async ({ page }) => {

@@ -51,10 +51,9 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     sequence(mock, [listOf([file("a.ts")], 1), listOf([file("a.ts", 5), file("b.ts")], 3)]);
     const diffs: string[] = [];
     mock.api.orchestrator.fileDiff = async (_d, _p, _l, f) => (diffs.push(f.path), { kind: "text", hunks: [] }) as FileDiff;
+    // The view opens on the first file (2174 FR-030).
     await open(mock);
     expect(screen.getByTestId("changes-ahead-behind")).toHaveTextContent("1 ahead, 0 behind");
-    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
-    await flush();
     await refresh();
     expect(screen.getByTestId("changes-ahead-behind")).toHaveTextContent("3 ahead, 0 behind");
     expect(screen.getAllByTestId("changed-file")).toHaveLength(2);
@@ -128,9 +127,8 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
       calls.push(options?.forceLarge === true);
       return (options?.forceLarge ? { kind: "text", hunks: [] } : { kind: "too_large", added: 9000, removed: 0 }) as FileDiff;
     };
+    // The view opens on the first file (2174 FR-030).
     await open(mock);
-    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
-    await flush();
     await fireEvent.press(screen.getByTestId("diff-show-anyway"));
     await flush();
     await refresh();
@@ -184,8 +182,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     const { view, rerender } = renderWithApi(<ChangesView project={project} location={location} onClose={() => {}} />, mock);
     await view;
     await flush();
-    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
-    await flush();
+    // a.ts is open: the view opened on it (2174 FR-030); its diff answer is held.
     await fireEvent.press(screen.getByTestId("changes-refresh"));
     await flush();
     await rerender(<ChangesView project={project} location={other} onClose={() => {}} />);
@@ -198,8 +195,10 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     await flush();
     expect(screen.getAllByTestId("changed-file")).toHaveLength(2);
     expect(screen.queryByText("stale.ts")).toBeNull();
-    expect(screen.getByText("Select a file to see its diff.")).toBeTruthy();
-    expect(screen.getByTestId("changes-diff").props.accessibilityLabel).toBeUndefined();
+    // The new location opens on its own first file; a.ts's late diff answer was dropped.
+    expect(screen.getByTestId("changes-diff").props.accessibilityLabel).toBe("Diff of x.ts");
+    expect(screen.getByText("Loading the diff…")).toBeTruthy();
+    expect(diffs).toHaveLength(2);
   });
 
   it("forgets Show anyway once another file was selected (TDD F3, FR-005)", async () => {
@@ -210,9 +209,8 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
       calls.push([f.path, options?.forceLarge === true]);
       return (options?.forceLarge ? { kind: "text", hunks: [] } : { kind: "too_large", added: 9000, removed: 0 }) as FileDiff;
     };
+    // The view opens on the first file (2174 FR-030).
     await open(mock);
-    await fireEvent.press(screen.getAllByTestId("changed-file")[0]!);
-    await flush();
     await fireEvent.press(screen.getByTestId("diff-show-anyway"));
     await flush();
     await fireEvent.press(screen.getAllByTestId("changed-file")[1]!);
