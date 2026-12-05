@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2174
 - **Worktree branch**: claude/project-thread-p6imvl
 - **Started**: 2026-12-05
-- **Phase**: implement
-- **Next step**: milestone M1a (T001–T021): implement, gate, reviews A and B, push; orchestrator opens the PR
+- **Phase**: verify
+- **Next step**: M1a reviews A (code-review high) and B (conformance, sonnet) on snapshot adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9; prompts in /tmp/scratch-2174/review-A-r1.md and review-B-r1.md (no Agent tool in the unit). Then fix, record verdicts, full gate, push claude/project-thread-p6imvl; orchestrator opens the PR from /tmp/scratch-2174/pr-title.txt and pr-body.md
 
 ## Pull requests
 
@@ -63,6 +63,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
 | Tasks review | 1 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F3, F5, F6 fixed in 2368d4249; F4 kept whole, reason in D15 |
 | Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 (the diff the reviewer was given) | CLEAN (sonnet, scoped; 1 MINOR: snapshot range recorded here, corrected) |
+| Review A M1a (code-review high) | 1 | origin/main...6d2b1b9 | 6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | pending: dispatched by the orchestrator |
+| Review B M1a (conformance, sonnet) | 1 | origin/main...6d2b1b9 | 6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | pending: dispatched by the orchestrator |
 
 ## Declined review findings
 
@@ -75,9 +77,11 @@ None.
 
 ## Open escalation
 
-None.
+M1a unit, reviews (per the orchestrator's cloud override): the unit has no Agent tool, so reviews A and B of M1a are not dispatched. Prompts: /tmp/scratch-2174/review-A-r1.md (code-review skill, high, origin/main...HEAD) and /tmp/scratch-2174/review-B-r1.md (conformance rubric, model sonnet). Run both on snapshot adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 and continue the unit with their verdicts.
 
 ## Follow-ups not done
 
+- M1a unit (2026-12-05): `Choice` (radio/checkbox) renders no `aria-checked` on the web (react-native-web ignores `accessibilityState.checked`), so screen readers and Playwright cannot read a kind or location pick. Pre-existing; not in M1a's tasks.
+- M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.
 - Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
 
