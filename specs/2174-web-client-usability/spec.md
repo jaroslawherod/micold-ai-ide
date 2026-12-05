@@ -56,8 +56,10 @@ opens that worktree's changes, by mouse and by keyboard.
 
 ### User Story 2 - Using the client on a phone (Priority: P1)
 
-On a screen narrower than 600 px the client shows one level at a time: a list (Overview or
-sidebar tree), then the chosen session or Changes view in full, with a back arrow to return.
+On a screen narrower than 600 px the client shows one level at a time: the list level is the
+Overview, the detail level the chosen session or Changes view in full, with a back arrow to return.
+The project tree is one tap away: the top app bar's navigation icon opens it as an MD3 modal
+navigation drawer over either level.
 
 **Why this priority**: Today a tapped session opens 4,526 px below the fold at 390 px wide, so the
 client is not usable on a phone at all.
@@ -73,6 +75,11 @@ no scrolling; tap the back arrow: the list returns at the scroll position it had
    browser's Back, **Then** the list returns with its previous scroll position. (B1, Q8)
 3. **Given** a session open on a narrow window, **When** the window is widened past 600 px,
    **Then** the wide arrangement shows the sidebar beside the same open session. (B1)
+4. **Given** a window narrower than 600 px at either level, **When** the user taps the top app
+   bar's navigation icon, **Then** a modal navigation drawer slides in over a scrim holding the
+   Overview destination, the filter box, the project tree and Add project; choosing the Overview
+   destination, a session or a worktree's Changes badge closes the drawer and shows that view, and
+   Escape, a tap on the scrim or the browser's Back closes it without navigating. (B1, MD3)
 
 ---
 
@@ -90,8 +97,7 @@ and press Start: an agent session of the daemon's default kind starts in that wo
 
 **Acceptance Scenarios**:
 
-1. **Given** any dialog is open (Settings when shown as a dialog, New session, New worktree, Add
-   project, Setup, Rename, End session, Forget project, any confirmation), **When** the user presses
+1. **Given** any dialog is open (New session, New worktree, Add project, Setup, Rename, End session, Forget project, any confirmation), **When** the user presses
    Escape, **Then** the dialog closes as its Cancel would, unless it is busy with a request, in
    which case it stays open as Cancel would. (Q3)
 2. **Given** a worktree is selected or a session in it is open, **When** the user opens New
@@ -135,7 +141,7 @@ sign-in page show no language picker.
    language picker. (Q7)
 6. **Given** a sign-in page shown before sign-in, **When** the browser's preferred language is
    Polish and no choice was saved, **Then** the page is in Polish. (Q7, assumption A3)
-7. **Given** Settings › Account lists tokens or sign-ins with a last-seen time, **When** it renders,
+7. **Given** Settings › Account or Settings › Tokens lists tokens or sign-ins with a last-seen time, **When** it renders,
    **Then** the time reads as relative ("3 hours ago") and the full date and time show on hover or
    focus. (Q14)
 
@@ -143,8 +149,9 @@ sign-in page show no language picker.
 
 ### User Story 5 - A slim top bar and a tidy sign-in page (Priority: P2)
 
-The top bar is a Material Design 3 top app bar about 48 px tall. It holds, on wide screens, the
-navigation icon that expands and collapses the sidebar, then the app name, "Go to… Ctrl+K", a
+The top bar is a Material Design 3 top app bar about 48 px tall. It holds the navigation icon
+(on wide screens it collapses and expands the drawer; below 600 px it opens the drawer as a modal),
+then the app name, "Go to… Ctrl+K", a
 Settings icon button, and an account icon button whose menu offers Sign out. Sign-in is a centred
 card.
 
@@ -152,13 +159,13 @@ card.
 that belong in Settings.
 
 **Independent Test**: At 1440 px, the top bar measures at most 48 px and holds exactly those five
-items (four below 600 px, where the navigation icon is absent); opening the account menu offers
+items at every width; opening the account menu offers
 Sign out; the sign-in page shows a centred card at most 400 px wide.
 
 **Acceptance Scenarios**:
 
 1. **Given** a signed-in user, **When** any page renders, **Then** the top bar is at most 48 px tall
-   and shows the sidebar's navigation icon (600 px and up only), the app name, a "Go to… Ctrl+K"
+   and shows the navigation icon, the app name, a "Go to… Ctrl+K"
    control that opens the quick switcher, a Settings icon button, and an account icon button that
    opens the account menu. (Q7, MD3)
 2. **Given** the account menu, **When** the user opens it and chooses Sign out, **Then** they are
@@ -232,8 +239,10 @@ to the rail; expand it: it is 400 px wide.
    the width changes in steps within the same bounds. (B5)
 3. **Given** the sidebar, **When** the user presses the top app bar's navigation icon, **Then** the
    drawer collapses to a navigation rail at most 80 px wide, the main pane takes the freed space,
-   and the rail keeps the New session FAB and the Overview and Settings destinations; pressing
-   the navigation icon again expands the drawer. (B5, MD3)
+   and the rail holds, in order, the icon-only New session FAB, the Overview destination and an
+   expand control; pressing the navigation icon or the expand control expands the drawer, which
+   is how the filter, the tree and Add project are reached. Settings stays in the top app bar
+   only. (B5, MD3)
 4. **Given** a width and a collapsed state set in this browser, **When** the page reloads, **Then**
    both are restored. (B5)
 
@@ -276,7 +285,7 @@ list and the diff side by side.
 **Why this priority**: Today the view opens on an empty diff and the user must pick a file first.
 
 **Independent Test**: Open Changes for a worktree with changes at 1440 px: the first file's diff is
-shown beside the list; at 390 px the list shows first and a file opens as its own level.
+shown beside the list; at 390 px the list shows first and a tapped file opens as its own level.
 
 **Acceptance Scenarios**:
 
@@ -415,13 +424,19 @@ collapsing the drawer to the rail widens the content pane by the difference.
 
 **Layout and navigation (B1, Q8, Q7, Q12)**
 
-- **FR-005**: Below 600 px the client MUST show one level at a time (list, then detail) with a back
-  arrow and browser Back returning to the list at its previous scroll position; from 600 px up it
-  MUST show the sidebar beside the detail. (B1)
+- **FR-005**: Below 600 px the client MUST show one level at a time: the list level is the
+  Overview and the detail level a session or Changes view, with a back arrow and browser Back
+  returning to the list at its previous scroll position. Below 600 px the top app bar's navigation
+  icon MUST open an MD3 modal navigation drawer over a scrim holding, in order, the Overview
+  destination, the filter box, the tree and Add project (New session stays the list level's FAB of
+  FR-038); choosing the Overview destination, a session or a Changes badge MUST close it and show
+  that view, and Escape, a tap on the scrim or browser Back MUST close it without navigating. From
+  600 px up the client MUST show the sidebar beside the detail, and an open modal drawer MUST give
+  way to it. (B1, MD3)
 - **FR-006**: The session header MUST show a back arrow in place of the "Overview" text button and a
   breadcrumb whose project and worktree parts are links. (Q8)
 - **FR-007**: The top bar MUST be an MD3 top app bar at most 48 px tall containing exactly the
-  sidebar's navigation icon (from 600 px up only), the app name, a "Go to… Ctrl+K" control, a
+  navigation icon (FR-005, FR-026), the app name, a "Go to… Ctrl+K" control, a
   Settings icon button and an account icon button whose menu offers Sign out. (Q7, MD3)
 - **FR-008**: The sign-in page MUST show its content in one card centred horizontally, at most
   400 px wide, with no language picker. (Q7, Q12)
@@ -429,7 +444,8 @@ collapsing the drawer to the rail widens the content pane by the difference.
 **Dialogs (Q3, Q4)**
 
 - **FR-009**: Every dialog in the client MUST close on Escape exactly as its Cancel/close action
-  would, including staying open while busy; Escape MUST close only the topmost dialog. (Q3)
+  would, including staying open while busy; Escape MUST close only the topmost dialog. Settings is a
+  page (FR-013), not a dialog: Escape does nothing there, and browser Back leaves it. (Q3)
 - **FR-010**: The New session dialog MUST preselect the selected or open worktree when there is one,
   and the daemon's default session kind when the daemon reports one. (Q4)
 - **FR-011**: The New session location picker MUST offer a search box that filters locations by
@@ -459,8 +475,11 @@ collapsing the drawer to the rail widens the content pane by the difference.
   Enter as in User Story 6, scenario 2. (B2)
 - **FR-020**: A filter box MUST narrow the tree to matching rows and their ancestors, and clearing it
   MUST restore the prior expansion. (B2)
-- **FR-021**: The filter box and the sidebar's actions (the New session FAB of FR-038 and an Add
-  project icon button) MUST stay visible while the tree scrolls. (B2, MD3)
+- **FR-021**: The standard drawer MUST hold, in order, the extended New session FAB (FR-038), the
+  Overview destination, the filter box, the tree, and an Add project action at the tree's end; the
+  FAB, the Overview destination and the filter box MUST stay visible while the tree scrolls.
+  Settings MUST NOT be in the drawer or the rail; it is reached from the top app bar only. (B2,
+  MD3)
 - **FR-022**: Worktrees MUST nest under their parent worktree, and worktrees without one under the
   project's `default` row. (B2) [See the clarification in User Story 6, scenario 8.]
 - **FR-023**: A project row MUST offer New worktree as an icon button and Setup and Forget in an
@@ -472,8 +491,10 @@ collapsing the drawer to the rail widens the content pane by the difference.
   dark, and its actions MUST carry icons with accessible labels. (Q13, MD3)
 - **FR-026**: On wide screens the drawer MUST be resizable by pointer and keyboard between 240 and
   480 px (default 300 px) and collapsible, from the top app bar's navigation icon, to an MD3
-  navigation rail at most 80 px wide that keeps the New session FAB and the Overview and Settings
-  destinations; width and collapsed state MUST persist per browser. (B5, MD3)
+  navigation rail at most 80 px wide holding, in order, the icon-only New session FAB, the
+  Overview destination and an expand control; the filter, the tree and Add project MUST be
+  reached by expanding the rail back to the drawer. Width and collapsed state MUST persist per
+  browser. (B5, MD3)
 
 **Session pane and Changes (Q9, Q10, Q11)**
 
@@ -485,7 +506,8 @@ collapsing the drawer to the rail widens the content pane by the difference.
   connection opens and "No output yet" while connected without output, and place Paste in its
   header row. (Q10)
 - **FR-030**: The Changes view MUST select the first changed file on open and, from 600 px up, show
-  the list and the diff side by side. (Q11)
+  the list and the diff side by side; below 600 px it MUST show the file list first, with the first
+  file marked, and open a tapped file's diff as its own level with a back arrow to the list. (Q11)
 
 **Keyboard (B6)**
 
@@ -565,18 +587,19 @@ FR-026; the requirements below add only what those do not cover.
   shows a language picker.
 - **SC-008**: Theme, language, sidebar width and collapsed state survive a reload in 100% of
   trials in each of the three browsers.
-- **SC-009**: The i18n catalog check reports 0 missing English or Polish entries.
+- **SC-009**: With the language set to English and then to Polish, 0 strings in the client show
+  in the other language or as a raw message key.
 - **SC-010**: The "?" sheet lists 100% of the client's keyboard shortcuts.
 - **SC-011**: At 1440 × 900 with an open session, the content pane is at least 1100 px wide (at
   least 1340 px with the drawer collapsed) and the chrome above the session's content is at most
   112 px tall.
 - **SC-012**: Across every view at 1440 and 390 px, 0 views show more than one filled button and 0
   pane headers or cards show more than one text button.
-- **SC-013**: In light and dark, the drawer, content pane and cards are each on a distinct surface
-  tone (pairwise different colours), and all text and icons on them meet WCAG 2.1 AA contrast
-  (4.5:1 for text, 3:1 for icons).
-- **SC-014**: A colour-literal audit of the client's components finds 0 colours that do not come
-  from the theme.
+- **SC-013**: In light and dark, the drawer or rail, the content pane, cards in it, and menus and
+  dialogs are each on a distinct MD3 surface tone or elevation level, and all text and icons on
+  them meet WCAG 2.1 AA contrast (4.5:1 for text, 3:1 for icons).
+- **SC-014**: 100% of the colours the client's components show come from the active theme, so
+  switching between light and dark restyles every component and none keeps a fixed colour.
 
 ## Assumptions
 
