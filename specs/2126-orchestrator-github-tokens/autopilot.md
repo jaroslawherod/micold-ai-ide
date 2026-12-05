@@ -13,7 +13,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-61txfj
 - **Started**: 2026-12-04
-- **Phase**: implement (M6 in progress)
+- **Phase**: implement (M6 part 1 pushed as draft #2184; handover)
 - **Next step**: continue M6 from *Handover* (held tokens, migration, client, docs), then gate and reviews
 
 ## Pull requests
@@ -27,6 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2144 | M4 | merged | 1545dc5b1 |
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 |
+| #2184 | M6 | draft (part 1, handover) | |
 
 ## Milestones
 
@@ -38,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
-| M6 | T049–T057 | full | migration, per-daemon retirement | | in progress |
+| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | part 1 done (T049, T057a–c, FR-013 refusal); handover |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
