@@ -92,3 +92,35 @@ each (`session | project | daemon`). `LimitKind = cpu | memory | storage | pids`
 `session_usage(tenant_id, session_id, at, cpu_usec, memory_bytes, storage_bytes, pids)`, latest row
 only; `limit_hits(tenant_id, session_id, kind, at, detail)`, pruned with the session.
 Session state adds `paused_storage` (frozen) -> `running` (resume).
+
+
+## Sub-epic E
+
+### UpstreamCredential (FR-037, FR-038)
+
+`name` (unique, `UpstreamName`), `url`, `auth` (`header {name, scheme}`; non-exhaustive, OAuth later),
+`created_at`; value a `SecretToken` in owner-only file `<data_dir>/upstream-credentials/<id>`, never in
+SQL, never serialised. Table `upstream_credentials(tenant_id, id, name, url, auth, created_at)`; mapping
+`project_upstreams(tenant_id, project_id, upstream_id)` (zero or more per project; removing a credential
+clears its rows and sends `UpstreamRevoke`).
+
+### UpstreamGrant (FR-039), work-order part
+
+`{ name, url, auth, value: SecretToken }`; `WorkOrder.upstreams: Vec<UpstreamGrant>` (`serde(default)`).
+
+### Relay holding (FR-040, FR-041), daemon memory only
+
+Per task: for each grant, `{ relay_token (256-bit random), grant }`. Lookup is by relay token to
+`(task_id, upstream)`; dropped on `EndTask`, revoke, and swept on start. The port belongs to the one
+relay listener's state (`127.0.0.1:0`, bound once per daemon), not to a grant. `HeldTokens` rows gain
+`kind: github | upstream`, `serde(default)` = `github`, so an older reader or writer sees `github`.
+
+### Env allowlist (FR-044, FR-045, FR-047)
+
+`projects.env_allowlist` (JSON array of names); `WorkOrder.env_allowlist: Vec<String>`
+(`serde(default)`); daemon configuration `session.env_allowlist`; `SessionSummary.env_received:
+Vec<String>` (`serde(default)`, names only). Marker file `<data_dir>/env-notice` and, while the link has
+not acknowledged, `<data_dir>/env-notice.pending` (names only) (FR-046).
+
+State: credential absent -> saved -> replaced -> absent (mappings cleared, revoke sent); relay token
+minted at task start -> refused after `EndTask` or restart.

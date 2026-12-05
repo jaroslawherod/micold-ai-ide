@@ -12,3 +12,5 @@
 - [x] Scope bounded (Out of Scope); Q5 (everything at once) applied, sizing in ten milestones
 - [x] Version skew, migration edge cases and project configuration have stories, FRs and success criteria (round 3)
 - [x] Assumptions listed
+- [x] Sub-epic E: the 3 clarify questions are answered (FR-038 auth kinds, FR-040 stdio vs HTTP, FR-045 allowlist scope; jaro 2026-12-05); FR-046 decided (basics plus one-time notice)
+- [x] Sub-epic E: edge cases include empty, failure, concurrency, browsers and daemon restart
