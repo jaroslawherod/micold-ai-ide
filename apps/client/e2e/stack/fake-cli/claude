@@ -4,7 +4,9 @@
 // user message with the recorded text turn, its reply text replaced by "Echo: <prompt>". Recorded
 // lines come from crates/micold-core/tests/fixtures/stream-json, the daemon tests' fixtures. A prompt
 // that mentions "permission" (#2061 T057) makes a Bash tool call, asks the daemon's permission tool
-// (named by --mcp-config) as the real CLI does, and replies with the answer it got.
+// (named by --mcp-config) as the real CLI does, and replies with the answer it got. One that mentions
+// "subagent" (#2061 T268) runs an Explore subagent first: a Task call, the subagent's own message
+// under it (`parent_tool_use_id`), and the call's result.
 "use strict";
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -48,8 +50,22 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
     askPermission();
     return;
   }
+  if (/subagent/i.test(textOf(message))) runSubagent();
   echo(textOf(message));
 });
+
+let calls = 0;
+
+/** An Explore subagent's run, as the real CLI streams one: its events name the Task call. */
+function runSubagent() {
+  calls += 1;
+  const task = `toolu_web_${calls}`;
+  let n = 0;
+  const event = (type, role, content, parent) => write(JSON.stringify({ type, message: { id: `msg_web_${calls}_${(n += 1)}`, type: "message", role, content }, parent_tool_use_id: parent, session_id: sessionId }));
+  event("assistant", "assistant", [{ type: "tool_use", id: task, name: "Task", input: { subagent_type: "Explore", description: "Find the tests", prompt: "List the test files." } }], null);
+  event("assistant", "assistant", [{ type: "text", text: "Looking for the tests." }], task);
+  event("user", "user", [{ type: "tool_result", tool_use_id: task, content: "One test file." }], null);
+}
 
 /** One recorded text turn whose reply is `Echo: <text>`. */
 function echo(text) {
@@ -58,8 +74,6 @@ function echo(text) {
     write(fill(line).replaceAll(RECORDED, reply).replace('"text":"A clear daytime sky"', `"text":"${reply}"`).replace('"text":" is blue."', '"text":""'));
   }
 }
-
-let calls = 0;
 
 /** A Bash tool call held on the daemon's permission tool; the turn ends with the answer's behavior. */
 function askPermission() {

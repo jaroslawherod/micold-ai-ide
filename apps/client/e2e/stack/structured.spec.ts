@@ -78,6 +78,19 @@ test("US3-2: a permission prompt under its tool call is approved and the agent c
   await expect(card.getByRole("button", { name: "Allow", exact: true })).toHaveCount(0);
 });
 
+test("US3 (#2061 T268, FR-040): a subagent's run is in the spawn tree, its entries folded under its call", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  const transcript = page.getByTestId("transcript-view");
+  await page.getByLabel("Prompt").fill("find the tests with a subagent");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(transcript).toContainText("Echo: find the tests with a subagent", { timeout: 30_000 });
+  await expect(page.getByTestId("spawn-run")).toHaveText("Explore, finished: Find the tests");
+  await expect(transcript).not.toContainText("Looking for the tests.");
+  await transcript.getByRole("button", { name: "Show the run (1 entry)" }).click();
+  await expect(transcript).toContainText("Looking for the tests.");
+});
+
 test("FR-030: the effort is switched and the session keeps it", async ({ page }) => {
   await signIn(page);
   await startStructured(page);

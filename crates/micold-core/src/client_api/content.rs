@@ -17,20 +17,29 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
         role: Role,
         kind: EntryKind,
         (text, tool_use_id): (String, Option<String>),
+        parent: Option<&String>,
     ) {
         let seq = out.len() as u64 + 1;
         out.push(ContentEntry {
             tool_use_id,
+            parent_tool_use_id: parent.cloned(),
             ..ContentEntry::new(seq, role, kind, text)
         });
     }
     for sequenced in events {
         match &sequenced.event {
-            StructuredEvent::UserSent { text, .. } => {
-                push(&mut out, Role::User, EntryKind::Text, (text.clone(), None))
-            }
+            StructuredEvent::UserSent { text, .. } => push(
+                &mut out,
+                Role::User,
+                EntryKind::Text,
+                (text.clone(), None),
+                None,
+            ),
             StructuredEvent::User {
-                blocks, raw: line, ..
+                blocks,
+                parent_tool_use_id,
+                raw: line,
+                ..
             } => {
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     let role = if kind == EntryKind::Text {
@@ -38,21 +47,34 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     } else {
                         Role::System
                     };
-                    push(&mut out, role, kind, text);
+                    push(&mut out, role, kind, text, parent_tool_use_id.as_ref());
                 }
                 if raw && blocks.is_empty() {
-                    push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None));
+                    push(
+                        &mut out,
+                        Role::System,
+                        EntryKind::Raw,
+                        (line.clone(), None),
+                        parent_tool_use_id.as_ref(),
+                    );
                 }
             }
             StructuredEvent::Assistant {
                 blocks,
+                parent_tool_use_id,
                 error,
                 raw: line,
                 ..
             } => {
                 let before = out.len();
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
-                    push(&mut out, Role::Assistant, kind, text);
+                    push(
+                        &mut out,
+                        Role::Assistant,
+                        kind,
+                        text,
+                        parent_tool_use_id.as_ref(),
+                    );
                 }
                 // A message without blocks, or with an `error` and nothing else shown, is its line.
                 if raw && (blocks.is_empty() || (error.is_some() && out.len() == before)) {
@@ -61,6 +83,7 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                         Role::Assistant,
                         EntryKind::Raw,
                         (line.clone(), None),
+                        parent_tool_use_id.as_ref(),
                     );
                 }
             }
@@ -76,9 +99,11 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     Role::System,
                     EntryKind::Status,
                     (result.clone().unwrap_or_else(|| subtype.clone()), None),
+                    None,
                 );
                 if let Some(last) = out.last_mut() {
                     last.usage = turn_usage(usage.as_ref(), *total_cost_usd);
+                    last.turn_end = true;
                 }
             }
             StructuredEvent::Unreadable { text } => push(
@@ -86,6 +111,7 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                 Role::System,
                 EntryKind::Status,
                 (text.clone(), None),
+                None,
             ),
             // Not `Status` or `ControlResponse`: the desktop leaves them out too, and the
             // `initialize` answer carries the signed-in account (email, organization).
@@ -95,7 +121,13 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
             | StructuredEvent::Unrecognised { raw: line }
                 if raw =>
             {
-                push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None))
+                push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::Raw,
+                    (line.clone(), None),
+                    None,
+                )
             }
             _ => {}
         }
@@ -124,8 +156,8 @@ fn turn_usage(usage: Option<&Usage>, cost_usd: Option<f64>) -> Option<TurnUsage>
     })
 }
 
-/// The entry kind, text and tool call id of a content block worth showing; thinking and unknown
-/// blocks only with `raw`.
+/// The entry kind, text and tool call id (a result's: the call it answers) of a content block
+/// worth showing; thinking and unknown blocks only with `raw`.
 fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<String>))> {
     match block {
         ContentBlock::Text { text } => Some((EntryKind::Text, (text.clone(), None))),
@@ -133,9 +165,14 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
             EntryKind::ToolCall,
             (format!("{name} {input}"), Some(id.clone())),
         )),
-        ContentBlock::ToolResult { content, .. } => {
-            Some((EntryKind::ToolResult, (content.clone(), None)))
-        }
+        ContentBlock::ToolResult {
+            tool_use_id,
+            content,
+            ..
+        } => Some((
+            EntryKind::ToolResult,
+            (content.clone(), Some(tool_use_id.clone())),
+        )),
         // Empty thinking (a signature only) has nothing to show.
         ContentBlock::Thinking { thinking } if raw && !thinking.is_empty() => {
             Some((EntryKind::Thinking, (thinking.clone(), None)))
@@ -196,6 +233,7 @@ mod tests {
         ];
         let got: Vec<_> = entries(&events, false)
             .into_iter()
+            .inspect(|e| assert!(!e.turn_end, "only a turn outcome ends the turn"))
             .map(|e| (e.seq, e.role, e.kind, e.text))
             .collect();
         assert_eq!(
@@ -242,6 +280,117 @@ mod tests {
     }
 
     #[test]
+    fn a_subagent_s_entries_name_its_run_and_a_tool_result_names_its_call() {
+        let events = [
+            at(
+                1,
+                StructuredEvent::Assistant {
+                    message_id: None,
+                    blocks: vec![ContentBlock::ToolUse {
+                        id: "toolu_task".into(),
+                        name: "Task".into(),
+                        input: "{}".into(),
+                    }],
+                    parent_tool_use_id: None,
+                    model: None,
+                    error: None,
+                    raw: String::new(),
+                },
+            ),
+            at(
+                2,
+                StructuredEvent::Assistant {
+                    message_id: None,
+                    blocks: vec![ContentBlock::Text {
+                        text: "looking".into(),
+                    }],
+                    parent_tool_use_id: Some("toolu_task".into()),
+                    model: None,
+                    error: None,
+                    raw: String::new(),
+                },
+            ),
+            at(
+                3,
+                StructuredEvent::User {
+                    blocks: vec![ContentBlock::ToolResult {
+                        tool_use_id: "toolu_task".into(),
+                        content: "found".into(),
+                        is_error: false,
+                    }],
+                    parent_tool_use_id: None,
+                    is_synthetic: false,
+                    raw: String::new(),
+                },
+            ),
+        ];
+        let got: Vec<_> = entries(&events, false)
+            .into_iter()
+            .map(|e| (e.kind, e.tool_use_id, e.parent_tool_use_id))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (EntryKind::ToolCall, Some("toolu_task".to_owned()), None),
+                (EntryKind::Text, None, Some("toolu_task".to_owned())),
+                (EntryKind::ToolResult, Some("toolu_task".to_owned()), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_subagent_run_parsed_from_stream_json_keeps_its_tree() {
+        let lines = [
+            r#"{"type":"assistant","message":{"id":"m1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Task","input":{"subagent_type":"Explore"}}]},"parent_tool_use_id":null,"session_id":"s"}"#,
+            r#"{"type":"assistant","message":{"id":"m2","type":"message","role":"assistant","content":[{"type":"text","text":"Looking."}]},"parent_tool_use_id":"toolu_1","session_id":"s"}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Found."}]},"parent_tool_use_id":null,"session_id":"s"}"#,
+        ];
+        let events: Vec<_> = lines
+            .iter()
+            .zip(1..)
+            .map(|(line, seq)| at(seq, crate::structured::parse_line(line)))
+            .collect();
+        let got: Vec<_> = entries(&events, false)
+            .into_iter()
+            .map(|e| (e.tool_use_id, e.parent_tool_use_id))
+            .collect();
+        let task = Some("toolu_1".to_owned());
+        assert_eq!(
+            got,
+            [(task.clone(), None), (None, task.clone()), (task, None)]
+        );
+    }
+
+    #[test]
+    fn with_raw_a_subagent_s_thinking_and_unknown_blocks_stay_under_its_run() {
+        let events = [at(
+            1,
+            StructuredEvent::Assistant {
+                message_id: None,
+                blocks: vec![
+                    ContentBlock::Thinking {
+                        thinking: "hm".into(),
+                    },
+                    ContentBlock::Other { raw: "{}".into() },
+                ],
+                parent_tool_use_id: Some("toolu_task".into()),
+                model: None,
+                error: None,
+                raw: String::new(),
+            },
+        )];
+        let got: Vec<_> = entries(&events, true)
+            .into_iter()
+            .map(|e| (e.kind, e.parent_tool_use_id))
+            .collect();
+        let task = Some("toolu_task".to_owned());
+        assert_eq!(
+            got,
+            [(EntryKind::Thinking, task.clone()), (EntryKind::Raw, task)]
+        );
+    }
+
+    #[test]
     fn a_turn_outcome_carries_its_usage_with_cache_tokens_counted_as_input() {
         let events = [at(
             1,
@@ -262,7 +411,9 @@ mod tests {
                 raw: String::new(),
             },
         )];
-        let usage = entries(&events, false).remove(0).usage;
+        let entry = entries(&events, false).remove(0);
+        assert!(entry.turn_end, "a turn outcome ends the turn");
+        let usage = entry.usage;
         assert_eq!(
             usage,
             Some(TurnUsage {

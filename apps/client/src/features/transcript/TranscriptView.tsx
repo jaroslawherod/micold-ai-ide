@@ -1,14 +1,17 @@
 // A structured session's live transcript and its prompt composer (#2061 T052, US3 scenario 1). It
 // follows the transcript while shown (stream.ts merges), opens again after a reset or a reconnect,
-// and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. The
-// "Show raw events" toggle opens it again with thinking and the CLI's raw lines (#2061 T266).
+// and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. A
+// subagent run's entries show under its call, folded until opened; the permission prompts of its
+// calls show under the fold's header (#2061 T268, spawnTree.ts). The "Show raw events" toggle opens
+// it again with thinking and the CLI's raw lines (#2061 T266).
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
+import { FoldToggle } from "../../components/FoldToggle";
 import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
 import { streamRefusalMessage } from "../session/errors";
@@ -17,6 +20,7 @@ import { EffortPicker } from "./EffortPicker";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { TranscriptHeader } from "./TranscriptHeader";
+import { spawnTree } from "./spawnTree";
 import { usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 
@@ -75,18 +79,7 @@ function Entry({ entry }: { entry: ContentEntry }) {
           {t(ROLE[entry.role])}
           {kind ? ` · ${t(kind)}` : ""}
         </Text>
-        {tool ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
-            accessibilityLabel={t(open ? "transcript.collapse" : "transcript.expand")}
-            onPress={() => setOpen((o) => !o)}
-          >
-            <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
-              {t(open ? "transcript.collapse" : "transcript.expand")}
-            </Text>
-          </Pressable>
-        ) : null}
+        {tool ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
       </View>
       {tool ? (
         open ? (
@@ -102,6 +95,24 @@ function Entry({ entry }: { entry: ContentEntry }) {
         <Markdown source={entry.text} />
       )}
       {truncated}
+    </View>
+  );
+}
+
+/** A run's entries under its call, folded until the user opens it. The permission prompts of the
+ * calls inside it show under its header, open or folded, so a question is never hidden and a card
+ * keeps its state when the run is opened or folded. */
+function RunFold({ count, cards, children }: { count: number; cards: React.ReactNode[]; children: () => React.ReactNode }) {
+  const t = useT();
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  if (count === 0) return null;
+  const label = open ? t("spawn.hide") : t("spawn.show", { count });
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
+      {cards}
+      {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
     </View>
   );
 }
@@ -174,8 +185,35 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
   // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
   const calls = new Set(state.entries.flatMap((e) => (e.kind === "tool_call" && e.tool_use_id ? [e.tool_use_id] : [])));
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
-  const under = (toolUseId: string | null | undefined) => (toolUseId ? state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId).map(card) : null);
+  const promptsOf = (toolUseId: string) => state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !calls.has(h.prompt.tool_use_id));
+  const tree = spawnTree(state.entries, state.connection === "closed");
+  // A call's prompts go under its first entry only: the agent may repeat a call's block.
+  const firstCall = new Map<string, number>();
+  for (const e of state.entries) if (e.kind === "tool_call" && e.tool_use_id && !firstCall.has(e.tool_use_id)) firstCall.set(e.tool_use_id, e.seq);
+  const callId = (e: ContentEntry) => (e.kind === "tool_call" && e.tool_use_id && firstCall.get(e.tool_use_id) === e.seq ? e.tool_use_id : null);
+  /** The prompts of the calls inside `run`, its nested runs included. */
+  const promptsIn = (run: string): typeof state.prompts =>
+    tree.entriesOf(run).flatMap((e) => {
+      const id = callId(e);
+      return id ? [...promptsOf(id), ...(tree.isRun(e) ? promptsIn(id) : [])] : [];
+    });
+  // A run's prompts are drawn once, under the fold of the run the main flow holds.
+  const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
+    list.map((e) => {
+      const id = callId(e);
+      return (
+        <React.Fragment key={`${showRaw}:${e.seq}`}>
+          <Entry entry={e} />
+          {id && !nested ? promptsOf(id).map(card) : null}
+          {id && tree.isRun(e) ? (
+            <RunFold count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
+              {() => flow(tree.entriesOf(id), true)}
+            </RunFold>
+          ) : null}
+        </React.Fragment>
+      );
+    });
   return (
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
       <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
@@ -183,14 +221,8 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
         <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
         <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
       </View>
-      <TranscriptHeader usage={usageOf(state.entries)} agents={agents} />
-      {state.entries.map((e) => (
-        // Keyed by the toggle too: it numbers the entries again, and an expanded one must not pass its state on.
-        <React.Fragment key={`${showRaw}:${e.seq}`}>
-          <Entry entry={e} />
-          {e.kind === "tool_call" ? under(e.tool_use_id) : null}
-        </React.Fragment>
-      ))}
+      <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
+      {flow(tree.main, false)}
       {loose.map(card)}
       {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
       {notice ? (

@@ -1139,6 +1139,16 @@ running or done); a subagent's entries leave the main flow and show under their 
 opened, as the desktop's threads did. The hook rows (`AgentRow`) keep their flat list, so
 `AgentRow` gains no parent id (the task's earlier wording assumed a key the hooks do not have).
 
+**As built (M6c3c, review rounds).** `ContentEntry` also gains `turn_end`, set on a turn outcome
+only: a run ends when its result arrives, when a turn outcome follows its call (an interrupted
+turn sends no result for the call) or while the transcript is closed; an unreadable line is a
+status entry too but ends nothing. A user message inside a run (the subagent's prompt, an interrupt
+mark) keeps the role `user`, as the desktop's transcript builder labels it. The header shows the tree instead of the hook
+rows while the transcript holds a run (the same subagents, with descriptions and nesting); the
+hook rows stay the list otherwise, and the only one a terminal session has. Trade-off: a background
+subagent shows finished once its call's immediate result arrives (Follow-ups). A subagent only the hooks report (its Task call not in the held entries) is not in the header while the transcript holds a run: the hooks' `agent_id` is the CLI's own agent id, not the Task call's `tool_use_id`, so a hook row cannot be matched to a run and appending the unmatched rows would list every run twice. A run's permission
+prompts are drawn once, under its fold's header, so a question is never hidden in a folded run.
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

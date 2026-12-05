@@ -141,7 +141,15 @@ providers that support it (today Claude Code).
   with the session and every window shows it.
 - Every signed-in user may start sessions, send prompts, answer permission prompts and set effort.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
-  output) and cost so far, and one row per subagent the agent started, with its state.
+  output) and cost so far, and the subagents the agent started, with their state (running or
+  finished). They show as a tree: each subagent with the type and description the agent gave it,
+  and a subagent's own subagents indented under it.
+- **Subagent runs**: what a subagent writes and runs does not mix into the main conversation. It is
+  folded under the agent's call that started it; choose **Show the run** to open it and **Hide the
+  run** to fold it again. The permission prompts of a run's tool calls show under its **Show the
+  run** line, open or folded, so a question is never hidden. A run shows finished once its result
+  arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
+  closed.
 - **Raw events**: turn on **Show raw events** above the transcript to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
