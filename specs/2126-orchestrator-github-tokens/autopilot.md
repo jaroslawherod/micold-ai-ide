@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-61txfj
 - **Started**: 2026-12-04
-- **Phase**: implement (M6 part 2 pushed to draft #2184; handover)
-- **Next step**: continue M6 from *Handover* (migration T050/T053/T057, notice T055, docs T056), then gate and reviews
+- **Phase**: implement (M6 part 3 pushed to draft #2184; handover)
+- **Next step**: continue M6 from *Handover* (notice T055, docs T056), then gate and reviews
 
 ## Pull requests
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2139 | M3 | merged | 4a4ed19e8 |
 | #2144 | M4 | merged | 1545dc5b1 |
 | #2161 | M5a | merged | f4c645c49 |
-| #2180 | M5b | merged | 0791789 |
+| #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | draft (part 1, handover) | |
 
 ## Milestones
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
-| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | parts 1-2 done (T049, T051, T052, T054, T057a–c, FR-013 refusal); handover: migration, notice, docs |
+| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | parts 1-3 done (T049-T054, T057, T057a–c, FR-013 refusal); handover: notice T055, docs T056 |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
@@ -122,10 +122,11 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M6 part 2 (2026-12-05, unit on branch claude/project-thread-61txfj, draft PR #2184). Part 1 (see drift-M6.md): T049, T057a-c, FR-013 refusal `github_tokens_moved`. Part 2 done and committed (c7f6ba71d): T051, T052, T054 held tokens: protocol 104 (`ClientMsg::HeldTokensList` answered `OperationResult::HeldTokens {tokens: [HeldToken {name, project, task}]}`, capability `held-tokens/1`, the test helper `older_daemon_with` drops it), `get_held_tokens` -> `held_tokens` (read), TS regenerated, `getHeldTokens` in the real API and mock (`control.setHeldTokens`), client `HeldTokens.tsx` (`DaemonGithubTokens`) in `DaemonSettingsSection`, en and pl strings, jest `tests/settings/heldTokens.test.tsx`; the two `ws_session_token` held-token tests un-ignored and green. Next, in order (migration needs a second bump 104 -> 105, or fold it into 104 before #2184 merges: 104 is not released yet, so fold it and update the version.rs and schema_hash.rs doc lines):
-2. T050/T053/T057 migration, orchestrator-driven over a `Conversation` (not link control frames): `ClientMsg::MigrationStart {req, format}` -> `DaemonMsg::MigrationUpload {req, upload}` (or `OperationOk(Ack)` when step 1 is recorded done) -> `ClientMsg::MigrationAck {req, ack}` -> `DaemonMsg::MigrationComplete {req, migration_id}` -> `ClientMsg::MigrationConfirmed {req, migration_id}` (daemon deletes the token file and marker, writes `<data_dir>/migration-1.confirmed`, answers `OperationOk`); `MigrationFailed {migration_id, code}` keeps files. Same protocol bump as step 1. Daemon announces `migration/1`. Orchestrator: migration 0006 `migrations(tenant_id, migration_id, daemon_id, state, project_ids, token_name, renamed)` both dialects plus seeds `tests/fixtures/orchestrator/{sqlite,postgres}/v0006.sql` (chain test needs a row in every table); `orchestrator/migrate_daemon.rs` imports with `micold_core::migration::plan` through `TokenService` (`add`, `update_project` placements, `map`), answering a retry from the ledger; a watcher spawned in `serve_all` beside the API on `shared.changed()` runs it once per daemon link with both capabilities. Tests: link cut at each step, two daemons on one repository, sessions in flight, token file gone only after confirmation, `projects.json` kept.
-3. T055 client migration notice (en, pl, jest), T056 docs (user guide note, `daemon-configuration.md`).
-4. Full gate (`scripts/gate.sh`), reviews A and B by the orchestrator (this unit has no Agent tool), PR body update.
+M6 part 3 (2026-12-05, unit on branch claude/project-thread-61txfj, draft PR #2184; continue on the branch as it is, skip `branch-start.sh`). Parts 1-2: see drift-M6.md. Part 3 done and committed: T050, T053, T057 migration step 1, folded into unreleased protocol 104 (version.rs and schema_hash.rs doc lines updated); design and files in drift-M6.md *Migration step 1*. Tests green locally: `cargo test -p micold-daemon --test orchestrator ws_migration` (5: upgraded pair, cut at each step, relink after confirmation, two daemons one repository, older daemon), `store_migrations` (chain incl. v0006), daemon lib `migration` (3). Core and daemon `cargo check --all-targets` clean; clippy and the full gate not run yet. Owed in tdd/cycle-log.md: an M6 part 3 entry (the tests were written after the code in this part: record it as the exception, no red run).
+Next, in order:
+1. T055 client migration notice and `unsupported` message, en and pl, jest. No client API for migrations exists yet: add a read (e.g. `list_migrations` -> `migrations` rows `{daemon, token_name, project_ids, renamed, state}` from `SqlMigrationStore`, needs a `list` method) or derive the notice from the token list (`daemon-<id>` tokens); the notice is shown once (dismissed in the client). The `unsupported`/`github_tokens_moved` message already exists (part 1).
+2. T056 docs: user guide migration note, `docs/.../daemon-configuration.md` (marker and confirmed files in the daemon's GitHub tokens dir; token file deleted after confirmation; `projects.json` kept until M8/M9).
+3. tdd/cycle-log.md M6 part 3 entry; full gate (`scripts/gate.sh`; six root-only permission tests fail locally); reviews A and B; PR #2184 body via `gh api -X PATCH` (keep its first two attribution lines).
 
 ## Follow-ups not done
 

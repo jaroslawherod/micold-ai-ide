@@ -647,6 +647,42 @@ pub enum ClientMsg {
         /// Correlation id.
         req: u64,
     },
+    /// Start, or resume after a cut, step 1 of the migration of this daemon's projects and
+    /// per-daemon token (#2126 M6, FR-012, FR-024, contracts/migration.md): answered
+    /// [`OperationResult::MigrationUpload`] with the id of its marker, or
+    /// [`OperationResult::MigrationDone`] once step 1 is recorded confirmed. Sent only to a daemon
+    /// that announced `migration/1`.
+    MigrationStart {
+        /// Correlation id.
+        req: u64,
+    },
+    /// The orchestrator imported the upload: the daemon adopts it without ending a session and
+    /// answers [`OperationResult::MigrationComplete`] (step 3).
+    MigrationAck {
+        /// Correlation id.
+        req: u64,
+        /// What was imported.
+        ack: crate::migration::MigrationAck,
+    },
+    /// The orchestrator recorded the migration confirmed (step 4): the daemon deletes its token
+    /// file and marker, records step 1 confirmed and answers `OperationOk(Ack)`; `projects.json`
+    /// and the per-project settings stay.
+    MigrationConfirmed {
+        /// Correlation id.
+        req: u64,
+        /// The upload's id.
+        migration_id: String,
+    },
+    /// The import failed: the daemon keeps every file and its marker, and answers
+    /// `OperationOk(Ack)`; the next link retries with the same id.
+    MigrationFailed {
+        /// Correlation id.
+        req: u64,
+        /// The upload's id.
+        migration_id: String,
+        /// Why, as a refusal reason.
+        code: String,
+    },
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -3139,6 +3175,19 @@ pub enum OperationResult {
         /// The held tokens.
         tokens: Vec<HeldToken>,
     },
+    /// The answer to [`ClientMsg::MigrationStart`]: the daemon's projects and token (#2126 M6).
+    MigrationUpload {
+        /// The upload; its token is redacted when printed.
+        upload: crate::migration::MigrationUpload,
+    },
+    /// The answer to [`ClientMsg::MigrationAck`]: the daemon adopted the import (step 3).
+    MigrationComplete {
+        /// The upload's id.
+        migration_id: String,
+    },
+    /// The answer to [`ClientMsg::MigrationStart`] when step 1 is recorded confirmed: nothing
+    /// is uploaded again.
+    MigrationDone,
     /// The answer to [`ClientMsg::LabelMappingGet`] and [`ClientMsg::LabelMappingSet`] (#2061
     /// M5c2).
     LabelMapping {

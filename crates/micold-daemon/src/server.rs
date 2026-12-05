@@ -2475,6 +2475,43 @@ where
                     .collect();
                 send_refusable_answer(state, id, req, Ok(OperationResult::HeldTokens { tokens }));
             }
+            ClientMsg::MigrationStart { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state.migration_dir().and_then(|dir| {
+                        let (catalog, _) = state.welcome_payload();
+                        crate::migration_files::start(&dir, &catalog.projects)
+                    });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::MigrationAck { req, ack } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .migration_dir()
+                        .and_then(|dir| crate::migration_files::adopt(&dir, &ack));
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::MigrationConfirmed { req, migration_id } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .migration_dir()
+                        .and_then(|dir| crate::migration_files::confirm(&dir, &migration_id));
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::MigrationFailed {
+                req,
+                migration_id,
+                code,
+            } => {
+                // The files and the marker stay: the next link retries with the same id.
+                tracing::warn!(%migration_id, %code, "migration refused by the orchestrator");
+                send_refusable_answer(state, id, req, Ok(OperationResult::Ack));
+            }
             ClientMsg::GithubTokensState { req } => {
                 let state = Arc::clone(state);
                 tokio::task::spawn_blocking(move || {

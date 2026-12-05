@@ -51,6 +51,7 @@ mod ws_github_api;
 mod ws_jira;
 mod ws_listener;
 mod ws_liveness;
+mod ws_migration;
 mod ws_origin;
 mod ws_plan_usage;
 mod ws_projects;

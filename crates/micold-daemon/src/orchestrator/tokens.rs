@@ -19,6 +19,7 @@ use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, To
 use micold_core::protocol::messages::SecretText;
 use micold_core::scoped_credential::SecretToken;
 
+use super::db::daemon_migrations::SqlMigrationStore;
 use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
 use super::db::setup::SqlSetupStore;
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
@@ -119,6 +120,10 @@ pub struct TokenService {
     pub(super) projects: SqlProjectStore,
     /// Each project's setup command (#2061 M6a2b T219), on the same store.
     pub(super) setups: SqlSetupStore,
+    /// Each daemon's migration into the registry (#2126 M6, migration 0006).
+    pub(super) migrations: SqlMigrationStore,
+    /// One import at a time: two daemons on one repository read and extend the same placements.
+    pub(super) importing: std::sync::Mutex<()>,
     pub(super) files: ValueFiles,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
@@ -137,6 +142,8 @@ impl TokenService {
             rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
             projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()),
             setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
+            migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
+            importing: std::sync::Mutex::new(()),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             audit: SqlAuditStore::new(db, tenant),
             clock,

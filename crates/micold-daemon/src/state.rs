@@ -1853,6 +1853,13 @@ impl DaemonState {
             .or_else(micold_core::github_tokens::dir)
     }
 
+    /// Where migration step 1 keeps its marker: the GitHub tokens directory, beside the token
+    /// file it guards (#2126 M6); `io_failed` when there is no data directory.
+    pub fn migration_dir(&self) -> Result<PathBuf, (&'static str, String)> {
+        self.github_tokens_dir()
+            .ok_or_else(|| ("io_failed", "this machine has no data directory".to_owned()))
+    }
+
     /// The opt-in and whether a token is stored (#2061 M5d2). Never the token. **Blocking.**
     pub fn github_tokens_state(&self) -> (bool, bool) {
         self.github_tokens_dir().map_or((false, false), |dir| {

@@ -166,6 +166,8 @@ impl Api {
                 .remove(micold_core::work_order::CAP_HELD_TOKENS);
             a.capabilities
                 .remove(micold_daemon::startup_edit::CAPABILITY);
+            a.capabilities
+                .remove(micold_core::migration::CAP_MIGRATION_1);
             a.boot_id = None;
         });
         daemon.listed_online(&self.orchestrator).await;

@@ -1819,6 +1819,104 @@ impl InProcess {
         }
     }
 
+    /// Run [`InProcess::migrate`] once per link of each online daemon (#2126 M6, FR-024): a
+    /// daemon that goes offline is run again when it links next, so a cut migration resumes.
+    /// Runs until dropped.
+    pub async fn migrate_linked(self: Arc<Self>) {
+        let mut tried = std::collections::BTreeSet::new();
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            tick.tick().await;
+            let online: std::collections::BTreeSet<String> = self
+                .shared
+                .registry()
+                .list()
+                .into_iter()
+                .filter(|r| r.health == Health::Online)
+                .map(|r| r.id.to_string())
+                .collect();
+            tried.retain(|daemon| online.contains(daemon));
+            for daemon in online {
+                if tried.insert(daemon.clone()) {
+                    let this = Arc::clone(&self);
+                    tokio::spawn(async move {
+                        if let Err(error) = this.migrate(&daemon).await {
+                            tracing::warn!(daemon, error = %error.message, "migration not finished");
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    /// Run migration step 1 with `daemon` (#2126 M6, FR-012, FR-024, contracts/migration.md):
+    /// ask for its upload, import it, acknowledge, record its completion confirmed and tell it to
+    /// delete its token file. A cut at any step leaves the daemon's files and marker; the next
+    /// run sends the same id and is answered from the record. Does nothing without the token store
+    /// or for a daemon that did not announce `migration/1` and `work-order/1`. An import that fails
+    /// is reported to the daemon, which keeps its files.
+    pub async fn migrate(&self, daemon: &str) -> Result<(), ApiError> {
+        let internal =
+            |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(());
+        };
+        if !self.takes_work_orders(daemon)
+            || !self.announced(daemon, micold_core::migration::CAP_MIGRATION_1)
+        {
+            return Ok(());
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let upload =
+            match Self::github(&mut conversation, &ClientMsg::MigrationStart { req: REQ }).await? {
+                OperationResult::MigrationUpload { upload } => upload,
+                _ => return Ok(()),
+            };
+        let migration_id = upload.migration_id.clone();
+        let imported = {
+            let (tokens, daemon) = (Arc::clone(&tokens), daemon.to_owned());
+            tokio::task::spawn_blocking(move || tokens.import_migration(&daemon, &upload))
+                .await
+                .map_err(|e| internal(&e))?
+        };
+        let ack = match imported {
+            Ok(ack) => ack,
+            Err(failure) => {
+                tracing::warn!(daemon, %migration_id, error = %failure, "migration import failed");
+                let failed = ClientMsg::MigrationFailed {
+                    req: REQ,
+                    migration_id,
+                    code: "import_failed".to_owned(),
+                };
+                Self::github(&mut conversation, &failed).await?;
+                return Err(ApiError::new(ErrorCode::Internal, failure.to_string()));
+            }
+        };
+        match Self::github(
+            &mut conversation,
+            &ClientMsg::MigrationAck { req: REQ, ack },
+        )
+        .await?
+        {
+            OperationResult::MigrationComplete { migration_id: done } if done == migration_id => {}
+            _ => return Err(ApiError::new(ErrorCode::Internal, "no migration complete")),
+        }
+        {
+            let (tokens, daemon, id) =
+                (Arc::clone(&tokens), daemon.to_owned(), migration_id.clone());
+            tokio::task::spawn_blocking(move || tokens.confirm_migration(&daemon, &id))
+                .await
+                .map_err(|e| internal(&e))?
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+        }
+        let confirmed = ClientMsg::MigrationConfirmed {
+            req: REQ,
+            migration_id,
+        };
+        Self::github(&mut conversation, &confirmed).await?;
+        Ok(())
+    }
+
     /// The daemon's label mapping, after replacing it when `entries` is `Some` (#2061 M5c2).
     async fn mapping(
         &self,

@@ -320,7 +320,10 @@
 /// `ClientMsg::{TokenUpdate, TokenRevoke, EndTask}`, sent only to a daemon announcing
 /// `task-token/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 /// And 103 → 104 for #2126's held tokens: `ClientMsg::HeldTokensList`,
-/// `OperationResult::HeldTokens`, `HeldToken`, sent only to a daemon announcing `held-tokens/1`.
+/// `OperationResult::HeldTokens`, `HeldToken`, sent only to a daemon announcing `held-tokens/1`;
+/// and, in the same unreleased bump, its migration step 1: `ClientMsg::{MigrationStart,
+/// MigrationAck, MigrationConfirmed, MigrationFailed}`, `OperationResult::{MigrationUpload,
+/// MigrationComplete, MigrationDone}`, sent only to a daemon announcing `migration/1`.
 pub const PROTOCOL_VERSION: u32 = 104;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an

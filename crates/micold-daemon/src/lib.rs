@@ -36,6 +36,7 @@ pub mod input_driver;
 pub mod jira_reads;
 pub mod logging;
 pub mod mcp;
+pub mod migration_files;
 pub mod ops;
 pub mod orchestrator;
 pub mod orchestrator_link;

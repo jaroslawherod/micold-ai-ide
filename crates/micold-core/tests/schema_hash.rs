@@ -364,7 +364,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// script edit (`StartupScriptGet`, `StartupScriptSet`); 101 → 102 for #2061's first prompt of a new
 /// session (`SessionCreate.first_prompt`); 102 → 103 for #2126's per-task tokens
 /// (`WorkOrder.token`, `WorkOrderKind::Clone`, `TokenUpdate`, `TokenRevoke`, `EndTask`); 103 → 104
-/// for its held tokens (`HeldTokensList`, `OperationResult::HeldTokens`).
+/// for its held tokens (`HeldTokensList`, `OperationResult::HeldTokens`) and its migration step 1
+/// (`MigrationStart`, `MigrationAck`, `MigrationConfirmed`, `MigrationFailed`).
 const FEATURE_026_PROTOCOL_VERSION: u32 = 104;
 
 #[test]
