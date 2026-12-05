@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-zdmqzt
 - **Started**: 2026-12-05
 - **Phase**: spec
-- **Next step**: orchestrator dispatches spec review round 1 (Opus, autopilot-reviewer) with /tmp/scratch-2174/review1-prompt.txt; a unit acts on the findings (review-rounds.md), then clarify unit: resolve the two [NEEDS CLARIFICATION] markers in spec.md (worktree parent, New session shortcut)
+- **Next step**: orchestrator dispatches spec review round 2 (Sonnet, autopilot-reviewer, scoped re-review) with /tmp/scratch-2174/review2-prompt.txt; a unit acts on it (review-rounds.md), then clarify unit: resolve the two [NEEDS CLARIFICATION] markers in spec.md (worktree parent, New session shortcut)
 
 ## Pull requests
 
@@ -31,14 +31,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | spec | Where does language selection live? | Settings › Appearance only | user | jaro 2026-12-05 in thread; spec.md FR-014 |
 | D3 | spec | Add the MD3 layout rebuild to this feature? | Yes, as User Story 11 (P2), FR-038–FR-043, SC-011–SC-014 | user | jaro 2026-12-05 in thread; issue #2174 body |
 | D4 | spec | Q7's 48 px top bar or MD3's 64 px top app bar? | 48 px (Q7 and "more space" both ask for it) | agent-resolved | spec.md A8 |
-| D5 | spec | B5 "collapse": hide the sidebar or collapse to a rail? | MD3 navigation rail ≤ 80 px keeping the FAB, Overview and Settings | agent-resolved | spec.md US7 scenario 3, FR-026; MD3 drawer/rail pattern |
+| D5 | spec | B5 "collapse": hide the sidebar or collapse to a rail? | MD3 navigation rail ≤ 80 px holding the icon-only FAB, the Overview destination and an expand control; filter, tree and Add project via expand (revised after spec review round 1, F2) | agent-resolved | spec.md US7 scenario 3, FR-026; MD3 drawer/rail pattern |
+| D6 | spec | Below 600 px, which list level, and how is the tree reached? (review 1 F1) | List level is the Overview; the top app bar's navigation icon, now shown at every width, opens an MD3 modal navigation drawer holding the tree | agent-resolved | spec.md US2 scenario 4, FR-005, FR-007; MD3 modal drawer pattern for compact windows |
+| D7 | spec | Drawer contents and where Settings lives (review 1 F2) | Drawer: New session FAB, Overview destination, filter, tree, Add project at the tree's end; Settings in the top app bar only | agent-resolved | spec.md FR-021, FR-026, US7 scenario 3 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec review | 1 (superseded) | spec.md | ab1cbaca8a27b0e8fc1e198850e769949e180853 | 0f49285b8d811d44da43b9eec37a90618a00ba60:ab1cbaca8a27b0e8fc1e198850e769949e180853 | not run: `claude -p` in this container fails with "Authentication error · Claude Code isn't signed in" |
-| Spec review | 1 | spec.md (with User Story 11) | da68fe5c932a4164ee705f36270cbe38962f3739 | 65f3af4f29c8dbddeac64e8943e61214d41fb6ad:da68fe5c932a4164ee705f36270cbe38962f3739 | pending: orchestrator dispatches with /tmp/scratch-2174/review1-prompt.txt |
+| Spec review | 1 | design | da68fe5c932a4164ee705f36270cbe38962f3739 | 65f3af4f29c8dbddeac64e8943e61214d41fb6ad:da68fe5c932a4164ee705f36270cbe38962f3739 | CHANGES (2 MAJOR, 3 MINOR); all fixed in 499a2dfddaa583c5ddf9c642f0b703733e3239a4 |
+| Spec review | 2 | design | 499a2dfddaa583c5ddf9c642f0b703733e3239a4 | a8a69f63a34eea5df3e64240d8d3aadd1007b5ff:499a2dfddaa583c5ddf9c642f0b703733e3239a4 | pending: orchestrator dispatches with /tmp/scratch-2174/review2-prompt.txt (Sonnet, scoped) |
 
 ## Declined review findings
 
