@@ -432,8 +432,18 @@ its settings file, the switch stays where it was and the dialog says it did not 
   this start's run went: ran, skipped, or failed with the reason (exit status, signal, timeout, could
   not start, file unreadable) and the time. For a run that failed, the end of its output is shown;
   for one that went well, none is. **Refresh start script** reads it again. A note says when the
-  daemon's configuration changed since it started, so it needs a restart. You cannot edit the script
-  here yet: it is a file on the daemon's machine.
+  daemon's configuration changed since it started, so it needs a restart. **Edit start script**
+  opens a form: the script written here (the daemon keeps it as `web-startup.sh` beside its
+  configuration file, readable only by its user) or the absolute path of a script on the daemon's
+  machine; the shell (empty for the daemon's default); a timeout from 1 to 3600 seconds (empty for
+  the default, 300); whether a failure refuses the start or only warns; whether it runs on every start or once
+  until what it reads changes; and whether the variables it exports reach the daemon and its
+  sessions. **Save** has the daemon write the `[startup]` table of its configuration file, keeping
+  everything else in it, including the secrets file (`env_file`), which only the machine's owner
+  sets. **Remove start script** removes the table; while a secrets file is set it is refused,
+  since the owner set that file on the machine. The script runs at the daemon's next start, not
+  on save; the restart note then shows. A container or pod daemon, and a daemon started without a
+  configuration file, cannot be changed here: its script is set where it is provisioned.
 - **Daemons.** The top of the dialog lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online

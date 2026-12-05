@@ -39,6 +39,7 @@ interprocess = { workspace = true }
 bytes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml_edit = { workspace = true }
 # Reach discovery for the credential helper (#1530, research D6): the daemon asks GitHub which
 # repositories each token can see. Same workspace version the client uses.
 ureq = { workspace = true }

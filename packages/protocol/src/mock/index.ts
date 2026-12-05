@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -24,6 +24,8 @@ export interface MockControl {
   finishClone(project: ProjectId, reason?: CloneReason): void;
   /** Sets what `getStartup` reads for a daemon (default: no start script). */
   setStartup(daemon: DaemonId, startup: DaemonStartup): void;
+  /** Makes a daemon's start script read-only, as a daemon with no configuration file or a container or pod daemon is (#2061 M6a3b). */
+  setStartupEditable(daemon: DaemonId, editable: boolean): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
@@ -151,6 +153,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let settingsFailure = false;
   const planUsage = new Map<DaemonId, PlanUsage>();
   const startups = new Map<DaemonId, DaemonStartup>();
+  const startupScripts = new Map<DaemonId, StartupScript>();
+  const readOnlyStartups = new Set<DaemonId>();
+  const startupScriptOf = (daemon: DaemonId): DaemonStartupScript => {
+    const script = startupScripts.get(daemon);
+    return script ? { editable: !readOnlyStartups.has(daemon), script: { ...script } } : { editable: !readOnlyStartups.has(daemon) };
+  };
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
@@ -562,6 +570,27 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
         return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
       },
+      async getStartupScript(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        return startupScriptOf(daemon);
+      },
+      async setStartupScript(daemon, script) {
+        // As the daemon does (#2061 M6a3b): checked first, then saved; it runs at the next start.
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        if (readOnlyStartups.has(daemon)) throw new ApiError("refused", "not_editable");
+        if (script?.source.kind === "inline" && script.source.text.trim() === "") throw new ApiError("refused", "invalid_startup");
+        if (script?.source.kind === "file" && !script.source.path.startsWith("/")) throw new ApiError("refused", "invalid_startup");
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        if (script) startupScripts.set(daemon, { ...script });
+        else startupScripts.delete(daemon);
+        const before = startups.get(daemon);
+        const policy = script ? `script ${script.source.kind === "inline" ? "web-startup.sh" : script.source.path}, on_failure ${script.onFailure}, run ${script.run}` : undefined;
+        const next: DaemonStartup = { configured: script != null || before?.last != null, restartNeeded: true };
+        if (policy != null) next.policy = policy;
+        if (before?.last != null) next.last = before.last;
+        startups.set(daemon, next);
+        return startupScriptOf(daemon);
+      },
       async getJiraToken(_daemon, project) {
         if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
         return jiraTokens.has(project);
@@ -703,6 +732,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setStartup: (daemon, startup) => {
       startups.set(daemon, startup);
+    },
+    setStartupEditable: (daemon, editable) => {
+      if (editable) readOnlyStartups.delete(daemon);
+      else readOnlyStartups.add(daemon);
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;

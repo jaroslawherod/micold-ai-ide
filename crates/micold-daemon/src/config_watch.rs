@@ -115,6 +115,11 @@ impl ConfigRuntime {
         *lock(&self.listener) = Some(listener);
     }
 
+    /// The file this runtime watches.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The configuration in force: one value, swapped whole.
     pub fn current(&self) -> Arc<DaemonConfig> {
         Arc::clone(&lock(&self.state).applied)
