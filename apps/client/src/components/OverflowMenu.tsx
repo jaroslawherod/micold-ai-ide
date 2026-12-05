@@ -34,7 +34,7 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", testID }: O
     if (!open) return;
     return push(entry.current);
   }, [open]);
-  const button = useRef<View>(null);
+  const button = useRef<React.ComponentRef<typeof View>>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
     // Closed with the keyboard still on the menu (now gone): put it back on the button.

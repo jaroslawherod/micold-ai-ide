@@ -24,8 +24,9 @@ describe("IconAction", () => {
   it("has a 48 px target", async () => {
     await show();
     // The pressable fills Paper's button container, which carries the size.
+    type Node = { props: { style?: unknown }; parent: Node | null };
     const sizes: unknown[] = [];
-    for (let node: { props: { style?: unknown }; parent: unknown } | null = screen.getByTestId("action") as never; node; node = node.parent as never) {
+    for (let node = screen.getByTestId("action") as unknown as Node | null; node; node = node.parent) {
       const style = StyleSheet.flatten(node.props.style as never) as { width?: number; height?: number } | undefined;
       if (style?.width !== undefined) sizes.push([style.width, style.height]);
     }

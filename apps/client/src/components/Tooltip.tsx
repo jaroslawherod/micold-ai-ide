@@ -36,7 +36,7 @@ interface Box {
 export function Tooltip({ title, children }: TooltipProps) {
   const theme = useTheme();
   const win = useWindowDimensions();
-  const anchor = useRef<View>(null);
+  const anchor = useRef<React.ComponentRef<typeof View>>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [shown, setShown] = useState(false);
   const [box, setBox] = useState<Box | null>(null);

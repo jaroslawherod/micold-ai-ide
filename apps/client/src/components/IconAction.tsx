@@ -26,7 +26,7 @@ export interface IconActionProps {
 /** The touch target, in px (MD3: 48 for a 24 px icon). */
 export const ICON_TARGET = 48;
 
-export const IconAction = forwardRef<View, IconActionProps>(function IconAction(
+export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
   { icon, label, onPress, disabled = false, disabledReason, selected, expanded, testID },
   ref,
 ) {
@@ -36,7 +36,7 @@ export const IconAction = forwardRef<View, IconActionProps>(function IconAction(
   const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : label;
   const button = (
     <IconButton
-      ref={ref}
+      ref={ref as never}
       icon={icon}
       size={24}
       selected={selected}
