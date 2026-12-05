@@ -110,7 +110,7 @@ pub struct StartupScriptForm {
     /// `startup.shell`; `None` is the daemon's default shell.
     #[serde(default)]
     pub shell: Option<String>,
-    /// `startup.timeout_secs`; `None` is no timeout.
+    /// `startup.timeout_secs`, 1 to 3600; `None` is the daemon's default, 300.
     #[serde(default)]
     pub timeout_secs: Option<u64>,
     /// `startup.on_failure`.
@@ -125,7 +125,7 @@ pub struct StartupScriptForm {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StartupScriptSource {
-    /// The script's text, kept by the daemon as `startup.sh` beside its configuration file.
+    /// The script's text, kept by the daemon as `web-startup.sh` beside its configuration file.
     Inline(String),
     /// An absolute path of a script on the daemon's machine.
     File(String),
@@ -754,7 +754,7 @@ pub enum ClientMsg {
     },
     /// Replace the `[startup]` table of the configuration file this daemon started with, every
     /// other key and comment kept, or remove it for `None` (#2061 M6a3b). An inline script goes to
-    /// `startup.sh` beside the file. Never runs the script: `startup` is restart-only. Answered
+    /// `web-startup.sh` beside the file. Never runs the script: `startup` is restart-only. Answered
     /// [`OperationResult::StartupScript`] read back, or refused `not_editable` (no file, or a
     /// container or pod daemon), `invalid_startup` or `io_failed`.
     StartupScriptSet {

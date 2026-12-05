@@ -33,10 +33,10 @@ use micold_core::protocol::messages::{
     ChangeStatus, ChangedFile, PrSend,
 };
 use micold_core::protocol::messages::{
-    StartupOnFailure, StartupRunPolicy, StartupScriptForm, StartupScriptSource,
+    PermissionRequest, PromptChoice, PromptId, QuestionAnswer, Resolution, WithdrawReason,
 };
 use micold_core::protocol::messages::{
-    PermissionRequest, PromptChoice, PromptId, QuestionAnswer, Resolution, WithdrawReason,
+    StartupOnFailure, StartupRunPolicy, StartupScriptForm, StartupScriptSource,
 };
 use micold_core::pull_request::BranchPrState;
 use micold_core::session::PermissionMode;
@@ -445,7 +445,9 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::StartupScriptGet { req: 170 },
         ClientMsg::StartupScriptSet {
             req: 171,
-            script: Some(startup_form(StartupScriptSource::Inline("echo hi\n".into()))),
+            script: Some(startup_form(StartupScriptSource::Inline(
+                "echo hi\n".into(),
+            ))),
         },
         ClientMsg::StartupScriptSet {
             req: 172,
@@ -1180,7 +1182,9 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             req: 171,
             result: OperationResult::StartupScript {
                 editable: true,
-                script: Some(startup_form(StartupScriptSource::Inline("echo hi\n".into()))),
+                script: Some(startup_form(StartupScriptSource::Inline(
+                    "echo hi\n".into(),
+                ))),
             },
         },
         DaemonMsg::OperationOk {

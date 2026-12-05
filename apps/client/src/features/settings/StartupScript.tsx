@@ -2,7 +2,7 @@
 // start's run of it went. The output is the daemon's, shown for a run that went wrong only. Edit
 // (#2061 M6a3b) opens the form; the daemon writes its own file and the restart note says when the
 // change applies. A container or pod daemon, or one with no configuration file, stays read only.
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
 import type { DaemonId, DaemonStartup, DaemonStartupScript, StartupReason, StartupRun } from "@micold/protocol";
@@ -54,14 +54,20 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
     setReadOnly(false);
     return load();
   }, [load]);
-  const edit = () =>
+  // An answer for a daemon this group no longer shows is dropped, so its script never fills another's form.
+  const shown = useRef(daemon);
+  shown.current = daemon;
+  const edit = () => {
+    const asked = daemon;
     opening.run(
-      () => orchestrator.getStartupScript(daemon),
+      () => orchestrator.getStartupScript(asked),
       (s) => {
+        if (shown.current !== asked) return;
         setReadOnly(!s.editable);
         setEditing(s.editable ? s : null);
       },
     );
+  };
   const saved = () => {
     setEditing(null);
     load();

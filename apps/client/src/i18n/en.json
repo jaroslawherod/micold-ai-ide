@@ -402,7 +402,7 @@
   "settings.startup.form.text": "Script text",
   "settings.startup.form.path": "Script path on the daemon's machine (absolute)",
   "settings.startup.form.shell": "Shell (empty: the daemon's default)",
-  "settings.startup.form.timeout": "Timeout in seconds (empty: none)",
+  "settings.startup.form.timeout": "Timeout in seconds (empty: the default, 300)",
   "settings.startup.form.timeoutInvalid": "Enter whole seconds from 1 to 3600, or leave it empty.",
   "settings.startup.form.onFailure": "If it fails",
   "settings.startup.form.onFailure.refuse": "Refuse to start",

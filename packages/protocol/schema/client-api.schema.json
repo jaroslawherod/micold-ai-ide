@@ -6261,7 +6261,7 @@
         },
         "timeout_secs": {
           "default": null,
-          "description": "`startup.timeout_secs`; `None` is no timeout.",
+          "description": "`startup.timeout_secs`, 1 to 3600; `None` is the daemon's default, 300.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -6283,7 +6283,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The script's text, kept by the daemon as `startup.sh` beside its configuration file.",
+          "description": "The script's text, kept by the daemon as `web-startup.sh` beside its configuration file.",
           "properties": {
             "inline": {
               "type": "string"

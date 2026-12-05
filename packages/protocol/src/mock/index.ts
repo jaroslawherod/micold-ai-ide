@@ -584,7 +584,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (script) startupScripts.set(daemon, { ...script });
         else startupScripts.delete(daemon);
         const before = startups.get(daemon);
-        const policy = script ? `script ${script.source.kind === "inline" ? "startup.sh" : script.source.path}, on_failure ${script.onFailure}, run ${script.run}` : undefined;
+        const policy = script ? `script ${script.source.kind === "inline" ? "web-startup.sh" : script.source.path}, on_failure ${script.onFailure}, run ${script.run}` : undefined;
         const next: DaemonStartup = { configured: script != null || before?.last != null, restartNeeded: true };
         if (policy != null) next.policy = policy;
         if (before?.last != null) next.last = before.last;

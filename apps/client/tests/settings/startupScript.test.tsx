@@ -106,7 +106,7 @@ describe("editing the start script (#2061 M6a3b)", () => {
     const save = group().getByLabelText("Save start script");
     expect(save.props.accessibilityState?.disabled).toBe(true);
     await act(async () => fireEvent.changeText(group().getByLabelText("Script text"), "npm ci\n"));
-    await act(async () => fireEvent.changeText(group().getByLabelText("Timeout in seconds (empty: none)"), "120"));
+    await act(async () => fireEvent.changeText(group().getByLabelText("Timeout in seconds (empty: the default, 300)"), "120"));
     await press(group().getByTestId("startup-on-failure-warn"));
     await press(group().getByLabelText("Save start script"));
     expect(group().queryByTestId("startup-form-d1")).toBeNull();
@@ -123,7 +123,7 @@ describe("editing the start script (#2061 M6a3b)", () => {
     await openSettings(mock);
     await press(group().getByLabelText("Edit start script"));
     expect(group().getByLabelText("Script path on the daemon's machine (absolute)").props.value).toBe("/srv/start.sh");
-    await act(async () => fireEvent.changeText(group().getByLabelText("Timeout in seconds (empty: none)"), "9999"));
+    await act(async () => fireEvent.changeText(group().getByLabelText("Timeout in seconds (empty: the default, 300)"), "9999"));
     expect(group().getByText("Enter whole seconds from 1 to 3600, or leave it empty.")).toBeTruthy();
     expect(group().getByLabelText("Save start script").props.accessibilityState?.disabled).toBe(true);
     await press(group().getByLabelText("Remove start script"));

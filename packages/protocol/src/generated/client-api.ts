@@ -1961,7 +1961,7 @@ export interface StartupScriptForm {
    */
   source: StartupScriptSource;
   /**
-   * `startup.timeout_secs`; `None` is no timeout.
+   * `startup.timeout_secs`, 1 to 3600; `None` is the daemon's default, 300.
    */
   timeout_secs?: number | null;
 }

@@ -402,7 +402,7 @@
   "settings.startup.form.text": "Treść skryptu",
   "settings.startup.form.path": "Ścieżka skryptu na maszynie demona (bezwzględna)",
   "settings.startup.form.shell": "Powłoka (puste: domyślna powłoka demona)",
-  "settings.startup.form.timeout": "Limit czasu w sekundach (puste: bez limitu)",
+  "settings.startup.form.timeout": "Limit czasu w sekundach (puste: domyślnie 300)",
   "settings.startup.form.timeoutInvalid": "Podaj pełne sekundy od 1 do 3600 albo zostaw puste.",
   "settings.startup.form.onFailure": "Gdy się nie powiedzie",
   "settings.startup.form.onFailure.refuse": "Odmów startu",

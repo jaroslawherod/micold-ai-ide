@@ -248,7 +248,7 @@ export interface DaemonStartup {
 /** Where a start script is: its text, kept by the daemon beside its configuration file, or an absolute path on the daemon's machine (#2061 M6a3b). */
 export type StartupScriptSource = { kind: "inline"; text: string } | { kind: "file"; path: string };
 
-/** A daemon's start script and how it runs, as it is edited (#2061 M6a3b). Absent `shell` is the daemon's default shell, absent `timeoutSecs` no timeout. */
+/** A daemon's start script and how it runs, as it is edited (#2061 M6a3b). Absent `shell` is the daemon's default shell, absent `timeoutSecs` the daemon's default of 300 seconds (1 to 3600). */
 export interface StartupScript {
   source: StartupScriptSource;
   shell?: string;

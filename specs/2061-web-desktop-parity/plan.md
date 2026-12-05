@@ -915,11 +915,15 @@ own file.
   table, key and comment kept (`toml_edit`, latest 0.25.21: the `toml` crate cannot keep comments).
   `env_file` is a secret's path the machine's owner sets by hand: the web neither sees nor changes it,
   and it is kept across a write; `script: null` removes the whole table. An inline script is the file
-  `startup.sh` beside the configuration file (not the data directory: the configuration's directory is
-  the one the daemon already reads from and is known without resolving `daemon.data_dir`), written
-  owner-only (`owner_only::write`); the configuration file is rewritten owner-only too. Moving off an
-  inline script removes that file. The new text is checked with `daemon_config::parse` before
-  anything is written (`invalid_startup` with the first error); a blank inline script, one over
+  `web-startup.sh` beside the configuration file (not the data directory: the configuration's directory is
+  the one the daemon already reads from and is known without resolving `daemon.data_dir`; a name of
+  its own so a hand-written `startup.sh` there is never taken for it), written owner-only; the
+  configuration file keeps its mode and is written through a symlink; no directory's mode changes.
+  The relative `--config` path is made absolute. Moving off an inline script removes that file once
+  the file no longer names it. The new text is checked as the daemon loads it (`validate_text`, its
+  files included) after the inline script is written and before the file is replaced
+  (`invalid_startup` with the first error; a refusal puts the inline script back); a removal is
+  refused while `env_file` is set (the table cannot hold `env_file` alone); a blank inline script, one over
   64 KiB, or a relative script path is `invalid_startup` too. Then the daemon looks at its file at
   once (`ConfigRuntime::check`), so `get_startup` answers `restart_needed: true` right away:
   `startup` is restart-only, the script runs at the next start, never on save (FR-009 of #1533).

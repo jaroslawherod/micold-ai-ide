@@ -169,7 +169,7 @@ async fn the_start_script_is_edited_from_the_web_and_waits_for_a_restart() {
         "{saved}"
     );
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("startup.sh")).unwrap(),
+        std::fs::read_to_string(dir.path().join("web-startup.sh")).unwrap(),
         "echo web\n"
     );
     let status = ws
@@ -178,9 +178,11 @@ async fn the_start_script_is_edited_from_the_web_and_waits_for_a_restart() {
     assert_eq!(status["startup"]["restart_needed"], true, "{status}");
 
     let bad = ws
-        .ask(json!({"id":4,"type":"set_startup_script","daemon":"d1","script":{
+        .ask(
+            json!({"id":4,"type":"set_startup_script","daemon":"d1","script":{
             "source":{"file":"rel/s.sh"},"shell":null,"timeout_secs":null,
-            "on_failure":"warn","run":"every_start","export_env":true}}))
+            "on_failure":"warn","run":"every_start","export_env":true}}),
+        )
         .await;
     assert_eq!(bad["code"], "refused", "{bad}");
     assert_eq!(bad["reason"], "invalid_startup", "{bad}");
@@ -193,7 +195,7 @@ async fn the_start_script_is_edited_from_the_web_and_waits_for_a_restart() {
         json!({"id":5,"type":"startup_script","editable":true,"script":null}),
         "{removed}"
     );
-    assert!(!dir.path().join("startup.sh").exists());
+    assert!(!dir.path().join("web-startup.sh").exists());
 
     let foreign = ws
         .ask(json!({"id":6,"type":"set_startup_script","daemon":"d9","script":null}))
