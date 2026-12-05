@@ -7,11 +7,18 @@ Each decision names what was chosen, why, and what was rejected. Paths are repos
 **Decision**: Add `parent_dir: Option<String>` to the daemon wire type `WorktreeSnapshot`
 (`crates/micold-core/src/protocol/messages.rs`), `#[serde(default, skip_serializing_if =
 "Option::is_none")]`: the directory name of the worktree's **live** parent worktree, `None` when the
-parent is the project root, the parent was removed, or no link is recorded. The daemon fills it in
-`crates/micold-daemon/src/state.rs` where it already builds `WorktreeSnapshot.parent` from
-`catalog.worktree_parent_views` (`micold_core::worktree_parent::ParentView`), through a new
-`ParentView::live_dir(&self) -> Option<&str>` in `crates/micold-core/src/worktree_parent.rs`
-(`Some(name)` only when `!root` and the state is known, not removed). The orchestrator's snapshot
+parent is the project root, the parent was removed, or no link is recorded. The daemon builds `WorktreeSnapshot` from
+`catalog.worktree_parent_views` (`micold_core::worktree_parent::ParentView`) at two sites, and both
+fill it: the live discovery overlay in `crates/micold-daemon/src/state.rs` (`project.worktrees =
+discovered...`) and the catalog-only snapshot in `crates/micold-daemon/src/catalog.rs` (the
+`WorktreeSnapshot { .. }` built before discovery has run), so a worktree is nested from the first
+snapshot and never shows flat, then re-nests (FR-022). Both call one new helper in
+`crates/micold-core/src/worktree_parent.rs`, `ParentView::wire(&self, display: impl Fn(&str) ->
+String) -> (ParentLabel, Option<String>)`, which returns today's `label(display)` and `live_dir()`
+together; it replaces the two copies of the `view.label(..)` closure. `ParentView::live_dir(&self) ->
+Option<&str>` is `Some(name)` only when `!root` and the state is known, not removed. The other
+`WorktreeSnapshot` struct literals gain `parent_dir: None`: `crates/micold-core/src/ssh/remote_path.rs`
+(test fixture) and `crates/micold-core/tests/protocol_roundtrip.rs`. The orchestrator's snapshot
 builder (`add_project` in `crates/micold-daemon/src/orchestrator/directory.rs`) maps it to a new
 client-API field `Location.parent_id: Option<String>` (`crates/micold-core/src/client_api/messages.rs`,
 same serde attributes) as `location_id(&project_id, Some(parent_dir))`, and only when that directory
@@ -34,6 +41,8 @@ under `default`" the daemon's answer and the client's fallback at once.
   sees them; it would need a second mapping in the orchestrator.
 - *Send `parent_dir` for removed parents too*: the client would have to tell removed from unlisted;
   the spec treats both the same (under `default`), so one rule on the daemon side is simpler.
+- *Fill `parent_dir` only in the discovery overlay (`state.rs`)*: the catalog-only snapshot sent
+  before discovery would carry no parent, so the tree would show flat and then re-nest.
 - *Raise `MIN_COMPATIBLE_PROTOCOL_VERSION`*: nothing breaks for older peers; an old daemon simply
   sends no parent (FR-022, Edge Cases "Missing parent link").
 
@@ -76,7 +85,12 @@ icon buttons (no tooltip or 48 px target, fails FR-039 and the a11y lint).
 
 **Decision**: `AppDialog` wraps Paper `Dialog` and registers on open in a module-level dialog stack
 (`apps/client/src/platform/dialogStack.ts`); one `keydown` listener on `window` calls the topmost
-entry's `onDismiss` for `Escape` unless that entry is `busy`, then `preventDefault`s. Every dialog
+entry's `onDismiss` for `Escape` unless that entry is `busy`, then `preventDefault`s. `ModalDrawer`, `OverflowMenu` and
+`ChoiceChip`'s menu register in the same stack while open (the file is an overlay stack: an entry is
+`{ onDismiss, busy }`, whatever its kind), so one Escape closes only the topmost overlay, a menu open
+inside a dialog closes before the dialog, and the shortcut gate below sees every overlay. Paper's
+`Menu` also closes itself on a document `keyup` Escape; by then the stack has already dismissed it on
+`keydown`, so that call is a no-op on a closed menu and the dialog beneath stays open. Every dialog
 listed in US3 scenario 1 (New session, New worktree, Add project, Setup, Rename, End session, Forget
 project, LargeEditor, QuickSwitcher, the shortcut sheet) moves to `AppDialog`. The existing
 per-component Escape handlers (`QuickSwitcher.tsx:50`, `LargeEditor.tsx:26`) are removed in favour
@@ -115,10 +129,16 @@ on every width change, losing terminal state, US2 scenario 3); CSS-only hiding o
 `AuthGate`. `SettingsDialog.tsx` is deleted; its parts move: Account = signed-in identity
 (`AuthService.currentSession().identity.name`) and Sign out; Appearance = Language (the existing
 `LocalePicker`, moved from the header and `app/sign-in.tsx`) and Theme; Daemons = `DaemonConnections`
-plus per-daemon default provider, `PromptTemplateField`, `EnvIncludeSettings`, `StartupScript`;
-Integrations = per-daemon `LabelMappingEditor` and `JiraTokens`; Tokens = `OrchestratorGithubTokens`
+plus per-daemon default provider, the `worktreeGuard`, `notifications` and `saveTerminalHistory`
+switches, `PromptTemplateField`, `EnvIncludeSettings`, `StartupScript`; Integrations = per-daemon
+`pullRequests` (with its `settings-pr-off` "PR status off" hint), `githubIssues` and `jira` switches,
+`LabelMappingEditor` and `JiraTokens`; Tokens = `OrchestratorGithubTokens`
 and per-daemon `GithubTokens`. `DaemonSettingsSection.tsx` is split by section, keeping one
-`getSettings` read per daemon. Wide: sections as a list beside the content; narrow: the list is a level
+`getSettings` read per daemon; its `SWITCHES` table gains a section per entry (`daemons` or
+`integrations`) and each section renders its own entries, so every switch (all six of
+`DaemonSettingsSection.tsx:21-27`) keeps a home. An M3 jest test walks the sections of the Settings
+page and asserts each `SWITCHES` key renders exactly once, and the `settings-pr-off` hint shows when
+`pullRequests` is off. Wide: sections as a list beside the content; narrow: the list is a level
 like the Overview. Every "last seen" uses `RelativeTime` (the translator's `formatSince`, full
 `formatDateTime` in the tooltip), replacing `toLocaleString()` in `DaemonConnections.tsx:66`.
 
@@ -188,7 +208,8 @@ the "drag the edge" the spec asks for).
 display-only entry for the composer). New: `?` matched on `KeyboardEvent.key === "?"` (the typed
 character, layout-independent, Edge Cases) and Alt+N matched on `code === "KeyN"` with `altKey` and no
 Ctrl/Meta/Shift (FR-033, decisions D9/D10). Both are ignored when the event target is a text field or
-a dialog is open (`dialogStack` non-empty). `ShortcutSheet` renders the registry, so SC-010 is true by
+any overlay is open (`dialogStack` non-empty: a dialog, the
+modal drawer, an overflow menu or a chip menu). `ShortcutSheet` renders the registry, so SC-010 is true by
 construction; `IconAction`'s `shortcut` prop takes a registry id and appends its display keys to the
 tooltip (FR-032). macOS is detected once in `src/platform/` (`navigator.platform`/`userAgentData`)
 for "Cmd"/"Option" labels.
@@ -223,3 +244,12 @@ keyboard, persistence across reload and RTL; geometry gates in `e2e/screenshots.
 session header in view at 390 px); `@axe-core/playwright` for contrast and names (SC-013); an ESLint
 `no-restricted-syntax` rule against colour literals outside `src/theme/` (SC-014); quickstart §B for
 the visual pass. The i18n catalog parity test already covers new keys (SC-009).
+
+**Rationale**: Each requirement is tested at the cheapest layer that can see it: logic in Rust and
+jest, browser key handling and focus in Playwright across the three engines, pixels in Chromium
+geometry gates, and only taste (tones, spacing) in the manual pass.
+
+**Alternatives rejected**: screenshot diffing for the MD3 look (brittle across fonts and engines; the
+geometry gates and axe check the measurable parts, quickstart §B the rest); running geometry gates in
+all three browsers (layout is engine-independent here and it triples the slowest suite); testing the
+parent link only in the client mock (would not catch the daemon's two fill sites or the protocol bump).

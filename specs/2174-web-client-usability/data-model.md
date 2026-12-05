@@ -9,7 +9,8 @@
 | `parent_dir` | `Option<String>`, `#[serde(default, skip_serializing_if = "Option::is_none")]` | Directory name of the live parent worktree in the same project. `None` when the parent is the project root (`default`), was removed, or no link is recorded. |
 
 Source: `ParentView::live_dir()` (new, `crates/micold-core/src/worktree_parent.rs`) over
-`catalog.worktree_parent_views(project)`. Existing `parent: Option<ParentLabel>` is unchanged.
+`catalog.worktree_parent_views(project)`, through `ParentView::wire()` at both snapshot builders
+(`state.rs` discovery overlay and `catalog.rs` catalog-only snapshot). Existing `parent: Option<ParentLabel>` is unchanged.
 
 ### `Location.parent_id` (orchestrator → client; `crates/micold-core/src/client_api/messages.rs`)
 

@@ -72,8 +72,8 @@ snapshot's `B.parent_id` is A's id (devtools WebSocket frame); remove A: B's `pa
 ## C. Geometry and accessibility gates (automated, Chromium)
 
 `apps/client/e2e/screenshots.spec.ts` measures with `boundingBox()` at 1440 × 900 and 390 wide in
-light and dark: top bar height (M3), session header top at 390 (M3), content pane width with drawer
-and rail and chrome height (M4). `@axe-core/playwright` runs on Overview, a session, Changes,
+light and dark: top bar height, session header top at 390, content pane width with the drawer at
+300 px and chrome height above an open session (all M3); content pane width with the rail (M4). `@axe-core/playwright` runs on Overview, a session, Changes,
 Settings and the open modal drawer with the `color-contrast`, `button-name` and `aria-*` rules.
 
 ## D. Docs

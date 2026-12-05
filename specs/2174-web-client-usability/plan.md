@@ -93,7 +93,7 @@ No violations; Complexity Tracking lists only the one added dependency for the r
 | FR-010 | M1 | `session/NewSessionDialog.tsx`: preselect selected/open worktree; kind from `getSettings(daemon).defaultProvider` |
 | FR-011 | M1 | `NewSessionDialog.tsx` location search (Paper `Searchbar`), filter on project, worktree, branch |
 | FR-012 | M1 | `NewSessionDialog.tsx` Start `mode="contained"`, others text/outlined |
-| FR-013 | M3 | `app/(app)/settings.tsx` (new), `features/settings/SettingsPage.tsx` (new) sections; `SettingsDialog.tsx` deleted; R6 |
+| FR-013 | M3 | `app/(app)/settings.tsx` (new), `features/settings/SettingsPage.tsx` (new) sections; `SettingsDialog.tsx` deleted; Daemons gets the `worktreeGuard`, `notifications`, `saveTerminalHistory` switches, Integrations the `pullRequests` (+ `settings-pr-off` hint), `githubIssues`, `jira` switches; jest: every `SWITCHES` key renders on the page; R6 |
 | FR-014 | M3 | `components/LocalePicker.tsx` only in Settings › Appearance; removed from `index.tsx` header and `sign-in.tsx` |
 | FR-015 | M3 | `LocalePicker` endonym table, not translated; test under pseudo locale |
 | FR-016 | M3 | `platform/preferences.ts` (new) theme; `app/_layout.tsx` resolves scheme; R7 |
@@ -139,10 +139,10 @@ No violations; Complexity Tracking lists only the one added dependency for the r
 
 | Layer | Covers |
 |---|---|
-| Rust core unit (`micold-core`) | `ParentView::live_dir`; protocol roundtrip with and without `parent_dir`; schema hash; client API schema |
-| Rust orchestrator (`micold-daemon`) | `add_project` fills `parent_id` per contract table; socket test in `tests/orchestrator/ws_projects.rs` for create-from-worktree and parent removal |
+| Rust core unit (`micold-core`) | `ParentView::live_dir` and `ParentView::wire`; protocol roundtrip with and without `parent_dir`; schema hash; client API schema |
+| Rust daemon (`micold-daemon`) | catalog-only snapshot (before discovery) carries `parent_dir` (unit test in `catalog.rs`); `add_project` fills `parent_id` per contract table; socket test in `tests/orchestrator/ws_projects.rs` for create-from-worktree and parent removal |
 | Protocol package jest | `wire.ts` maps `parent_id` → `parentId`; mock fixture parents |
-| Client jest (models) | needs-you, triage, tree build/nesting/fallback/cycle, filter + expansion restore, preferences (validation, throwing storage), shortcut matchers (Alt+N vs AltGr, `?`), dialog stack (topmost, busy) |
+| Client jest (models) | needs-you, triage, tree build/nesting/fallback/cycle, filter + expansion restore, preferences (validation, throwing storage), shortcut matchers (Alt+N vs AltGr, `?`), overlay stack (topmost, busy; a menu over a dialog closes alone; Alt+N and `?` ignored while a drawer or menu is open) |
 | Client jest (components) | each shared component's props contract and roles; Overview, New session, Settings sections, composer, terminal placeholder, Changes selection |
 | Mock e2e, three browsers | Escape per dialog, keyboard paths, Alt+N, `?`, persistence across reload, phone levels and Back, modal drawer focus, RTL |
 | Geometry gates (Chromium) | FR-007, FR-042, SC-002, SC-011 |
@@ -164,11 +164,13 @@ specs/2174-web-client-usability/
 ### Source Code
 
 ```text
-crates/micold-core/src/worktree_parent.rs           # M2: + ParentView::live_dir
+crates/micold-core/src/worktree_parent.rs           # M2: + ParentView::live_dir, ParentView::wire
 crates/micold-core/src/protocol/messages.rs         # M2: + WorktreeSnapshot.parent_dir
 crates/micold-core/src/protocol/version.rs          # M2: 102 -> 103
 crates/micold-core/src/client_api/messages.rs       # M2: + Location.parent_id
-crates/micold-daemon/src/state.rs                   # M2: fill parent_dir
+crates/micold-daemon/src/state.rs                   # M2: fill parent_dir (discovery overlay) via ParentView::wire
+crates/micold-daemon/src/catalog.rs                 # M2: fill parent_dir (catalog-only snapshot) via ParentView::wire
+crates/micold-core/src/ssh/remote_path.rs           # M2: literal gains parent_dir: None
 crates/micold-daemon/src/orchestrator/directory.rs  # M2: add_project fills parent_id
 crates/micold-daemon/tests/orchestrator/ws_projects.rs
 packages/protocol/schema/, src/generated/           # M2: scripts/api-types.sh
@@ -209,7 +211,7 @@ with its docs, in priority order of the stories it completes.
 | ID | Stories / requirements | Deliverable | Est. lines |
 |---|---|---|---|
 | M1 | US1, US3, US9 (wide), US8 except FR-006; FR-001–004, 009–012, 027–029, 030 (first file, side by side), 040 (dialog) | Quick wins in today's layout: triage Overview with pressable cards and one needs-you rule, `AppDialog` with Escape on every dialog, New session defaults/search/filled Start, pinned composer with effort chip and hint, framed terminal with placeholder and Paste in its header, Changes opening on its first file. No new dependency. | ~1,000 |
-| M2 | FR-022 (wire) | Rust: `ParentView::live_dir`, `WorktreeSnapshot.parent_dir`, protocol 103, `Location.parent_id`, orchestrator fill, regenerated api-types, protocol package mapping and mock parents, socket test. | ~400 |
+| M2 | FR-022 (wire) | Rust: `ParentView::live_dir`/`wire`, `WorktreeSnapshot.parent_dir` filled in `state.rs` and `catalog.rs`, protocol 103, `Location.parent_id`, orchestrator fill, regenerated api-types, protocol package mapping and mock parents, socket test. | ~400 |
 | M3 | US2, US4, US5, US11 (shell); FR-005–008, 013–017, 021 (FAB, Overview, Add project), 025, 030 (phone), 038, 039, 040, 041, 042 (drawer), 043 | MD3 shell and Settings: `@expo/vector-icons`, `IconAction`, `OverflowMenu`, `TopAppBar` with account menu and Sign out, fixed-width `NavigationDrawer` holding the extended FAB and today's sidebar, phone levels with `ModalDrawer` and floating FAB, session back arrow and breadcrumb, Settings page with sections, Appearance language and theme, `RelativeTime`, sign-in card, colour-literal lint, geometry and axe gates. | ~1,600 |
 | M4 | US6, US7, US10, rest of US11; FR-018–024, 026, 031–033, 042 (rail) | Sidebar tree and drawer controls: `tree.ts` with parent nesting and filter, `TreeView`, project-row icon button and overflow, Changes badge, `ResizeHandle`, `NavigationRail` with collapse and persistence, shortcut registry, `ShortcutSheet`, Alt+N, shortcut tooltips. | ~1,300 |
 

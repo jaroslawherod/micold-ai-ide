@@ -42,8 +42,10 @@ closing a cycle → the worktree nests under its project's `default` location.
 
 ## Tests
 
-- core: `ParentView::live_dir` for known, root, removed; `protocol_roundtrip.rs` with and without the
+- core: `ParentView::live_dir` and `ParentView::wire` for known, root, removed; `protocol_roundtrip.rs` with and without the
   field; `schema_hash.rs` (bump in the same edit); `client_api_schema.rs` + `scripts/api-types.sh --check`.
+- daemon: a catalog-only `WorktreeSnapshot` (built in `catalog.rs` before discovery) carries
+  `parent_dir` for a worktree created from a live worktree, so the first snapshot already nests.
 - orchestrator: `add_project` unit test for each row of the Hop 1 table plus a `parent_dir` naming an
   unlisted worktree; socket test in `crates/micold-daemon/tests/orchestrator/ws_projects.rs`: a
   worktree created from another arrives with `parent_id`, and loses it after the parent is removed.
