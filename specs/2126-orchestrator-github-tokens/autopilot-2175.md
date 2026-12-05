@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-j6nphh
 - **Started**: 2026-12-05
 - **Phase**: plan
-- **Next step**: orchestrator runs plan review round 1 (opus, plan rubric) on the snapshot in *Review rounds*, then tasks unit. Clarify still pending with the user.
+- **Next step**: orchestrator runs plan review round 2 (sonnet, scoped to the round-1 fix diff), then tasks unit. Clarify still pending with the user.
 
 ## Pull requests
 
@@ -40,8 +40,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | Spec review (sub-epic E) | 1 | E spec | 57bc168 | b61ddb7952d41a1e1679f30b956e0b7f0c2cde78:ab1cbaca8a27b0e8fc1e198850e769949e180853 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
+| Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
+
+Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowlist, Mcp-Session-Id test (plan D19, work-order.md). F2 request-body cap and 411/413, streaming close-delimited writer, bounded channel bridge, connect and idle timeouts, per-task stream cap, tests (a) to (h). F3 bind failure is a skipped entry with `SkipReason::RelayUnavailable`; `upstream_unsupported` only for the capability gap. F4 sub-epic E test rows per layer (jest, Playwright, i18n, geometry) and quickstart E steps 7-8 (visual pass). F5 Sub-epic E Constitution re-check over all eight principles, doc pages, migration note, shared primitives (paths verified to exist). F6 `list_session_env` dropped (`env_received`). F7 port moved to listener state, `pub(crate)` plus re-export, only GIT_ASKPASS and GIT_TERMINAL_PROMPT new. F8 EnvNotice resend until `EnvNoticeAck`, best-effort wording, `HeldTokens.kind` serde default github.
 
 ## Declined review findings
 

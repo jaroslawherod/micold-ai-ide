@@ -110,14 +110,17 @@ clears its rows and sends `UpstreamRevoke`).
 
 ### Relay holding (FR-040, FR-041), daemon memory only
 
-Per task: for each grant, `{ relay_token (256-bit random), grant, port }`. Lookup is by relay token to
-`(task_id, upstream)`; dropped on `EndTask`, revoke, and swept on start.
+Per task: for each grant, `{ relay_token (256-bit random), grant }`. Lookup is by relay token to
+`(task_id, upstream)`; dropped on `EndTask`, revoke, and swept on start. The port belongs to the one
+relay listener's state (`127.0.0.1:0`, bound once per daemon), not to a grant. `HeldTokens` rows gain
+`kind: github | upstream`, `serde(default)` = `github`, so an older reader or writer sees `github`.
 
 ### Env allowlist (FR-044, FR-045, FR-047)
 
 `projects.env_allowlist` (JSON array of names); `WorkOrder.env_allowlist: Vec<String>`
 (`serde(default)`); daemon configuration `session.env_allowlist`; `SessionSummary.env_received:
-Vec<String>` (`serde(default)`, names only). Marker file `<data_dir>/env-notice` (FR-046).
+Vec<String>` (`serde(default)`, names only). Marker file `<data_dir>/env-notice` and, while the link has
+not acknowledged, `<data_dir>/env-notice.pending` (names only) (FR-046).
 
 State: credential absent -> saved -> replaced -> absent (mappings cleared, revoke sent); relay token
 minted at task start -> refused after `EndTask` or restart.

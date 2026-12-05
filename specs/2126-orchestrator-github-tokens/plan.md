@@ -358,10 +358,44 @@ registry plus a daemon-wide default. Each is a seam: the auth kind is an enum, t
 the allowlist scope is a field of the work order, so a different answer changes one place.
 
 - **No new crate (D19)**: the relay is a second loopback listener in `micold-daemon/src/mcp_relay.rs`
-  (new) built on `http.rs`, the bounded parser the hook receiver and the tool server already share, so a
-  hostile request is bounded the same way. The upstream call uses `ureq` 3 (already a dependency, rustls)
-  inside `spawn_blocking`, copying the upstream body to the client as it arrives so streamable-HTTP event
-  streams work. Redirects are off (`max_redirects(0)`): a `3xx` is returned as an error naming the
+  (new) that reuses `http.rs` for the bounded head read (`MAX_HEAD`, `find_head_end`, `read_head`), so a
+  hostile request is bounded the same way. `http.rs` is not enough as it stands, and the gaps are new
+  work, each named here (round 1 F1, F2):
+  - *Header-aware parsing (new, `mcp_relay.rs`)*: `http::parse_head` keeps only the request line,
+    `Content-Length` and `Authorization: Bearer` (`http.rs:204`). The relay adds its own
+    `parse_relay_head` over the same bounded head bytes that keeps the full header list (count and
+    size bounded by `MAX_HEAD`). Request headers forwarded are an allowlist: `Content-Type`, `Accept`,
+    `Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID`, `Content-Length`-derived framing only.
+    Dropped always: `Authorization` (replaced by the credential's header), `Cookie`, `Host` (set from the
+    credential's URL), and hop-by-hop headers (`Connection`, `Keep-Alive`, `Proxy-*`, `TE`, `Trailer`,
+    `Transfer-Encoding`, `Upgrade`). Response headers pass back the same way minus hop-by-hop,
+    `Content-Length` and `Transfer-Encoding`, which the daemon rewrites (below); `Mcp-Session-Id` and
+    `Content-Type` pass back. Without this a stateful streamable-HTTP upstream fails every call after
+    `initialize`.
+  - *Request body cap (new)*: `http::read_body` takes a limit and the over-bound drain is `MAX_DRAIN`
+    (8 MiB); the relay uses `read_body` with its own cap (`RELAY_MAX_BODY`, 4 MiB, a constant beside the
+    relay) and answers `413` over it. A request with `Transfer-Encoding: chunked` is refused `411`
+    (the relay does not decode chunked request bodies); a missing `Content-Length` on a `POST` is `411`.
+  - *Streaming response writer (new, `mcp_relay.rs`)*: `http::respond` and `respond_json` only write a
+    complete response with `Content-Length` and `Connection: close`, so they cannot carry an event stream.
+    The relay writes the status line and filtered headers itself and then the body close-delimited
+    (`Connection: close`, no `Content-Length`, no `Transfer-Encoding`; `ureq` has already decoded any
+    upstream chunking, so passing the upstream framing headers would corrupt the reply). A reply whose
+    upstream `Content-Length` is known keeps it.
+  - *Bridge from blocking reader to async socket (new)*: the `ureq` call and its body reader run inside
+    one `spawn_blocking`; it reads fixed-size chunks and sends them on a bounded `tokio::sync::mpsc`
+    channel (capacity 8 chunks of 16 KiB), and the connection task writes them to the socket. A slow
+    client therefore blocks the reader (back-pressure), not memory. When the client closes, the send
+    fails and the blocking task drops the upstream reader and ends.
+  - *Timeouts*: a connect timeout (10 s) and a per-read idle timeout (60 s) on the upstream; no overall
+    timeout, so a long event-stream `GET` is not cut while events flow. A silent upstream ends after the
+    idle timeout with `504` before headers or by closing the stream after them.
+  - *Concurrency cap*: each open stream holds one `spawn_blocking` thread, so the relay caps concurrent
+    upstream streams per task (`RELAY_MAX_STREAMS`, 8, a constant) with a semaphore; the ninth gets
+    `429` naming the credential. The cap releases when the stream ends.
+
+  The upstream call uses `ureq` 3 (already a dependency, rustls; the same crate `credential_config.rs`
+  and `github_reads.rs` use). Redirects are off (`max_redirects(0)`): a `3xx` is returned as an error naming the
   credential, never followed (FR-041). The upstream host is pinned to the credential's URL. `hyper` and
   `reqwest` are not in the tree and are not added. A separate listener from the tool server keeps a tool
   server token from being valid on the relay.
@@ -391,13 +425,19 @@ the allowlist scope is a field of the work order, so a different answer changes 
   agent's `Authorization`, adds the real header, forwards method, path suffix and body to the
   credential's URL only, and returns status, headers and body unchanged except hop-by-hop headers. An
   upstream `401` returns with the credential's name in an added `X-Micold-Credential` header and a log
-  line naming it (never the value). A taken port makes the daemon bind another (`:0`); a failed bind
-  skips the entry with a visible reason like `SkipReason::ServerUnavailable`, never silently. Unreachable
+  line naming it (never the value). One relay listener per daemon binds `127.0.0.1:0` (the OS picks a free
+  port), so a taken port cannot clash; the port is listener state, not per grant. If the listener cannot
+  bind, the daemon does not refuse the order: `plan_relay` skips the upstream entries with a new
+  `SkipReason::RelayUnavailable` variant of its own (in `micold_core::mcp::binding::SkipReason`, beside
+  `ServerUnavailable`, with its `Display` text and a visible session notice naming the credential),
+  never silently, and the session starts without the relay entries. `upstream_unsupported` is kept only
+  for the capability gap (an older daemon that never announced `mcp-relay/1`), in the client and on the
+  orchestrator, never as a `WorkOrderAck` code (round 1 F3). Unreachable
   or timed-out upstream: `502` with a body naming the credential. The call in flight at replace time
   finishes with the value it started with (one `Arc` read per call). stdio upstreams are out of scope
   (FR-040 provisional); the policy of not policing a person's own CLI settings stands.
 - **Capability (FR-043)**: `mcp-relay/1` announced by the daemon; an older daemon gets no `upstreams`
-  and the client shows that per-project upstream credentials need a newer daemon; an upgraded daemon with
+  and the client shows `upstream_unsupported` (per-project upstream credentials need a newer daemon); an upgraded daemon with
   an older orchestrator has an empty `upstreams` and adds no relay entry. `session-env/1` is announced
   too (D22) so the client can say an older daemon does not apply the allowlist.
 - **Explicit environment (D22)**: `micold-core/src/session_env.rs` (new, pure): `build(inherited,
@@ -416,8 +456,11 @@ the allowlist scope is a field of the work order, so a different answer changes 
   names) in the registry, edited on the project page, sent as `WorkOrder.env_allowlist: Vec<String>`
   (`serde(default)`, names only); plus a daemon-wide default `session.env_allowlist` in the daemon
   configuration. The effective list is the union. `micold_core::session_env::is_reserved_env_name` is the
-  one list: it calls `daemon_config::validate::is_reserved` (made `pub`, not copied) and adds `GH_TOKEN`,
-  `GITHUB_TOKEN`, `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`. The orchestrator refuses on save (`env_reserved
+  one list: it calls `daemon_config::validate::is_reserved`, which is private today in the private
+  `mod validate;` (`daemon_config/mod.rs:22`, `validate.rs:449`); the change is `pub(crate)` on the
+  function plus a re-export from `daemon_config`, not a copy. `RESERVED_NAMES` already holds `GH_TOKEN`
+  and `GITHUB_TOKEN` (plus `GIT_CONFIG_*`, `MICOLD_*`), so only `GIT_ASKPASS` and `GIT_TERMINAL_PROMPT`
+  are added by `is_reserved_env_name`. The orchestrator refuses on save (`env_reserved
   {name}`), the daemon refuses again when applying a work order (`WorkOrderAck {code: env_reserved}`);
   names are trimmed and validated against `[A-Za-z_][A-Za-z0-9_]*` the same on every browser (the check
   is in core and the client calls the generated type, not its own regex). A name absent from the
@@ -428,13 +471,75 @@ the allowlist scope is a field of the work order, so a different answer changes 
   (owner-only) and raises one attention item (`attention.rs`) with how to allowlist them; the marker
   makes it once. In orchestrator mode the daemon sends the names in `DaemonMsg::EnvNotice` and the
   orchestrator shows the same item to the owner once per daemon. No marker is written before the
-  notice is raised, so a crash repeats it rather than loses it.
+  notice is raised, so a crash repeats it rather than loses it. If the link is down at that first
+  start, the daemon keeps the pending names in the marker's sibling `env-notice.pending` (names only)
+  and resends `EnvNotice` on every link connect until the orchestrator acknowledges with
+  `EnvNoticeAck` (a new `ClientMsg`, round 1 F8); the orchestrator dedupes per daemon. The names are
+  best-effort with respect to project allowlists: they are the daemon's inherited names minus the
+  daemon-wide default, because a project's allowlist is only known per work order, so a name a project
+  already allowlists may still be listed.
 
-Test strategy additions: `session_env` unit (basics, allowlist, reserved list parity with
+Test strategy additions (rows by requirement and layer below; the Rust layers first):
+`session_env` unit (basics, allowlist, reserved list parity with
 `is_reserved`, absent name unset); daemon unit per spawn site; `mcp_relay` unit and integration (header
 added, other host and redirect refused, `403` cases, replace and revoke, in-flight call, stream passes);
 integration with a loopback fake upstream; log, argv, environ and transcript scan helper of SC-003
-extended to upstream values (SC-018); kind e2e (M17).
+extended to upstream values (SC-018); kind e2e (M17). Relay-specific tests (round 1 F1, F2), in
+`mcp_relay` unit and integration with the loopback fake upstream: (a) `initialize`, then a second call
+carrying the `Mcp-Session-Id` the upstream returned, both ways (the fake is stateful and rejects a call
+without it); (b) the allowlist forwards `Content-Type`, `Accept`, `MCP-Protocol-Version`,
+`Last-Event-ID` and drops `Authorization`, `Cookie`, `Host`, hop-by-hop headers (the fake echoes what it
+saw); (c) an event stream longer than the idle timeout, with events flowing, is not cut, and a silent
+upstream ends at the idle timeout; (d) a chunked upstream reply reaches the client with valid framing
+(no `Transfer-Encoding` passed); (e) a body over `RELAY_MAX_BODY` gets `413`, a chunked request `411`;
+(f) the ninth concurrent stream of a task gets `429` and a slot frees when a stream ends; (g) a client
+that closes mid-stream ends the blocking task (no leaked thread, fake sees the upstream closed); (h)
+a slow client does not grow memory beyond the channel (bounded-channel unit).
+
+| Requirement (sub-epic E) | Layer |
+|---|---|
+| FR-037, 038 (credential list, add form, replace, remove; value never shown) | `packages/protocol` jest (generated request types); `apps/client` jest `tests/settings/upstreamCredentials.test.tsx` (new, beside `orchestratorTokens.test.tsx`): list, form, value cleared after save, remove confirm |
+| FR-037 secret value field | Playwright `apps/client/e2e/settings-upstreams.spec.ts` (new, beside `settings-tokens.spec.ts`) on chromium, firefox, webkit: password type, cleared after save, `autocomplete="off"`/no autofill; reuses `SecretInput.tsx` |
+| FR-039 (map a credential to a project) | `apps/client` jest `tests/settings/orchestratorProjects.test.tsx` (extended): mapping control; integration that the next order carries only that project's upstreams |
+| FR-044, 045 (allowlist control, daemon-wide default, reserved-name refusal) | `micold-core` unit (`session_env`, parity with `is_reserved`); `apps/client` jest (allowlist control: add, trim, invalid name, `env_reserved` message); the client uses the generated validator, not its own regex |
+| FR-047 (received-names view) | `apps/client` jest for the session view listing `env_received` names, never values; daemon unit that `env_received` holds names only |
+| FR-046 (upgrade notice) | daemon unit (marker, once, resend until ack, crash repeats); `apps/client` jest for the attention item |
+| FR-043 (capability) | version-pair integration (old daemon, old orchestrator, both directions); client jest for the `upstream_unsupported` notice |
+| FR-048 (i18n) | `apps/client/tests/i18n/catalog.test.ts` extended (every new key in `en` and `pl`, plus the pseudo-locale test); core test that error-code texts exist in both |
+| Visual and geometry gates | the upstream credentials section, the allowlist control, the received-names view and the upgrade-notice item pass the client's geometry gates (`apps/client/playwright.config.ts`, `docs/development/client.md`) and quickstart §E visual pass |
+
+## Constitution Check (sub-epic E re-check)
+
+Re-run over all eight principles for the E design (round 1 F5). PASS.
+
+- [x] **I. Test-First**: M15 to M17 start with failing tests; every requirement has a layer in the
+  sub-epic E test rows above, including the relay header, streaming, size, timeout and cap tests.
+- [x] **II. Multi-Session Support**: the relay token is per (task, upstream); two sessions of one project
+  on one daemon get separate tokens and cannot use each other's (SC-019); the relay cap is per task.
+- [x] **III. Worktree Integration**: unchanged; the setup script gets the same explicit environment as the
+  session, so a worktree created from a work order has no daemon-only variables.
+- [x] **IV. Local-First (NON-NEGOTIABLE)**: local mode keeps working with no orchestrator and no relay
+  (the relay needs an orchestrator, spec Out of Scope); the explicit environment applies in local mode too
+  from the daemon's own configuration (FR-046), and the daemon-wide default list needs no network. Upstream
+  credentials leave the orchestrator only to its own authenticated daemons and to the credential's own URL.
+- [x] **V. TypeScript + React Native client, Rust core**: new request and reply types are generated
+  (`scripts/api-types.sh`); `UpstreamName`, `SecretToken` and `AuthKind` are core types; env-name
+  validation is in core and the client calls it, not its own regex.
+- [x] **VI. Linux daemons, web reach**: the value field and the allowlist control run on chromium,
+  firefox and webkit (Playwright rows above); the relay is plain loopback HTTP on a Linux daemon.
+- [x] **VII. Documentation**: `docs/user-guide/orchestrator-mode.md` (upstream credentials: add, map to a
+  project, how a session reaches an upstream, what the agent holds; per-project allowlist) and
+  `docs/user-guide/daemon-configuration.md` (`session.env_allowlist`, the basics list, the reserved names,
+  the upgrade notice) both exist and are changed in M15 and M16 with the behaviour; a migration note under
+  `contracts/migration.md` ("Sub-epic E: sessions no longer inherit the daemon's environment; the
+  one-time notice lists the names; add the ones you need to the allowlist") is written in M15, and
+  `CHANGELOG.md` is left to release-please.
+- [x] **VIII. Reusable UI components**: the upstream credentials section reuses the shared list,
+  field and confirm-dialog primitives of `OrchestratorGithubTokens.tsx`, and `apps/client/src/components/SecretInput.tsx`
+  (exists) for the value; the allowlist control reuses the shared list and field primitives (a name list
+  editor; if none exists it is promoted to `apps/client/src/components`, not feature-local); the
+  received-names view and the notice reuse the existing attention-item primitive. Tasks unit confirms
+  the exact set.
 
 ## Complexity Tracking (sub-epic E)
 
@@ -443,5 +548,6 @@ extended to upstream values (SC-018); kind e2e (M17).
 | Second loopback listener for the relay | a tool-server token must never open an upstream, and the relay streams | one listener with path routing: shares a credential namespace |
 | `ureq` in `spawn_blocking` for streaming | no new dependency; `ureq` already handles rustls and proxies | add `hyper`/`reqwest`: new crate, TLS stack duplicate |
 | Per-(task, upstream) relay token | a stolen token reaches one upstream of one session only (SC-019) | one token per session: reaches every mapped upstream |
+| Relay-owned request parser, streaming writer, channel bridge | `http::parse_head` drops the headers MCP needs and `respond` cannot stream | extend `parse_head` for everyone: widens the hook receiver's surface |
 | Upstream values in files, not SQL | FR-003 parity: a dump must not carry secrets | encrypt in DB: needs a crypto dependency and a key file |
 

@@ -64,4 +64,11 @@ through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/m
 4. Present session 1's relay token for session 2's upstream, and after session 1 ended: `403`, the fake
    upstream counts 0 requests (SC-019).
 5. Replace the credential: the next call uses the new value; remove it: the next call fails naming it.
-6. Restart the daemon: the old relay token gets `403`; the one-time upgrade notice lists names only.
+6. Restart the daemon: the old relay token gets `403`; the one-time upgrade notice lists names only; with the
+   link cut at that first start, the notice arrives after the link returns, once.
+7. Stateful upstream: `initialize` through the relay, then a second call with the returned `Mcp-Session-Id`
+   succeeds; an event-stream `GET` stays open past 60 s while events flow.
+8. Visual pass (as quickstart §B's client checks, three browsers, `en` and `pl`, and the pseudo-locale):
+   open the upstream credentials section, the project's allowlist control, the session's received-names
+   view and the upgrade-notice item; check no clipped text, the value field is password-type and empty
+   after save, geometry gates green.

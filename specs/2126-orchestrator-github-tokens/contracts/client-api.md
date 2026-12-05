@@ -52,11 +52,15 @@ Audit: #1729's enrollment events, plus `session.limit_hit`.
 | `map_project_upstreams {project, names}` | write | `project` | explicit; zero or more |
 | `update_project {id, patch}` | write | `project` | patch adds `env_allowlist` |
 | `set_daemon_env_allowlist {daemon, names}` | write (Owner) | `daemon` | daemon-wide default |
-| `list_session_env {session}` | read | names received | names only (FR-047) |
+
+`list_session_env` is not a request: the names a session received are `SessionSummary.env_received`
+(`serde(default)`, names only, FR-047), read with the session.
 
 **Error codes**: `env_reserved {name}` (message "This variable is set by the daemon or carries a
 credential; use the token store or an upstream credential instead"), `env_name_invalid {name}`,
-`upstream_unsupported {daemon}` (older daemon: "per-project upstream credentials need a newer daemon"),
+`upstream_unsupported {daemon}` (the capability gap only, an older daemon without `mcp-relay/1`:
+"per-project upstream credentials need a newer daemon"; a relay that cannot bind is not this code, it is a
+skipped entry with a visible `SkipReason::RelayUnavailable` notice on the session),
 `upstream_name_taken`. Each has `en` and `pl` texts (FR-048). Audit: `upstream.handed`, `upstream.used`,
 `upstream.revoked`, `upstream.added`, `upstream.removed`, none with a value (FR-016). Writes use
 `may_write_settings` (D11).

@@ -202,8 +202,9 @@ argument list, nor on disk.
 
 ## D19. How the relay reaches the upstream (sub-epic E)
 
-- **Decision**: a second loopback listener on the daemon's own bounded HTTP parser, forwarding with `ureq`
-  in `spawn_blocking`, redirects off, host pinned to the credential's URL; the agent sees a localhost URL
+- **Decision**: a second loopback listener on the daemon's own bounded head read (`http.rs`), with a
+  relay-owned header-aware parser, request-body cap and streaming writer (new, plan D19), forwarding with
+  `ureq` in `spawn_blocking` through a bounded channel, redirects off, host pinned to the credential's URL; the agent sees a localhost URL
   and a per-(task, upstream) token.
 - **Rationale**: the hook receiver and the tool server already prove the loopback plus bearer pattern;
   `ureq` is in the tree and no `hyper` or `reqwest` is, so no new crate and no second TLS stack.
@@ -250,6 +251,7 @@ argument list, nor on disk.
 ## D24. The upgrade notice
 
 - **Decision**: names of the variables no longer passed, shown once per daemon through an attention item,
-  made once by an owner-only marker written after the item is raised.
+  made once by an owner-only marker written after the item is raised; resent on each link connect until
+  acknowledged, best-effort with respect to project allowlists.
 - **Rationale**: FR-046 forbids a silent drop; names only keeps values off the screen.
 - **Rejected**: a log line only (invisible); a permanent banner (noise).
