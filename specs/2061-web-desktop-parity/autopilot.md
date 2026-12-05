@@ -218,6 +218,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | M5g3a | 65cc6b3e387b8492aeeebfa8bd64501419198169 | diff 0d729ecdd:65cc6b3e3 | CLEAN (scoped, A minors confirmed fixed) |
 | A | 3 | M6a2b | ec911040ce87a0956d78e7ef05c6f409414bf281 | e5eee66d0f6af7d99dbbf6a0999d55cbb4b30787:4c962f8c5eef85d0d121dd6f646826e82d4dd721 | CHANGES fixed after the last counted round, not re-reviewed (round limit) |
 | B | 2 | M6a2b | ec911040ce87a0956d78e7ef05c6f409414bf281 | deb4440e00408305dde8eb86f6046a703a4336ec:ecbe8de96608c93f104bb5baa65b4970c77c9a8b | MINOR-ONLY (both fixed) |
+| A | 4 | 2165 | 19b4eb9e9c80e18abe7c0d7475401f2e6dfc45e3 | 58e0cccf9c7cdd84366192110794a366600b3884:19b4eb9e9c80e18abe7c0d7475401f2e6dfc45e3 | CHANGES 2 important (round cap, escalated) |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -322,7 +323,15 @@ None.
 
 ## Open escalation
 
-None.
+- **Category 5 (round cap), M6a2b review A round 4 (head 19b4eb9e9, PR #2165)**: round 4 found 2 important findings in the r3 fix; the cap of 3 counted rounds is spent.
+  - Q-M6a2b-1: what happens to the kept setup command when the daemon's reply is lost (timeout or link drop, the daemon may or may not have applied it)?
+    - F1 (`directory.rs` `setup_of`, clear branch): a lost ack on a clear leaves the old command kept, so the next run or worktree re-sends a command the user cleared.
+    - F2 (`directory.rs` `forget`): a lost ack on `ProjectRemove` puts the old command back for a project the daemon may have removed; re-adding the project then sends it.
+    - Option A (Recommended): treat a lost ack as the user's intent. Clear: also clear the store. Forget: put back only when the daemon definitely refused (never, it always acks), so drop the put-back. Fails safe: a command nobody asked for is never run; the daemon keeps a stale one in memory until the next clear.
+    - Option B: keep r3 as is (the old command stays kept on any failure) and accept the stale re-send.
+    - Option C: add a pending-clear marker in the store, retried on the next send (largest change).
+  - Also nits: `setup_locks` entries never removed; `forget_setups` does not take the project locks; no regression tests for the r3 behaviours (test-first for the lock needs a stalling daemon).
+  - Next: after the answer, one unit fixes, runs a round 5 (sonnet, scoped to the fix), records the verdict, pushes.
 
 ## Follow-ups not done
 
