@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2061
 - **Worktree branch**: claude/project-thread-cs8h5u
 - **Started**: 2026-12-01
-- **Phase**: close
-- **Next step**: close-out PR (fmt/clippy/targeted tests local; reviews A and B and speckit-tdd-verify pending for the orchestrator: no Agent tool in this unit).
+- **Phase**: done
+- **Next step**: handoff (orchestrator: fresh reviews A and B and speckit-tdd-verify of close PR #2173 on `2b79c5240..HEAD`, then CI and merge; the run ends when #2173 merges)
 
 ## Pull requests
 
@@ -64,6 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2166 | M6a3b | merged | 9d0c4ef |
 | #2172 | M6c3b | merged | e91e05cd6 |
 | #2171 | M6c3c | merged | 2b79c5240 |
+| #2173 | close-out | draft, reviews pending | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -301,6 +302,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M6c3c round 1, B (conformance rubric, forked code-review skill: no Agent tool) at 4d59fd4b9e28c2c9216d2280485a3363bafe41b8:759f2e4079c7e290e78e0925ab8431c9bc735124: CHANGES. Verify: transcript jest 71, protocol 196, core `client_api::content` 5, `client_api_schema` 2 passed; stack e2e not run (no Playwright browsers). F1 MAJOR plan-drift could not run (T268 named no file): T268 names its two main files, `drift-M6c3c.md` lists the rest, `plan-drift.sh` now `no plan drift for M6c3c` (fixed, prose only). F2 MINOR `turn_end` unplanned: plan.md *As built* paragraph and T268. F3 MINOR hook rows hidden: rule and trade-off in plan.md *As built*. F4 MINOR fold toggle duplicated: `components/FoldToggle.tsx` shared. F5 MINOR parse test red: observed by mutation (cycle-log); e2e row waits on CI. F6 MINOR declined (below). F7 MINOR test name fixed. Outside the rubric: a subagent's prompt labelled as the user's: built as role `assistant`, then reverted (see A check below).
 - M6c3c A check (code-review high, forked, scoped to 759f2e407..1ca8dddc6; not a counted round: it follows B's fixes): 1 important: the `assistant` role for user text inside a run also relabelled the CLI's interrupt marks, and the desktop builder (`structured/transcript/build.rs`) labels these `user`: reverted to `user` (parity), plan.md *As built* says so; 3 nits: the mock and fake CLI send no prompt in a run (moot after the revert), plan prose (fixed), B row in the table (added).
 
+- Close-out #2173 (snapshot 04e77a4070d1e6746625af9652499ba06f186efd:373f6e13e7bb7c1f7f1331375470576c845c820c): review A, review B and speckit-tdd-verify PENDING, not run (no Agent tool in this unit); diff range `2b79c5240..HEAD`. speckit-converge not run either (not every milestone has a CLEAN B); plan-drift run for every merged milestone instead, drift recorded.
+
 ## Declined review findings
 
 - M6c3c B r1 F6 (MINOR, trace FR-040 → US3/SC-006): declined for the Satisfies line, which every M6c milestone shares (`FR-040 (… #2061 inventory M3); ledger D16 item 3` — the inventory items ride FR-040's parity); the e2e title now names US3 and FR-040.
@@ -343,6 +346,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M6a2b B r1 F1 (no test for `setup_lock` and for an unreadable store not failing a run): the lock is a defensive serialization whose race needs a daemon that stalls `ProjectSetupSet` mid-flight, and the read failure needs a SQL store that fails on demand; neither fixture exists, and both paths are a few lines read by reviews A r2 and B.
 
 ## Handover
+
+- 2026-12-05: close-out PR #2173 (draft) opened on claude/project-thread-cs8h5u, base 2b79c5240. Done: content.rs control_response hardening (red first), raw-mode run fields in contract and guide, plan.md delivered rows, drift recorded for all merged milestones, spec Closed, ledger rows fixed. Pending for the orchestrator: fresh reviews A and B, speckit-tdd-verify, CI, merge. T250 (M6c1 reviews never run) left open.
 
 - 2026-12-05: M6a2b D18 fix committed (07852d2bd) on PR #2165, origin/main merged (73a2b766d). Done: a clear clears the kept command whether or not the daemon answered (F1); forget does not put it back (F2); `setup_locks` entries dropped on forget; `forget_setups` takes the project locks; tests: `a_forget_the_daemon_fails_does_not_put_the_setup_command_back` (red seen against the put-back), two `directory.rs` lock unit tests (written with the fix, no red run); F1 has no test (the daemon always acks `ProjectSetupSet`, so a lost ack has no fixture). Checks: ws_setup 8 passed, lib setup_lock 3 passed, fmt, clippy -D warnings (micold-daemon all targets). This unit had no Agent tool, so review A round 5 and review B (scoped, sonnet) did NOT run: pending rows recorded. Next: the orchestrator runs both on `git diff 73a2b766d..07852d2bd -- crates specs/2061-web-desktop-parity/plan.md`, records the verdicts, merges after CI.
 
