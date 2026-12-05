@@ -62,6 +62,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2165 | M6a2b | merged | b21c863 |
 | #2164 | M6c3 | merged | c2d4691bb |
 | #2166 | M6a3b | merged | 9d0c4ef |
+| #2172 | M6c3b | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -118,7 +119,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6c1 | T238, T250 | full | default prompt template setting | #2150 | merged 647c4dd |
 | M6c2 | T254–T259 | full | plan usage status bar (planUsage test made clock-independent in #2152) | #2155 | merged c48c35a |
 | M6c3 | T260–T265 | full | new-worktree first prompt prefill (`render_prompt_template`, `SessionCreate.first_prompt`, protocol 99 → 100), spawn tree design (plan.md *M6c3 design*); split by the 800-line rule | #2164 | PR open, reviews A and B clean (base 37a7f6b, after #2163) |
-| M6c3b | T266–T267 | full | raw events toggle (client API only; `raw` on `open_transcript`/`read_session` and echoed on `transcript_opened`/`_entries`/`_reset`, kinds `thinking`/`raw`, no protocol bump) | PENDING | PR open; review A r3 MINOR-ONLY, B r2 clean after prose fix (forked skill, not fresh subagents); local: fmt, clippy workspace, targeted tests; nextest missing, full test run left to CI |
+| M6c3b | T266–T267 | full | raw events toggle (client API only; `raw` on `open_transcript`/`read_session` and echoed on `transcript_opened`/`_entries`/`_reset`, kinds `thinking`/`raw`, no protocol bump) | #2172 | PR open, ready; review A r3 MINOR-ONLY, B r2 clean after prose fix (forked skill, not fresh subagents); local: fmt, clippy workspace, targeted tests; nextest missing, full test run left to CI |
 | M6c3c | T268–T269 | full | spawn tree build (client API only) | — | not started |
 
 ## Decisions
