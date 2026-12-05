@@ -1,10 +1,13 @@
 // Starting a session (#2061 FR-001, US1 scenario 1): a location on an online daemon and a kind, either
 // one of the agent providers that daemon offers or Terminal. A refusal is shown translated and the
-// form stays open; with no daemon online the form says so and cannot be sent.
+// form stays open; with no daemon online the form says so and cannot be sent. It opens on the selected
+// worktree, else the open session's, and on the daemon's default kind (2174 FR-010); a search box
+// filters the locations (FR-011), and Start is its one filled button (FR-012).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
-import type { DaemonId, LocationId, NewSessionKind, ProjectId, SessionId } from "@micold/protocol";
+import { Button, Dialog, Searchbar, Text, TextInput } from "react-native-paper";
+import { AppDialog } from "../../components/AppDialog";
+import type { DaemonId, Location, LocationId, NewSessionKind, Project, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
@@ -25,15 +28,25 @@ export interface FirstPromptSource {
 
 export interface NewSessionDialogProps {
   visible: boolean;
-  /** The location to preselect, when the user started from one. */
+  /** The location the dialog is for (a worktree just created): checked, and waited for until the feed has it. */
   locationId?: LocationId;
+  /** The location to check by default when its daemon is online (the selected worktree); else the open session's, else the first. */
+  preferredLocationId?: LocationId;
+  /** The session open in view: its worktree is preselected when no location is given. */
+  openSession?: SessionId;
   /** Set for the worktree just created at `locationId`: an agent session there is offered a first prompt, prefilled from the daemon's default prompt template. */
   firstPrompt?: FirstPromptSource;
   onDismiss(): void;
   onCreated(id: SessionId): void;
 }
 
-export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
+/** Whether a location's project, worktree or branch name contains the query, ignoring case. */
+function matchesLocation(query: string, project: Project, location: Location): boolean {
+  const q = query.trim().toLowerCase();
+  return q === "" || [project.name, location.name, location.branch].some((name) => name.toLowerCase().includes(q));
+}
+
+export function NewSessionDialog({ visible, locationId, preferredLocationId, openSession, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -47,17 +60,28 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
     });
   }, [snapshot, connection]);
   const [picked, setPicked] = useState<string | undefined>(locationId);
-  // The first location is checked by default and then pinned like a pick: a checked location never
-  // moves to another one on its own (its daemon went offline, or a new worktree is not in the feed yet).
-  const firstChoice = choices[0]?.location.id;
+  // The selected worktree, else the open session's, else the first location, among those online, is
+  // checked by default and then pinned like a pick: a checked location never moves to another one on its
+  // own (its daemon went offline, or a new worktree is not in the feed yet).
+  const openLocation = snapshot?.sessions.find((s) => s.id === openSession)?.locationId;
+  const firstChoice = [preferredLocationId, openLocation].map((id) => choices.find((c) => c.location.id === id)).find((c) => c)?.location.id ?? choices[0]?.location.id;
   useEffect(() => {
     if (picked === undefined && firstChoice !== undefined) setPicked(firstChoice);
   }, [picked, firstChoice]);
+  const [query, setQuery] = useState("");
   const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
   const choice = choices.find((c) => c.location.id === (picked ?? firstChoice));
+  const matches = choices.filter((c) => matchesLocation(query, c.project, c.location));
+  // The checked location stays listed, first, when the search hides it: Start goes where the user sees.
+  const shown = choice && !matches.includes(choice) ? [choice, ...matches] : matches;
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
-  const [kind, setKind] = useState<string>(TERMINAL);
+  // The user's pick of kind wins; until then the daemon's default, when it offers it, else Terminal.
+  const [pickedKind, setKind] = useState<string | undefined>(undefined);
+  const [defaultKind, setDefaultKind] = useState<string | undefined>(undefined);
+  // Start waits for the daemon's providers and settings, so it never starts Terminal in their place (FR-010).
+  const [kindKnown, setKindKnown] = useState(false);
+  const kind = pickedKind ?? (defaultKind && providers.includes(defaultKind) ? defaultKind : TERMINAL);
   const [structured, setStructured] = useState(false);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   const { busy, failure, run } = useRequest();
@@ -84,14 +108,22 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
     setProviders([]);
-    setKind(TERMINAL);
+    setKind(undefined);
+    setDefaultKind(undefined);
     setStructured(false);
+    setKindKnown(false);
     if (!visible || !daemon) return;
     let current = true;
-    orchestrator.listProviders(daemon).then(
+    const listed = orchestrator.listProviders(daemon).then(
       (rows) => current && setProviders(rows),
       () => current && setProviders([]),
     );
+    // No answer, or no default, leaves Terminal (FR-010).
+    const set = orchestrator.getSettings(daemon).then(
+      (settings) => current && setDefaultKind(settings.defaultProvider || undefined),
+      () => undefined,
+    );
+    void Promise.all([listed, set]).then(() => current && setKindKnown(true));
     return () => {
       current = false;
     };
@@ -111,80 +143,87 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
   };
 
   return (
-    <Portal>
-      <Dialog visible={visible} onDismiss={dismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
-        <Dialog.Title>{t("session.new.title")}</Dialog.Title>
-        <Dialog.ScrollArea>
-          <ScrollView style={{ maxHeight: 360 }}>
-            {pending ? (
-              <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text>
-            ) : choices.length === 0 ? (
-              <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>
-            ) : !choice ? (
-              <Text variant="bodyMedium">{t("session.new.locationGone")}</Text>
-            ) : null}
-            {choices.length > 0 ? (
-              <>
-                <Text variant="labelLarge">{t("session.new.kind")}</Text>
-                <View accessibilityRole="radiogroup">
-                  <Choice checked={kind === TERMINAL} onPress={() => setKind(TERMINAL)} label={t("session.new.terminal")} />
-                  {providers.map((p) => (
-                    <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
-                  ))}
+    <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="new-session-dialog">
+      <Dialog.Title>{t("session.new.title")}</Dialog.Title>
+      <Dialog.ScrollArea>
+        <ScrollView style={{ maxHeight: 360 }}>
+          {pending ? (
+            <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text>
+          ) : choices.length === 0 ? (
+            <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>
+          ) : !choice ? (
+            <Text variant="bodyMedium">{t("session.new.locationGone")}</Text>
+          ) : null}
+          {choices.length > 0 ? (
+            <>
+              <Text variant="labelLarge">{t("session.new.kind")}</Text>
+              <View accessibilityRole="radiogroup">
+                <Choice checked={kind === TERMINAL} onPress={() => setKind(TERMINAL)} label={t("session.new.terminal")} />
+                {providers.map((p) => (
+                  <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
+                ))}
+              </View>
+              {offersStructured ? (
+                <View>
+                  <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
+                  <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
                 </View>
-                {offersStructured ? (
-                  <View>
-                    <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
-                    <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
-                  </View>
-                ) : null}
-                {offersPrompt ? (
-                  <View>
-                    <TextInput
-                      testID="new-session-first-prompt"
-                      label={t("session.new.firstPrompt")}
-                      accessibilityLabel={t("session.new.firstPrompt")}
-                      value={prompt}
-                      onChangeText={(next) => {
-                        edited.current = true;
-                        setPrompt(next);
-                      }}
-                      disabled={busy}
-                      multiline
-                      numberOfLines={4}
-                    />
-                    <Text variant="bodySmall">{t("session.new.firstPromptHint")}</Text>
-                  </View>
-                ) : null}
-                <Text variant="labelLarge">{t("session.new.location")}</Text>
-                <View accessibilityRole="radiogroup">
-                  {choices.map(({ location, project }) => (
-                    <Choice
-                      key={location.id}
-                      checked={location.id === choice?.location.id}
-                      onPress={() => setPicked(location.id)}
-                      label={t("session.new.locationOption", { project: project.name, name: location.name })}
-                    />
-                  ))}
+              ) : null}
+              {offersPrompt ? (
+                <View>
+                  <TextInput
+                    testID="new-session-first-prompt"
+                    label={t("session.new.firstPrompt")}
+                    accessibilityLabel={t("session.new.firstPrompt")}
+                    value={prompt}
+                    onChangeText={(next) => {
+                      edited.current = true;
+                      setPrompt(next);
+                    }}
+                    disabled={busy}
+                    multiline
+                    numberOfLines={4}
+                  />
+                  <Text variant="bodySmall">{t("session.new.firstPromptHint")}</Text>
                 </View>
-              </>
-            ) : null}
-            {failure ? (
-              <Text accessibilityRole="alert" variant="bodySmall">
-                {t(failure)}
-              </Text>
-            ) : null}
-          </ScrollView>
-        </Dialog.ScrollArea>
-        <Dialog.Actions>
-          <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-            {t("common.cancel")}
-          </Button>
-          <Button onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>
-            {t("session.new.start")}
-          </Button>
-        </Dialog.Actions>
-      </Dialog>
-    </Portal>
+              ) : null}
+              <Text variant="labelLarge">{t("session.new.location")}</Text>
+              <Searchbar
+                testID="new-session-location-search"
+                placeholder={t("session.new.search")}
+                accessibilityLabel={t("session.new.search")}
+                value={query}
+                onChangeText={setQuery}
+                style={{ marginVertical: 4 }}
+              />
+              {matches.length === 0 ? <Text variant="bodyMedium">{t("session.new.noMatch")}</Text> : null}
+              <View accessibilityRole="radiogroup">
+                {shown.map(({ location, project }) => (
+                  <Choice
+                    key={location.id}
+                    checked={location.id === choice?.location.id}
+                    onPress={() => setPicked(location.id)}
+                    label={t("session.new.locationOption", { project: project.name, name: location.name })}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+          {failure ? (
+            <Text accessibilityRole="alert" variant="bodySmall">
+              {t(failure)}
+            </Text>
+          ) : null}
+        </ScrollView>
+      </Dialog.ScrollArea>
+      <Dialog.Actions>
+        <Button testID="new-session-cancel" mode="text" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
+          {t("common.cancel")}
+        </Button>
+        <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice || !kindKnown || busy} accessibilityLabel={t("session.new.start")}>
+          {t("session.new.start")}
+        </Button>
+      </Dialog.Actions>
+    </AppDialog>
   );
 }

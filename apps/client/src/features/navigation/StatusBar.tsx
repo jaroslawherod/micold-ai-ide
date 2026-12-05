@@ -1,18 +1,28 @@
 // The status bar at the foot of the home screen (#2061 T090): the orchestrator connection, the
-// daemons online, the sessions, and how many need the user.
+// daemons online, the sessions, and how many need the user. "Need you: N" (2174 FR-002, FR-003) counts
+// the Overview's needs-you group and opens its first session, as the board orders it at press time.
 import React from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
+import type { SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { triage } from "../overview/triage";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { PlanUsageStatus } from "./PlanUsageStatus";
 
-export function StatusBar() {
+export interface StatusBarProps {
+  /** The session open in view: it never needs the user. */
+  open?: SessionId;
+  onOpenSession?: (id: SessionId) => void;
+}
+
+export function StatusBar({ open, onOpenSession }: StatusBarProps = {}) {
   const t = useT();
   const theme = useTheme();
   const connected = useSnapshot((s) => s.connection.kind === "connected");
   const snapshot = useSnapshot((s) => s.snapshot);
+  const connection = useSnapshot((s) => s.connection);
   const daemons = snapshot?.daemons ?? [];
   const sessions = snapshot?.sessions ?? [];
   // The plan usage of each online daemon, only while connected: a stale reading would look current.
@@ -26,8 +36,8 @@ export function StatusBar() {
         t("status.connected"),
         t("status.daemons", { online: daemons.filter((d) => d.status === "online").length, total: daemons.length }),
         t("status.sessions", { count: sessions.length }),
-        t("status.attention", { count: sessions.filter((s) => s.attention).length }),
       ];
+  const needYou = connected && snapshot ? triage(snapshot, connection, open).needsYou : undefined;
   return (
     <View
       testID="status-bar"
@@ -40,6 +50,20 @@ export function StatusBar() {
           {p}
         </Text>
       ))}
+      {needYou ? (
+        <Button
+          testID="need-you-jump"
+          mode="text"
+          compact
+          disabled={needYou.length === 0}
+          onPress={() => needYou[0] && onOpenSession?.(needYou[0].id)}
+          accessibilityLabel={t("status.attentionJump", { count: needYou.length })}
+          labelStyle={{ marginVertical: 0 }}
+          style={{ marginVertical: -spacing.xs }}
+        >
+          {t("status.attention", { count: needYou.length })}
+        </Button>
+      ) : null}
       {online.map((d) => (
         <PlanUsageStatus key={d.id} daemon={d} showDaemon={online.length > 1} />
       ))}

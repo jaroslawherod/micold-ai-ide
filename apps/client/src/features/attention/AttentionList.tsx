@@ -11,7 +11,8 @@ import { notifyPermission, pageHidden, requestNotifyPermission, showNotification
 import { spacing } from "../../theme/tokens.generated";
 import { sessionLabel } from "../session/label";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { attentionSessions, toNotify } from "./attention";
+import { triage } from "../overview/triage";
+import { toNotify } from "./attention";
 
 export interface AttentionListProps {
   /** The session open in the content pane: it is in view. */
@@ -21,7 +22,9 @@ export interface AttentionListProps {
 
 export function AttentionList({ open, onOpenSession }: AttentionListProps) {
   const t = useT();
-  const sessions = useSnapshot((s) => s.snapshot?.sessions);
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const connection = useSnapshot((s) => s.connection);
+  const sessions = snapshot?.sessions;
   const [permission, setPermission] = useState<NotifyPermission>(notifyPermission);
   const flagged = useRef<Set<SessionId> | null>(null);
   const openSession = useRef(onOpenSession);
@@ -39,32 +42,36 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
     flagged.current = now;
   }, [sessions, open, t]);
 
-  const listed = attentionSessions(sessions ?? [], open);
+  // The same set as the status bar's "Need you: N" and the Overview's group (FR-002).
+  const listed = snapshot ? triage(snapshot, connection, open).needsYou : [];
   if (listed.length === 0) return null;
   return (
-    <View testID="attention-list" accessibilityLabel={t("attention.label")} role="list" style={{ gap: spacing.xs }}>
+    <View testID="attention-list" style={{ gap: spacing.xs }}>
       <Text variant="titleSmall" accessibilityRole="header">
         {t("attention.label")}
       </Text>
-      {listed.map((s) => {
-        const name = sessionLabel(s, t);
-        return (
-          <Pressable
-            key={s.id}
-            testID="attention-row"
-            role="listitem"
-            accessibilityRole="button"
-            accessibilityLabel={t("attention.row", { name })}
-            onPress={() => onOpenSession?.(s.id)}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs }}
-          >
-            <StateIndicator state={s.state} />
-            <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-              {name}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {/* Only the rows are list items: a list holds nothing else (axe aria-required-children). */}
+      <View accessibilityLabel={t("attention.label")} role="list" style={{ gap: spacing.xs }}>
+        {listed.map((s) => {
+          const name = sessionLabel(s, t);
+          return (
+            <Pressable
+              key={s.id}
+              testID="attention-row"
+              role="listitem"
+              accessibilityRole="button"
+              accessibilityLabel={t("attention.row", { name })}
+              onPress={() => onOpenSession?.(s.id)}
+              style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs }}
+            >
+              <StateIndicator state={s.state} />
+              <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+                {name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {permission === "default" ? (
         <Button testID="attention-allow" mode="text" compact onPress={() => void requestNotifyPermission().then(setPermission)} style={{ alignSelf: "flex-start" }}>
           {t("attention.allow")}

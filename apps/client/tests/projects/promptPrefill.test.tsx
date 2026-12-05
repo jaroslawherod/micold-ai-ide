@@ -60,6 +60,8 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     expect(String(location)).toContain("#");
     expect(title).toBe("Login crashes on an empty password");
     const dialog = screen.getByTestId("new-session-dialog");
+    // The daemon's default kind is preselected (2174 FR-010); a terminal takes no prompt.
+    await press(within(dialog).getByRole("radio", { name: "Terminal" }));
     expect(within(dialog).queryByTestId("new-session-first-prompt")).toBeNull();
     await press(within(dialog).getByRole("radio", { name: "claude_code" }));
     expect(screen.getByTestId("new-session-first-prompt").props.value).toBe(RENDERED);
@@ -129,6 +131,7 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
 
   it("starts a plain terminal with no prompt", async () => {
     const { created } = await afterNewWorktree();
+    await press(within(screen.getByTestId("new-session-dialog")).getByRole("radio", { name: "Terminal" }));
     await press(within(screen.getByTestId("new-session-dialog")).getByRole("button", { name: "Start" }));
     expect(created).toEqual([["terminal"]]);
   });

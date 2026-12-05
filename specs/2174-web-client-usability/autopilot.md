@@ -8,21 +8,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-zdmqzt
+- **Worktree branch**: claude/project-thread-p6imvl
 - **Started**: 2026-12-05
 - **Phase**: pr
-- **Next step**: orchestrator opens the design PR from /tmp/scratch-2174/pr-title.txt and pr-body.md; record its number; then milestone M1a. Checklists closed (requirements.md 16/16 ticked); specs-only gate green
+- **Next step**: PR #2181 CI red (Firefox only, smoke.spec.ts:68 Tab bound); fixed in c0b20a2 (test bound 20 -> 40, drift-M1a.md row), not pushed. Orchestrator runs Review A round 3 from /tmp/scratch-2174/review-A-r3.md (sonnet); on CLEAN the unit records it and pushes c0b20a2+ledger, then the orchestrator waits on CI and merges
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
+| #2181 | M1a | open, ready; CI red in Firefox (smoke.spec.ts:68), fix c0b20a2 awaiting re-review | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | — | planned |
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | PR open; red-CI fix c0b20a2 awaiting Review A r3 |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
@@ -62,11 +64,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
 | Tasks review | 1 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F3, F5, F6 fixed in 2368d4249; F4 kept whole, reason in D15 |
 | Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 (the diff the reviewer was given) | CLEAN (sonnet, scoped; 1 MINOR: snapshot range recorded here, corrected) |
+| Review A M1a (code-review high) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (opus; 2 MAJOR, 5 MINOR); F1-F5, F7 fixed in 3858b50; F6 comment fixed, behaviour declined (see Declined) |
+| Review B M1a (conformance, sonnet) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (sonnet; 1 MAJOR, 3 MINOR); F1, F2 fixed in drift-M1a.md (3858b50), F4 fixed; F3 needs no fix |
+| Review A M1a (code-review high) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped; no findings) |
+| Review B M1a (conformance, sonnet) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped, Verify re-run; 1 MINOR F1 declined, see Declined) |
+| Review A M1a (code-review high) | 3 | M1a red-CI fix | c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | 5a5ab7754ee82b40d4a9930fc24bd82e6719616e:c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | CLEAN (sonnet, scoped; no findings) |
 
 ## Declined review findings
 
-| Milestone | Review | Finding | Why declined |
-|---|---|---|---|
+- Review A M1a r1 F6 [MINOR] (dialogStack: `defaultPrevented` can never be true in the window capture listener, so inner widgets cannot take Escape first): comment corrected (3858b50); behaviour kept. The capture phase is required because react-native-web's TextInput stops Escape from bubbling (research R4), and no M1a widget inside a dialog needs Escape for itself. The check still covers another capture listener on `window` that ran first.
+- Review B M1a r1 F3 [MINOR] (latency.test.tsx rewritten): the reviewer asked for no fix; the change narrows the query to the tree's rows only, reason in drift-M1a.md.
+- Review B M1a r2 F1 [MINOR] (`attentionSessions` in attention.ts has no production caller now that AttentionList reads `triage().needsYou`; only tests use it): kept. Deleting it and repointing two tests is a code change after both round-2 CLEAN verdicts, which would void them for a MINOR; it is a one-line filter over `needsYou` and harmless. Listed under *Follow-ups not done*.
 
 ## Handover
 
@@ -78,5 +86,9 @@ None.
 
 ## Follow-ups not done
 
+- M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1); fits M1b, which touches the same area.
+- M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
+- M1a unit (2026-12-05): `Choice` (radio/checkbox) renders no `aria-checked` on the web (react-native-web ignores `accessibilityState.checked`), so screen readers and Playwright cannot read a kind or location pick. Pre-existing; not in M1a's tasks.
+- M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.
 - Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
 

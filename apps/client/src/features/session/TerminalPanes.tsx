@@ -5,7 +5,8 @@
 // pushes a route that mounts the content pane anew, so the pair lives in a store, not in its state.
 import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Dialog, Portal, Text, useTheme } from "react-native-paper";
+import { Button, Dialog, Text, useTheme } from "react-native-paper";
+import { AppDialog } from "../../components/AppDialog";
 import type { DaemonId, Session, SessionId, Snapshot } from "@micold/protocol";
 import { create } from "zustand";
 import { useT } from "../../i18n/IntlProvider";
@@ -55,34 +56,32 @@ export function SideBySideAction({ others, split, onPick, onClose }: { others: r
       <Button testID="terminal-split-open" mode="outlined" compact onPress={() => setOpen(true)} accessibilityLabel={t("terminal.split.open")}>
         {t("terminal.split.open")}
       </Button>
-      <Portal>
-        <Dialog visible={open} onDismiss={() => setOpen(false)} testID="terminal-split-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
-          <Dialog.Title>{t("terminal.split.title")}</Dialog.Title>
-          <Dialog.ScrollArea style={{ maxHeight: 360 }}>
-            <ScrollView>
-              {others.map((s) => (
-                <Button
-                  key={s.id}
-                  testID="terminal-split-choice"
-                  mode="text"
-                  onPress={() => {
-                    setOpen(false);
-                    onPick(s.id);
-                  }}
-                  style={{ alignSelf: "flex-start" }}
-                >
-                  {sessionLabel(s, t)}
-                </Button>
-              ))}
-            </ScrollView>
-          </Dialog.ScrollArea>
-          <Dialog.Actions>
-            <Button testID="terminal-split-cancel" onPress={() => setOpen(false)}>
-              {t("common.cancel")}
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+      <AppDialog visible={open} onDismiss={() => setOpen(false)} testID="terminal-split-dialog">
+        <Dialog.Title>{t("terminal.split.title")}</Dialog.Title>
+        <Dialog.ScrollArea style={{ maxHeight: 360 }}>
+          <ScrollView>
+            {others.map((s) => (
+              <Button
+                key={s.id}
+                testID="terminal-split-choice"
+                mode="text"
+                onPress={() => {
+                  setOpen(false);
+                  onPick(s.id);
+                }}
+                style={{ alignSelf: "flex-start" }}
+              >
+                {sessionLabel(s, t)}
+              </Button>
+            ))}
+          </ScrollView>
+        </Dialog.ScrollArea>
+        <Dialog.Actions>
+          <Button testID="terminal-split-cancel" onPress={() => setOpen(false)}>
+            {t("common.cancel")}
+          </Button>
+        </Dialog.Actions>
+        </AppDialog>
     </>
   );
 }

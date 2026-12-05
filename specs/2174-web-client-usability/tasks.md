@@ -45,10 +45,10 @@ levels need the M3 app shell (plan D12).
 
 **Purpose**: the one Escape mechanism every dialog, menu and drawer of this feature registers in (R4).
 
-- [ ] T001 [P] Write failing jest tests for the overlay stack in `tests/platform/dialogStack.test.ts`: an entry is `{ onDismiss, busy }`; one `keydown` Escape on `window` calls only the topmost entry's `onDismiss` and `preventDefault`s; a `busy` topmost entry is not dismissed and nothing beneath it is; an event whose `defaultPrevented` is already set is ignored (Safari fullscreen, Edge Cases); a menu entry pushed over a dialog entry closes alone; `isEmpty()` reports whether any overlay is open; entries unregister on close.
-- [ ] T002 [P] Write failing Testing Library tests in `tests/components/AppDialog.test.tsx` for the `AppDialog` props contract of contracts/client-ui.md (`visible`, `onDismiss()`, `busy?`, `title?`, `children`, `actions?`, `testID?`): Escape calls `onDismiss` when open and not busy, not when busy, not when another overlay is above it; it registers only while `visible`.
-- [ ] T003 Implement `src/platform/dialogStack.ts` (module-level overlay stack, one `window` `keydown` listener, `push`/`remove`/`isEmpty`) to pass T001.
-- [ ] T004 Implement `src/components/AppDialog.tsx` on Paper `Portal` + `Dialog`, registering in `dialogStack` while visible, to pass T002.
+- [X] T001 [P] Write failing jest tests for the overlay stack in `tests/platform/dialogStack.test.ts`: an entry is `{ onDismiss, busy }`; one `keydown` Escape on `window` calls only the topmost entry's `onDismiss` and `preventDefault`s; a `busy` topmost entry is not dismissed and nothing beneath it is; an event whose `defaultPrevented` is already set is ignored (Safari fullscreen, Edge Cases); a menu entry pushed over a dialog entry closes alone; `isEmpty()` reports whether any overlay is open; entries unregister on close.
+- [X] T002 [P] Write failing Testing Library tests in `tests/components/AppDialog.test.tsx` for the `AppDialog` props contract of contracts/client-ui.md (`visible`, `onDismiss()`, `busy?`, `title?`, `children`, `actions?`, `testID?`): Escape calls `onDismiss` when open and not busy, not when busy, not when another overlay is above it; it registers only while `visible`.
+- [X] T003 Implement `src/platform/dialogStack.ts` (module-level overlay stack, one `window` `keydown` listener, `push`/`remove`/`isEmpty`) to pass T001.
+- [X] T004 Implement `src/components/AppDialog.tsx` on Paper `Portal` + `Dialog`, registering in `dialogStack` while visible, to pass T002.
 
 **Checkpoint**: one Escape mechanism exists; no dialog uses it yet.
 
@@ -64,19 +64,19 @@ pressing a line opens the session, pressing a card opens Changes, by mouse and k
 
 ### Tests for User Story 1 ⚠️
 
-- [ ] T005 [P] [US1] Write failing jest tests in `tests/attention/needsYou.test.ts` for `needsYou(s, open) = (s.state === "waiting" || s.attention === true) && s.id !== open` (data-model *Needs-you set*), and that `attentionSessions` is defined on it; over every state mix of the mock fixture the needs-you count equals the needs-you group size (SC-001); `toNotify` keeps its attention-only rule.
-- [ ] T006 [P] [US1] Write failing jest tests in `tests/overview/triage.test.ts` for `triageGroup` (data-model *Triage group*: needs-you first, then `error` → errors, `working` → working, `idle` or `stopped` → idle; the open `waiting` session → idle), group order `needs-you | errors | working | idle`, a card in the group of its most urgent session with its lines in that order, empty groups omitted, counts per session, offline daemons' sessions left out of the counts with an offline note.
-- [ ] T007 [P] [US1] Write failing Testing Library tests in `tests/overview/Overview.test.tsx`: counts on top (`triage-counts`), groups as `triage-group-<id>` in order; pressing a session line calls the session opener, pressing the card outside a line calls the Changes opener; each card and line is focusable with role button and an accessible name, and Enter/Space activate it; a snapshot update moves a session between groups without remount and keeps focus on the same session line; no sessions → empty state with Add project / New session, counts 0.
-- [ ] T008 [P] [US1] Write failing Testing Library tests in `tests/navigation/statusBar.test.tsx`: "Need you: N" (`need-you-jump`) counts `needsYou` sessions; pressing it opens the first needs-you session at press time, the next one if the first no longer needs the user, nothing when none remain; the open session is excluded.
-- [ ] T009 [US1] Write failing Playwright mock e2e in `e2e/overview.spec.ts` (three browsers): Tab reaches every card and session line with a visible focus ring, Enter and Space activate (SC-006); "Need you: N" equals the needs-you group's session count and opens its first session.
+- [X] T005 [P] [US1] Write failing jest tests in `tests/attention/needsYou.test.ts` for `needsYou(s, open) = (s.state === "waiting" || s.attention === true) && s.id !== open` (data-model *Needs-you set*), and that `attentionSessions` is defined on it; over every state mix of the mock fixture the needs-you count equals the needs-you group size (SC-001); `toNotify` keeps its attention-only rule.
+- [X] T006 [P] [US1] Write failing jest tests in `tests/overview/triage.test.ts` for `triageGroup` (data-model *Triage group*: needs-you first, then `error` → errors, `working` → working, `idle` or `stopped` → idle; the open `waiting` session → idle), group order `needs-you | errors | working | idle`, a card in the group of its most urgent session with its lines in that order, empty groups omitted, counts per session, offline daemons' sessions left out of the counts with an offline note.
+- [X] T007 [P] [US1] Write failing Testing Library tests in `tests/overview/Overview.test.tsx`: counts on top (`triage-counts`), groups as `triage-group-<id>` in order; pressing a session line calls the session opener, pressing the card outside a line calls the Changes opener; each card and line is focusable with role button and an accessible name, and Enter/Space activate it; a snapshot update moves a session between groups without remount and keeps focus on the same session line; no sessions → empty state with Add project / New session, counts 0.
+- [X] T008 [P] [US1] Write failing Testing Library tests in `tests/navigation/statusBar.test.tsx`: "Need you: N" (`need-you-jump`) counts `needsYou` sessions; pressing it opens the first needs-you session at press time, the next one if the first no longer needs the user, nothing when none remain; the open session is excluded.
+- [X] T009 [US1] Write failing Playwright mock e2e in `e2e/overview.spec.ts` (three browsers): Tab reaches every card and session line with a visible focus ring, Enter and Space activate (SC-006); "Need you: N" equals the needs-you group's session count and opens its first session.
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Add `needsYou` to `src/features/attention/attention.ts`, redefine `attentionSessions` on it, and make `src/features/attention/AttentionList.tsx` consume it (T005).
-- [ ] T011 [US1] Create `src/features/overview/triage.ts` with `TriageGroup`, `triageGroup` (on `needsYou` from T010), and a per-snapshot memoised grouping of cards and counts (T006).
-- [ ] T012 [US1] Make `src/components/OverviewCard.tsx` a pressable card with pressable session-line rows (focus ring from `src/platform/focusRing.ts`, fixed-height lines so a group change causes no layout shift), and rebuild `src/features/overview/Overview.tsx` as counts plus triage groups with the empty state (T007).
-- [ ] T013 [US1] Turn the count in `src/features/navigation/StatusBar.tsx` into the `need-you-jump` text button that opens the first needs-you session at press time (T008).
-- [ ] T014 [US1] Wire the Overview's session and card presses in `app/(app)/index.tsx` to the existing session opener (`?session=`) and the existing Changes opener (`changesOf`; it moves to a URL parameter in T083); add the new strings to `src/i18n/en.json` and `src/i18n/pl.json` (T009 passes).
+- [X] T010 [US1] Add `needsYou` to `src/features/attention/attention.ts`, redefine `attentionSessions` on it, and make `src/features/attention/AttentionList.tsx` consume it (T005).
+- [X] T011 [US1] Create `src/features/overview/triage.ts` with `TriageGroup`, `triageGroup` (on `needsYou` from T010), and a per-snapshot memoised grouping of cards and counts (T006).
+- [X] T012 [US1] Make `src/components/OverviewCard.tsx` a pressable card with pressable session-line rows (focus ring from `src/platform/focusRing.ts`, fixed-height lines so a group change causes no layout shift), and rebuild `src/features/overview/Overview.tsx` as counts plus triage groups with the empty state (T007).
+- [X] T013 [US1] Turn the count in `src/features/navigation/StatusBar.tsx` into the `need-you-jump` text button that opens the first needs-you session at press time (T008).
+- [X] T014 [US1] Wire the Overview's session and card presses in `app/(app)/index.tsx` to the existing session opener (`?session=`) and the existing Changes opener (`changesOf`; it moves to a URL parameter in T083); add the new strings to `src/i18n/en.json` and `src/i18n/pl.json` (T009 passes).
 
 **Checkpoint**: US1 works in today's layout.
 
@@ -92,19 +92,19 @@ Start: an agent of the daemon's default kind starts there.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T015 [P] [US3] Write failing Testing Library tests in `tests/session/dialogsEscape.test.tsx`: each of `NewSessionDialog`, `NewWorktreeDialog`, `AddProjectDialog`, `ProjectSetupDialog`, `RenameDialog`, `EndSessionDialog`, `ForgetProjectDialog`, `LargeEditor`, `QuickSwitcher`, `SettingsDialog` (until M3a replaces it with a page) and the dialog in `TerminalPanes` closes on Escape as its Cancel would, and stays open while busy (its Cancel disabled).
-- [ ] T016 [P] [US3] Write failing Testing Library tests in `tests/session/NewSessionDialog.test.tsx`: the selected worktree, or the worktree of the open session, is preselected; with neither, the first online location; the kind is `getSettings(daemon).defaultProvider`, Terminal only when none is reported; typing in the location `Searchbar` lists only locations whose project, worktree or branch name contains the text (case-insensitive); Start is the only `mode="contained"` button, the others text or outlined.
-- [ ] T017 [US3] Write failing Playwright mock e2e in `e2e/dialogs.spec.ts` (three browsers): Escape closes each dialog of US3 scenario 1 and a busy one stays (SC-004); New session from a selected worktree started with Start alone starts the default kind there (SC-005).
+- [X] T015 [P] [US3] Write failing Testing Library tests in `tests/session/dialogsEscape.test.tsx`: each of `NewSessionDialog`, `NewWorktreeDialog`, `AddProjectDialog`, `ProjectSetupDialog`, `RenameDialog`, `EndSessionDialog`, `ForgetProjectDialog`, `LargeEditor`, `QuickSwitcher`, `SettingsDialog` (until M3a replaces it with a page) and the dialog in `TerminalPanes` closes on Escape as its Cancel would, and stays open while busy (its Cancel disabled).
+- [X] T016 [P] [US3] Write failing Testing Library tests in `tests/session/NewSessionDialog.test.tsx`: the selected worktree, or the worktree of the open session, is preselected; with neither, the first online location; the kind is `getSettings(daemon).defaultProvider`, Terminal only when none is reported; typing in the location `Searchbar` lists only locations whose project, worktree or branch name contains the text (case-insensitive); Start is the only `mode="contained"` button, the others text or outlined.
+- [X] T017 [US3] Write failing Playwright mock e2e in `e2e/dialogs.spec.ts` (three browsers): Escape closes each dialog of US3 scenario 1 and a busy one stays (SC-004); New session from a selected worktree started with Start alone starts the default kind there (SC-005).
 
 ### Implementation for User Story 3
 
-- [ ] T018 [P] [US3] Move the project, setup and settings dialogs to `AppDialog`: `src/features/projects/{NewWorktreeDialog,AddProjectDialog,ForgetProjectDialog}.tsx`, `src/features/setup/ProjectSetupDialog.tsx`, `src/features/settings/SettingsDialog.tsx`, passing each Cancel's disabled state as `busy` (T015).
-- [ ] T019 [P] [US3] Move the session, transcript and navigation dialogs to `AppDialog`: `src/features/session/{NewSessionDialog,RenameDialog,EndSessionDialog,TerminalPanes}.tsx`, `src/features/transcript/LargeEditor.tsx`, `src/features/navigation/QuickSwitcher.tsx`, passing `busy` likewise, and remove the per-component Escape handlers in `QuickSwitcher.tsx` and `LargeEditor.tsx` (T015).
-- [ ] T020 [US3] In `src/features/session/NewSessionDialog.tsx` preselect location and kind per T016, add the Paper `Searchbar` location filter, and make Start the one contained button; strings to `src/i18n/en.json` and `src/i18n/pl.json` (T016, T017).
+- [X] T018 [P] [US3] Move the project, setup and settings dialogs to `AppDialog`: `src/features/projects/{NewWorktreeDialog,AddProjectDialog,ForgetProjectDialog}.tsx`, `src/features/setup/ProjectSetupDialog.tsx`, `src/features/settings/SettingsDialog.tsx`, passing each Cancel's disabled state as `busy` (T015).
+- [X] T019 [P] [US3] Move the session, transcript and navigation dialogs to `AppDialog`: `src/features/session/{NewSessionDialog,RenameDialog,EndSessionDialog,TerminalPanes}.tsx`, `src/features/transcript/LargeEditor.tsx`, `src/features/navigation/QuickSwitcher.tsx`, passing `busy` likewise, and remove the per-component Escape handlers in `QuickSwitcher.tsx` and `LargeEditor.tsx` (T015).
+- [X] T020 [US3] In `src/features/session/NewSessionDialog.tsx` preselect location and kind per T016, add the Paper `Searchbar` location filter, and make Start the one contained button; strings to `src/i18n/en.json` and `src/i18n/pl.json` (T016, T017).
 
 ### M1a documentation
 
-- [ ] T021 Update `docs/user-guide/web-client.md` for M1a: the triage Overview and "Need you", Escape on dialogs, New session defaults and search; run `e2e/pseudo.spec.ts` over the Overview and New session (SC-009).
+- [X] T021 Update `docs/user-guide/web-client.md` for M1a: the triage Overview and "Need you", Escape on dialogs, New session defaults and search; run `e2e/pseudo.spec.ts` over the Overview and New session (SC-009).
 
 **Checkpoint**: US1 and US3 work.
 

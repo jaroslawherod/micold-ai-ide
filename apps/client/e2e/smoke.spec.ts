@@ -71,8 +71,10 @@ test("the keyboard reaches sign-in, the locale control and the sidebar with a vi
   const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   await page.goto("/");
   await expect(page.getByRole("button", { name: /GitHub/ })).toBeVisible();
+  // The bound covers every stop before the tree: the header, the attention list (the mock's 12 waiting
+  // sessions need the user, 2174 FR-002) and, in Firefox, the sidebar's scroll container.
   const focusTo = async (name: RegExp) => {
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
       await page.keyboard.press(tab);
       const label = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
       if (name.test(label)) return;

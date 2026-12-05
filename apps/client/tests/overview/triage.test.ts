@@ -1,0 +1,98 @@
+// 2174 T006 (FR-004, data-model *Triage group*): the Overview as a triage board.
+import type { DaemonId, LocationId, ProjectId, Session, SessionId, SessionState, Snapshot } from "@micold/protocol";
+import { TRIAGE_ORDER, triage, triageGroup } from "../../src/features/overview/triage";
+
+const CONNECTED = { kind: "connected" } as const;
+const s = (id: string, state: SessionState, location = "l1", attention?: boolean): Session => ({
+  id: id as SessionId,
+  locationId: location as LocationId,
+  name: id,
+  kind: "terminal",
+  state,
+  ...(attention === undefined ? {} : { attention }),
+});
+
+/** Two daemons (d2 may be offline), one project each, worktrees l1-l3 on d1 and l4 on d2. */
+function snapshot(sessions: Session[], d2: "online" | "offline" = "online"): Snapshot {
+  return {
+    seq: 1,
+    daemons: [
+      { id: "d1" as DaemonId, name: "one", status: "online" },
+      { id: "d2" as DaemonId, name: "two", status: d2 },
+    ],
+    projects: [
+      { id: "p1" as ProjectId, daemonId: "d1" as DaemonId, name: "p1" },
+      { id: "p2" as ProjectId, daemonId: "d2" as DaemonId, name: "p2" },
+    ],
+    locations: ["l1", "l2", "l3", "l4"].map((id) => ({ id: id as LocationId, projectId: (id === "l4" ? "p2" : "p1") as ProjectId, name: id, branch: id, isDefault: false })),
+    sessions,
+  } as Snapshot;
+}
+const cardsOf = (board: ReturnType<typeof triage>) => board.groups.map((g) => [g.id, g.cards.map((c) => c.row.location.id)]);
+
+describe("triageGroup", () => {
+  it("puts waiting or flagged sessions in needs-you, then errors, working, idle (stopped with idle)", () => {
+    expect(triageGroup(s("a", "waiting"), undefined)).toBe("needs-you");
+    expect(triageGroup(s("a", "working", "l1", true), undefined)).toBe("needs-you");
+    expect(triageGroup(s("a", "error"), undefined)).toBe("errors");
+    expect(triageGroup(s("a", "working"), undefined)).toBe("working");
+    expect(triageGroup(s("a", "idle"), undefined)).toBe("idle");
+    expect(triageGroup(s("a", "stopped"), undefined)).toBe("idle");
+  });
+
+  it("groups the open waiting session as idle", () => {
+    expect(triageGroup(s("a", "waiting"), "a" as SessionId)).toBe("idle");
+  });
+
+  it("orders the groups needs-you, errors, working, idle", () => {
+    expect(TRIAGE_ORDER).toEqual(["needs-you", "errors", "working", "idle"]);
+  });
+});
+
+describe("triage", () => {
+  it("puts each card in the group of its most urgent session, lines most urgent first, empty groups omitted", () => {
+    const board = triage(
+      snapshot([s("a", "idle", "l1"), s("b", "error", "l1"), s("c", "working", "l2"), s("d", "stopped", "l3"), s("e", "waiting", "l3")]),
+      CONNECTED,
+      undefined,
+    );
+    expect(cardsOf(board)).toEqual([
+      ["needs-you", ["l3"]],
+      ["errors", ["l1"]],
+      ["working", ["l2"]],
+    ]);
+    expect(board.groups[1]!.cards[0]!.sessions.map((r) => r.session.id)).toEqual(["b", "a"]);
+    expect(board.groups[0]!.cards[0]!.sessions.map((r) => r.session.id)).toEqual(["e", "d"]);
+  });
+
+  it("counts sessions, not cards, per group", () => {
+    const board = triage(snapshot([s("a", "waiting", "l1"), s("b", "waiting", "l1"), s("c", "working", "l1"), s("d", "idle", "l2")]), CONNECTED, undefined);
+    expect(board.counts).toEqual({ "needs-you": 2, errors: 0, working: 1, idle: 1 });
+    expect(board.needsYou.map((x) => x.id)).toEqual(["a", "b"]);
+  });
+
+  it("lists the needs-you sessions in board order: group card order, then line order", () => {
+    const board = triage(snapshot([s("a", "idle", "l1", true), s("b", "working", "l2"), s("c", "waiting", "l2")]), CONNECTED, undefined);
+    expect(board.needsYou.map((x) => x.id)).toEqual(["a", "c"]);
+  });
+
+  it("leaves worktrees with no session off the board", () => {
+    const board = triage(snapshot([s("a", "working", "l2")]), CONNECTED, undefined);
+    expect(cardsOf(board)).toEqual([["working", ["l2"]]]);
+  });
+
+  it("leaves an offline daemon's sessions out of the counts, with an offline note", () => {
+    const board = triage(snapshot([s("a", "waiting", "l1"), s("b", "waiting", "l4"), s("c", "error", "l4")], "offline"), CONNECTED, undefined);
+    expect(board.counts).toEqual({ "needs-you": 1, errors: 0, working: 0, idle: 0 });
+    expect(board.needsYou.map((x) => x.id)).toEqual(["a"]);
+    expect(board.offline).toBe(2);
+    expect(cardsOf(board)).toEqual([["needs-you", ["l1", "l4"]]]);
+    expect(board.groups[0]!.cards[1]!.stale).toBe(true);
+  });
+
+  it("is memoised per snapshot, open session and connection", () => {
+    const snap = snapshot([s("a", "waiting")]);
+    expect(triage(snap, CONNECTED, undefined)).toBe(triage(snap, CONNECTED, undefined));
+    expect(triage(snap, CONNECTED, "a" as SessionId)).not.toBe(triage(snap, CONNECTED, undefined));
+  });
+});

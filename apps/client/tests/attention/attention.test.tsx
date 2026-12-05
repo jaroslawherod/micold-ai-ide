@@ -11,7 +11,7 @@ import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
-const row = (id: string, attention = false): Session => ({ id: id as SessionId, locationId: "l" as Session["locationId"], name: id, kind: "structured", state: "waiting", ...(attention ? { attention } : {}) });
+const row = (id: string, attention = false): Session => ({ id: id as SessionId, locationId: "l" as Session["locationId"], name: id, kind: "structured", state: "working", ...(attention ? { attention } : {}) });
 
 describe("attention (pure)", () => {
   it("lists flagged sessions except the one in view", () => {
@@ -39,7 +39,10 @@ class FakeNotification {
 
 async function sidebar(open?: SessionId) {
   const mock = createMockApi();
-  const snap = await mock.api.orchestrator.getSnapshot();
+  // No session waits at first, so only the daemon's flag puts one in the list (waiting ones: tests/attention/needsYou.test.ts).
+  const base = await mock.api.orchestrator.getSnapshot();
+  const snap = { ...base, sessions: base.sessions.map((s) => (s.state === "waiting" ? { ...s, state: "idle" as const } : s)) };
+  mock.api.orchestrator.getSnapshot = async () => snap;
   const opened: string[] = [];
   const { view } = renderWithApi(
     <SnapshotProvider>

@@ -238,6 +238,8 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
     },
     [onOpenSession],
   );
+  // New session opens on the selected worktree, else the open session's (2174 FR-010).
+  const selectedLocation = snapshot && selected ? sidebarTree(snapshot).flatMap((d) => d.projects.flatMap((p) => p.locations)).find((l) => l.key === selected)?.location.id : undefined;
   let body: React.ReactNode;
   if (failed) body = <Notice id="sidebar.loadFailed" alert />;
   else if (!snapshot) body = <Notice id="sidebar.loading" />;
@@ -259,7 +261,9 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
         </View>
       ) : null}
       <AttentionList open={open} onOpenSession={onOpenSession} />
-      {dialog?.kind === "session" ? <NewSessionDialog visible locationId={dialog.location} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} /> : null}
+      {dialog?.kind === "session" ? (
+        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} />
+      ) : null}
       {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
       {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}
       {dialog?.kind === "new-worktree" ? (
