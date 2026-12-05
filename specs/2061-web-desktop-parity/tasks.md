@@ -829,3 +829,14 @@ rest is M6c2 (T250 onward), each item its own pass.
 
 - [x] T268 [US3] Spawn tree build per plan.md *M6c3 design*: `ContentEntry.parent_tool_use_id`, `turn_end` and a tool result's `tool_use_id` (`crates/micold-core/src/client_api/content.rs`); the client's tree of agent tool calls in the transcript header (`apps/client/src/features/transcript/spawnTree.ts`), each run's entries folded under it; mock and real; en + pl; user guide
 - [x] T269 [US3] Reviews A and B for M6c3c, findings fixed
+
+## Phase TDD-R: TDD remediation (from `tdd/verification.md`, verdict FAIL)
+
+The feature is not done until the blocking findings (T270 to T272) are cleared. No box here is ticked: each needs its proving command to pass.
+
+- [ ] T270 [US1-US4] Finding 1 (HIGH): write `tdd/test-list.md` (behaviours with ids, state, `traces` to FR/SC/US scenarios) from spec.md and plan.md, and classify the behaviours the cycle log records as "no red run" (M1b T012-T015, M3d T058-T060, M4b T068-T070, M4c1 T073-T075, M5d2 T105-T108, M5e2 T113-T115, M6a2 T211-T215, M6c1 T238, M6a3 T222-T224) as TEST_AFTER. Done when `/speckit-tdd-verify specs/2061-web-desktop-parity` finds the list and reports no `NO_TEST`.
+- [ ] T271 [US1-US4] Finding 2 (HIGH): for each TEST_AFTER behaviour in T270, do a red-after-the-fact run (revert the source file to the commit before, run the named test, record the failure in `tdd/cycle-log.md`) as M5e6b/M6c3 already did. Done when every row has a recorded failing assertion or a reasoned waiver for a compile-only red, and `cd apps/client && pnpm jest <path>` / `cargo test -p <crate> <filter>` is green again afterwards.
+- [ ] T272 [US1] Finding 3 (HIGH, unmeasured): SC-001 to SC-004 (`apps/client/e2e/stack/terminal.spec.ts`, `stack.spec.ts`) were never run in this audit (no Playwright browsers) and never in Firefox/WebKit locally. Run `cd apps/client && pnpm playwright test e2e/stack/terminal.spec.ts e2e/stack/stack.spec.ts` where browsers exist and record the p95 latency and marker-stream results in the cycle log.
+- [ ] T273 [US3] Finding 4 (MED): tick T250 or record why it stays open (M6c1 behaviours are DONE in the cycle log, T250 is unticked, `tasks.md:800`). Done when `grep -n 'T250' tasks.md` shows `[x]` or a reason.
+- [ ] T274 Finding 5 (MED): replace the fixed 300 ms sleep in `crates/micold-daemon/tests/orchestrator/ws_setup.rs:218` (and the 50 ms poll at :362 if it is not a condition wait) with a wait on the daemon link state. Done when `cargo test -p micold-daemon --test orchestrator ws_setup` passes 5 of 5 runs.
+- [ ] T275 Finding 6 (MED): mutant `crates/micold-daemon/src/orchestrator/terminal.rs:151` `>` to `>=` hung the `orchestrator::` lib run past 500 s instead of failing an assertion. Make `terminal.rs` test at :366 fail fast (bounded loop) so a boundary slip is reported. Done when the mutant fails `cargo test -p micold-daemon --lib orchestrator::terminal` within 10 s.
