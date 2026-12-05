@@ -4,7 +4,8 @@
 // subagent run's entries show under its call, folded until opened; the permission prompts of its
 // calls show under the fold's header (#2061 T268, spawnTree.ts). The "Show raw events" toggle opens
 // it again with thinking and the CLI's raw lines (#2061 T266). The transcript scrolls in its own view
-// and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027).
+// and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027); the
+// view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
@@ -17,6 +18,7 @@ import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
 import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
+import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { TranscriptHeader } from "./TranscriptHeader";
@@ -136,12 +138,16 @@ export interface TranscriptViewProps {
 
 const NO_AGENTS: readonly AgentRow[] = [];
 
+/** The transcript's least height above a tall composer, in px. */
+const TRANSCRIPT_MIN_HEIGHT = 96;
+
 export function TranscriptView({ daemon, project, sessionId, effort, agents = NO_AGENTS }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
   const [showRaw, setShowRaw] = useState(false);
+  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>();
 
   useEffect(() => {
     let current = initialTranscript();
@@ -216,7 +222,13 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
     });
   return (
     <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
-      <ScrollView testID="transcript-scroll" focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
+      <ScrollView
+        ref={bottom.ref}
+        onScroll={bottom.onScroll}
+        scrollEventThrottle={16}
+        onContentSizeChange={bottom.onContentSizeChange}
+        testID="transcript-scroll"
+        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }} contentContainerStyle={{ gap: spacing.md }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
           <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
@@ -232,7 +244,11 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
           </View>
         ) : null}
       </ScrollView>
-      <Composer daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected && state.connection !== "closed"} connected={connected} />
+      {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
+          shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
+      <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
+        <Composer daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+      </ScrollView>
     </View>
   );
 }

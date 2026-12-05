@@ -14,7 +14,7 @@ import { DiffView } from "../../components/DiffView";
 import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { useLayout } from "../../theme/layout";
+import { isWide, useLayout } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { isEditor, type CommentTools, type Editing, type EditorControl } from "../../components/LineComments";
 import { MarkToggle, ReviewBar, commentsOf, marksOf } from "../review/ReviewBar";
@@ -99,6 +99,10 @@ export interface ChangesViewProps {
   project: Project;
   location: Location;
   onClose: () => void;
+  /** The pane's width; the window's when absent. The list and the diff sit side by side only in a
+   * pane of `BREAKPOINT` or more, so beside the sidebar the diff keeps a usable width (Review A
+   * M1b F1). */
+  width?: number;
 }
 
 /** Working tree or Pull request #n: shown while the location's review row has a pull request. */
@@ -121,12 +125,13 @@ function SourceSwitch({ number, pr, onChange }: { number: number; pr: boolean; o
   );
 }
 
-/** The file list's width beside the diff, from `BREAKPOINT` up. */
+/** The file list's width beside the diff, in a pane of `BREAKPOINT` or more. */
 const LIST_WIDTH = 320;
 
-export function ChangesView({ project, location, onClose }: ChangesViewProps) {
+export function ChangesView({ project, location, onClose, width }: ChangesViewProps) {
   const t = useT();
-  const { wide } = useLayout();
+  const { width: windowWidth } = useLayout();
+  const wide = isWide(width ?? windowWidth);
   // The header's PR and CI badge, and the pull request the source switch offers; a Refresh
   // (`generation`) reads it again with the list.
   const [generation, setGeneration] = useState(0);

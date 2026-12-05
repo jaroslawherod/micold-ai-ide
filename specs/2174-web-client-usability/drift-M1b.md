@@ -24,3 +24,14 @@ T026 and T032 (e2e) were written before the implementation but not run red: the 
 exported to run them. Their behaviours' red runs are the jest tests of T024, T025 and T031
 (`tdd/cycle-log.md` M1b C1–C4). They ran green in Chromium only (Firefox and WebKit cannot be
 downloaded in this container).
+
+## Review A M1b round 1 fixes
+
+| File | Change |
+|---|---|
+| `apps/client/src/features/changes/ChangesView.tsx`, `apps/client/app/(app)/index.tsx` | F1: the list and diff sit side by side when the Changes **pane** is 600 px or more (`width` prop, the pane's estimated width), not the window: beside the 300 px sidebar a 600–947 px window leaves the diff too narrow. FR-030's "from 600 px up" read as the pane's width (ledger D17). |
+| `apps/client/src/features/transcript/followBottom.ts` (new), `TranscriptView.tsx`, `Composer.tsx` | F2: the transcript follows its newest entry until the user scrolls up, and again after a send (`Composer.onSend`). |
+| `apps/client/app/(app)/index.tsx`, `TranscriptView.tsx` | F3: an open session gets at least 600 px (`MIN_SESSION_HEIGHT`) before its pane scrolls as a whole, so a terminal's 320 px minimum and the composer are never cut off; the composer sits in its own scroll view that shrinks when pictures, the command list or alerts make it taller than the pane, the transcript keeping 96 px. |
+| `apps/client/src/components/ChoiceChip.tsx` | F4: after a pick the focus returns to the chip once it is enabled again, unless the user moved it. |
+| `apps/client/src/features/terminal/paste.tsx`, `TerminalPanes.tsx` | F5: Paste shows only while a terminal view registered its paste (none on native); the companion pane in split view has its own Paste. |
+| `apps/client/src/features/terminal/TerminalView.web.tsx` | F6: a stream `clear` shows "No output yet" again until new output; a new stream starts at "Connecting…". |

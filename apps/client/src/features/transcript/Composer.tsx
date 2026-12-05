@@ -86,9 +86,11 @@ export interface ComposerProps {
   connected: boolean;
   /** The file picker; the browser's by default. */
   pickFiles?: () => Promise<PickedFile[]>;
+  /** Called when a prompt is sent, before the orchestrator answers. */
+  onSend?: () => void;
 }
 
-export function Composer({ daemon, sessionId, effort, enabled, connected, pickFiles = browserPick }: ComposerProps) {
+export function Composer({ daemon, sessionId, effort, enabled, connected, pickFiles = browserPick, onSend }: ComposerProps) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -155,6 +157,7 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
     const sent = pictures;
     setBusy(true);
     setFailure(null);
+    onSend?.();
     orchestrator.sendPrompt({ daemon, session: sessionId }, prompt, promptImages(sent)).then(
       () => {
         setBusy(false);

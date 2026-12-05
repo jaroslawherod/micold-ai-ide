@@ -35,11 +35,19 @@ export function ChoiceChip({ label, value, options, onChange, disabled = false, 
   // menu kept mounted can still be showing (or not yet) when the chip is pressed again.
   const chipRef = useRef<React.ComponentRef<typeof Chip>>(null);
   const wasOpen = useRef(false);
+  const refocus = useRef(false);
   useEffect(() => {
-    // Closed: the keyboard goes back to the chip, as Paper's own Menu does.
-    if (wasOpen.current && !open) (chipRef.current as { focus?: () => void } | null)?.focus?.();
+    // Closed: the keyboard goes back to the chip, as Paper's own Menu does. A pick can disable the
+    // chip while it is applied, so the focus waits until it is enabled again, unless the user has
+    // put it elsewhere by then (Review A M1b F4).
+    if (wasOpen.current && !open) refocus.current = true;
     wasOpen.current = open;
-  }, [open]);
+    if (!refocus.current || open || disabled) return;
+    refocus.current = false;
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (active && active !== document.body) return;
+    (chipRef.current as { focus?: () => void } | null)?.focus?.();
+  }, [open, disabled]);
   const pick = (next: string) => {
     setOpen(false);
     if (next !== value) onChange(next);

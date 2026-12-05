@@ -47,6 +47,17 @@ describe("terminal placeholder", () => {
     expect(placeholder()).toBeNull();
   });
 
+  it("shows again when a reset empties the screen, until new output", async () => {
+    const { send } = await mount();
+    await send(opened);
+    await send({ type: "output", epoch: 1, pos: 0, data: bytes("$ ") });
+    expect(placeholder()).toBeNull();
+    await send({ type: "reset", epoch: 2, pos: 0 });
+    expect(placeholder()).toHaveTextContent("No output yet");
+    await send({ type: "output", epoch: 2, pos: 0, data: bytes("$ ") });
+    expect(placeholder()).toBeNull();
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { send } = await mount();

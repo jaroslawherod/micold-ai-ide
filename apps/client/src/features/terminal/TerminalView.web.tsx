@@ -73,6 +73,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   colorsRef.current = colors;
 
   useEffect(() => {
+    // A new stream (another orchestrator or daemon) starts with an empty screen.
+    setScreen("connecting");
     const term = new Terminal({
       scrollback: SCROLLBACK_LINES,
       allowProposedApi: true,
@@ -108,8 +110,14 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     };
     const run = (actions: StreamAction[]) => {
       for (const action of actions) {
-        if (action.type === "write") term.write(action.data);
-        else if (action.type === "clear") term.reset();
+        if (action.type === "write") {
+          term.write(action.data);
+          if (action.data.length > 0) setScreen("output");
+        } else if (action.type === "clear") {
+          // A reset empties the screen: the placeholder shows again until new output (Review A M1b F6).
+          term.reset();
+          setScreen("empty");
+        }
         else if (action.type === "gap") term.write(`\r\n${gapText.current("terminal.gap", { count: action.to - action.from })}\r\n`);
         else open(action.from);
       }

@@ -1,5 +1,6 @@
 // 2174 T025 (US8 scenario 5, FR-029): a terminal session's Paste action sits in the session header
-// row, beside its title, and pastes into that session's terminal; an agent session has none.
+// row, beside its title, and pastes into that session's terminal; an agent session has none, nor a
+// terminal whose view registered no paste (the native view; Review A M1b F5).
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
@@ -31,12 +32,17 @@ describe("session header", () => {
     const id = await open("terminal");
     const header = screen.getByTestId("session-header");
     expect(within(header).getByTestId("session-title")).toBeTruthy();
-    const paste = within(header).getByRole("button", { name: "Paste" });
     const pasted = jest.fn();
-    const off = registerPaste(id, pasted);
-    await act(async () => fireEvent.press(paste));
-    off();
+    let off: () => void = () => undefined;
+    await act(async () => void (off = registerPaste(id, pasted)));
+    await act(async () => fireEvent.press(within(header).getByRole("button", { name: "Paste" })));
+    await act(async () => off());
     expect(pasted).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no Paste action while the terminal's view registered none", async () => {
+    await open("terminal");
+    expect(within(screen.getByTestId("session-header")).queryByRole("button", { name: "Paste" })).toBeNull();
   });
 
   it("shows no Paste action for an agent session", async () => {
@@ -46,7 +52,10 @@ describe("session header", () => {
 
   it("names Paste in Polish", async () => {
     localeStore.getState().setLocale("pl");
-    await open("terminal");
+    const id = await open("terminal");
+    let off: () => void = () => undefined;
+    await act(async () => void (off = registerPaste(id, jest.fn())));
     expect(within(screen.getByTestId("session-header")).getByRole("button", { name: "Wklej" })).toBeTruthy();
+    await act(async () => off());
   });
 });

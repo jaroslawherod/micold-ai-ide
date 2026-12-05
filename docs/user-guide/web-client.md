@@ -117,7 +117,9 @@ providers that support it (today Claude Code).
 - **Prompt**: write in the **Prompt** box under the transcript and press **Ctrl+Enter** (**Cmd+Enter**
   on a Mac) or choose **Send**; the hint beside **Send** names the keys for your system. Enter alone
   starts a new line. The box stays at the bottom of the session pane while the transcript scrolls above
-  it (in a window 600 px or wider; in a narrower window the page scrolls as a whole). The box empties once the daemon took
+  it, and the transcript follows the newest reply until you scroll up to read (scroll back down, or send,
+  to follow again). This holds in a window 600 px or wider; in a narrower window the page scrolls as a
+  whole, and so does a very short session pane. The box empties once the daemon took
   the prompt; if it was refused, the text stays and the client says why.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
@@ -375,8 +377,8 @@ the lines added and removed, and a mark for an untracked, binary or large file. 
 its old and new path. When more files changed than the list holds, a note says how many are not
 listed. A location with no changes says "No changes."
 
-The view opens on the first file, its diff already shown; in a window 600 px or wider the list and the
-diff sit side by side. Select another file, with the pointer or with the arrow keys and Enter, to read
+The view opens on the first file, its diff already shown; when the view itself is 600 px or wider
+(beside the sidebar, a window of about 950 px) the list and the diff sit side by side. Select another file, with the pointer or with the arrow keys and Enter, to read
 its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A

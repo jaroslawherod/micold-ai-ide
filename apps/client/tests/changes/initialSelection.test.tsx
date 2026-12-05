@@ -1,5 +1,6 @@
 // 2174 T031 (US9 scenarios 1-3, FR-030): the Changes view opens on its first file, with that file's
-// diff; with no changes it says so and selects nothing; from 600 px the list and diff sit side by side.
+// diff; with no changes it says so and selects nothing; in a pane from 600 px the list and diff sit
+// side by side, and a wide window whose pane is narrower beside the sidebar stacks them (Review A M1b F1).
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, screen } from "@testing-library/react-native";
@@ -15,7 +16,7 @@ const dims = require("react-native/Libraries/Utilities/useWindowDimensions").def
 const project = { id: "d1-p1", daemonId: "d1", name: "app" } as unknown as Project;
 const worktree = { id: "d1-p1-l2", projectId: "d1-p1", name: "feat", branch: "feature", isDefault: false } as unknown as Location;
 
-async function open(mock = createMockApi(), width = 1440) {
+async function open(mock = createMockApi(), width = 1440, pane?: number) {
   dims.mockReturnValue({ width, height: 900, scale: 1, fontScale: 1 });
   const asked: string[] = [];
   const fileDiff = mock.api.orchestrator.fileDiff.bind(mock.api.orchestrator);
@@ -23,7 +24,7 @@ async function open(mock = createMockApi(), width = 1440) {
     asked.push(file.path);
     return fileDiff(d, p, l, file, o);
   };
-  const { view } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} />, mock);
+  const { view } = renderWithApi(<ChangesView project={project} location={worktree} onClose={jest.fn()} {...(pane === undefined ? {} : { width: pane })} />, mock);
   await view;
   for (let i = 0; i < 4; i++) await act(async () => {});
   return { asked };
@@ -56,6 +57,16 @@ describe("Changes view initial selection", () => {
   it("lays the list and the diff side by side from 600 px", async () => {
     await open(createMockApi(), 600);
     expect(StyleSheet.flatten(screen.getByTestId("changes-body").props.style).flexDirection).toBe("row");
+  });
+
+  it("lays them side by side in a pane from 600 px", async () => {
+    await open(createMockApi(), 1440, 600);
+    expect(StyleSheet.flatten(screen.getByTestId("changes-body").props.style).flexDirection).toBe("row");
+  });
+
+  it("stacks them in a pane below 600 px, though the window is wide", async () => {
+    await open(createMockApi(), 700, 352);
+    expect(StyleSheet.flatten(screen.getByTestId("changes-body").props.style).flexDirection ?? "column").toBe("column");
   });
 
   it("stacks them below 600 px", async () => {
