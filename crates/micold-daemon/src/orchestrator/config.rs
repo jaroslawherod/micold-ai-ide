@@ -55,6 +55,22 @@ pub struct OrchestratorConfig {
     pub public_url: Option<String>,
     /// How long issued certificates are valid: 1 h to 7 d, default 24 h (FR-002).
     pub cert_lifetime: CertLifetime,
+    /// The TLS WebSocket listener for daemon links (#1730, FR-001); off by default.
+    pub link_listener: Option<LinkListenerSettings>,
+}
+
+/// Where the daemon-link listener binds and the files it serves with (#1730): `[link_listener]`,
+/// its address overridden by `--link-listen`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkListenerSettings {
+    /// The address it binds.
+    pub listen: std::net::SocketAddr,
+    /// The server certificate chain.
+    pub cert_file: PathBuf,
+    /// The server private key.
+    pub key_file: PathBuf,
+    /// The CA bundle client certificates must chain to.
+    pub client_ca_file: PathBuf,
 }
 
 /// The values used when neither a flag nor a variable gives one.
@@ -121,6 +137,10 @@ pub struct OrchestratorArgs {
     pub public_url: Option<OsString>,
     /// `--cert-lifetime`, unparsed.
     pub cert_lifetime: Option<OsString>,
+    /// `--link-listen`, unparsed (#1730).
+    pub link_listen: Option<OsString>,
+    /// The configuration file's `[link_listener]` table, filled in from the file, not a flag.
+    pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
 }
 
 impl OrchestratorArgs {
@@ -151,9 +171,10 @@ impl OrchestratorArgs {
                     | "--enroll-listen"
                     | "--public-url"
                     | "--cert-lifetime"
+                    | "--link-listen"
             ) {
                 return Err(invalid(format!(
-                    "unknown orchestrator argument {name:?} (expected --data-dir, --socket, --config, --ops-addr, --api-addr, --allow-origin, --enroll-listen, --public-url or --cert-lifetime)"
+                    "unknown orchestrator argument {name:?} (expected --data-dir, --socket, --config, --ops-addr, --api-addr, --allow-origin, --enroll-listen, --public-url, --cert-lifetime or --link-listen)"
                 )));
             }
             let value = match inline {
@@ -177,6 +198,7 @@ impl OrchestratorArgs {
                 "--enroll-listen" => out.enroll_listen = Some(value),
                 "--public-url" => out.public_url = Some(value),
                 "--cert-lifetime" => out.cert_lifetime = Some(value),
+                "--link-listen" => out.link_listen = Some(value),
                 _ => out.ops_addr = Some(value),
             }
         }
@@ -281,6 +303,7 @@ impl OrchestratorConfig {
             args.allow_origins
         };
         let allow_origins = OriginAllowList::new(&origins).map_err(invalid)?;
+        let link_listener = Self::link_listener_of(args.link_listen, args.link_listener_file)?;
         Ok(Self {
             data_dir,
             endpoint,
@@ -290,7 +313,44 @@ impl OrchestratorConfig {
             enroll_listen,
             public_url,
             cert_lifetime,
+            link_listener,
         })
+    }
+
+    /// The link listener `flag` (`--link-listen`) and the file's `[link_listener]` give: the flag's
+    /// address wins; with neither, no listener. An address needs the table's three files.
+    fn link_listener_of(
+        flag: Option<OsString>,
+        file: Option<micold_core::daemon_config::LinkListenerConfig>,
+    ) -> io::Result<Option<LinkListenerSettings>> {
+        let listen = match (flag, file.as_ref().and_then(|f| f.listen.as_ref())) {
+            (Some(flag), _) => socket_addr(&flag, "--link-listen")?,
+            (None, Some(listen)) => socket_addr(&OsString::from(listen), "link_listener.listen")?,
+            (None, None) => return Ok(None),
+        };
+        let path = |pick: fn(
+            &micold_core::daemon_config::LinkListenerConfig,
+        ) -> Option<&micold_core::daemon_config::SecretPath>| {
+            file.as_ref().and_then(pick).map(|p| p.path().to_path_buf())
+        };
+        match (
+            path(|f| f.cert_file.as_ref()),
+            path(|f| f.key_file.as_ref()),
+            path(|f| f.client_ca_file.as_ref()),
+        ) {
+            (Some(cert_file), Some(key_file), Some(client_ca_file)) => {
+                Ok(Some(LinkListenerSettings {
+                    listen,
+                    cert_file,
+                    key_file,
+                    client_ca_file,
+                }))
+            }
+            _ => Err(invalid(format!(
+                "the link listener on {listen} needs [link_listener] cert_file, key_file and \
+             client_ca_file in the configuration file"
+            ))),
+        }
     }
 
     /// The host the enrollment server certificate names: the public URL's, else the listen
@@ -780,5 +840,65 @@ mod tests {
             url_host("https://[2001:db8::1]:8443/x").as_deref(),
             Some("2001:db8::1")
         );
+    }
+
+    // ---- #1730: the daemon-link listener ----
+
+    fn listener_file(listen: Option<&str>) -> micold_core::daemon_config::LinkListenerConfig {
+        use micold_core::daemon_config::SecretPath;
+        micold_core::daemon_config::LinkListenerConfig {
+            listen: listen.map(str::to_owned),
+            cert_file: Some(SecretPath::new("/s/c.pem")),
+            key_file: Some(SecretPath::new("/s/k.pem")),
+            client_ca_file: Some(SecretPath::new("/s/ca.pem")),
+        }
+    }
+
+    fn with_file(
+        list: &[&str],
+        file: Option<micold_core::daemon_config::LinkListenerConfig>,
+    ) -> io::Result<OrchestratorConfig> {
+        let mut parsed = OrchestratorArgs::parse(&args(list))?;
+        parsed.link_listener_file = file;
+        OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+    }
+
+    #[test]
+    fn the_link_listener_is_off_unless_the_file_or_the_flag_gives_an_address() {
+        assert_eq!(resolve(&[], &[]).unwrap().link_listener, None);
+        assert_eq!(
+            with_file(&[], Some(listener_file(None)))
+                .unwrap()
+                .link_listener,
+            None
+        );
+        let file = with_file(&[], Some(listener_file(Some("0.0.0.0:8443"))))
+            .unwrap()
+            .link_listener
+            .unwrap();
+        assert_eq!(file.listen, "0.0.0.0:8443".parse().unwrap());
+        assert_eq!(file.client_ca_file, PathBuf::from("/s/ca.pem"));
+    }
+
+    #[test]
+    fn the_link_listen_flag_overrides_the_files_address() {
+        let config = with_file(
+            &["--link-listen", "127.0.0.1:9443"],
+            Some(listener_file(Some("0.0.0.0:8443"))),
+        )
+        .unwrap();
+        assert_eq!(
+            config.link_listener.unwrap().listen,
+            "127.0.0.1:9443".parse().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_link_listen_address_without_the_files_or_unparsable_is_refused() {
+        let error = with_file(&["--link-listen=0.0.0.0:8443"], None).unwrap_err();
+        assert!(error.to_string().contains("client_ca_file"), "{error}");
+        let error =
+            with_file(&["--link-listen", "nowhere"], Some(listener_file(None))).unwrap_err();
+        assert!(error.to_string().contains("--link-listen"), "{error}");
     }
 }
