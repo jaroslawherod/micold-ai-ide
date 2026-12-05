@@ -294,3 +294,32 @@ async fn a_saved_command_survives_an_orchestrator_and_a_daemon_restart() {
         "a cleared command stays cleared: {read}"
     );
 }
+
+/// Forgetting a project forgets its kept setup command (#2061 M6a2b review A): adding it again
+/// later never runs a command nobody saved for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn forgetting_a_project_forgets_its_setup_command() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    ws.ask(
+        json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+        "command":"echo kept"}),
+    )
+    .await;
+    let forgotten = ws
+        .ask(json!({"id":2,"type":"forget_project","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(forgotten["type"], "ok", "{forgotten}");
+    let read = ws
+        .ask(json!({"id":3,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(
+        read["command"],
+        Value::Null,
+        "forgotten with its project: {read}"
+    );
+}

@@ -75,4 +75,41 @@ impl SqlSetupStore {
             tx.commit().await
         })
     }
+
+    /// Forget every command kept for `daemon`'s projects.
+    pub fn forget_daemon(&self, daemon: &str) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query("DELETE FROM project_setup WHERE tenant_id = $1 AND daemon_id = $2")
+                .bind(self.tenant())
+                .bind(daemon.to_owned())
+                .execute(self.db.pool())
+                .await
+                .map(|_| ())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_is_kept_replaced_cleared_and_forgotten_with_its_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let store = SqlSetupStore::new(Arc::clone(&db), TenantId::default());
+        assert_eq!(store.get("d1", "p").unwrap(), None);
+        store.set("d1", "p", Some("one")).unwrap();
+        store.set("d1", "p", Some("two")).unwrap();
+        store.set("d1", "q", Some("three")).unwrap();
+        store.set("d2", "p", Some("other")).unwrap();
+        assert_eq!(store.get("d1", "p").unwrap().as_deref(), Some("two"));
+        store.set("d1", "q", None).unwrap();
+        assert_eq!(store.get("d1", "q").unwrap(), None);
+        store.forget_daemon("d1").unwrap();
+        assert_eq!(store.get("d1", "p").unwrap(), None);
+        assert_eq!(store.get("d2", "p").unwrap().as_deref(), Some("other"));
+        let other_tenant = SqlSetupStore::new(db, TenantId::new(Some("t2")));
+        assert_eq!(other_tenant.get("d2", "p").unwrap(), None);
+    }
 }

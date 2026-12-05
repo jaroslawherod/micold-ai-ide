@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-r4lisq
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M6a2b (T217–T219, T221) built on claude/project-thread-r4lisq: reviews A and B, full gate, PR; M6c3 (T260–T265) and M6a3b (T226) run in parallel units; then close-out.
+- **Next step**: M6c3 (T260–T265: new-worktree prefill, raw events, spawn tree) and M6a3b (T226: edit the start script; needs a daemon write message + protocol bump + authz) and T219 (durable, readable setup command), each in a fresh unit; M6a2b (T217 row tag, T218 failure notification) waits on jaro's decision (recommended: build both); then close-out.
 
 ## Pull requests
 
@@ -59,7 +59,6 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2156 | M6a3 (read side) | merged | aa14595 |
 | #2155 | M6c2 | merged | c48c35a |
 | #2152 | M6a2 | merged | 03679d5 |
-| #2163 | ledger after M6a1–M6c2 | merged | 37a7f6b |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -236,6 +235,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f2 round 3 (A code-review high, scoped, at f6182215c20ac06ad16e2ef884de53e711d37836:db795983cfd0cbe1d1ba8faacdc74466c3af8038): nits only (clean). Fixed: source ref set at commit, noHead wording, probe fixture reused, trailing newlines. Not fixed (Follow-ups): an editor-open counter against a slow save closing a reopened editor on the same line; tests for the stale-update guard and the location key.
 - Review B M5f2 round 1 (conformance, forked code-review run with the rubric: this unit has no Agent tool) on 6d79dc45d501a7f73b34f2a0f8a284e2c5881340:857338fafeb0efcbe8f1f7f3755697b7c55b4faf: CHANGES (F1 MAJOR stale-update guard and location key untested; F2 MINOR renumbered PR untested; F3 MINOR guide wording on PR status off); all fixed, F1 with tests seen red. Verify: 116 passed, tsc clean; plan-drift: none.
 - M5g2 round 1 (A code-review high, B conformance, run by the orchestrator on snapshot `84954eccb1dc3b813856bdbd48a9be2a8a9567d6:3f491f728065aa266f811747b8d4ab5d6b4fd218`): CHANGES both. A F1 MAJOR fixed (the other pane opens its session on `pointerdown` on `term.element` or `keydown` in its textarea, not on textarea focus, so a window refocus opens nothing; `focus` true->false calls `terminal.blur()`, so Back from a pressed companion leaves it unfocused; Switching tests + e2e check after Back). A F2 MINOR fixed (no companion unless its daemon resolves). A F3 MINOR fixed (`wide` prop: no Side by side and no split in the narrow layout; test). B F1 MAJOR fixed (`drift-M5g2.md`). B F2 MINOR fixed (link e2e observes a real popup, served by `context.route`, with `window.opener` null). Checks at bdb3afb: jest session+terminal 74 passed, eslint, tsc, mock e2e terminal.spec.ts + navigation.spec.ts chromium (Chrome channel) 5 passed. Round 2 (scoped, sonnet) on the fix diff: owed, run by the orchestrator.
+- M6a2b round 1 (A code-review high on origin/main...9b0a8f2cc): 5 important + 2 nit. Fixed with tests seen red: F1 a refused or lost follow stayed refused for a joining reader (`follows.ts` `retry`, `follows.test.ts`); F2 a forgotten project kept its setup command (`forget` clears it, `forget_daemon` drops the daemon's rows; `forgetting_a_project_forgets_its_setup_command`, `db::setup` lib test). Fixed: F4 store written before the daemon, put back on a daemon refusal; F5 an unreadable store no longer fails a run or a worktree creation (logged, nothing sent). Declined: F3, F6, F7 (*Declined review findings*).
 
 ## Declined review findings
 
@@ -269,6 +269,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M5f1 A r3 F1 (a hung review read stops the sending poll): every `RealOrchestratorApi` request times out (`requestTimeoutMs` 10 s), so a read always settles and clears `reading`.
 - M5f1 A r3 F2 (count includes marks on reverted files): contracts/review-ws.md: a working-tree mark is `current: false` once the file is no longer changed, and only current marks are counted.
 - M5f1 A r3 F7 (an `orchestrator` change mid-write): `ApiProvider` keeps one `Api` for its life (`useState(() => api ?? choose())`), so `orchestrator` never changes under a mounted view.
+- M6a2b A r1 F3 (the kept command overwrites one set on the daemon elsewhere): the desktop is gone (#2048) and the orchestrator is the only writer of a daemon's setup command (plan.md *M6a2 design*); keeping it durable is what D17/T219 asked for.
+- M6a2b A r1 F6 (nit: notify while the page is visible): the desktop raised the notification whatever was in view, and the row tag is parity with it; the notification needs the user's permission.
+- M6a2b A r1 F7 (nit: a ref assigned during render in `Sidebar.tsx`): the same latest-callback pattern as `AttentionList` and `SetupTag`; a discarded render only points it at a project group as new as the one committed next.
 
 ## Handover
 

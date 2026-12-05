@@ -1296,6 +1296,10 @@ impl InProcess {
         let (mut conversation, path) = self.project(daemon, project).await?;
         let remove = ClientMsg::ProjectRemove { req: REQ, path };
         Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
+        // Its setup command goes with it: adding it again never runs one nobody saved for it.
+        if let Err(e) = self.keep_setup(daemon, project, None).await {
+            tracing::warn!(daemon, project, error = %e.message, "a forgotten project's setup command was not forgotten");
+        }
         Ok(())
     }
 
@@ -2149,6 +2153,21 @@ impl InProcess {
         kept_setup(move || store.setups.set(&daemon, &project, command.as_deref())).await
     }
 
+    /// Forget the setup commands kept for a forgotten daemon's projects; a failure is logged.
+    async fn forget_setups(&self, daemon: &str) {
+        self.setup_commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(d, _), _| d != daemon);
+        let Some(store) = self.tokens.clone() else {
+            return;
+        };
+        let owned = daemon.to_owned();
+        if let Err(e) = kept_setup(move || store.setups.forget_daemon(&owned)).await {
+            tracing::warn!(daemon, error = %e.message, "a forgotten daemon's setup commands were not forgotten");
+        }
+    }
+
     /// Give the daemon the command kept for `project`, so a run or a new worktree finds it after
     /// the daemon restarted. Keeping none sends nothing: the daemon's own command stands (it may
     /// have been set elsewhere); only an explicit `set_project_setup` clears it.
@@ -2159,10 +2178,13 @@ impl InProcess {
         project: &str,
         path: &std::path::Path,
     ) -> Result<(), ApiError> {
-        let Some(command) = self
-            .held_setup(daemon, project)
-            .await?
-            .and_then(|text| micold_core::setup::SetupCommand::parse(&text))
+        // An unreadable store sends nothing: the daemon's own command stands, and a worktree is
+        // still created.
+        let held = self.held_setup(daemon, project).await.unwrap_or_else(|e| {
+            tracing::warn!(daemon, project, error = %e.message, "the kept setup command was not read");
+            None
+        });
+        let Some(command) = held.and_then(|text| micold_core::setup::SetupCommand::parse(&text))
         else {
             return Ok(());
         };
@@ -2189,9 +2211,17 @@ impl InProcess {
                 project: path,
                 command: command.clone(),
             };
-            Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+            // Kept first, so the daemon never holds a command the store does not; a refusal from
+            // the daemon puts the kept one back.
+            let before = self.held_setup(daemon, project).await?;
             self.keep_setup(daemon, project, command.as_ref().map(|c| c.as_str()))
                 .await?;
+            if let Err(e) = Self::operation(&mut conversation, &set, LIST_DEADLINE).await {
+                if let Err(undo) = self.keep_setup(daemon, project, before.as_deref()).await {
+                    tracing::warn!(daemon, project, error = %undo.message, "the kept setup command was not put back");
+                }
+                return Err(e);
+            }
         }
         self.held_setup(daemon, project).await
     }
@@ -2357,6 +2387,7 @@ impl LinkDirectory for InProcess {
                 Forgotten::Removed => {
                     // Its parked routes end now, not at the resume window (#1730).
                     self.shared.hub().end_link(&id);
+                    self.forget_setups(daemon).await;
                     Ok(())
                 }
                 Forgotten::Unknown => Err(ApiError::new(
