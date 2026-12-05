@@ -21,7 +21,8 @@ The daemon side is feature 1289's contract C1 and C2 (`ProjectSetupSet`, `SetupR
 - `set_project_setup`: the command is trimmed; absent or blank clears it. The orchestrator keeps
   the text it was given in its store (table `project_setup`, migration 0005, keyed by daemon and
   project id; in memory when it runs without a store), then sends `ProjectSetupSet`; a timeout
-  leaves it kept, sent again by the next run. It outlives an orchestrator and a daemon restart
+  leaves it kept, sent again by the next run. A clear is sent first and forgotten once the daemon
+  took it. It outlives an orchestrator and a daemon restart
   (#2061 M6a2b T219); `forget_project` and `forget_daemon` drop what is kept for them. A run or a
   `create_worktree` sends it again first only when it keeps one (never a clear): the daemon's own
   command stands otherwise. Answered `project_setup` (the command the orchestrator keeps).

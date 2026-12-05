@@ -873,12 +873,15 @@ jaro answered *Open for jaro* 6 (ledger D17): build the row tag (T217), the fail
 - **T219: the orchestrator keeps the command in its store.** A new table `project_setup` (migration
   0005, SQLite and PostgreSQL, a v0005 fixture for the upgrade chain), keyed by tenant, daemon and
   the client API's project id, on the store the token service opened (`SqlSetupStore`, held beside
-  `SqlProjectStore`). `set_project_setup` writes the row first (a clear deletes it), then sends
+  `SqlProjectStore`). `set_project_setup` writes a command's row first, then sends
   `ProjectSetupSet` (the daemon always takes it; a timeout leaves the new row, which the next run
-  sends); a change and a send to a daemon hold one lock, so they never interleave;
+  sends); a clear goes to the daemon first and deletes the row after, since nothing kept is never
+  sent; a change, a send and a forget of one project hold that project's lock, so they never
+  interleave;
   `get_project_setup` reads the row; a run and `create_worktree` send it first when kept, and an
   unreadable store sends nothing rather than failing them. Forgetting a project deletes its row
-  first (a failure refuses the forget); forgetting a daemon deletes its rows.
+  first (a failure refuses the forget) and puts it back when the daemon keeps the project;
+  forgetting a daemon deletes its rows.
   Without a store (the JSON registry used by older tests) the in-memory map of M6a2 stays. No new
   daemon message and no protocol bump: the daemon stays stateless about it (#2126), and reading it
   back from the daemon would not survive a daemon restart.

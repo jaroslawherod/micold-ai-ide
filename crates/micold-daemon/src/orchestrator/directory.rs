@@ -690,8 +690,9 @@ pub struct InProcess {
     /// store to keep it in (`tokens` is `None`): the daemon holds it in memory only, so it is sent
     /// again before a run or a worktree's creation.
     setup_commands: Mutex<std::collections::HashMap<(String, String), String>>,
-    /// Held while a setup command is changed or sent to a daemon, so the two never interleave.
-    setup_lock: tokio::sync::Mutex<()>,
+    /// One lock per daemon and project, held while its setup command is changed, sent to the
+    /// daemon or forgotten with the project, so those never interleave.
+    setup_locks: Mutex<std::collections::HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl InProcess {
@@ -704,7 +705,7 @@ impl InProcess {
             tokens: None,
             github_api: super::github_api::base_url(),
             setup_commands: Mutex::default(),
-            setup_lock: tokio::sync::Mutex::default(),
+            setup_locks: Mutex::default(),
         }
     }
 
@@ -1338,12 +1339,21 @@ impl InProcess {
     }
 
     async fn forget(&self, daemon: &str, project: &str) -> Result<(), ApiError> {
+        let lock = self.setup_lock(daemon, project);
+        let _one_at_a_time = lock.lock().await;
         let (mut conversation, path) = self.project(daemon, project).await?;
         // Its setup command goes first: adding it again never runs one nobody saved for it, and a
-        // store that cannot forget it refuses the whole forget, which the user can try again.
+        // store that cannot forget it refuses the whole forget, which the user can try again. A
+        // project the daemon keeps gets its command back.
+        let before = self.held_setup(daemon, project).await?;
         self.keep_setup(daemon, project, None).await?;
         let remove = ClientMsg::ProjectRemove { req: REQ, path };
-        Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
+        if let Err(e) = Self::operation(&mut conversation, &remove, LIST_DEADLINE).await {
+            if let Err(undo) = self.keep_setup(daemon, project, before.as_deref()).await {
+                tracing::warn!(daemon, project, error = %undo.message, "a kept project's setup command was not put back");
+            }
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -2219,6 +2229,17 @@ impl InProcess {
         kept_setup(move || store.setups.set(&daemon, &project, command.as_deref())).await
     }
 
+    /// The lock of `project`'s setup command on `daemon`.
+    fn setup_lock(&self, daemon: &str, project: &str) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            self.setup_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry((daemon.to_owned(), project.to_owned()))
+                .or_default(),
+        )
+    }
+
     /// Forget the setup commands kept for a forgotten daemon's projects; a failure is logged.
     async fn forget_setups(&self, daemon: &str) {
         self.setup_commands
@@ -2244,7 +2265,8 @@ impl InProcess {
         project: &str,
         path: &std::path::Path,
     ) -> Result<(), ApiError> {
-        let _one_at_a_time = self.setup_lock.lock().await;
+        let lock = self.setup_lock(daemon, project);
+        let _one_at_a_time = lock.lock().await;
         // An unreadable store sends nothing: the daemon's own command stands, and a worktree is
         // still created.
         let held = self.held_setup(daemon, project).await.unwrap_or_else(|e| {
@@ -2270,24 +2292,36 @@ impl InProcess {
         project: &str,
         change: Option<Option<&str>>,
     ) -> Result<Option<String>, ApiError> {
-        if let Some(command) = change {
-            let command = command.and_then(micold_core::setup::SetupCommand::parse);
-            let (mut conversation, path) = self.project(daemon, project).await?;
-            let set = ClientMsg::ProjectSetupSet {
-                req: REQ,
-                project: path,
-                command: command.clone(),
-            };
-            // One change or send at a time, so a send never reads a command being changed. Kept
-            // first, so the daemon never holds a command the store does not. The daemon always
-            // takes it; a timeout or a lost link leaves the new one kept, and the next run or
+        let Some(command) = change else {
+            return self.held_setup(daemon, project).await;
+        };
+        let command = command.and_then(micold_core::setup::SetupCommand::parse);
+        // One change, send or forget of this project at a time, and the project looked up under
+        // the lock, so a forget in flight is not undone.
+        let lock = self.setup_lock(daemon, project);
+        let _one_at_a_time = lock.lock().await;
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let kept = command.as_ref().map(|c| c.as_str().to_owned());
+        let set = ClientMsg::ProjectSetupSet {
+            req: REQ,
+            project: path,
+            command,
+        };
+        match kept.as_deref() {
+            // A command is kept first: a timeout or a lost link leaves it kept, and the next run or
             // worktree sends it again.
-            let _one_at_a_time = self.setup_lock.lock().await;
-            self.keep_setup(daemon, project, command.as_ref().map(|c| c.as_str()))
-                .await?;
-            Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+            Some(text) => {
+                self.keep_setup(daemon, project, Some(text)).await?;
+                Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+            }
+            // A clear goes to the daemon first, since nothing kept is ever sent: until the daemon
+            // took it, the old command stays kept, as the daemon still has it.
+            None => {
+                Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+                self.keep_setup(daemon, project, None).await?;
+            }
         }
-        self.held_setup(daemon, project).await
+        Ok(kept)
     }
 
     async fn drive_setup_at(
