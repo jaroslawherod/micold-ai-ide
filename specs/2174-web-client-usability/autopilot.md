@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-2timod
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: milestone M2 (T035–T046), tier full; a fresh thread runs `/speckit-autopilot resume`
+- **Next step**: M2 review round 1 (A and B, prompts in /tmp/scratch-2174/review-{A,B}-M2.md), then PR
 
 ## Pull requests
 
@@ -75,6 +75,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1b (conformance, sonnet) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CLEAN (sonnet; no BLOCKER or MAJOR; Verify: jest 969, Chromium composer/terminal/changes/pseudo 22 passed) |
 | Review A M1b (code-review high) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; no findings) |
 | Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; Verify: jest 977, lint 0, typecheck 0, web:export:mock 0, Chromium composer/terminal/changes/pseudo 23 passed; plan-drift no MISSING. 2 MINOR, both fixed, prose only, no new round: F1 spec.md FR-030 and US9 scenario 2 say "Changes pane 600 px or wider" (D17); F2 user guide's pinned-composer condition now names both the 600 px window width and the session pane's 600 px least height (`MIN_SESSION_HEIGHT`), not width alone) |
+| Review A M2 (code-review high) | 1 | M2 | 79e1a6ade9183713cec3c28834b77cb43384fe8f | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | pending (prompt /tmp/scratch-2174/review-A-M2.md, model opus) |
+| Review B M2 (conformance, sonnet) | 1 | M2 | 79e1a6ade9183713cec3c28834b77cb43384fe8f | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | pending (prompt /tmp/scratch-2174/review-B-M2.md) |
 
 ## Declined review findings
 
@@ -84,7 +86,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1b merged as PR #2182 (squash 2efb147395698ceff1b25a90e7341dd745ac2094) after round 2 CLEAN (A and B) and green CI. Next: M2, T035–T046, tier full (Rust: `Location.parent_id` on the wire, protocol 103). Cloud orchestration that worked: the orchestrator merges this branch's ledger in, updates **Worktree branch** to its own branch, dispatches an autopilot-unit (model opus); units have no Agent tool, so they write reviewer prompts to /tmp/scratch-2174 and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part carrying the verdicts. Units write pr-title/pr-body; the orchestrator opens the PR via REST, adds the attribution header, marks it ready with `POST .../pulls/<n>/ccr/ready_for_review` (PATCH draft=false does not work), then merges with `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>` (jaro approved all #2174 PRs on green). Green CI sends no wake: wait on the `ci complete` check run via REST in the foreground. PR titles: `#2174: Web client: usability improvements from the layout review — <milestone>`. M2 touches Rust: gate.sh stops at nextest in cloud, so CI is the full test run.
+M2 (T035–T046) implemented and committed at 79e1a6ade (all 12 tasks ticked; previous PR #2182 merged at 2efb147395698ceff1b25a90e7341dd745ac2094). Local: `scripts/gate.sh` fmt and both clippy passes green, stopped at `cargo nextest` (not installed; CI runs the full suite); targeted tests green: core lib (2443), core `--test main` protocol_roundtrip/schema_hash/client_api_schema/client_api_vectors (86), daemon lib M2 tests (2), daemon `--test mcp worktree_parent` (41), `--test orchestrator ws_projects` (7), `scripts/api-types.sh --check` 0, `@micold/protocol` jest 209, client jest 982 and typecheck 0, plan-drift clean. Next: run reviews A and B round 1 from /tmp/scratch-2174/review-{A,B}-M2.md, act on verdicts (review-rounds.md), record verdicts with record-verdict.sh, write /tmp/scratch-2174/pr-title and pr-body (PR title "#2174: Web client: usability improvements from the layout review — M2", label `docs-not-needed`), push. Cloud orchestration as in the M1b handover: units write reviewer prompts and ESCALATE; the orchestrator opens and merges PRs via REST.
 
 ## Open escalation
 
