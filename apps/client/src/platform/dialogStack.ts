@@ -1,6 +1,7 @@
 // The overlay stack (2174 FR-009, research R4): every open dialog, modal drawer and menu registers
 // here, so one Escape closes only the topmost overlay, and never one that is busy with a request.
-// One `keydown` listener on `window` serves the whole stack; it is added with the first entry.
+// One `keydown` listener on `window` serves the whole stack; it is added with the first entry, in the
+// capture phase, because react-native-web's TextInput stops the key from bubbling out of a field.
 
 /** An open overlay. `busy` is read when the key arrives, so the owner may update it in place. */
 export interface OverlayEntry {
@@ -29,7 +30,7 @@ export function handleKeyDown(e: KeyLike): void {
 
 function listen() {
   if (listening || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keydown", handleKeyDown, true);
   listening = true;
 }
 

@@ -1,20 +1,22 @@
 // #2061 T024: the new-session dialog: kinds from the daemon plus Terminal, disabled with a reason when
 // no daemon is online, a daemon refusal shown translated with the form left open; en and pl.
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ApiError, type SessionId } from "@micold/protocol";
+import { ApiError, daemonId, locationId, sessionId, type LocationId, type SessionId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
+import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
 
-async function open(mock = createMockApi()) {
+async function open(mock = createMockApi(), where: { locationId?: LocationId; openSession?: SessionId } = {}) {
   const created: SessionId[] = [];
   const dismissed = jest.fn();
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <NewSessionDialog visible onDismiss={dismissed} onCreated={(id) => created.push(id)} />
+      <NewSessionDialog visible locationId={where.locationId} openSession={where.openSession} onDismiss={dismissed} onCreated={(id) => created.push(id)} />
     </SnapshotProvider>,
     mock,
   );
@@ -49,6 +51,7 @@ describe("NewSessionDialog", () => {
       calls.push([kind, options]);
       return "s-new" as SessionId;
     };
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
     expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "codex" })));
     expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
@@ -95,5 +98,90 @@ describe("NewSessionDialog", () => {
     expect(screen.getByRole("radio", { name: "Terminal" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Uruchom" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Anuluj" })).toBeTruthy();
+  });
+});
+
+// 2174 T016 (US3 scenarios 2-5; FR-010, FR-011, FR-012, FR-040): the likely choices preselected, a
+// location search, and Start as the one filled button.
+describe("NewSessionDialog defaults and search", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+  const checked = (name: string) => screen.getByRole("radio", { name }).props.accessibilityState?.checked;
+  const locations = () => screen.getAllByRole("radio").map((r) => r.props.accessibilityLabel as string).filter((l) => l.includes(" / "));
+
+  it("preselects the selected worktree", async () => {
+    await open(createMockApi(), { locationId: locationId("d1-p2-l3") });
+    expect(checked("project-12 / feature-3")).toBe(true);
+  });
+
+  it("preselects the worktree of the open session when none is selected", async () => {
+    await open(createMockApi(), { openSession: sessionId("d2-p1-l4-s1") });
+    expect(checked("project-21 / feature-4")).toBe(true);
+  });
+
+  it("prefers the selected worktree to the open session's", async () => {
+    await open(createMockApi(), { locationId: locationId("d1-p2-l3"), openSession: sessionId("d2-p1-l4-s1") });
+    expect(checked("project-12 / feature-3")).toBe(true);
+  });
+
+  it("preselects the first online location with neither", async () => {
+    await open();
+    expect(checked("project-11 / main")).toBe(true);
+  });
+
+  it("preselects the daemon's default kind, and starts it with Start alone", async () => {
+    const { mock, created } = await open(createMockApi(), { locationId: locationId("d1-p2-l3") });
+    const calls: unknown[] = [];
+    mock.api.orchestrator.createSession = async (where, kind) => {
+      calls.push([where.location, kind]);
+      return "s-new" as SessionId;
+    };
+    expect(checked("claude_code")).toBe(true);
+    expect(checked("Terminal")).toBe(false);
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+    expect(calls).toEqual([["d1-p2-l3", { provider: "claude_code" }]]);
+    expect(created).toEqual(["s-new"]);
+  });
+
+  it("preselects Terminal when the daemon reports no default kind", async () => {
+    const mock = createMockApi();
+    const real = mock.api.orchestrator.getSettings;
+    mock.api.orchestrator.getSettings = async (d) => ({ ...(await real(d)), defaultProvider: "" });
+    await open(mock);
+    expect(checked("Terminal")).toBe(true);
+  });
+
+  it("keeps a kind the user picked when the default arrives late", async () => {
+    const mock = createMockApi();
+    let answer: (v: Awaited<ReturnType<typeof mock.api.orchestrator.getSettings>>) => void = () => undefined;
+    const real = mock.api.orchestrator.getSettings;
+    const settings = await real(daemonId("d1"));
+    mock.api.orchestrator.getSettings = () => new Promise((resolve) => (answer = resolve));
+    await open(mock);
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "codex" })));
+    await act(async () => answer(settings));
+    expect(checked("codex")).toBe(true);
+  });
+
+  it("filters the locations by project, worktree or branch name, ignoring case", async () => {
+    await open();
+    expect(locations()).toHaveLength(30);
+    const search = screen.getByLabelText("Search locations");
+    await act(async () => fireEvent.changeText(search, "PROJECT-12"));
+    expect(locations()).toEqual(["project-12 / main", "project-12 / feature-2", "project-12 / feature-3", "project-12 / feature-4", "project-12 / feature-5"]);
+    await act(async () => fireEvent.changeText(search, "Feature-3"));
+    expect(locations()).toHaveLength(6);
+    await act(async () => fireEvent.changeText(search, "feature/4"));
+    expect(locations()).toHaveLength(6);
+    await act(async () => fireEvent.changeText(search, "nothing like it"));
+    expect(locations()).toEqual([]);
+    expect(screen.getByText("No location matches.")).toBeTruthy();
+  });
+
+  it("makes Start the one filled button", async () => {
+    await open();
+    const filled = buildTheme("light").colors.primary;
+    const fill = (id: string) => StyleSheet.flatten(screen.getByTestId(`${id}-container`).props.style).backgroundColor;
+    expect(fill("new-session-start")).toBe(filled);
+    expect(fill("new-session-cancel")).not.toBe(filled);
   });
 });

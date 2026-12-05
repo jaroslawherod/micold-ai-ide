@@ -87,3 +87,17 @@ describe("dialogStack", () => {
     expect(e.defaultPrevented).toBe(false);
   });
 });
+
+describe("dialogStack listener", () => {
+  it("takes Escape before a field that stops it from bubbling (react-native-web's TextInput)", () => {
+    const top = { onDismiss: jest.fn(), busy: false };
+    const remove = push(top);
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+    field.addEventListener("keydown", (e) => e.stopPropagation());
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }));
+    remove();
+    field.remove();
+    expect(top.onDismiss).toHaveBeenCalledTimes(1);
+  });
+});

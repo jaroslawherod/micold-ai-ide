@@ -93,18 +93,18 @@ Start: an agent of the daemon's default kind starts there.
 ### Tests for User Story 3 ⚠️
 
 - [X] T015 [P] [US3] Write failing Testing Library tests in `tests/session/dialogsEscape.test.tsx`: each of `NewSessionDialog`, `NewWorktreeDialog`, `AddProjectDialog`, `ProjectSetupDialog`, `RenameDialog`, `EndSessionDialog`, `ForgetProjectDialog`, `LargeEditor`, `QuickSwitcher`, `SettingsDialog` (until M3a replaces it with a page) and the dialog in `TerminalPanes` closes on Escape as its Cancel would, and stays open while busy (its Cancel disabled).
-- [ ] T016 [P] [US3] Write failing Testing Library tests in `tests/session/NewSessionDialog.test.tsx`: the selected worktree, or the worktree of the open session, is preselected; with neither, the first online location; the kind is `getSettings(daemon).defaultProvider`, Terminal only when none is reported; typing in the location `Searchbar` lists only locations whose project, worktree or branch name contains the text (case-insensitive); Start is the only `mode="contained"` button, the others text or outlined.
-- [ ] T017 [US3] Write failing Playwright mock e2e in `e2e/dialogs.spec.ts` (three browsers): Escape closes each dialog of US3 scenario 1 and a busy one stays (SC-004); New session from a selected worktree started with Start alone starts the default kind there (SC-005).
+- [X] T016 [P] [US3] Write failing Testing Library tests in `tests/session/NewSessionDialog.test.tsx`: the selected worktree, or the worktree of the open session, is preselected; with neither, the first online location; the kind is `getSettings(daemon).defaultProvider`, Terminal only when none is reported; typing in the location `Searchbar` lists only locations whose project, worktree or branch name contains the text (case-insensitive); Start is the only `mode="contained"` button, the others text or outlined.
+- [X] T017 [US3] Write failing Playwright mock e2e in `e2e/dialogs.spec.ts` (three browsers): Escape closes each dialog of US3 scenario 1 and a busy one stays (SC-004); New session from a selected worktree started with Start alone starts the default kind there (SC-005).
 
 ### Implementation for User Story 3
 
 - [X] T018 [P] [US3] Move the project, setup and settings dialogs to `AppDialog`: `src/features/projects/{NewWorktreeDialog,AddProjectDialog,ForgetProjectDialog}.tsx`, `src/features/setup/ProjectSetupDialog.tsx`, `src/features/settings/SettingsDialog.tsx`, passing each Cancel's disabled state as `busy` (T015).
 - [X] T019 [P] [US3] Move the session, transcript and navigation dialogs to `AppDialog`: `src/features/session/{NewSessionDialog,RenameDialog,EndSessionDialog,TerminalPanes}.tsx`, `src/features/transcript/LargeEditor.tsx`, `src/features/navigation/QuickSwitcher.tsx`, passing `busy` likewise, and remove the per-component Escape handlers in `QuickSwitcher.tsx` and `LargeEditor.tsx` (T015).
-- [ ] T020 [US3] In `src/features/session/NewSessionDialog.tsx` preselect location and kind per T016, add the Paper `Searchbar` location filter, and make Start the one contained button; strings to `src/i18n/en.json` and `src/i18n/pl.json` (T016, T017).
+- [X] T020 [US3] In `src/features/session/NewSessionDialog.tsx` preselect location and kind per T016, add the Paper `Searchbar` location filter, and make Start the one contained button; strings to `src/i18n/en.json` and `src/i18n/pl.json` (T016, T017).
 
 ### M1a documentation
 
-- [ ] T021 Update `docs/user-guide/web-client.md` for M1a: the triage Overview and "Need you", Escape on dialogs, New session defaults and search; run `e2e/pseudo.spec.ts` over the Overview and New session (SC-009).
+- [X] T021 Update `docs/user-guide/web-client.md` for M1a: the triage Overview and "Need you", Escape on dialogs, New session defaults and search; run `e2e/pseudo.spec.ts` over the Overview and New session (SC-009).
 
 **Checkpoint**: US1 and US3 work.
 

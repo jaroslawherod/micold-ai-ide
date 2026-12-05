@@ -42,29 +42,32 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
   const listed = attentionSessions(sessions ?? [], open);
   if (listed.length === 0) return null;
   return (
-    <View testID="attention-list" accessibilityLabel={t("attention.label")} role="list" style={{ gap: spacing.xs }}>
+    <View testID="attention-list" style={{ gap: spacing.xs }}>
       <Text variant="titleSmall" accessibilityRole="header">
         {t("attention.label")}
       </Text>
-      {listed.map((s) => {
-        const name = sessionLabel(s, t);
-        return (
-          <Pressable
-            key={s.id}
-            testID="attention-row"
-            role="listitem"
-            accessibilityRole="button"
-            accessibilityLabel={t("attention.row", { name })}
-            onPress={() => onOpenSession?.(s.id)}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs }}
-          >
-            <StateIndicator state={s.state} />
-            <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-              {name}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {/* Only the rows are list items: a list holds nothing else (axe aria-required-children). */}
+      <View accessibilityLabel={t("attention.label")} role="list" style={{ gap: spacing.xs }}>
+        {listed.map((s) => {
+          const name = sessionLabel(s, t);
+          return (
+            <Pressable
+              key={s.id}
+              testID="attention-row"
+              role="listitem"
+              accessibilityRole="button"
+              accessibilityLabel={t("attention.row", { name })}
+              onPress={() => onOpenSession?.(s.id)}
+              style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs }}
+            >
+              <StateIndicator state={s.state} />
+              <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+                {name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {permission === "default" ? (
         <Button testID="attention-allow" mode="text" compact onPress={() => void requestNotifyPermission().then(setPermission)} style={{ alignSelf: "flex-start" }}>
           {t("attention.allow")}

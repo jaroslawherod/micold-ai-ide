@@ -165,12 +165,32 @@ providers that support it (today Claude Code).
   others stay attached. If the daemon refuses the pictures on send, they stay in the box and the
   client says so.
 
+## The Overview
+
+The Overview is the page you land on. It is a triage board: the number of sessions in each group on
+top (**Needs you**, **Errors**, **Working**, **Idle**), then the groups in that order, each with the
+worktree cards whose most urgent session is in it. Stopped sessions count as idle, and a group with
+no card is left out. When a session changes state the card moves to its new group and the counts
+change, without a reload. Sessions on an offline daemon stay on their (dimmed) cards but are not
+counted; a line under the counts says how many.
+
+- **A session line** on a card opens that session.
+- **The card** itself (anywhere outside its session lines) opens that worktree's changes.
+- **Keyboard**: **Tab** moves through each card and each of its session lines with a visible focus
+  ring; **Enter** or **Space** opens what has focus.
+- With no session at all, the Overview says so and offers **New session** and **Add project**.
+
 ## Sessions that need you
 
-Sessions waiting for you (a permission prompt, a question, a finished turn) appear in a **Needs
-attention** list and carry a **Needs you** flag. Choose **Allow notifications** once to get a browser
-notification when a session needs you while the page is hidden; clicking it opens that session. The
-session open in your pane is not flagged.
+A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
+the daemon flagged it for your attention. The status bar's **Need you: N**, the Overview's **Needs
+you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
+session open in your pane is never one of them. Press **Need you: N** to open the first session of
+the **Needs you** group; it does nothing when no session needs you.
+
+Flagged sessions also carry a **Needs you** flag on their sidebar row. Choose **Allow notifications**
+once to get a browser notification when a session is flagged while the page is hidden; clicking it
+opens that session.
 
 The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
@@ -181,9 +201,15 @@ report their own session.
 ## Starting, typing in and ending sessions
 
 - **Start**: choose **New session** above the list, pick a kind (**Terminal** for a login shell, or
-  one of the agent providers the daemon offers) and a location, then **Start**. Only locations on an
-  online daemon are offered; with none online the dialog says so and cannot be sent. The new session
-  appears in the list and opens.
+  one of the agent providers the daemon offers) and a location, then **Start**. The dialog opens on
+  the worktree you selected in the sidebar, else the one of the session you have open, else the first
+  location, and on the daemon's default session kind (shown under the daemon in **Settings**), or
+  **Terminal** when it has none: from a selected worktree, **New session** then **Start** is enough.
+  Type in **Search locations** to list only the locations whose project, worktree or branch name
+  contains the text (case does not matter). Only locations on an online daemon are offered; with none
+  online the dialog says so and cannot be sent. The new session appears in the list and opens.
+- **Dialogs and Escape**: **Escape** closes the dialog on top, as its **Cancel** or **Close** would.
+  A dialog busy with a request (its **Cancel** greyed out) stays open until the request ends.
 - **Type**: a terminal session shows a live terminal. Click it and type; what you type goes to the
   session, and its output appears as it is produced, colours and cursor movement included. When the
   window changes size, the session is told the new size, so full-screen programs redraw to fit.

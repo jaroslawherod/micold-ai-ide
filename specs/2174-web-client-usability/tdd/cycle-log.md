@@ -51,3 +51,25 @@ Red and green commands run from `apps/client`.
   large-editor tests press Escape through the overlay stack instead of the field, and `home.test.tsx`
   reads "Need you" from `need-you-jump`, counting waiting sessions too (FR-002; it asserted the old
   attention-only count, the bug the issue reports).
+
+### C5 — New session defaults, search and filled Start; dialog e2e; user guide (T016, T017, T020, T021)
+- Tests: `tests/session/NewSessionDialog.test.tsx` (9 new), `e2e/dialogs.spec.ts` (9), a pseudo-locale
+  case in `e2e/pseudo.spec.ts`, and one `dialogStack` listener case
+- Red: `pnpm test --testPathPatterns "session/NewSessionDialog"` on the old dialog:
+  `Tests: 4 failed, 11 passed, 15 total` (open session's worktree, default kind, search, filled Start;
+  "Terminal with no default", "a late default keeps the user's pick" and the selected-worktree cases
+  passed on red, as today's dialog already did that)
+- Green: `NewSessionDialog` (open session's worktree, `getSettings(daemon).defaultProvider` unless the
+  user picked, Paper `Searchbar`, Start `contained`), `Sidebar` passes the selected worktree and the
+  open session; `Tests: 938 passed` (whole client); Chromium e2e `55 passed`.
+- The dialogs e2e found that react-native-web's TextInput stops a key from bubbling, so Escape in a
+  dialog's field never reached the window listener: the listener now runs in the capture phase. Its
+  jest case (a field that stops propagation) failed with the bubbling listener (`1 failed, 7 passed`)
+  and passes with the capture one. The e2e also found an axe `aria-required-children` violation in the
+  attention list, now shown on load because it lists waiting sessions: its header and button moved
+  out of the `list` element.
+- Notes: two `promptPrefill` tests and one pseudo-locale test assumed Terminal was preselected; they
+  pick Terminal explicitly now (FR-010). The SC-005 e2e cannot read the kind radio's state on the web
+  (`Choice` renders no `aria-checked`, a pre-existing gap, not fixed here), so it asserts the started
+  session's kind instead. `tests/sidebar/latency.test.tsx` (100 ms bound) failed once under a full
+  parallel run and passed on three isolated and two full reruns.

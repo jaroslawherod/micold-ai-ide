@@ -45,6 +45,8 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   await page.getByTestId("sidebar").getByRole("button").first().click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   expect(await plainIn("new-session-dialog")).toEqual([]);
+  // The daemon's default kind is an agent (2174 FR-010): pick Terminal for the terminal view.
+  await page.getByTestId("new-session-dialog").getByRole("radio").first().click();
   await page.getByTestId("new-session-dialog").getByRole("button").last().click();
   await expect(page.getByTestId("terminal-view")).toBeVisible();
   await page.getByTestId("terminal-screen").click();
@@ -133,4 +135,23 @@ test("the pseudo-locale transforms the settings dialog", async ({ page }) => {
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await expect(page.getByTestId("settings-pr-off").or(page.getByRole("switch").first())).toBeVisible();
   expect(await plainTextIn(page, "settings-dialog")).toEqual([]);
+});
+
+// 2174 T021 (SC-009): the triage Overview, the Need-you jump and the New session search show no
+// untransformed string.
+test("the pseudo-locale transforms the triage Overview and the New session search", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  await expect(page.getByTestId("triage-counts")).not.toContainText("Needs you");
+  expect(await plainTextIn(page, "overview-pane")).toEqual([]);
+  expect(await plainTextIn(page, "status-bar")).toEqual([]);
+  const labels = await page.getByTestId("overview-pane").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  expect(labels.filter((l) => /^Open /.test(l))).toEqual([]);
+  await page.getByTestId("sidebar").getByRole("button").first().click();
+  const dialog = page.getByTestId("new-session-dialog");
+  await expect(dialog).toBeVisible();
+  const search = dialog.getByTestId("new-session-location-search");
+  await search.fill("nothing like it");
+  expect(await plainTextIn(page, "new-session-dialog")).toEqual([]);
+  expect(await search.getAttribute("placeholder")).not.toBe("Search locations");
 });

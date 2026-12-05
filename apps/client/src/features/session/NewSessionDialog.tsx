@@ -1,11 +1,13 @@
 // Starting a session (#2061 FR-001, US1 scenario 1): a location on an online daemon and a kind, either
 // one of the agent providers that daemon offers or Terminal. A refusal is shown translated and the
-// form stays open; with no daemon online the form says so and cannot be sent.
+// form stays open; with no daemon online the form says so and cannot be sent. It opens on the selected
+// worktree, else the open session's, and on the daemon's default kind (2174 FR-010); a search box
+// filters the locations (FR-011), and Start is its one filled button (FR-012).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
+import { Button, Dialog, Searchbar, Text, TextInput } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";
-import type { DaemonId, LocationId, NewSessionKind, ProjectId, SessionId } from "@micold/protocol";
+import type { DaemonId, Location, LocationId, NewSessionKind, Project, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
@@ -26,15 +28,23 @@ export interface FirstPromptSource {
 
 export interface NewSessionDialogProps {
   visible: boolean;
-  /** The location to preselect, when the user started from one. */
+  /** The location to preselect, when the user started from one (the selected worktree). */
   locationId?: LocationId;
+  /** The session open in view: its worktree is preselected when no location is given. */
+  openSession?: SessionId;
   /** Set for the worktree just created at `locationId`: an agent session there is offered a first prompt, prefilled from the daemon's default prompt template. */
   firstPrompt?: FirstPromptSource;
   onDismiss(): void;
   onCreated(id: SessionId): void;
 }
 
-export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
+/** Whether a location's project, worktree or branch name contains the query, ignoring case. */
+function matchesLocation(query: string, project: Project, location: Location): boolean {
+  const q = query.trim().toLowerCase();
+  return q === "" || [project.name, location.name, location.branch].some((name) => name.toLowerCase().includes(q));
+}
+
+export function NewSessionDialog({ visible, locationId, openSession, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -48,17 +58,24 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
     });
   }, [snapshot, connection]);
   const [picked, setPicked] = useState<string | undefined>(locationId);
-  // The first location is checked by default and then pinned like a pick: a checked location never
-  // moves to another one on its own (its daemon went offline, or a new worktree is not in the feed yet).
-  const firstChoice = choices[0]?.location.id;
+  // The open session's worktree, else the first location, is checked by default and then pinned like a
+  // pick: a checked location never moves to another one on its own (its daemon went offline, or a new
+  // worktree is not in the feed yet).
+  const openLocation = snapshot?.sessions.find((s) => s.id === openSession)?.locationId;
+  const firstChoice = choices.find((c) => c.location.id === openLocation)?.location.id ?? choices[0]?.location.id;
   useEffect(() => {
     if (picked === undefined && firstChoice !== undefined) setPicked(firstChoice);
   }, [picked, firstChoice]);
+  const [query, setQuery] = useState("");
+  const shown = choices.filter((c) => matchesLocation(query, c.project, c.location));
   const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
   const choice = choices.find((c) => c.location.id === (picked ?? firstChoice));
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
-  const [kind, setKind] = useState<string>(TERMINAL);
+  // The user's pick of kind wins; until then the daemon's default, when it offers it, else Terminal.
+  const [pickedKind, setKind] = useState<string | undefined>(undefined);
+  const [defaultKind, setDefaultKind] = useState<string | undefined>(undefined);
+  const kind = pickedKind ?? (defaultKind && providers.includes(defaultKind) ? defaultKind : TERMINAL);
   const [structured, setStructured] = useState(false);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   const { busy, failure, run } = useRequest();
@@ -85,13 +102,19 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
     setProviders([]);
-    setKind(TERMINAL);
+    setKind(undefined);
+    setDefaultKind(undefined);
     setStructured(false);
     if (!visible || !daemon) return;
     let current = true;
     orchestrator.listProviders(daemon).then(
       (rows) => current && setProviders(rows),
       () => current && setProviders([]),
+    );
+    // No answer, or no default, leaves Terminal (FR-010).
+    orchestrator.getSettings(daemon).then(
+      (settings) => current && setDefaultKind(settings.defaultProvider || undefined),
+      () => undefined,
     );
     return () => {
       current = false;
@@ -157,8 +180,17 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
                 </View>
               ) : null}
               <Text variant="labelLarge">{t("session.new.location")}</Text>
+              <Searchbar
+                testID="new-session-location-search"
+                placeholder={t("session.new.search")}
+                accessibilityLabel={t("session.new.search")}
+                value={query}
+                onChangeText={setQuery}
+                style={{ marginVertical: 4 }}
+              />
+              {shown.length === 0 ? <Text variant="bodyMedium">{t("session.new.noMatch")}</Text> : null}
               <View accessibilityRole="radiogroup">
-                {choices.map(({ location, project }) => (
+                {shown.map(({ location, project }) => (
                   <Choice
                     key={location.id}
                     checked={location.id === choice?.location.id}
@@ -177,10 +209,10 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
         </ScrollView>
       </Dialog.ScrollArea>
       <Dialog.Actions>
-        <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
+        <Button testID="new-session-cancel" mode="text" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
           {t("common.cancel")}
         </Button>
-        <Button onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>
+        <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>
           {t("session.new.start")}
         </Button>
       </Dialog.Actions>

@@ -105,6 +105,8 @@
   "session.new.title": "New session",
   "session.new.location": "Location",
   "session.new.locationOption": "{project} / {name}",
+  "session.new.search": "Search locations",
+  "session.new.noMatch": "No location matches.",
   "session.new.kind": "Kind",
   "session.new.terminal": "Terminal",
   "session.new.start": "Start",

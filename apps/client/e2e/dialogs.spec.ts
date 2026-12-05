@@ -1,0 +1,66 @@
+// 2174 T017 (US3; FR-009, FR-010, SC-004, SC-005): every dialog closes on Escape in three browsers, and
+// New session from a selected worktree starts the daemon's default kind there with Start alone.
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+// A session in a worktree that is not the project's default one, so Rename is offered.
+const openSession = async (page: Page) => {
+  await page.getByTestId("session-row").nth(2).click();
+  await expect(page.getByTestId("session-title")).toBeVisible();
+};
+
+const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }[] = [
+  { name: "New session", testID: "new-session-dialog", open: (page) => page.getByRole("button", { name: "New session", exact: true }).first().click() },
+  { name: "Add project", testID: "add-project-dialog", open: (page) => page.getByTestId("add-project-action").click() },
+  { name: "New worktree", testID: "new-worktree-dialog", open: (page) => page.getByTestId("new-worktree-action").first().click() },
+  { name: "Setup", testID: "project-setup-dialog", open: (page) => page.getByTestId("project-setup-action").first().click() },
+  { name: "Forget project", testID: "forget-project-dialog", open: (page) => page.getByTestId("forget-project-action").first().click() },
+  {
+    name: "Rename",
+    testID: "rename-session-dialog",
+    open: async (page) => {
+      await openSession(page);
+      await page.getByTestId("rename-session-action").click();
+    },
+  },
+  {
+    name: "End session",
+    testID: "end-session-dialog",
+    open: async (page) => {
+      await openSession(page);
+      await page.getByTestId("end-session-action").click();
+    },
+  },
+];
+
+for (const d of dialogs) {
+  test(`Escape closes the ${d.name} dialog`, async ({ page }) => {
+    await signIn(page);
+    await d.open(page);
+    await expect(page.getByTestId(d.testID)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId(d.testID)).toHaveCount(0);
+  });
+}
+
+test("Escape closes the quick switcher from its field, and only the topmost overlay", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("quick-switcher-open").click();
+  await expect(page.getByTestId("quick-switcher-field")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
+  await expect(page.getByTestId("sidebar")).toBeVisible();
+});
+
+test("New session from a selected worktree starts the default kind there with Start alone", async ({ page }) => {
+  await signIn(page);
+  const row = page.getByTestId("location-row").nth(2);
+  const worktree = (await row.getByTestId("location-name").textContent()) ?? "";
+  await row.click();
+  await page.getByRole("button", { name: "New session", exact: true }).first().click();
+  const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByRole("button", { name: "Start" }).click();
+  // The mock names a session after its kind: an agent of the default kind started, not a terminal.
+  await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
+  await expect(page.getByTestId("session-breadcrumb")).toContainText(worktree);
+});
