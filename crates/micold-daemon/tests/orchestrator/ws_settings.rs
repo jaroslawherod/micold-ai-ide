@@ -88,6 +88,42 @@ async fn the_default_prompt_template_is_read_and_saved() {
     );
 }
 
+/// #2061 (late review of M6c1; feature 1161 FR-005): a template with an unknown placeholder or an
+/// unbalanced brace is refused on save, with its own reason, and the stored one does not change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_that_does_not_parse_is_refused_and_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let kept = "Fix {issue} {{literal}}";
+    let saved = ws
+        .ask(json!({"id":1,"type":"update_settings","daemon":"d1","default_prompt_template":kept}))
+        .await;
+    assert_eq!(
+        saved["settings"]["default_prompt_template"], kept,
+        "{saved}"
+    );
+
+    for (id, bad, reason) in [
+        (2, "Fix {issu}", "unknown_placeholder"),
+        (3, "Fix {issue", "unbalanced_brace"),
+        (4, "Fix issue}", "unbalanced_brace"),
+    ] {
+        let refused = ws
+            .ask(json!({"id":id,"type":"update_settings","daemon":"d1",
+                "default_prompt_template":bad}))
+            .await;
+        assert_eq!(refused["type"], "error", "{bad}: {refused}");
+        assert_eq!(refused["code"], "refused", "{bad}: {refused}");
+        assert_eq!(refused["reason"], reason, "{bad}: {refused}");
+    }
+    let read = ws
+        .ask(json!({"id":5,"type":"get_settings","daemon":"d1"}))
+        .await;
+    assert_eq!(read["settings"]["default_prompt_template"], kept, "{read}");
+}
+
 /// #2061 T201 (M6a1): the environment-include settings are read, changed in one save, and the
 /// daemon's clamp on the timeout shows in the answer; a second client reads the same.
 #[tokio::test(flavor = "multi_thread")]

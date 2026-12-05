@@ -9,6 +9,8 @@ Each example round-trips in `client_api::messages` tests.
 {"id":1,"type":"get_settings","daemon":"d1"}
 {"id":2,"type":"update_settings","daemon":"d1","pull_requests":true}
 {"id":3,"type":"update_settings","daemon":"d1","github_issues":false,"jira":true,"worktree_guard":true,"notifications":false,"save_terminal_history":true}
+{"id":5,"type":"update_settings","daemon":"d1","default_prompt_template":"Fix {issue}: {issue_title}"}
+{"id":6,"type":"update_settings","daemon":"d1","default_prompt_template":""}
 ```
 
 - `get_settings` is a read request: the settings the daemon's `Welcome` carries, by the names below.
@@ -16,13 +18,19 @@ Each example round-trips in `client_api::messages` tests.
   left as it is. It is sent as one `SettingsSet` and answered with the settings read from a fresh
   `Welcome` after the daemon's `OperationOk`, so a second client reads the same. The daemon's
   failure to save is `refused` with reason `io_failed`.
+- `default_prompt_template` (M6c1): an empty string clears the template; an absent field leaves it
+  as it is. The orchestrator parses it with `PromptTemplate::parse` (feature 1161 FR-005) before any
+  `SettingsSet`: an unknown `{name}` is `refused` `unknown_placeholder`, a lone `{` or `}` is
+  `refused` `unbalanced_brace`, and the stored template does not change. The `message` names the
+  placeholder and lists the valid ones (for logs); the client names it from the text it sent.
 - Unknown daemon: code `not_found`; offline: `daemon_unreachable`. An `update_settings` with no field reads the settings and sends no `SettingsSet`.
 - Authorization is D1's `may_drive`: a daemon the viewer sees may be driven; there is no read-only token, so a write for a daemon not seen is `refused` `not_permitted` and nothing changes.
 
 ## Replies
 
 ```json
-{"id":1,"type":"settings","settings":{"pull_requests":false,"github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,"save_terminal_history":false,"default_provider":"claude_code","default_prompt_template":""}}
+{"id":1,"type":"settings","settings":{"pull_requests":false,"github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,"save_terminal_history":false,"default_provider":"claude_code","default_prompt_template":"","env_include_enabled":true,"env_include_script_path":"/home/u/.bashrc","env_include_timeout_secs":10}}
+{"id":7,"type":"error","code":"refused","reason":"unknown_placeholder","message":"Unknown placeholder {issu}; valid: {issue}, {issue_title}, {issue_body}, {branch}, {type}, {name}"}
 ```
 
 | Field | Daemon setting |
@@ -34,6 +42,7 @@ Each example round-trips in `client_api::messages` tests.
 | `notifications` | `desktop_notifications` |
 | `save_terminal_history` | `save_terminal_history` |
 | `default_provider` | `default_ai_cli` (read only here) |
+| `default_prompt_template` | `default_prompt_template` (M6c1; written as typed, refused when it does not parse) |
 
 ## M6a1: environment include (client API only, no daemon wire change)
 

@@ -214,8 +214,23 @@ async fn a_followed_setup_is_reset_when_its_daemon_is_lost() {
 
     daemon.drop_link();
     // Since #1730 a lost link parks the relay's conn; it ends when the daemon (here crashed, its
-    // conns gone) links again without it, once the orchestrator has seen the old link go.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // conns gone) links again without it, once the orchestrator has seen the old link go: a
+    // second client's read is `daemon_unreachable` from then on.
+    let mut probe = api.client().await;
+    let gone = async {
+        for id in 100.. {
+            let read = probe
+                .ask(json!({"id":id,"type":"get_settings","daemon":"d1"}))
+                .await;
+            if read["code"] == "daemon_unreachable" {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(15), gone)
+        .await
+        .expect("the orchestrator saw the link go");
     let _relinked = crate::linked_daemon::Daemon::link_state(
         &api.orchestrator,
         "d1",

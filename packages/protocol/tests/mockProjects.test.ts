@@ -117,6 +117,14 @@ describe("mock settings (#2061 M5d)", () => {
     expect(after.envIncludeTimeoutSecs).toBeGreaterThanOrEqual(1);
     expect(await api.orchestrator.getSettings(d1)).toEqual(after);
   });
+  it("refuses a prompt template that does not parse, as the orchestrator does, and keeps the stored one", async () => {
+    const { api } = createMockApi();
+    await api.orchestrator.updateSettings(d1, { defaultPromptTemplate: "Fix {issue} {{x}}" });
+    await expect(api.orchestrator.updateSettings(d1, { defaultPromptTemplate: "Fix {issu}" })).rejects.toEqual(new ApiError("refused", "unknown_placeholder"));
+    await expect(api.orchestrator.updateSettings(d1, { defaultPromptTemplate: "Fix {issue" })).rejects.toEqual(new ApiError("refused", "unbalanced_brace"));
+    expect((await api.orchestrator.getSettings(d1)).defaultPromptTemplate).toBe("Fix {issue} {{x}}");
+    await expect(api.orchestrator.updateSettings(d1, { defaultPromptTemplate: "" })).resolves.toMatchObject({ defaultPromptTemplate: "" });
+  });
   it("refuses a save with io_failed while the control says so", async () => {
     const { api, control } = createMockApi();
     control.failSettingsSave(true);

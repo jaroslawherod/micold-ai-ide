@@ -372,11 +372,14 @@ mod tests {
             epoch: 2,
             pos: 0,
         });
+        // A bounded fill, so a slip at the boundary fails an assertion instead of looping
+        // (tdd/verification.md finding 6): exactly the cap is held, one byte more is not.
         let mut pos = 0;
-        while outbox.unsent() + CHUNK <= UNSENT_CAP {
+        for _ in 0..UNSENT_CAP / CHUNK {
             outbox.output(2, pos, &[b'a'; CHUNK]);
             pos += CHUNK as u64;
         }
+        assert_eq!(outbox.unsent(), UNSENT_CAP, "exactly the cap is held");
         outbox.output(2, pos, &[b'b'; CHUNK]);
         assert_eq!(outbox.unsent(), 0);
         assert!(matches!(
