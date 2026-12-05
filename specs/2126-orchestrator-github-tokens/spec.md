@@ -64,6 +64,17 @@ it in similar way into micold"; "update the plan to provide support". Read as: p
 from the web client with a one-time link, run sessions there with credentials kept on the
 orchestrator, and limit each session's resources (US9 to US11, FR-027 to FR-036).
 
+Sub-epic E (issue #2175, jaro): two parts. (1) A credential relay for MCP tools: an agent session gets only
+a localhost address plus a per-session token; the orchestrator owns the real credentials (API keys, OAuth
+tokens) and delivers them with the work order like the `gh` shim and git credential helper; the daemon
+adds the real header or token on each call to the upstream MCP or HTTP server, so agents never hold those
+secrets (US12, FR-037 to FR-043). (2) An environment allowlist: a session and a worktree setup script
+inherit only the variables named for them plus basics, never the daemon's whole environment (US13,
+FR-044 to FR-048). The agent-tree contract and stored decision gates are out of scope. Three questions are
+open for the clarify unit (marked in FR-038, FR-040, FR-045).
+Clarified (jaro, 2026-12-05): static header or API key first, OAuth refresh later (FR-038); HTTP and
+streamable-HTTP upstreams only, no stdio (FR-040); per-project allowlist with a daemon-wide default (FR-045).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Manage several named tokens in the web client (Priority: P1)
@@ -355,6 +366,68 @@ stops at 64 processes; another session on the same daemon is unaffected.
 
 ---
 
+### User Story 12 - An agent calls an upstream MCP server without holding its credential (Priority: P1)
+
+Sub-epic E (#2175). A person stores, in the orchestrator, the credential of an upstream MCP or HTTP
+server (for example a metrics or cluster-management server) and maps it to a project. A session of that
+project is given only a localhost address and a per-session token for that server. When the agent calls
+it, the daemon adds the real header or token on the way out. The agent, its tools, its logs and its
+transcripts never contain the credential.
+
+**Independent Test**: store a credential for a fake upstream MCP server that rejects calls without it;
+start a session of the mapped project; the agent's tool call succeeds, and a search of the session's
+environment, config files, command lines and transcript finds 0 occurrences of the value.
+
+**Acceptance Scenarios**:
+
+1. **Given** a stored upstream credential mapped to a project, **When** a session of that project starts
+   on a daemon, **Then** the session's MCP configuration lists the relay's localhost address and a
+   per-session token for that upstream, and no upstream value.
+2. **Given** such a session, **When** the agent calls an upstream tool, **Then** the daemon forwards the
+   call with the real header (or token) added and returns the upstream's reply unchanged.
+3. **Given** the session ended, **When** the daemon is inspected, **Then** the credential is gone from
+   memory and disk and the per-session token is refused (FR-009 rules).
+4. **Given** a credential replaced or removed in the orchestrator, **When** the next call is made,
+   **Then** it uses the new value, or fails with a message naming the credential, never a stale value
+   (FR-010).
+5. **Given** a session of a project with no mapped upstream credential, **When** it starts, **Then** it
+   gets no relay entry for that upstream and nothing else changes.
+6. **Given** a session token of session S1, **When** it is presented for another session's upstream or
+   after S1 ended, **Then** the relay answers `403` and forwards nothing.
+
+---
+
+### User Story 13 - A session and a setup script see only the variables named for them (Priority: P1)
+
+Sub-epic E (#2175). A session, and a worktree setup script, run with a small environment: basics such as
+`PATH`, `HOME` and `LANG`, the variables the daemon itself sets for the session, and the variables named
+in the allowlist. The daemon's other variables (its own credentials, cloud keys, tokens exported by its
+start script) are not passed on.
+
+**Independent Test**: start the daemon with `SECRET_PROBE=x` in its environment; a session and a setup
+script that print their environment do not show it; add it to the allowlist and both do.
+
+**Acceptance Scenarios**:
+
+1. **Given** a daemon whose environment has a variable not on the allowlist, **When** a session or a
+   setup script starts, **Then** it does not see that variable.
+2. **Given** a variable named in the allowlist, **When** a session or a setup script starts, **Then** it
+   sees the daemon's value. The work order carries allowlist names only, never values, so it cannot
+   inject a value that bypasses FR-037 to FR-039.
+3. **Given** `PATH`, `HOME`, `LANG` and the daemon's per-session variables (task socket, hook URL and
+   token, terminal settings), **When** a session starts, **Then** they are present with no allowlist
+   entry.
+4. **Given** an allowlist entry that is a reserved name of FR-045 (for example `GH_TOKEN`,
+   `GIT_SSH_COMMAND`, `GIT_CONFIG_COUNT` or `MICOLD_ORCHESTRATOR_SOCKET`), **When** it is saved, **Then** it is refused with the message "This
+   variable is set by the daemon or carries a credential; use the token store or an upstream credential
+   instead", and nothing is saved.
+5. **Given** an existing install with no allowlist configured, **When** it upgrades (FR-046), **Then**
+   its sessions and setup scripts get only the basics, the daemon-set variables and the allowlist
+   (empty), and the person sees one notice, once, listing the names of the variables the daemon had that
+   are no longer passed on (names only, never values).
+
+---
+
 ### Edge Cases
 
 - **Empty**: no tokens stored; a project with none; an orchestrator that never stored a token. Work
@@ -376,6 +449,24 @@ stops at 64 processes; another session on the same daemon is unaffected.
 - **Migration edge cases (FR-024)**: two daemons serving one repository; one daemon with two paths of
   one repository; a token name collision; an interrupted migration that is retried; sessions in
   flight at the moment of migration.
+- **Sub-epic E, empty**: no allowlist (only basics and daemon-set variables pass); no upstream credential
+  mapped to a project (no relay entry, nothing else changes); an allowlist name absent from the daemon's
+  environment (left unset, FR-047).
+- **Sub-epic E, failure**: the upstream is unreachable or times out (the agent gets an error naming the
+  credential, no retry with another host, no value in the message); the relay's loopback port is taken
+  (the daemon picks another or the session starts without that entry and says so, never fails
+  silently); the orchestrator cannot deliver the credential (the session does not start with a stale
+  one).
+- **Sub-epic E, concurrency (Principle II)**: two sessions of one project on one daemon each get their
+  own relay token and neither works on the other's upstream; two clients edit one credential or the
+  allowlist at once (last write wins, a reader never sees a half-written value); a call in flight when
+  the credential is replaced finishes with the old value or fails, never mixes.
+- **Sub-epic E, browser differences (Principle VI)**: the credential value field is password-type, not
+  kept by autofill or history and cleared after saving; the allowlist editor accepts, trims and
+  validates names the same way in Chromium, Firefox and Safari.
+- **Sub-epic E, daemon restart**: the daemon sweeps all relay state (held credentials, per-session
+  tokens, ports) on start; a per-session token from before the restart is refused (`403`); the
+  orchestrator re-sends the work order with fresh tokens, as in the stateless restart case.
 - **Stateless daemon restart mid-task**: the daemon, holding no registry and sweeping its token on
   start, loses the work order of a task in flight; the orchestrator notices the lost link, marks the
   task interrupted, and re-sends the work order with a fresh token on reconnect (or tells the user
@@ -533,6 +624,67 @@ stops at 64 processes; another session on the same daemon is unaffected.
   time); the client MUST show both on the session, and a hit MUST raise an attention item.
 - **FR-036**: Every new user text in sub-epic D MUST have `en` and `pl` keys (SC-006 rule).
 
+#### Sub-epic E: credential relay for MCP tools and environment allowlist
+
+- **FR-037**: The orchestrator MUST store any number of upstream credentials for MCP or HTTP servers,
+  each with a unique name, the upstream URL, the auth kind and a value (write-only, like FR-001 to
+  FR-004: never returned, logged or placed in an argument; owner-only at rest; only settings-write users
+  change them). A project MUST be mappable to zero or more of them. The choice is explicit; there is no
+  matching by owner.
+- **FR-038**: The credential's auth kind MUST be one of the kinds the product supports for a relay.
+  In scope first: a static header or API key (jaro, 2026-12-05); an OAuth access token with refresh by
+  the orchestrator is a later addition.
+- **FR-039**: For a session of a project, the work order (FR-023) MUST carry the project's upstream
+  credentials as handed tokens (FR-007 to FR-009 rules: only for that work, held in daemon memory per
+  task, ended with the task, swept on start). The daemon MUST NOT receive an upstream credential for a
+  project it has no work for.
+- **FR-040**: The daemon MUST run a relay on loopback that serves, per session and per upstream, a
+  localhost address and a per-session token. The MCP configuration the daemon itself writes for the
+  session (the binding from `micold_core::mcp::binding::plan` plus the relay entries) MUST contain only
+  that address and token. MCP servers a person configured in their own CLI settings are not policed. The relay covers HTTP and
+  streamable-HTTP upstream servers only (jaro, 2026-12-05); stdio servers are out of scope.
+- **FR-041**: On each call the daemon MUST check the per-session token (a mismatch is a bare `403` that
+  reveals nothing, as the hook receiver does today), add the real header or token, forward the call to the
+  upstream URL of that credential only, and return the reply. It MUST NOT forward to any other host,
+  follow a redirect to another host with the credential, or log a value.
+- **FR-042**: A replaced or removed credential MUST take effect on the next call (FR-010 rules): the
+  orchestrator sends the update or revoke over the existing link; a call after revoke fails naming the
+  credential, never uses a stale value. An upstream `401` is reported against the credential's name.
+- **FR-043**: The relay MUST work only for a daemon that announces the capability (`mcp-relay/1`, FR-025
+  rules). An older daemon with an upgraded orchestrator gets no upstream credential and the client says
+  per-project upstream credentials need a newer daemon; an upgraded daemon with an older orchestrator has
+  no relay entries. Handing over, use and removal leave an audit record naming the credential and project,
+  never the value (FR-016).
+- **FR-044**: A session (every provider, terminal and structured) and a worktree setup script MUST be
+  started with an explicit environment: the basics (`PATH`, `HOME`, `LANG` and the locale, `USER`,
+  `SHELL`, `TERM`, `TMPDIR`, `TZ`), the variables the daemon sets for that session itself, and the
+  variables named in the allowlist. The daemon's other environment, including variables exported by its
+  start script (#1533), MUST NOT be passed on.
+- **FR-045**: The allowlist MUST be configured and shown in the client. The allowlist is per
+  project (in the registry, FR-023) with a daemon-wide default, carried in the work order (jaro,
+  2026-12-05). The work order
+  carries allowlist names only, never values; the daemon reads each value from its own environment. The
+  daemon refuses, on save and again when applying a work order, one list of reserved names: every name
+  the daemon config already reserves (`is_reserved` in `micold-core` `daemon_config/validate.rs`:
+  `RESERVED_NAMES`, including `GIT_SSH_COMMAND`, `GH_HOST`, `TERM`, `COLORTERM`, `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, `COPILOT_HOME`, `XDG_DATA_HOME`, `PATH` and `HOME`, plus every name starting with
+  `GIT_CONFIG_` or `MICOLD_`), plus `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_ASKPASS` and `GIT_TERMINAL_PROMPT`.
+  This covers every variable the daemon sets for a session (gh shim, git credential helper wiring,
+  orchestrator socket). Basics such as `PATH` and `HOME` are always passed (US13-3), so an entry naming
+  one is refused like any other reserved name rather than accepted as a no-op. The message shown is
+  "This variable is set by the daemon or carries a credential; use the token store or an upstream
+  credential instead".
+- **FR-046**: The new rule MUST apply identically to a session started in local mode without an
+  orchestrator (Constitution IV), from the daemon's own configuration. For an install
+  with no allowlist configured, an upgrade MUST pass the basics only (plus daemon-set variables) and MUST
+  show one notice, once, listing the names (never values) of the variables the daemon had that are no
+  longer passed on, with how to allowlist them. It MUST NOT silently drop a variable without that notice.
+- **FR-047**: A variable named in the allowlist but absent from the daemon's environment MUST be left
+  unset, not set empty. A session MUST show which names it received (never values) so a person can see
+  why a tool lacks a variable.
+- **FR-048**: Every new user text in sub-epic E MUST have `en` and `pl` keys (SC-006 rule).
+
+
 ### Key Entities
 
 - **Token**: name, value (write-only), optional owner (for matching), created time.
@@ -540,6 +692,12 @@ stops at 64 processes; another session on the same daemon is unaffected.
 - **Work order**: what the orchestrator sends a daemon for one task: repository URL, base branch, branch, issue details, git identity, Jira and review settings and the per-task token.
 - **Project mapping** (part of the registry entry): project identity (forge, owner, repository) to a token name or none.
 - **Hand-over**: a token delivered to one daemon for one session or task of a project; it ends with it.
+- **Upstream credential** (sub-epic E): unique name, upstream URL, auth kind, value (write-only), and the
+  projects it is mapped to (zero or more).
+- **Per-session relay token** (sub-epic E): a secret the daemon issues for one session and one upstream;
+  it lives only in that session's MCP configuration and dies with the session or a daemon restart.
+- **Allowlist entry** (sub-epic E): one environment variable name, in a project's list or the daemon-wide
+  default; never a value.
 
 ## Success Criteria *(mandatory)*
 
@@ -578,6 +736,14 @@ stops at 64 processes; another session on the same daemon is unaffected.
 - **SC-017**: The e2e on kind plus a second "remote" daemon passes: pairing, a session on the chosen
   remote daemon with a token-handed clone (FR-008), memory and process hits, and refusal.
 
+- **SC-018**: In the e2e, a session using a relayed upstream gets 100% of its allowed calls through with
+  the real header added, and a search of its environment, MCP configuration, command lines, logs and
+  transcript finds 0 occurrences of the upstream value (extends SC-003).
+- **SC-019**: A per-session relay token presented for another session or after its end is refused `403`
+  100% of the time and the upstream receives 0 requests.
+- **SC-020**: A daemon variable not on the allowlist appears in 0 sessions and 0 setup scripts in the
+  tests; every allowlisted name appears; the basics and per-session variables are never lost.
+
 ## Out of Scope
 
 - Tokens for forges other than GitHub, and the Jira token (stays per daemon; only the per-project
@@ -591,6 +757,13 @@ stops at 64 processes; another session on the same daemon is unaffected.
 - Sub-epic D: Windows and macOS remote hosts; GPU limits; network bandwidth limits; hard filesystem
   quotas (storage is measured and the session paused, not blocked by the filesystem); a daemon running
   each session as a separate Pod or VM; automatic scaling of remote machines.
+- Sub-epic E: the credential relay requires an orchestrator (local mode, Constitution IV, has no
+  upstream credential store and no relay entries; the env allowlist still applies there, FR-046); MCP
+  servers a person configured in their own CLI settings (FR-040); the child-to-parent agent contract and stored decision gates (agent tree design); OAuth
+  flows that need a person to log in (the orchestrator stores and refreshes tokens, it does not run a
+  consent screen) unless FR-038 widens this; relaying any protocol other than HTTP-based MCP and plain HTTP
+  upstreams; per-user upstream credentials; hardware-backed or external secret stores.
+
 ## Assumptions
 
 - The orchestrator already knows which daemon runs which project and a project's repository URL, so
@@ -613,6 +786,16 @@ stops at 64 processes; another session on the same daemon is unaffected.
   opt-in chart value `daemon.sessionLimits.enabled` (a securityContext allowing a read-write
   cgroupfs). Wherever cgroupfs is read-only the probe announces no cgroup limit.
 
+- Sub-epic E: today a session's MCP configuration is the per-session binding file written by
+  `micold_core::mcp::binding::plan`, which holds the daemon's own loopback server and a per-session
+  bearer credential (feature 034, `crates/micold-daemon/src/mcp`); any upstream MCP server a person
+  configured in their own CLI settings holds its secret itself, in the CLI's configuration or the
+  environment. The hook receiver (`hooks.rs`) already uses the same loopback plus per-session bearer
+  pattern the relay reuses.
+- Sub-epic E: the work order (FR-023), per-task holding and lease (FR-009), the per-task socket and the
+  capability announcement (FR-025) come from sub-epics B and D (M5a, M5b) and E builds on them. The
+  token store pattern (FR-001 to FR-004) is reused for upstream credentials rather than re-planned.
+
 ## Why existing tests missed it
 
 To be confirmed against the test layout while planning, then recorded here and in the plan. Likely
@@ -620,6 +803,17 @@ causes: unit and integration tests run on the host, where `gh` is installed, so 
 image never shows; the fake GitHub (`MICOLD_LOCAL_FAKES`) replaces the `gh` call path, so the shell-out
 is never executed; the kind e2e of #2120 did not call the issue-list API. The smoke test (US7) and the
 e2e (FR-021) close each gap.
+
+Sub-epic E, current behaviour (found in the crates, #2175): no daemon spawn clears the environment. A
+session's command is built with `apply_env_hygiene` (`crates/micold-daemon/src/supervisor.rs`), which
+only edits the inherited environment (strips another terminal's identity variables, removes
+`MICOLD_DATA_DIR`, adjusts `LANG` and git settings) and then adds the session's own variables, so every
+other variable of the daemon, including anything its start script exported (#1533), reaches the agent;
+no `env_clear` exists outside a test fake. The worktree setup run (`setup.rs`, a shell started by the
+daemon) inherits the daemon environment the same way. Existing tests check what is added or stripped,
+never that an unrelated variable is absent, and the sandbox suite runs without a secret in the daemon's
+environment, so the leak never showed. The new e2e puts a probe variable in the daemon's environment and
+a fake upstream that needs a header, and checks both (SC-018, SC-020).
 
 ## Where projects live today, and fit
 
@@ -663,3 +857,9 @@ order is fixed (A, then B, then C); each sub-epic ships working software.
 - M13 enforcement and reporting: cgroup v2 per session, storage check and pause, usage and hits,
   attention item (US11-2 to -4, FR-033, FR-035, SC-014 to SC-016).
 - M14 e2e on kind plus a remote daemon (SC-013, SC-017).
+- Sub-epic E (#2175, after M5a and M5b; independent of D):
+- M15 environment allowlist: explicit environment for sessions and setup scripts, allowlist in the
+  registry and work order, client control, upgrade notice (US13, FR-044 to FR-048, SC-020).
+- M16 credential relay: upstream credential store and mapping, work-order hand-over, loopback relay with
+  per-session token, capability, audit (US12, FR-037 to FR-043, SC-019).
+- M17 e2e on kind with a fake upstream MCP server and a probe variable (SC-018 to SC-020).

@@ -198,3 +198,60 @@ argument list, nor on disk.
 - **Rationale**: filesystem quotas depend on XFS project quota or a loop device per worktree, which
   few hosts have; freezing keeps the session's state for the person to act.
 - **Rejected**: a loop-mounted image per worktree (root, slow, fragile); deleting files (data loss).
+
+
+## D19. How the relay reaches the upstream (sub-epic E)
+
+- **Decision**: a second loopback listener on the daemon's own bounded head read (`http.rs`), with a
+  relay-owned header-aware parser, request-body cap and streaming writer (new, plan D19), forwarding with
+  `ureq` in `spawn_blocking` through a bounded channel, redirects off, host pinned to the credential's URL; the agent sees a localhost URL
+  and a per-(task, upstream) token.
+- **Rationale**: the hook receiver and the tool server already prove the loopback plus bearer pattern;
+  `ureq` is in the tree and no `hyper` or `reqwest` is, so no new crate and no second TLS stack.
+- **Rejected**: an HTTP proxy variable (the agent would still hold the credential in its tool
+  configuration); a new crate for the relay; routing through the tool server (shared credential space).
+
+## D20. Upstream credential model
+
+- **Decision**: a named credential with URL, an auth kind enum (a static header or API key now, OAuth
+  with refresh later) and a write-only value; metadata and project mapping in SQL, values in owner-only
+  files; explicit mapping only, no matching by owner.
+- **Rationale**: the GitHub token pattern (D1, D2) is proven and reviewed; the enum keeps OAuth additive.
+  Confirmed (FR-038, jaro 2026-12-05).
+- **Rejected**: OAuth refresh first (an orchestrator-side token service, much larger, no stated need);
+  storing values in SQL (FR-003).
+
+## D21. How upstream credentials travel and end
+
+- **Decision**: in the work order as handed tokens under the capability `mcp-relay/1`, held per task in
+  memory with the D6 lease, updated and revoked on the D5 path, swept on start.
+- **Rationale**: FR-039 asks for FR-007 to FR-009 rules; reusing `task_tokens.rs` gives lease, sweep and
+  isolation for free.
+- **Rejected**: the daemon fetching on demand (a new inbound path and a daemon that can reach credentials
+  without work); a separate holding store (a second sweep to get wrong).
+
+## D22. How a session and a setup script get their environment
+
+- **Decision**: one pure builder in `micold-core` yields the whole environment (basics, daemon-set,
+  allowlisted); each spawn clears the environment and applies it.
+- **Rationale**: today nothing clears the daemon's environment (`apply_env_hygiene` only edits), so an
+  edit-list cannot be made complete; an allowlist can. One builder serves terminal, structured, setup and
+  local mode (FR-046).
+- **Rejected**: extending the strip list (a denylist leaks the next secret); filtering in each caller
+  (drifts).
+
+## D23. Where the allowlist lives and what it may name
+
+- **Decision**: per project in the registry plus a daemon-wide default, union, names only in the work
+  order; one reserved list built on the daemon config's `is_reserved` plus four credential names.
+- **Rationale**: the spec's own assumption; the work order already carries per-project settings; the
+  daemon default covers local mode and projects with no entry. Confirmed (FR-045, jaro 2026-12-05).
+- **Rejected**: per session (retyped each time); a second reserved list (drifts from `is_reserved`).
+
+## D24. The upgrade notice
+
+- **Decision**: names of the variables no longer passed, shown once per daemon through an attention item,
+  made once by an owner-only marker written after the item is raised; resent on each link connect until
+  acknowledged, best-effort with respect to project allowlists.
+- **Rationale**: FR-046 forbids a silent drop; names only keeps values off the screen.
+- **Rejected**: a log line only (invisible); a permanent banner (noise).

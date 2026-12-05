@@ -46,3 +46,33 @@ Sweep: on start the daemon removes `<runtime_dir>/tasks/`.
 - `DaemonMsg::LimitHit { task_id, kind, at, detail }`; for `storage` the session is frozen.
 - `ClientMsg::ResumeTask { task_id }`: re-check storage, unfreeze or reply `storage_still_over`.
 - Pairing uses #1729's enrollment endpoint unchanged; `micold-daemon pair <link>` is the client side.
+
+
+## Sub-epic E additions
+
+- Capabilities: daemon announces `mcp-relay/1` and `session-env/1`. Without `mcp-relay/1` the order
+  carries no `upstreams`. Without `session-env/1` the client notes the allowlist is not applied.
+- `WorkOrder.upstreams: Vec<UpstreamGrant>` and `WorkOrder.env_allowlist: Vec<String>` (both
+  `serde(default)`). `UpstreamGrant` carries `SecretToken`, redacted in every format. The daemon refuses
+  with `WorkOrderAck {code: env_reserved, name}` for a reserved allowlist name. If it cannot bind the
+  relay it does not refuse the order: it skips the upstream entries with `SkipReason::RelayUnavailable`
+  and a visible notice naming each credential, and starts the session without them.
+  `upstream_unsupported` is only the capability gap (no `mcp-relay/1`), raised by the orchestrator and
+  shown by the client. It never starts the session with a stale or partial *environment*.
+- `ClientMsg::UpstreamUpdate { upstream_name, value, task_ids }` and `ClientMsg::UpstreamRevoke {
+  upstream_name, task_ids }`: same effect and lease as `TokenUpdate`/`TokenRevoke`.
+- `DaemonMsg::HeldTokens` rows gain `kind: github | upstream` (`serde(default)` = `github`).
+- `DaemonMsg::EnvNotice { names }`: after upgrade (FR-046), names only; resent on every link connect
+  until `ClientMsg::EnvNoticeAck` arrives; the orchestrator shows one item per daemon.
+- Relay (daemon loopback, not a link message): `http://127.0.0.1:<port>/u/<name>` with `Authorization:
+  Bearer <relay token>`. Unknown, other-session or ended token: bare `403`. The relay drops the
+  agent's `Authorization`, adds the credential's header, forwards to the credential's URL only, follows
+  no redirect. Forwarded request headers are an allowlist (`Content-Type`, `Accept`, `Mcp-Session-Id`,
+  `MCP-Protocol-Version`, `Last-Event-ID`); `Authorization`, `Cookie`, `Host` and hop-by-hop headers
+  are dropped. The reply returns status, body and headers minus hop-by-hop, `Content-Length` and
+  `Transfer-Encoding` (the reply is close-delimited unless the upstream gave a length). Limits: request
+  body 4 MiB (`413`), chunked request `411`, 8 concurrent streams per task (`429`), connect 10 s and
+  idle-read 60 s, no overall timeout. Unreachable upstream: `502` naming the credential; upstream
+  `401`: returned with `X-Micold-Credential: <name>`.
+- Task environment: `MICOLD_TASK_ID`, `MICOLD_TASK_SOCK` as before; the environment of the session and
+  of a setup script is built by `session_env` (basics, daemon-set, allowlist) after `env_clear()`.

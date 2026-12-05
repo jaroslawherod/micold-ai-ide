@@ -165,9 +165,49 @@ Starts after #1729 (CA, enrollment tokens) and #1730 (TLS WebSocket link) merge,
 - [ ] T099 [US11] e2e: session on the chosen remote daemon with P1's token clone from the fake GitHub; memory and pids hits shown; neighbour unaffected; memory limit refused on `remote-daemon-ro` (read-only cgroupfs); same disk and env scan after the session
 - [ ] T100 [US11] Quickstart §D end to end; docs reference check
 
+## Sub-epic E: credential relay for MCP tools and environment allowlist
+
+Issue #2175; plan D19 to D24. Starts after M5a and M5b (work order, `task_tokens.rs`); independent of D. The clarify answers are confirmed (jaro, 2026-12-05) and each is a seam, so a different answer changes one place: the auth kind is a `non_exhaustive` enum (static header or API key first, OAuth refresh later; FR-038), the relay is one module (HTTP and streamable-HTTP upstreams only; FR-040), the allowlist scope is a work-order field (per-project allowlist plus daemon-wide default; FR-045).
+
+### M15 explicit session environment and allowlist (US13, FR-044 to FR-048, SC-020; after M4 and M5a)
+
+- [ ] T101 [US13] Red tests: `session_env::build` (basics, daemon-set, allowlist union, absent name left unset, `is_reserved_env_name` parity with `daemon_config::validate::is_reserved` plus `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, name validation) (`crates/micold-core/src/session_env.rs` tests)
+- [ ] T102 [US13] `session_env.rs`: pure builder, platform basics, `is_reserved_env_name`; `is_reserved` made `pub(crate)` and re-exported from `daemon_config`, not copied
+- [ ] T103 [US13] Red tests per spawn site (terminal, structured, setup script `setup_env_for`/`run_blocking`, local mode): a `SECRET_PROBE` in the daemon environment is absent, present when allowlisted (`crates/micold-daemon/tests/`)
+- [ ] T104 [US13] `env_clear()` then the builder at every spawn in `supervisor.rs`, `structured.rs`, `setup.rs`; `apply_env_hygiene` kept as a safety net; `session.env_allowlist` daemon-wide default in the daemon configuration; capability `session-env/1`
+- [ ] T104a [US13] Red tests: `update_project` with a reserved name gets `env_reserved {name}`; a work order with a reserved name gets `WorkOrderAck {code: env_reserved}`; `SessionSummary.env_received` lists names only and leaves out absent names; the `env_allowlist` migration round-trips; `session.env_allowlist` in the daemon configuration with a reserved name is refused (`crates/micold-daemon/tests/orchestrator/`, `crates/micold-daemon/tests/`, `crates/micold-core/src/daemon_config/` tests)
+- [ ] T105 [US13] Registry: migration for `projects.env_allowlist`, `update_project` patch, `env_reserved {name}` refusal on save, `WorkOrder.env_allowlist` (names only, `serde(default)`), daemon refusal `WorkOrderAck {code: env_reserved}`, `SessionSummary.env_received`; generated TS (`scripts/api-types.sh`)
+- [ ] T106 [US13] Red tests for the upgrade notice: marker `env-notice` written after the notice, once, `env-notice.pending` resent on connect until `EnvNoticeAck`, a crash repeats it, names only, orchestrator dedupes per daemon (`crates/micold-daemon/`)
+- [ ] T107 [US13] `DaemonMsg::EnvNotice`, `ClientMsg::EnvNoticeAck`, attention item in `attention.rs`, orchestrator once-per-daemon item
+- [ ] T107a [US13] Red client tests (FR-048): allowlist editor, daemon default, received-names view and notice item in `apps/client/tests/settings/orchestratorProjects.test.tsx`; en/pl keys and no hard-coded strings in `apps/client/tests/i18n/catalog.test.ts`; Playwright flow in `apps/client/e2e/settings-allowlist.spec.ts` (chromium, firefox, webkit, geometry gates)
+- [ ] T108 [US13] Client (names validated with the generated validator from the shared types, plan D23, Principle V; no client copy of the rule): allowlist control on the project page and the daemon default, received-names view, notice item (shared name-list editor if none exists); `en`/`pl`; makes T107a pass (`apps/client/src/features/settings/`, `apps/client/src/i18n/`, `apps/client/e2e/`)
+- [ ] T109 [US13] Docs: `docs/user-guide/orchestrator-mode.md` and `daemon-configuration.md` (allowlist, basics, reserved names, notice); migration note in `contracts/migration.md`
+
+### M16 credential relay for MCP tools (US12, FR-037 to FR-043, SC-019; after M5a and M5b)
+
+- [ ] T110 [US12] Red tests: `UpstreamName` validation, https-only URL rule (loopback and test fake excepted), value never in `Debug`, serialisation, error or log (`crates/micold-core/src/upstream_credentials.rs` tests)
+- [ ] T111 [US12] `upstream_credentials.rs` (`UpstreamAuth` `non_exhaustive`), owner-only value files, SQL metadata and project mapping (next migration), orchestrator requests (list, add, replace, remove, map) with `may_write_settings`, audit `upstream.*` without values; generated TS
+- [ ] T112 [US12] Red tests: value in no reply, viewer forbidden, the next work order carries only that project's upstreams, none for an unmapped project (`crates/micold-daemon/tests/orchestrator/`)
+- [ ] T112a [US12] Red tests: capability `mcp-relay/1` version pair both directions (new orchestrator with old daemon gets `upstream_unsupported`; old orchestrator with new daemon sends no `upstreams`); `UpstreamUpdate`/`UpstreamRevoke` over the link; audit rows `upstream.handed`/`upstream.used`/`upstream.revoked` carry no value (FR-043) (`crates/micold-daemon/tests/orchestrator/`, `crates/micold-daemon/tests/`)
+- [ ] T113 [US12] (`crates/micold-core/src/work_order.rs`, `crates/micold-daemon/src/orchestrator/`, `crates/micold-daemon/src/task_tokens.rs`) `WorkOrder.upstreams`, capability `mcp-relay/1`, `upstream_unsupported` for an older daemon, `UpstreamUpdate`/`UpstreamRevoke` on the `TokenUpdate`/`TokenRevoke` path, `HeldTokens.kind` serde default github
+- [ ] T118 [US12] `crates/micold-daemon/tests/orchestrator/` (beside `github_tokens.rs`; implementer locates the existing SC-003 scan helper, T044): extend SC-003's scan helper to upstream values (log, argv, environ, transcript) and use it in the relay tests (SC-018)
+- [ ] T114 [US12] Red tests for `mcp_relay` with a loopback fake upstream, plan tests (a) to (h): `Mcp-Session-Id` both ways, header allowlist, long event stream and idle timeout, chunked reply framing, `413`/`411`, ninth stream `429`, client close ends the reader, bounded channel; plus `403` cases, upstream `401` naming the credential (`X-Micold-Credential`), `502` naming the credential, other host and redirect refused, replace in flight, revoke (`crates/micold-daemon/tests/`)
+- [ ] T115 [US12] `crates/micold-daemon/src/mcp_relay.rs`: loopback listener, `parse_relay_head`, `read_body` with `RELAY_MAX_BODY`, streaming writer, blocking-reader-to-async bridge, 60 s idle via channel-receive timeout, `ureq` with `max_redirects(0)` and `http_status_as_error(false)`, per-task stream semaphore
+- [ ] T115a [US12] Red tests: `plan_relay` entries (FR-040: the binding holds only the relay address and the token), `SkipReason::RelayUnavailable` with its session notice on bind failure, lease and sweep of upstream holdings on start and on `EndTask` (FR-039) (`crates/micold-daemon/tests/`)
+- [ ] T116 [US12] `plan_relay` (`crates/micold-daemon/src/mcp_relay.rs`, `crates/micold-core/src/mcp/binding.rs`), `SkipReason::RelayUnavailable`, per-(task, upstream) relay token, entries in the per-session binding file; holdings, lease and sweep in `task_tokens.rs`
+- [ ] T116a [US12] Red client tests (FR-048): upstream credentials section, mapping control, `upstream_unsupported` notice in `apps/client/tests/settings/upstreamCredentials.test.tsx` and `apps/client/tests/settings/orchestratorProjects.test.tsx`; en/pl keys in `apps/client/tests/i18n/catalog.test.ts`; Playwright flow `apps/client/e2e/settings-upstreams.spec.ts` (chromium, firefox, webkit, geometry gates)
+- [ ] T117 [US12] Client: upstream credentials section (reuse `OrchestratorGithubTokens.tsx` primitives and `SecretInput.tsx`), mapping control in `OrchestratorProjects`, `upstream_unsupported` notice; `en`/`pl` (makes T116a pass)
+- [ ] T119 [US12] Docs: upstream credentials in `docs/user-guide/orchestrator-mode.md` (add, map, what the agent holds)
+
+### M17 e2e on kind with a fake upstream and a probe variable (SC-018 to SC-020; after M15 and M16)
+
+- [ ] T120 [US12][US13] Fake upstream MCP server (needs a header, stateful session id) in `crates/micold-e2e` with its chart wiring; probe variable in the daemon's environment in the kind values
+- [ ] T121 [US12][US13] e2e: a session reaches the upstream through the relay with 100% of allowed calls, S1's token for S2's upstream gets `403`, a call after session end is refused, the probe variable appears in 0 sessions and 0 setup scripts, upstream value scan finds 0 hits (`crates/micold-e2e/tests/`)
+- [ ] T122 [US12] Quickstart §E end to end; docs reference check
+
 ## Dependencies
 
-M1 to M10 in order (M5a before M5b); within a milestone red tests, then code, then docs and e2e. Sub-epic order A, B, C. Sub-epic D: M11 to M14 in order, after #1729, #1730 and M5a; it does not wait for C.
+M1 to M10 in order (M5a before M5b); within a milestone red tests, then code, then docs and e2e. Sub-epic order A, B, C. Sub-epic D: M11 to M14 in order, after #1729, #1730 and M5a; it does not wait for C. Sub-epic E: M15 after M4 and M5a; M16 after M5a and M5b (needs `task_tokens.rs`); M17 after M15 and M16; it does not wait for C or D.
 
 ## Implementation Strategy
 
@@ -310,4 +350,31 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: SC-013, SC-017
 - **Verify**: `scripts/e2e-kind.sh remote`; quickstart §D
 - **Depends on**: M13
+- **Tier**: full
+
+### M15 — Explicit session environment and allowlist
+
+- **Tasks**: T101–T109 (T104a, T107a)
+- **Deliverable**: a session and a worktree setup script start with basics, daemon-set variables and the allowlist only; the allowlist is edited in the client, and an upgraded daemon shows a one-time notice of the dropped names.
+- **Satisfies**: US13 acceptance scenarios 1–5; FR-044 to FR-048; SC-020 (unit level)
+- **Verify**: `cargo test -p micold-core session_env`; `cargo test -p micold-daemon` spawn-site tests; client jest allowlist tests
+- **Depends on**: M4, M5a
+- **Tier**: full
+
+### M16 — Credential relay for MCP tools
+
+- **Tasks**: T110–T119 (T112a, T115a, T116a)
+- **Deliverable**: an Owner stores an upstream credential and maps it to a project; a session of that project calls the upstream through a loopback relay with a per-session token and never holds the credential.
+- **Satisfies**: US12 acceptance scenarios 1–6; FR-037 to FR-043; SC-018 (integration), SC-019
+- **Verify**: `cargo test -p micold-daemon mcp_relay`; `cargo test -p micold-core upstream_credentials`; client jest `upstreamCredentials`
+- **Depends on**: M5a, M5b
+- **Tier**: full
+
+### M17 — E2E on kind with a fake upstream and a probe variable
+
+- **Tasks**: T120–T122
+- **Deliverable**: the kind suite proves the relay and the allowlist end to end.
+- **Satisfies**: SC-018, SC-019, SC-020
+- **Verify**: `scripts/e2e-kind.sh`; quickstart §E
+- **Depends on**: M15, M16
 - **Tier**: full
