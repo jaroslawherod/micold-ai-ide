@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-zdmqzt
 - **Started**: 2026-12-05
 - **Phase**: plan
-- **Next step**: plan unit (clarify done: round 1 user-decided D8, D9; round 2 agent-resolved D10, D11; round 3 found no critical ambiguities)
+- **Next step**: plan review round 1 (Opus, plan rubric; prompt at /tmp/scratch-2174/plan-review1-prompt.txt), then tasks unit
 
 ## Pull requests
 
@@ -38,6 +38,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D9 | clarify | Q2: which key opens New session (Ctrl+N is browser-reserved)? | Alt+N (Option+N on macOS), matched on KeyboardEvent.code KeyN | user | jaro 2026-12-05 decision card; spec.md US10.3, FR-033 |
 | D10 | clarify | Round 2: does Alt+N fire with other modifiers (AltGr = Ctrl+Alt)? | No: Alt alone, as isSessionStepKey requires | agent-resolved | apps/client/src/features/navigation/keys.ts; spec.md FR-033 |
 | D11 | clarify | Round 2: missing or unknown parent id on the wire? | Optional field (serde default); treated as no parent, under `default` | agent-resolved | crates/micold-core/src/protocol/messages.rs WorktreeSnapshot; spec.md FR-022, Edge Cases |
+| D12 | plan | How many milestones, in what order? | Four: M1 client quick wins (US1, US3, US8, US9), M2 parent link on the wire (Rust), M3 MD3 shell and Settings, M4 sidebar tree, rail, shortcuts; M3/M4 may split a/b at lines named in plan.md if tasks exceed a session | agent-resolved | project preference 3-4 milestones (memory); plan.md Milestones |
+| D13 | plan | Wire shape of the parent link | `WorktreeSnapshot.parent_dir` (live parent's dir name) -> `Location.parent_id`; protocol 102->103, MIN_COMPATIBLE stays 97 (JSON control frames, optional field) | agent-resolved | research.md R1; ParentLabel holds a display name, not an id |
+| D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
 
 ## Review rounds
 
@@ -46,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 1 (superseded) | spec.md | ab1cbaca8a27b0e8fc1e198850e769949e180853 | 0f49285b8d811d44da43b9eec37a90618a00ba60:ab1cbaca8a27b0e8fc1e198850e769949e180853 | not run: `claude -p` in this container fails with "Authentication error · Claude Code isn't signed in" |
 | Spec review | 1 | design | da68fe5c932a4164ee705f36270cbe38962f3739 | 65f3af4f29c8dbddeac64e8943e61214d41fb6ad:da68fe5c932a4164ee705f36270cbe38962f3739 | CHANGES (2 MAJOR, 3 MINOR); all fixed in 499a2dfddaa583c5ddf9c642f0b703733e3239a4 |
 | Spec review | 2 | design | 499a2dfddaa583c5ddf9c642f0b703733e3239a4 | a8a69f63a34eea5df3e64240d8d3aadd1007b5ff:499a2dfddaa583c5ddf9c642f0b703733e3239a4 | CLEAN (2 MINOR: F1 modal-drawer focus order, F2 FAB under the scrim); both applied in the clarify commit (FR-005, FR-038, FR-043, US11 scenario 7) |
+| Plan review | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | ee0207ecd86e41589270e58d500cd6c70c7af7ea | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | pending: orchestrator dispatches (prompt /tmp/scratch-2174/plan-review1-prompt.txt) |
 
 ## Declined review findings
 
@@ -61,4 +65,6 @@ None.
 None.
 
 ## Follow-ups not done
+
+- Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
 
