@@ -222,13 +222,17 @@ running; on return the daemon links again and its sessions and subscriptions are
   zero missing and zero duplicate items at the client, on both carriers, in repeated runs
   (orchestrator SC-005), in 20 consecutive runs per carrier with the session emitting at least 50
   output lines and 10 structured events per second.
-  *Note: the "10 structured events/s" half is not yet proven (the test rig has no event source; see T035 and quickstart.md Results).*
+  The events are `SessionTitleChanged` pushes from the daemon's broadcast (`Rig::events`), ten a second.
 - **SC-003**: Over a 5-minute outage every session on the daemon is still running afterwards and the
   dial attempts never exceed one per capped delay once the backoff has grown.
 - **SC-004**: Each of: no certificate, wrong CA, expired, revoked serial, mismatched announced id,
   fails to produce a registry entry, in a test per case.
 - **SC-005**: A daemon and orchestrator with no TLS listener or `[orchestrator]` table pass the
-  existing suites unchanged.
+  existing suites unchanged, but for the edits FR-008 makes necessary: a lost link now parks its
+  routes instead of ending them, so `link_drop.rs` (`the_client_reattaches_after_the_daemon_links_again`,
+  `a_request_in_flight_across_a_link_drop...`, `an_answered_request_is_not_reported_unknown`) and
+  `ws_terminal.rs` (`input_after_the_daemon_link_went_is_refused_as_ended`) relink before they look for
+  the end, and the rule-L2 test of `daemon_config` uses a socket instead of `enabled`.
 
 ## Assumptions
 

@@ -61,7 +61,7 @@ on an unfinished task.
 - [x] T032 [US3] Resume tests on the TLS carrier with a TCP cut-proxy (reuse T007 helper, parameterised by carrier) in `crates/micold-daemon/tests/orchestrator_resume/main.rs`
 - [x] T033 [US1] SC-001: link on a non-loopback address, skipped with a reason if none, in `tests/orchestrator_tls/main.rs`
 - [x] T034 [US4] SC-003: 5-minute outage on the TLS and Unix carriers (parameterised like T032), paused/injected clock, dial attempts counted against the capped delay, every session still running, link restored, `#[ignore]` in `tests/orchestrator_resume/main.rs`
-- [x] T035 [US3] SC-002 soak: 20 x 60 s cut per carrier with the emitter at ≥50 lines/s (the ≥10 events/s half is not built: the rig has no event source, see quickstart.md Results), `#[ignore]`; record results in `specs/1730-tls-websocket-resumable-link/quickstart.md`
+- [x] T035 [US3] SC-002 soak: 20 x 60 s cut per carrier with the emitter at ≥50 lines/s (with 10 structured events/s from `Rig::events`, added in the close-out), `#[ignore]`; record results in `specs/1730-tls-websocket-resumable-link/quickstart.md`
 - [x] T036 SC-005: confirm existing suites pass with no listener and no `[orchestrator]` table; quickstart "By hand" was not run (needs a second machine and iptables); steps 1-4 are covered by orchestrator_tls, step 5 by the soak; see quickstart.md Results; run `scripts/gate.sh`
 
 ## Dependencies
@@ -104,3 +104,18 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator_resume --test orchestrator_tls -- --include-ignored`; `scripts/gate.sh` (T036); quickstart.md results
 - **Depends on**: M2
 - **Tier**: full
+
+## Phase 6: TDD remediation
+
+Source: `tdd/verification.md` (verdict FAIL, 72ac7ec32). T037-T041 are done in the close-out; T042-T044 are test-strength follow-ups, recorded in the ledger.
+
+- [x] T037 Finding 2 (HIGH): add a test that a parked route ends at `RESUME_WINDOW` and that a relink before it resumes (paused clock), for `Hub::expire` in `crates/micold-daemon/src/orchestrator/hub.rs:195` and the daemon-side `parked_since` clear in `crates/micold-daemon/src/orchestrator_link/mod.rs:373`; prove it fails with `Hub::expire` made a no-op: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator_resume a_parked_route`
+  Done as `a_parked_route_ends_when_the_resume_window_is_over` in `orchestrator_resume` (both carriers, paused clock after the cut); it fails with `Hub::expire` a no-op. A relink inside the window is `a_cut_loses_and_repeats_nothing` and the soak. The daemon-side `parked_since` clear stays unpinned (T045 candidate, not built).
+- [x] T038 Finding 3 (HIGH, uncommitted): restore `RUNS` to 20 in `crates/micold-daemon/tests/orchestrator_resume/main.rs:296` before the events work is committed; `grep -n "const RUNS" crates/micold-daemon/tests/orchestrator_resume/main.rs` shows 20
+- [x] T039 Finding 4: commit the structured-event source and the events assertions for SC-002 (`Rig::events`, `Output::events`), then re-run the soak and update `quickstart.md` Results: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator_resume -- --ignored twenty_60`
+- [x] T040 Finding 5: pin the `TlsFailure` reason in `sc004_a_client_certificate_of_another_ca_is_refused` and `sc004_an_expired_client_certificate_is_refused` (`crates/micold-daemon/tests/orchestrator_tls/main.rs:243,254`): `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator_tls sc004`
+- [x] T041 Finding 6: reword SC-005 in `spec.md` to say existing suites pass with only the listed FR-008 edits, or restore the old assertions; name the changed tests
+- [ ] T042 Finding 8: add an integration check that the daemon sends no frame at or below the orchestrator's last seq on resume (counted on the wire, not after receiver dedup) in `crates/micold-daemon/tests/orchestrator_resume/main.rs`
+- [ ] T043 Finding 7: replace the 4 s sleep in `orchestrator_tls/main.rs:325` with a count of dial attempts against the `RetryPolicy` delay
+- [ ] T044 Finding 12: run `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_terminal` under load three times and record whether `an_evicted_position_starts_with_a_gap` is flaky
+
