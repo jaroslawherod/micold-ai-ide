@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sguqmg
 - **Started**: 2026-12-04
 - **Phase**: review (M3)
-- **Next step**: apply findings of reviews A and B (prompts in /tmp/scratch-1729-m3/review-{a,b}-prompt.txt, dispatched by the coordinator), then the PR (`PR: to-open`)
-- **Gate (M3)**: fmt, clippy core+workspace, `cargo test --workspace --no-fail-fast` (nextest stand-in), api-types check, client lint/typecheck/jest (1001) and the mock Playwright suite (65, Chromium) and the stack enrollment e2e (Chromium) all green; red only for the environment: `session_extras` needs `ssh-keygen`, `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail the same on origin/main here (no `rm` on their PATH, no docker). The six root-only tests were skipped by the gate and are left to CI. Firefox and WebKit specs run only in CI.
+- **Next step**: Review A and B round 2 (sonnet, fix diff 72b8ddb..96f0e52, prompt /tmp/scratch-1729-m3/review-r2-prompt.txt, dispatched by the coordinator), then the PR (`PR: to-open`)
+- **Gate (M3)**: fmt, clippy core+workspace, `cargo test --workspace --no-fail-fast` (nextest stand-in), api-types check, client lint/typecheck/jest (1001) and the mock Playwright suite (65, Chromium) and the stack enrollment e2e (Chromium) all green; red only for the environment: `session_extras` needs `ssh-keygen`, `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail the same on origin/main here (no `rm` on their PATH, no docker). After the review fixes (96f0e52) the re-run was red only for `session_extras` plus the `orchestrator_route` `link_drop` load flake (passes alone and in its full binary); the fix diff touches no client, API-type or script file. The six root-only tests were skipped by the gate and are left to CI. Firefox and WebKit specs run only in CI.
 
 ## Pull requests
 
@@ -55,15 +55,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 2 | tasks fix diff |  |  | F1–F7 fixed (sonnet); last nits fixed: sign() tenant arg, T037 order, T023/T027 paths, RevocationSource named; no round 3 per coordinator |
 | Clarify | 1 | spec.md |  |  | CLEAN: no NEEDS CLARIFICATION markers |
 | tasks | 3 | 2145 | 85927c62d7f6fc01031beec3c9061c5d3bca57b0 | tasks.md | CLEAN (sonnet re-review) |
-| Review A M2 | 1 | origin/main...HEAD | dfd37c3e3 | | CHANGES: 6 important, 4 nit (code-review high, forked). Fixed: revoke race before register_link (re-check after registration), renew resend vs slow reply (wait 2x liveness deadline), two-file swap (.next then rename), version-incompatible peers never challenged, link closes at cert expiry (revoke always has a serial), log wording, idempotent revoke + publish before audit, shared hex/certificate_der helpers, renewal before halfway refused (not_due). Declined 2 (see below) |
+| Review A M2 | 1 | origin/main...HEAD | dfd37c3e3 |  | CHANGES: 6 important, 4 nit (code-review high, forked). Fixed: revoke race before register_link (re-check after registration), renew resend vs slow reply (wait 2x liveness deadline), two-file swap (.next then rename), version-incompatible peers never challenged, link closes at cert expiry (revoke always has a serial), log wording, idempotent revoke + publish before audit, shared hex/certificate_der helpers, renewal before halfway refused (not_due). Declined 2 (see below) |
 | Review M2 | 2 | origin/main...HEAD |  |  | CHANGES: 2 MINOR fixed (a refusal before any challenge is `Handshake::Refused`, not an error; renewal backoff advances once per failed attempt and is jittered) |
-| Review A M3 | 1 | origin/main...HEAD | | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | dispatched by the coordinator (cloud: no fresh-context agent in the unit) |
-| Review B M3 | 1 | origin/main...HEAD | | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | dispatched by the coordinator (cloud) |
+| Review A M3 | 1 | origin/main...HEAD |  | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | CHANGES (opus, via coordinator): F1 MAJOR enroll_url dropped the enrollment listener's port and followed --public-url; F2 MINOR doc claimed a "no enrollment address" reply that is unreachable; F3 MINOR revoke race surfaced as internal. All fixed in 96f0e52 (F1 and F3 test-first, F2 doc) |
+| Review B M3 | 1 | origin/main...HEAD |  | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | CLEAN (sonnet, via coordinator): Verify passed (client_enroll_api 5/5, mock enrollment.spec 4/4), no plan drift; F1 MINOR no tdd cycle-log declined (see below) |
+| Review A M3 | 2 | M3 | 96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | f70c445268ec3f96e92a483b7af1d2d57f9e0def:96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | pending (sonnet re-review of the fix diff, via coordinator) |
+| Review B M3 | 2 | M3 | 96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | f70c445268ec3f96e92a483b7af1d2d57f9e0def:96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | pending (same sonnet re-review; B had no BLOCKER or MAJOR, so not a counted round) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M3 | B | F1 no `tdd/cycle-log.md`; red-before-green not observable for T033/T035/T037/T038 | Not fabricated: those tests and their code landed in one commit (69b6640) and the red runs were not recorded when they happened, so writing red evidence now would be invented. The only red runs actually observed are the review fixes: `enroll_http::tests` (2 of 4 failed on the old `endpoints_of`: public-URL path and port, bracketed IPv6; message `left: "https://orch.example/base/v1/enroll"`), and the F3 test, which did not compile before `RevokeTokenRefusal::from_revoke` existed. Both were committed with their fix in 96f0e52. |
 | M2 | A | renew.rs proof(): daemon cannot verify the orchestrator holds the CA key on the local socket | By design (research R12): the local-socket link has no TLS; the socket owner is the trust there, and FR-017's server proof comes with #1730's TLS link. Docs reworded to say so. |
 | M2 | A | link.rs renew reply uses send().await, not try_send | A dropped reply would strand the daemon on an old cert after the orchestrator moved the link identity; the send is bounded by the writer's liveness timeout, and renewals are now limited by not_due. |
 
