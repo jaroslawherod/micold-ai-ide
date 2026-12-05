@@ -193,8 +193,8 @@ connected.
 
 Open **Settings → Daemons**. Below the daemon list, **Enrollment tokens** is for the orchestrator's
 owner; any other user sees no token control, and the orchestrator refuses their requests as
-`forbidden`. An orchestrator started without `--enroll-listen` has no CA: **Create token** is
-answered "This orchestrator has no enrollment address".
+`forbidden`. An orchestrator started without `--enroll-listen` has no CA: the section
+shows "Enrollment tokens unavailable" and offers no **Create token**.
 
 1. Press **Create token**. A dialog shows the token (`mce_…`), the `micold-daemon enroll` command
    with the enrollment URL and the CA fingerprint filled in, the same as `[orchestrator]` keys for

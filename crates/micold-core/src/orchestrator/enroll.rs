@@ -256,6 +256,18 @@ pub enum RevokeTokenRefusal {
     Failed(String),
 }
 
+impl RevokeTokenRefusal {
+    /// The refusal for a store failure while revoking a token read as pending: a store refusal
+    /// means it was redeemed in between (the conditional update lost the race), so it is no
+    /// longer pending; any other failure is the store's.
+    fn from_revoke(error: StoreError) -> Self {
+        match error {
+            StoreError::Refused { .. } => Self::NotPending,
+            other => Self::Failed(other.to_string()),
+        }
+    }
+}
+
 impl From<StoreError> for RevokeTokenRefusal {
     fn from(error: StoreError) -> Self {
         Self::Failed(error.to_string())
@@ -397,7 +409,8 @@ impl EnrollmentService {
         if row.state(now) != super::auth::EnrollmentState::Pending {
             return Err(RevokeTokenRefusal::NotPending);
         }
-        Ok(self.revoke_token(actor, token_id, now)?)
+        self.revoke_token(actor, token_id, now)
+            .map_err(RevokeTokenRefusal::from_revoke)
     }
 
     /// Every enrolled daemon's certificate state and expiry at `now` (FR-022).
@@ -1629,5 +1642,24 @@ mod tests {
                 Err(EnrollRefusal::Revoked)
             );
         }
+    }
+
+    #[test]
+    fn a_store_refusal_while_revoking_is_not_pending_other_failures_stay_failures() {
+        let refused = StoreError::Refused {
+            reason: "the enrollment was already redeemed".to_owned(),
+        };
+        assert_eq!(
+            RevokeTokenRefusal::from_revoke(refused),
+            RevokeTokenRefusal::NotPending
+        );
+        let lost = StoreError::Unavailable {
+            target: "db:5432".to_owned(),
+            reason: "gone".to_owned(),
+        };
+        assert!(matches!(
+            RevokeTokenRefusal::from_revoke(lost),
+            RevokeTokenRefusal::Failed(_)
+        ));
     }
 }
