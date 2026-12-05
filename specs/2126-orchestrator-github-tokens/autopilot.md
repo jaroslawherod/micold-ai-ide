@@ -114,7 +114,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None. M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR #2161 opened (draft). Merged origin/main (#1730 took protocol 98): work orders now 99, MIN_COMPATIBLE stays 97; link_drop verdict match and two version-pin tests updated.
+M5a PR #2161 squash-merged to main as f4c645c49 (2026-12-05, jaro on a decision card: "merge on green"). Work orders are protocol 100 (#1729 took 99), MIN_COMPATIBLE 97. Next: M5b (from T042). Before T042: daemon must check order.project_identity (drift-M5a.md). Carry into M5b the review-A/B MINOR test additions: TokenService::work_order for two projects/removed/unparseable token, golden JSON for WorkOrder, daemon WorkOrder on non-repo path and existing worktree, takes_work_orders vs welcome race, token id value absent from wire. CI flake seen once: ws_terminal::an_evicted_position_starts_with_a_gap (20s timeout), not M5a's.
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 
