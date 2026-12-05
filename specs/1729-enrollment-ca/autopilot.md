@@ -11,7 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sguqmg
 - **Started**: 2026-12-04
 - **Phase**: review (M3)
-- **Next step**: gate, reviews A and B (dispatched by the coordinator, cloud), then the PR (`PR: to-open`)
+- **Next step**: apply findings of reviews A and B (prompts in /tmp/scratch-1729-m3/review-{a,b}-prompt.txt, dispatched by the coordinator), then the PR (`PR: to-open`)
+- **Gate (M3)**: fmt, clippy core+workspace, `cargo test --workspace --no-fail-fast` (nextest stand-in), api-types check, client lint/typecheck/jest (1001) and the mock Playwright suite (65, Chromium) and the stack enrollment e2e (Chromium) all green; red only for the environment: `session_extras` needs `ssh-keygen`, `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail the same on origin/main here (no `rm` on their PATH, no docker). The six root-only tests were skipped by the gate and are left to CI. Firefox and WebKit specs run only in CI.
 
 ## Pull requests
 
@@ -56,6 +57,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | tasks | 3 | 2145 | 85927c62d7f6fc01031beec3c9061c5d3bca57b0 | tasks.md | CLEAN (sonnet re-review) |
 | Review A M2 | 1 | origin/main...HEAD | dfd37c3e3 | | CHANGES: 6 important, 4 nit (code-review high, forked). Fixed: revoke race before register_link (re-check after registration), renew resend vs slow reply (wait 2x liveness deadline), two-file swap (.next then rename), version-incompatible peers never challenged, link closes at cert expiry (revoke always has a serial), log wording, idempotent revoke + publish before audit, shared hex/certificate_der helpers, renewal before halfway refused (not_due). Declined 2 (see below) |
 | Review M2 | 2 | origin/main...HEAD |  |  | CHANGES: 2 MINOR fixed (a refusal before any challenge is `Handshake::Refused`, not an error; renewal backoff advances once per failed attempt and is jittered) |
+| Review A M3 | 1 | origin/main...HEAD | | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | dispatched by the coordinator (cloud: no fresh-context agent in the unit) |
+| Review B M3 | 1 | origin/main...HEAD | | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | dispatched by the coordinator (cloud) |
 
 ## Declined review findings
 
