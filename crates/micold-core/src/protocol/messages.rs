@@ -101,6 +101,56 @@ pub struct TerminalLogCursor {
 #[serde(transparent)]
 pub struct PresentedToken(String);
 
+/// A daemon's start script and how it runs, as a client edits it (#2061 M6a3b): the `[startup]`
+/// table without `env_file`, which only the machine's owner sets. Shared with the client API.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct StartupScriptForm {
+    /// Where the script is.
+    pub source: StartupScriptSource,
+    /// `startup.shell`; `None` is the daemon's default shell.
+    #[serde(default)]
+    pub shell: Option<String>,
+    /// `startup.timeout_secs`; `None` is no timeout.
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+    /// `startup.on_failure`.
+    pub on_failure: StartupOnFailure,
+    /// `startup.run`.
+    pub run: StartupRunPolicy,
+    /// `startup.export_env`.
+    pub export_env: bool,
+}
+
+/// See [`StartupScriptForm::source`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupScriptSource {
+    /// The script's text, kept by the daemon as `startup.sh` beside its configuration file.
+    Inline(String),
+    /// An absolute path of a script on the daemon's machine.
+    File(String),
+}
+
+/// See [`StartupScriptForm::on_failure`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupOnFailure {
+    /// The daemon refuses to start.
+    Refuse,
+    /// The daemon serves and reports the failure.
+    Warn,
+}
+
+/// See [`StartupScriptForm::run`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupRunPolicy {
+    /// On every start.
+    EveryStart,
+    /// Once, until what it reads changes.
+    OncePerContainer,
+}
+
 /// A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose
 /// `Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:
 /// encoded as the `String` it holds.
@@ -695,6 +745,23 @@ pub enum ClientMsg {
         req: u64,
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
+    },
+    /// This daemon's start script as its configuration file has it, and whether this daemon may
+    /// change it (#2061 M6a3b). Answered [`OperationResult::StartupScript`].
+    StartupScriptGet {
+        /// Correlation id.
+        req: u64,
+    },
+    /// Replace the `[startup]` table of the configuration file this daemon started with, every
+    /// other key and comment kept, or remove it for `None` (#2061 M6a3b). An inline script goes to
+    /// `startup.sh` beside the file. Never runs the script: `startup` is restart-only. Answered
+    /// [`OperationResult::StartupScript`] read back, or refused `not_editable` (no file, or a
+    /// container or pod daemon), `invalid_startup` or `io_failed`.
+    StartupScriptSet {
+        /// Correlation id.
+        req: u64,
+        /// The new start script; `None` removes it.
+        script: Option<StartupScriptForm>,
     },
     /// The SSH host aliases that the user's machine resolves to github.com or ssh.github.com with
     /// `ssh -G` (#1475), lower-cased. A container daemon has no `~/.ssh/config` to resolve them
@@ -3005,6 +3072,15 @@ pub enum OperationResult {
     LabelMapping {
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
+    },
+    /// The answer to [`ClientMsg::StartupScriptGet`] and [`ClientMsg::StartupScriptSet`] (#2061
+    /// M6a3b).
+    StartupScript {
+        /// This daemon may change its start script: it started with a configuration file and is
+        /// not a container or pod daemon.
+        editable: bool,
+        /// The start script, `None` when the file has no `[startup]` table.
+        script: Option<StartupScriptForm>,
     },
     /// A queued message moved back into the asking window's composer (feature 941,
     /// [`ClientMsg::QueueTake`]): its text and pictures, to that window only.

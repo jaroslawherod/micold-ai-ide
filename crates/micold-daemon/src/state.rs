@@ -2104,6 +2104,48 @@ impl DaemonState {
         self.config.get().map(|runtime| runtime.current())
     }
 
+    /// This daemon's start script as its configuration file has it, and whether it may change it
+    /// (#2061 M6a3b). **Blocking**: an inline script is read.
+    pub fn startup_script(
+        &self,
+    ) -> (bool, Option<micold_core::protocol::messages::StartupScriptForm>) {
+        let Some(runtime) = self.config.get() else {
+            return (false, None);
+        };
+        let config = runtime.current();
+        let inline = crate::startup_edit::inline_path(runtime.path());
+        (
+            crate::startup_edit::editable(&config),
+            crate::startup_edit::form_of(config.startup.as_ref(), &inline),
+        )
+    }
+
+    /// Replace this daemon's start script, or remove it for `None` (#2061 M6a3b), then look at the
+    /// file at once so the restart flag shows; answers the script read back. Never runs it.
+    /// **Blocking.**
+    pub fn set_startup_script(
+        &self,
+        form: Option<micold_core::protocol::messages::StartupScriptForm>,
+    ) -> Result<
+        (bool, Option<micold_core::protocol::messages::StartupScriptForm>),
+        (&'static str, String),
+    > {
+        let Some(runtime) = self.config.get() else {
+            let refusal = crate::startup_edit::not_editable();
+            return Err((refusal.code, refusal.message));
+        };
+        {
+            let _one_at_a_time = self
+                .setting_change
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            crate::startup_edit::write(runtime.path(), &runtime.current(), form.as_ref())
+                .map_err(|refusal| (refusal.code, refusal.message))?;
+            runtime.check(std::time::Instant::now());
+        }
+        Ok(self.startup_script())
+    }
+
     /// The `config` section of the diagnostic (contract §5); `None` without a configuration file.
     pub fn config_status(&self) -> Option<micold_core::protocol::messages::ConfigStatus> {
         self.config.get().map(|runtime| runtime.status())

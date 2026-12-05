@@ -308,7 +308,9 @@
 /// `DaemonMsg::{LinkAck, LinkResume, StreamGap}`, `ConnResume`, dense per-direction `seq`.
 /// And 98 → 99 for #1729's certificate renewal on the link: `ClientMsg::RenewRequest`,
 /// `DaemonMsg::{RenewReply, RenewRefused}`, sent only to a peer announcing `cert-renew`.
-pub const PROTOCOL_VERSION: u32 = 99;
+/// And 99 → 100 for #2061's start script edit: `ClientMsg::{StartupScriptGet, StartupScriptSet}`,
+/// `OperationResult::StartupScript`, `StartupScriptForm` and its enums.
+pub const PROTOCOL_VERSION: u32 = 100;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
