@@ -1,0 +1,82 @@
+# Autopilot ledger — #2174 web-client-usability
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: Spec 2174 — issue #2174 "Web client: usability improvements from the layout review" (Q1–Q14, B1–B6), plus jaro 2026-12-05: "move language selection to settings"; plus jaro 2026-12-05: "I would also like to rebuild the layout abit to make more space and make it look like real material design" (User Story 11); labels: none (orchestrator added enhancement, flow:feature, in-progress)
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2174
+- **Worktree branch**: claude/project-thread-zdmqzt
+- **Started**: 2026-12-05
+- **Phase**: pr
+- **Next step**: orchestrator opens the design PR from /tmp/scratch-2174/pr-title.txt and pr-body.md; record its number; then milestone M1a. Checklists closed (requirements.md 16/16 ticked); specs-only gate green
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | — | planned |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
+| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
+| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
+| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
+| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | Q2: rename the waiting state or count both? | Count both: needs you = waiting or attention-flagged, minus the open session | agent-resolved | spec.md#Assumptions A1; issue #2174 Q2 offers either |
+| D2 | spec | Where does language selection live? | Settings › Appearance only | user | jaro 2026-12-05 in thread; spec.md FR-014 |
+| D3 | spec | Add the MD3 layout rebuild to this feature? | Yes, as User Story 11 (P2), FR-038–FR-043, SC-011–SC-014 | user | jaro 2026-12-05 in thread; issue #2174 body |
+| D4 | spec | Q7's 48 px top bar or MD3's 64 px top app bar? | 48 px (Q7 and "more space" both ask for it) | agent-resolved | spec.md A8 |
+| D5 | spec | B5 "collapse": hide the sidebar or collapse to a rail? | MD3 navigation rail ≤ 80 px holding the icon-only FAB, the Overview destination and an expand control; filter, tree and Add project via expand (revised after spec review round 1, F2) | agent-resolved | spec.md US7 scenario 3, FR-026; MD3 drawer/rail pattern |
+| D6 | spec | Below 600 px, which list level, and how is the tree reached? (review 1 F1) | List level is the Overview; the top app bar's navigation icon, now shown at every width, opens an MD3 modal navigation drawer holding the tree | agent-resolved | spec.md US2 scenario 4, FR-005, FR-007; MD3 modal drawer pattern for compact windows |
+| D7 | spec | Drawer contents and where Settings lives (review 1 F2) | Drawer: New session FAB, Overview destination, filter, tree, Add project at the tree's end; Settings in the top app bar only | agent-resolved | spec.md FR-021, FR-026, US7 scenario 3 |
+| D8 | clarify | Q1: nest worktrees under their parent (protocol change) or list flat? | Nest under parent: client API Location carries parent location id, orchestrator fills it from the daemon's worktree_parents link; unparented worktrees under `default` as root | user | jaro 2026-12-05 decision card; spec.md US6.8, FR-022, A2, Out of Scope |
+| D9 | clarify | Q2: which key opens New session (Ctrl+N is browser-reserved)? | Alt+N (Option+N on macOS), matched on KeyboardEvent.code KeyN | user | jaro 2026-12-05 decision card; spec.md US10.3, FR-033 |
+| D10 | clarify | Round 2: does Alt+N fire with other modifiers (AltGr = Ctrl+Alt)? | No: Alt alone, as isSessionStepKey requires | agent-resolved | apps/client/src/features/navigation/keys.ts; spec.md FR-033 |
+| D11 | clarify | Round 2: missing or unknown parent id on the wire? | Optional field (serde default); treated as no parent, under `default` | agent-resolved | crates/micold-core/src/protocol/messages.rs WorktreeSnapshot; spec.md FR-022, Edge Cases |
+| D12 | plan | How many milestones, in what order? | Four: M1 client quick wins (US1, US3, US8, US9), M2 parent link on the wire (Rust), M3 MD3 shell and Settings, M4 sidebar tree, rail, shortcuts; M3/M4 may split a/b at lines named in plan.md if tasks exceed a session | agent-resolved | project preference 3-4 milestones (memory); plan.md Milestones |
+| D13 | plan | Wire shape of the parent link | `WorktreeSnapshot.parent_dir` (live parent's dir name) -> `Location.parent_id`; protocol 102->103, MIN_COMPATIBLE stays 97 (JSON control frames, optional field) | agent-resolved | research.md R1; ParentLabel holds a display name, not an id |
+| D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
+| D15 | tasks | Plan's M1, M3, M4 exceed one session (31, 50, 23 tasks): split now or keep four? | Split at the plan's own lines into M1a/M1b, M3a/M3b, M4a/M4b: seven PRs. Departs from the 3-4 milestone preference; the constitution's task-size gate is a MUST and plan.md pre-authorised the M3/M4 split. Interim: M3a's navigation icon hides the sidebar, M3b adds the modal drawer below 600 px, M4b the rail. Tasks review 1 F4 (M3a has 27 tasks): kept whole, no further split: the user prefers fewer milestones/PRs, and M3a's two stories share one shell (AppShell's Settings icon opens the page), so a split would add an eighth PR for no new deliverable | agent-resolved | speckit-analyze C1 (HIGH); constitution Task-size gate; plan.md Milestones |
+| D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec review | 1 (superseded) | spec.md | ab1cbaca8a27b0e8fc1e198850e769949e180853 | 0f49285b8d811d44da43b9eec37a90618a00ba60:ab1cbaca8a27b0e8fc1e198850e769949e180853 | not run: `claude -p` in this container fails with "Authentication error · Claude Code isn't signed in" |
+| Spec review | 1 | design | da68fe5c932a4164ee705f36270cbe38962f3739 | 65f3af4f29c8dbddeac64e8943e61214d41fb6ad:da68fe5c932a4164ee705f36270cbe38962f3739 | CHANGES (2 MAJOR, 3 MINOR); all fixed in 499a2dfddaa583c5ddf9c642f0b703733e3239a4 |
+| Spec review | 2 | design | 499a2dfddaa583c5ddf9c642f0b703733e3239a4 | a8a69f63a34eea5df3e64240d8d3aadd1007b5ff:499a2dfddaa583c5ddf9c642f0b703733e3239a4 | CLEAN (2 MINOR: F1 modal-drawer focus order, F2 FAB under the scrim); both applied in the clarify commit (FR-005, FR-038, FR-043, US11 scenario 7) |
+| Plan review | 1 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | CHANGES (opus; 2 MAJOR, 3 MINOR); all fixed in d875ab8664aeb5bcb89828e23e24056d52f626b4 |
+| Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
+| Tasks review | 1 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F3, F5, F6 fixed in 2368d4249; F4 kept whole, reason in D15 |
+| Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 (the diff the reviewer was given) | CLEAN (sonnet, scoped; 1 MINOR: snapshot range recorded here, corrected) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
+
