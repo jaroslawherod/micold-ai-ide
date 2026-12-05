@@ -37,10 +37,11 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                 ..
             } => {
                 for (kind, text) in blocks.iter().filter_map(block) {
-                    let role = if kind == EntryKind::Text {
-                        Role::User
-                    } else {
-                        Role::System
+                    // A subagent's prompt is a user message in its run: the main agent wrote it.
+                    let role = match (kind, parent_tool_use_id) {
+                        (EntryKind::Text, None) => Role::User,
+                        (EntryKind::Text, Some(_)) => Role::Assistant,
+                        _ => Role::System,
                     };
                     push(&mut out, role, kind, text, parent_tool_use_id.as_ref());
                 }
@@ -287,6 +288,26 @@ mod tests {
                 (EntryKind::Text, None, Some("toolu_task".to_owned())),
                 (EntryKind::ToolResult, Some("toolu_task".to_owned()), None),
             ]
+        );
+    }
+
+    #[test]
+    fn a_subagent_s_prompt_is_the_main_agent_s_words_not_the_user_s() {
+        let events = [at(
+            1,
+            StructuredEvent::User {
+                blocks: vec![ContentBlock::Text {
+                    text: "List the test files.".into(),
+                }],
+                parent_tool_use_id: Some("toolu_task".into()),
+                is_synthetic: false,
+                raw: String::new(),
+            },
+        )];
+        let entry = entries(&events).remove(0);
+        assert_eq!(
+            (entry.role, entry.parent_tool_use_id.as_deref()),
+            (Role::Assistant, Some("toolu_task"))
         );
     }
 

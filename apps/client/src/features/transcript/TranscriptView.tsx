@@ -4,12 +4,13 @@
 // subagent run's entries show under its call, folded until opened; the permission prompts of its
 // calls show under the fold's header (#2061 T268, spawnTree.ts).
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
+import { FoldToggle } from "../../components/FoldToggle";
 import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
 import { streamRefusalMessage } from "../session/errors";
@@ -72,18 +73,7 @@ function Entry({ entry }: { entry: ContentEntry }) {
           {t(ROLE[entry.role])}
           {kind ? ` · ${t(kind)}` : ""}
         </Text>
-        {tool ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
-            accessibilityLabel={t(open ? "transcript.collapse" : "transcript.expand")}
-            onPress={() => setOpen((o) => !o)}
-          >
-            <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
-              {t(open ? "transcript.collapse" : "transcript.expand")}
-            </Text>
-          </Pressable>
-        ) : null}
+        {tool ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
       </View>
       {tool ? (
         open ? (
@@ -110,11 +100,7 @@ function RunFold({ count, cards, children }: { count: number; cards: React.React
   const label = open ? t("spawn.hide") : t("spawn.show", { count });
   return (
     <View style={{ gap: spacing.sm }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={label} onPress={() => setOpen(!open)}>
-        <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
-          {label}
-        </Text>
-      </Pressable>
+      <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
       {cards}
       {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
     </View>

@@ -78,7 +78,7 @@ test("US3-2: a permission prompt under its tool call is approved and the agent c
   await expect(card.getByRole("button", { name: "Allow", exact: true })).toHaveCount(0);
 });
 
-test("FR-040 (#2061 T268): a subagent's run is in the spawn tree, its entries folded under its call", async ({ page }) => {
+test("US3 (#2061 T268, FR-040): a subagent's run is in the spawn tree, its entries folded under its call", async ({ page }) => {
   await signIn(page);
   await startStructured(page);
   const transcript = page.getByTestId("transcript-view");

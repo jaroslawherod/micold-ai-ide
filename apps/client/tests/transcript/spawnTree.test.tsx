@@ -93,7 +93,7 @@ function scripted() {
 describe("spawn tree in the transcript", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
 
-  it("lists the runs as a tree in the header, in English and Polish, before the hook rows", async () => {
+  it("lists the runs as a tree in the header, in English and Polish, instead of the hook rows", async () => {
     const { mock, send } = scripted();
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} agents={[{ id: "a1", agentType: "Explore", running: true }]} />, mock);
     await view;
