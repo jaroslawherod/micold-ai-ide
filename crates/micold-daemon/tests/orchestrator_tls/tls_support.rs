@@ -202,9 +202,20 @@ pub fn free_port() -> SocketAddr {
 
 /// The configuration of host daemon `id` dialling `https://localhost:<port>`.
 pub fn daemon_config(id: &str, port: u16, ca: &Path, pair: &Pair) -> Arc<DaemonConfig> {
+    daemon_config_at(id, "localhost", port, ca, pair)
+}
+
+/// [`daemon_config`] dialling `https://<host>:<port>`.
+pub fn daemon_config_at(
+    id: &str,
+    host: &str,
+    port: u16,
+    ca: &Path,
+    pair: &Pair,
+) -> Arc<DaemonConfig> {
     let text = format!(
         "schema = 1\n[daemon]\nname = \"Daemon {id}\"\nid = \"{id}\"\nkind = \"host\"\n\
-         [orchestrator]\nurl = \"https://localhost:{port}\"\nca_file = \"{}\"\n\
+         [orchestrator]\nurl = \"https://{host}:{port}\"\nca_file = \"{}\"\n\
          cert_file = \"{}\"\nkey_file = \"{}\"\n",
         ca.display(),
         pair.cert.display(),

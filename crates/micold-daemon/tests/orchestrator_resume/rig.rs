@@ -3,7 +3,10 @@
 //! in both directions without closing anything, as a network drop does; the daemon sees silence,
 //! dials again, and its new connections stall too until the proxy is restored.
 
+use std::future::Future;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,12 +27,13 @@ use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator_link::{announcement, spawn_bounded, LinkHandle};
 use micold_daemon::state::DaemonState;
 use micold_daemon::supervisor::PtySession;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
 use crate::linked_daemon::config;
 use crate::support::{within, Orchestrator};
+use crate::tls_support::{daemon_config, tls_orchestrator, Pki, Revoked};
 
 /// How long a cut may take to be noticed and healed: the daemon's liveness deadline, a redial and
 /// the relink, on a loaded machine.
@@ -48,15 +52,28 @@ fn name(path: &Path) -> interprocess::local_socket::Name<'_> {
         .expect("a socket name")
 }
 
-/// A local-socket proxy that can stall the link without closing it.
+/// What the link under test rides on.
+#[derive(Clone, Copy, Debug)]
+pub enum Carrier {
+    /// #1725's local socket.
+    Unix,
+    /// #1730's mTLS WebSocket.
+    Tls,
+}
+
+/// A proxy that can stall the link without closing it, in front of a local socket or a TCP port.
 pub struct CutProxy {
-    _dir: tempfile::TempDir,
+    _dir: Option<tempfile::TempDir>,
+    /// The proxy's local socket (a Unix proxy).
     pub socket: PathBuf,
+    /// The proxy's port (a TCP proxy).
+    pub port: u16,
     cut: watch::Sender<bool>,
+    attempts: Arc<AtomicUsize>,
 }
 
 impl CutProxy {
-    /// Listen in a directory of its own and forward each connection to `target`.
+    /// Listen in a directory of its own and forward each connection to the local socket `target`.
     pub fn start(target: PathBuf) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("proxy.sock");
@@ -64,16 +81,42 @@ impl CutProxy {
             .name(name(&socket))
             .create_tokio()
             .expect("the proxy listens");
-        let (cut, cut_rx) = watch::channel(false);
+        let proxy = Self::new(Some(dir), socket, 0);
+        let (cut, attempts) = (proxy.cut.subscribe(), Arc::clone(&proxy.attempts));
         tokio::spawn(async move {
             while let Ok(conn) = listener.accept().await {
-                tokio::spawn(pipe(conn, target.clone(), cut_rx.clone()));
+                attempts.fetch_add(1, Ordering::SeqCst);
+                let target = target.clone();
+                let upstream = async move { Stream::connect(name(&target)).await.ok() };
+                tokio::spawn(pipe(conn, upstream, cut.clone()));
             }
         });
+        proxy
+    }
+
+    /// Listen on a free loopback port and forward each connection to `target`.
+    pub async fn start_tcp(target: SocketAddr) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let proxy = Self::new(None, PathBuf::new(), port);
+        let (cut, attempts) = (proxy.cut.subscribe(), Arc::clone(&proxy.attempts));
+        tokio::spawn(async move {
+            while let Ok((conn, _)) = listener.accept().await {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                let upstream = async move { tokio::net::TcpStream::connect(target).await.ok() };
+                tokio::spawn(pipe(conn, upstream, cut.clone()));
+            }
+        });
+        proxy
+    }
+
+    fn new(dir: Option<tempfile::TempDir>, socket: PathBuf, port: u16) -> Self {
         Self {
             _dir: dir,
             socket,
-            cut,
+            port,
+            cut: watch::channel(false).0,
+            attempts: Arc::default(),
         }
     }
 
@@ -86,14 +129,24 @@ impl CutProxy {
     pub fn restore(&self) {
         self.cut.send_replace(false);
     }
+
+    /// The connections the proxy has accepted so far: the daemon's dial attempts that arrived.
+    pub fn attempts(&self) -> usize {
+        self.attempts.load(Ordering::SeqCst)
+    }
 }
 
-async fn pipe(conn: Stream, target: PathBuf, cut: watch::Receiver<bool>) {
+async fn pipe<C, U>(conn: C, upstream: impl Future<Output = Option<U>>, cut: watch::Receiver<bool>)
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+    U: AsyncRead + AsyncWrite + Unpin,
+{
     let is_cut = *cut.borrow();
     if is_cut {
-        return stall(conn).await;
+        let _held = conn;
+        return std::future::pending().await;
     }
-    let Ok(upstream) = Stream::connect(name(&target)).await else {
+    let Some(upstream) = upstream.await else {
         return;
     };
     let (down_r, down_w) = tokio::io::split(conn);
@@ -107,8 +160,8 @@ async fn pipe(conn: Stream, target: PathBuf, cut: watch::Receiver<bool>) {
 /// Copy until the proxy is cut; then hold both ends open for ever.
 async fn copy<R, W>(mut from: R, mut to: W, mut cut: watch::Receiver<bool>)
 where
-    R: tokio::io::AsyncRead + Unpin,
-    W: tokio::io::AsyncWrite + Unpin,
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
 {
     let mut buf = vec![0_u8; 16 * 1024];
     let gate = cut.clone();
@@ -131,26 +184,49 @@ where
     std::future::pending::<()>().await;
 }
 
-async fn stall(conn: Stream) {
-    let _held = conn;
-    std::future::pending::<()>().await;
-}
-
 /// An orchestrator, the proxy in front of it, and a daemon linked through the proxy.
 pub struct Rig {
     pub orchestrator: Orchestrator,
     pub proxy: CutProxy,
     pub state: Arc<DaemonState>,
     pub link: LinkHandle,
+    /// The test CA's directory: the daemon reads its certificate files at every dial.
+    pub pki: Option<Pki>,
 }
 
 impl Rig {
-    /// Link daemon `alpha`, keeping at most `bound` of each conn's unacknowledged output.
+    /// Link daemon `alpha` over the Unix carrier, keeping at most `bound` of each conn's
+    /// unacknowledged output.
     pub async fn start(bound: BacklogBound) -> Self {
-        let orchestrator = Orchestrator::start().await;
-        let proxy = CutProxy::start(orchestrator.socket.clone());
+        Self::start_on(Carrier::Unix, bound).await
+    }
+
+    /// [`Self::start`] on `carrier`; the TLS one links over mTLS through a TCP cut-proxy.
+    pub async fn start_on(carrier: Carrier, bound: BacklogBound) -> Self {
+        let (orchestrator, proxy, config, pki) = match carrier {
+            Carrier::Unix => {
+                let orchestrator = Orchestrator::start().await;
+                let proxy = CutProxy::start(orchestrator.socket.clone());
+                let config = config("alpha", &proxy.socket);
+                (orchestrator, proxy, config, None)
+            }
+            Carrier::Tls => {
+                let pki = Pki::new();
+                let server = pki.server("server");
+                let (orchestrator, addr) = tls_orchestrator(
+                    SocketAddr::from(([127, 0, 0, 1], 0)),
+                    &server,
+                    &pki.ca_file,
+                    Arc::new(Revoked::default()),
+                )
+                .await;
+                let proxy = CutProxy::start_tcp(addr).await;
+                let pair = pki.daemon("alpha", "alpha");
+                let config = daemon_config("alpha", proxy.port, &pki.ca_file, &pair);
+                (orchestrator, proxy, config, Some(pki))
+            }
+        };
         let state = Arc::new(DaemonState::new(Catalog::ephemeral()));
-        let config = config("alpha", &proxy.socket);
         let link = spawn_bounded(
             &config,
             announcement(&config),
@@ -163,18 +239,25 @@ impl Rig {
             proxy,
             state,
             link,
+            pki,
         };
         rig.linked().await;
         rig
     }
 
     async fn linked(&self) {
-        healed("the daemon links", async {
+        self.linked_within(HEAL).await;
+    }
+
+    /// Wait for the daemon to be linked, for at most `wait` of the runtime's clock.
+    pub async fn linked_within(&self, wait: Duration) {
+        tokio::time::timeout(wait, async {
             while self.link.status() != LinkStatus::Linked {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
-        .await;
+        .await
+        .unwrap_or_else(|_| panic!("the daemon links: not within {wait:?}"));
     }
 
     /// Cut the link and wait until the daemon has noticed (its liveness deadline). The
