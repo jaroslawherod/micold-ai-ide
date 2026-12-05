@@ -382,6 +382,21 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// The daemon's start script as a client edits it, and whether the daemon may change it;
+    /// answered `startup_script` (#2061 M6a3b). Write access: the inline text may hold what the
+    /// script needs.
+    GetStartupScript {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Replace the daemon's start script, or remove it for `null`; answered `startup_script` read
+    /// back (#2061 M6a3b). The script runs at the daemon's next start, never on save.
+    SetStartupScript {
+        /// The daemon's id.
+        daemon: String,
+        /// The new start script; `null` removes it.
+        script: Option<crate::protocol::messages::StartupScriptForm>,
+    },
     /// Whether the project's Jira API token is stored on its daemon's machine; answered
     /// `jira_token` (#2061 M5c2).
     GetJiraToken {
@@ -1233,6 +1248,8 @@ impl RequestBody {
             | Self::GetSettings { daemon }
             | Self::GetPlanUsage { daemon }
             | Self::GetStartup { daemon }
+            | Self::GetStartupScript { daemon }
+            | Self::SetStartupScript { daemon, .. }
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
@@ -1614,6 +1631,14 @@ pub enum ServerBody {
     Startup {
         /// The daemon's start script and last run.
         startup: StartupState,
+    },
+    /// The answer to `get_startup_script` and `set_startup_script` (#2061 M6a3b).
+    StartupScript {
+        /// The daemon may change its start script: it started with a configuration file and is not
+        /// a container or pod daemon.
+        editable: bool,
+        /// The start script, `null` when the daemon has none.
+        script: Option<crate::protocol::messages::StartupScriptForm>,
     },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
