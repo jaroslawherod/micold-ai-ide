@@ -24,6 +24,8 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await expect(scroll).toContainText("line 120");
   expect(await scroll.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   expect(await inViewport(page, composer)).toBe(true);
+  // The transcript follows the newest entry after a send (Review A M1b F2).
+  await expect.poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(48);
 
   await scroll.evaluate((el) => (el.scrollTop = 0));
   expect(await inViewport(page, composer)).toBe(true);
@@ -35,6 +37,18 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await expect(actions.getByTestId("effort-chip")).toBeVisible();
   await expect(actions.getByTestId("composer-send")).toBeVisible();
   await expect(page.getByTestId("composer-hint")).toHaveText(/^(Ctrl|Cmd)\+Enter to send$/);
+});
+
+test("in a short window the session pane scrolls as a whole, so Send stays reachable", async ({ page }) => {
+  // Review A M1b F3: below the session's least height nothing is cut off.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const pane = page.getByTestId("session-scroll");
+  await expect(page.getByTestId("composer")).toBeAttached();
+  expect(await pane.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await page.getByTestId("composer-send").scrollIntoViewIfNeeded();
+  expect(await inViewport(page, page.getByTestId("composer-send"))).toBe(true);
 });
 
 test("the effort chip opens its choices; Escape closes them", async ({ page }) => {

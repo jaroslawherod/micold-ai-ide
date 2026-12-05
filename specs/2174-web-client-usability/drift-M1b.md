@@ -35,3 +35,6 @@ downloaded in this container).
 | `apps/client/src/components/ChoiceChip.tsx` | F4: after a pick the focus returns to the chip once it is enabled again, unless the user moved it. |
 | `apps/client/src/features/terminal/paste.tsx`, `TerminalPanes.tsx` | F5: Paste shows only while a terminal view registered its paste (none on native); the companion pane in split view has its own Paste. |
 | `apps/client/src/features/terminal/TerminalView.web.tsx` | F6: a stream `clear` shows "No output yet" again until new output; a new stream starts at "Connecting…". |
+| `apps/client/e2e/composer.spec.ts` | F2/F3 browser checks: the transcript is at its end after a send; at 1280×420 the session pane scrolls and Send can be reached. |
+
+The review-fix tests (`followBottom.test.tsx`, the pane-width and reset cases, the Paste registry cases, the two e2e checks) were written with their fixes, not run red first; the cycle log has no entry for them. F4 (focus back to the chip once enabled) has no automated test: the native test renderer does not model focus.
