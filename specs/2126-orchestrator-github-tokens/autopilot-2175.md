@@ -23,8 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M15 | T101–T109 | full | explicit session environment and allowlist (needs #2126 M4, M5a) | | planned |
-| M16 | T110–T119 | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | | planned |
+| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | | planned |
+| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | | planned |
 | M17 | T120–T122 | full | e2e on kind with fakes | | planned |
 
 ## Decisions
@@ -42,9 +42,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
-| Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | owed (orchestrator runs it) |
+| Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
+
+Tasks round 1 fixes: F1 red task T104a before T105. F2 red tasks T112a (capability pair, update/revoke, audit) and T115a (plan_relay, RelayUnavailable, lease and sweep); T114 gains upstream 401 and 502 naming the credential. F3 Dependencies line and M15/M16/M17 headers agree. F4 client red tasks T107a, T116a (paths follow apps/client/tests/settings, tests/i18n/catalog.test.ts, e2e/*.spec.ts); T118 moved before T114. F5 crate paths on T112-T118, T120/T121 tagged US12+US13, T108 uses the generated validator.
 
 Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowlist, Mcp-Session-Id test (plan D19, work-order.md). F2 request-body cap and 411/413, streaming close-delimited writer, bounded channel bridge, connect and idle timeouts, per-task stream cap, tests (a) to (h). F3 bind failure is a skipped entry with `SkipReason::RelayUnavailable`; `upstream_unsupported` only for the capability gap. F4 sub-epic E test rows per layer (jest, Playwright, i18n, geometry) and quickstart E steps 7-8 (visual pass). F5 Sub-epic E Constitution re-check over all eight principles, doc pages, migration note, shared primitives (paths verified to exist). F6 `list_session_env` dropped (`env_received`). F7 port moved to listener state, `pub(crate)` plus re-export, only GIT_ASKPASS and GIT_TERMINAL_PROMPT new. F8 EnvNotice resend until `EnvNoticeAck`, best-effort wording, `HeldTokens.kind` serde default github.
 
