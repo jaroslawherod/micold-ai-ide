@@ -316,7 +316,9 @@
 /// announcing `startup-edit/1` (control frames are JSON tagged by name: an older daemon cannot
 /// decode them).
 /// And 101 → 102 for #2061's first prompt of a new session: `ClientMsg::SessionCreate.first_prompt`.
-pub const PROTOCOL_VERSION: u32 = 102;
+/// And 102 → 103 for #2174's worktree parent on the wire: `WorktreeSnapshot.parent_dir` (absent
+/// from an older daemon, which reads as no parent; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 103;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

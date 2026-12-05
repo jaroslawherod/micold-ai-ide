@@ -19,6 +19,10 @@ Two hops, both JSON, both optional fields. Rationale and rejected shapes: [resea
 | no link recorded (worktree made outside the app, or before 1857) | absent | absent |
 | older daemon (protocol < 103) | as it sends | absent → `None` (serde default) |
 
+"Absent" in this table is `None`: the daemon writes it as `"parent_dir": null` (`#[serde(default)]`
+only, as `SessionCreate.first_prompt`: `WorktreeSnapshot` is postcard round-tripped and is not the last
+field of its frame, so it cannot be left out; drift-M2.md). JSON without the field reads as `None`.
+
 `PROTOCOL_VERSION` 102 → 103; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. An orchestrator older than
 103 ignores the unknown field (no `deny_unknown_fields` on the message types).
 

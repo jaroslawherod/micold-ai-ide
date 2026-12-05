@@ -3,7 +3,9 @@
 // the typecheck), decoded by the real client, and must come out equal to what the mock returns.
 import type { ChangedFile as WireChangedFile, FileDiff as WireFileDiff, Hunk as WireHunk } from "../src/generated/client-api";
 import type { FileDiff, Hunk } from "../src/api";
-import { mockChanges, mockDiff, mockPrChanges } from "../src/mock/fixture";
+import type { Location as WireLocation } from "../src/generated/client-api";
+import { buildFixture, mockChanges, mockDiff, mockPrChanges } from "../src/mock/fixture";
+import { snapshotFromWire } from "../src/wire";
 import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
 import { daemonId, locationId, projectId } from "../src/types";
 import { FakeClock, FakeTransport } from "./fakes";
@@ -65,5 +67,30 @@ describe("the mock keeps the real API contract's shapes (#2121)", () => {
       transport.deliver({ id: lastId(), type: "file_diff", diff: wireDiff(mock) });
       await expect(diff).resolves.toEqual(mock);
     }
+  });
+
+  // #2174 T040 (FR-022): the fixture's worktrees cover the three parent cases the sidebar tree nests by,
+  // and each location survives the wire as the real client decodes it.
+  it("the fixture's locations cover a listed parent, an unlisted one and none, in the wire's shape", () => {
+    const snap = buildFixture();
+    const ids = new Set(snap.locations.map((l) => l.id));
+    const worktrees = snap.locations.filter((l) => !l.isDefault);
+    const listed = worktrees.filter((l) => l.parentId !== undefined && ids.has(l.parentId));
+    expect(listed.length).toBeGreaterThan(0);
+    for (const l of listed) expect(snap.locations.find((p) => p.id === l.parentId)!.projectId).toBe(l.projectId);
+    expect(worktrees.some((l) => l.parentId !== undefined && !ids.has(l.parentId))).toBe(true);
+    expect(worktrees.some((l) => l.parentId === undefined)).toBe(true);
+    expect(snap.locations.filter((l) => l.isDefault).every((l) => l.parentId === undefined)).toBe(true);
+
+    const locations: WireLocation[] = snap.locations.map((l) => ({
+      id: l.id,
+      project_id: l.projectId,
+      name: l.name,
+      branch: l.branch,
+      is_default: l.isDefault,
+      ...(l.status ? { status: l.status } : {}),
+      ...(l.parentId ? { parent_id: l.parentId } : {}),
+    }));
+    expect(snapshotFromWire({ epoch: 0, seq: 0, daemons: [], projects: [], locations, sessions: [] }).locations).toEqual(snap.locations);
   });
 });

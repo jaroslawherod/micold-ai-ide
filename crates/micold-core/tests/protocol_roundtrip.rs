@@ -738,6 +738,7 @@ fn sample_catalog() -> CatalogSnapshot {
                 status: WorktreeStatus::Clean,
                 path: PathBuf::from("/a/.claude/worktrees/feat-x"),
                 included: false,
+                parent_dir: None,
             }],
             sessions: vec![sample_summary()],
         }],
@@ -1500,7 +1501,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 102);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 103);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -3608,7 +3609,37 @@ fn sample_worktree() -> WorktreeSnapshot {
         status: WorktreeStatus::Clean,
         path: PathBuf::from("/a/.claude/worktrees/feat-x"),
         included: false,
+        parent_dir: None,
     }
+}
+
+/// #2174 T036 (FR-022, contracts/location-parent.md Hop 1): the live parent's directory rides a
+/// `WorktreeSnapshot` on both wires when there is one, is null when there is none, and an older
+/// peer's JSON without it reads as no parent directory.
+#[test]
+fn a_worktree_snapshot_carries_its_live_parent_dir_only_when_it_has_one() {
+    let mut with = sample_worktree();
+    with.parent = Some(micold_core::worktree::ParentLabel {
+        name: "Auth".into(),
+        removed: false,
+    });
+    with.parent_dir = Some("feature-auth".into());
+    json_roundtrip(&with);
+    postcard_roundtrip(&with);
+    let json = serde_json::to_value(&with).expect("json encode");
+    assert_eq!(json["parent_dir"], "feature-auth", "{json}");
+
+    let without = sample_worktree();
+    json_roundtrip(&without);
+    postcard_roundtrip(&without);
+    let mut json = serde_json::to_value(&without).expect("json encode");
+    assert_eq!(json["parent_dir"], serde_json::Value::Null, "{json}");
+
+    json.as_object_mut()
+        .expect("an object")
+        .remove("parent_dir");
+    let older: WorktreeSnapshot = serde_json::from_value(json).expect("json decode");
+    assert_eq!(older.parent_dir, None);
 }
 
 #[test]

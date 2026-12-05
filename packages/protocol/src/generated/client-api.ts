@@ -2309,6 +2309,11 @@ export interface Location {
    */
   name: string;
   /**
+   * The location of the worktree this one was created from, while that worktree exists and is
+   * listed in the same project (#2174, FR-022); absent otherwise, and on the project root.
+   */
+  parent_id?: string | null;
+  /**
    * Its project.
    */
   project_id: string;
