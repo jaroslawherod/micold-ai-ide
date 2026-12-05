@@ -639,6 +639,21 @@ fn snake(name: &str) -> String {
     out
 }
 
+/// Run a setup store call off the runtime (the store blocks); a failure is the orchestrator's own.
+async fn kept_setup<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, micold_core::orchestrator::StoreError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(call)
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|e| {
+            ApiError::new(
+                ErrorCode::Internal,
+                format!("the setup command store failed: {e}"),
+            )
+        })
+}
+
 /// The summary of session `session` in `catalog`, with its project.
 fn find_session<'c>(
     catalog: &'c CatalogSnapshot,
@@ -666,8 +681,9 @@ pub struct InProcess {
     tokens: Option<Arc<super::tokens::TokenService>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
-    /// Each project's setup command, by daemon and project id (#2061 M6a2): the daemon holds it
-    /// in memory only, so it is sent again before a run or a worktree's creation.
+    /// Each project's setup command, by daemon and project id (#2061 M6a2), when there is no
+    /// store to keep it in (`tokens` is `None`): the daemon holds it in memory only, so it is sent
+    /// again before a run or a worktree's creation.
     setup_commands: Mutex<std::collections::HashMap<(String, String), String>>,
 }
 
@@ -2094,19 +2110,48 @@ impl InProcess {
         Ok(location_id(project, Some(&dir_name)))
     }
 
-    /// The setup command held for `project`.
-    fn held_setup(&self, daemon: &str, project: &str) -> Option<String> {
-        self.setup_commands
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&(daemon.to_owned(), project.to_owned()))
-            .cloned()
+    /// The setup command kept for `project`: in the orchestrator's store when it has one (#2061
+    /// M6a2b T219, so it outlives a restart of either side), else in memory.
+    async fn held_setup(&self, daemon: &str, project: &str) -> Result<Option<String>, ApiError> {
+        let Some(store) = self.tokens.clone() else {
+            return Ok(self
+                .setup_commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&(daemon.to_owned(), project.to_owned()))
+                .cloned());
+        };
+        let (daemon, project) = (daemon.to_owned(), project.to_owned());
+        kept_setup(move || store.setups.get(&daemon, &project)).await
     }
 
-    /// Give the daemon the command held for `project`, so a run or a new worktree finds it after
-    /// the daemon restarted. Holding none sends nothing: the daemon's own command stands (it may
-    /// have been set elsewhere, or before this orchestrator restarted); only an explicit
-    /// `set_project_setup` clears it.
+    /// Keep `command` for `project`, or forget it when `None`, where [`Self::held_setup`] reads it.
+    async fn keep_setup(
+        &self,
+        daemon: &str,
+        project: &str,
+        command: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let Some(store) = self.tokens.clone() else {
+            let mut held = self
+                .setup_commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let key = (daemon.to_owned(), project.to_owned());
+            match command {
+                Some(command) => held.insert(key, command.to_owned()),
+                None => held.remove(&key),
+            };
+            return Ok(());
+        };
+        let (daemon, project) = (daemon.to_owned(), project.to_owned());
+        let command = command.map(str::to_owned);
+        kept_setup(move || store.setups.set(&daemon, &project, command.as_deref())).await
+    }
+
+    /// Give the daemon the command kept for `project`, so a run or a new worktree finds it after
+    /// the daemon restarted. Keeping none sends nothing: the daemon's own command stands (it may
+    /// have been set elsewhere); only an explicit `set_project_setup` clears it.
     async fn send_setup(
         &self,
         conversation: &mut Conversation,
@@ -2116,6 +2161,7 @@ impl InProcess {
     ) -> Result<(), ApiError> {
         let Some(command) = self
             .held_setup(daemon, project)
+            .await?
             .and_then(|text| micold_core::setup::SetupCommand::parse(&text))
         else {
             return Ok(());
@@ -2144,17 +2190,10 @@ impl InProcess {
                 command: command.clone(),
             };
             Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
-            let mut held = self
-                .setup_commands
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let key = (daemon.to_owned(), project.to_owned());
-            match command {
-                Some(command) => held.insert(key, command.as_str().to_owned()),
-                None => held.remove(&key),
-            };
+            self.keep_setup(daemon, project, command.as_ref().map(|c| c.as_str()))
+                .await?;
         }
-        Ok(self.held_setup(daemon, project))
+        self.held_setup(daemon, project).await
     }
 
     async fn drive_setup_at(

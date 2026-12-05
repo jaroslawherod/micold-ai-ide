@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-4acb6c
+- **Worktree branch**: claude/project-thread-r4lisq
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: M6c3 (T260–T265: new-worktree prefill, raw events, spawn tree) and M6a3b (T226: edit the start script; needs a daemon write message + protocol bump + authz) and T219 (durable, readable setup command), each in a fresh unit; M6a2b (T217 row tag, T218 failure notification) waits on jaro's decision (recommended: build both); then close-out.
+- **Next step**: M6a2b (T217–T219, T221) built on claude/project-thread-r4lisq: reviews A and B, full gate, PR; M6c3 (T260–T265) and M6a3b (T226) run in parallel units; then close-out.
 
 ## Pull requests
 
@@ -59,6 +59,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2156 | M6a3 (read side) | merged | aa14595 |
 | #2155 | M6c2 | merged | c48c35a |
 | #2152 | M6a2 | merged | 03679d5 |
+| #2163 | ledger after M6a1–M6c2 | merged | 37a7f6b |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -108,7 +109,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
 | M6a1 | T200–T204 | full | env-include settings | #2147 | merged 0c2b7d7 |
 | M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
-| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | — | pending jaro for T217/T218 (D17) |
+| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | — | in progress (D17 answered: build all three) |
 | M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
 | M6a3b | T226 | full | edit the start script (daemon write message, protocol bump, authz) | — | provisional |
 | M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
@@ -137,7 +138,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D14 | M5g3 | Does M5g3 (daemon connections, enrollment) clash with #2126 (orchestrator-owned registry, stateless daemon)? | No. M5g3a adds nothing a daemon holds and no orchestrator project or token table; forget drops the registry record and its link (projects and sessions are listed from live links only, so none are left), and must also drop the daemon's placements in #2126's `ProjectEntry` registry write once it exists (`InProcess::forget_daemon` is the one place); reconnect only ends the link, the daemon's own dial loop relinks; enrollment (M5g3b) is checked before a link is accepted and leaves #2126's `migration/1` upload on the first link untouched; #2126's Owner-only `forbidden` replaces this feature's D1 in `authz.rs` only when its roles land; #2126's spec has no enrollment text, so M5g3b owns the token flow | unit | plan.md *M5g3 design*; specs/2126-orchestrator-github-tokens (spec Q5, plan, contracts/client-api.md, work-order.md, migration.md) |
 | D15 | milestones | How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design? | Hand it to #1729 (option 1): no code in #2061; the web part (create, list, revoke enrollment tokens in the Daemons settings, en+pl) is added to #1729 by a comment; M5g4 records it as moved. (An earlier tap on option 2 was a misclick, undone.) | user | answered 2026-12-04 |
 | D16 | milestones | SC-006 sign-off (plan.md *M5g4: SC-006 sign-off*, *Open for jaro*), category: dropping a desktop item needs jaro's sign-off (D2). Not blocking the M5g4 PR. Recommended for each: deliver what the desktop had unless noted. | Accept all recommendations: 1 accept sidebar as delivered; 2 add a milestone for start/env-include scripts and sandbox setup; 3 add a milestone for transcript selection/raw events, composer template/large editor, commands fallback, spawn tree, plan usage (check each first); 4 drop file tree; 5 drop orchestrator config, GitHub API base, container name from the web | user | answered 2026-12-04 |
-| D17 | milestones | Setup row tag and failure notification (desktop items) — build or drop? | open: asked jaro on a decision card 2026-12-04, recommended build both | — |
+| D17 | milestones | Setup row tag and failure notification (desktop items) — build or drop? | Build all three: the row tag (T217), the failure notification (T218) and the durable, readable setup command (T219) | user | decision card, relayed 2026-12-05 |
 
 ## Review rounds
 

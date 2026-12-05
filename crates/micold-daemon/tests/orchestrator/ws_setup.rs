@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::history::catalog;
 use crate::mcp::init_repo;
 use crate::ws_session_control::project_and_root;
-use crate::ws_support::{Api, Ws};
+use crate::ws_support::{fast, Api, Ws};
 
 /// Unsolicited messages until one satisfies `want`, with every `setup_output` line read on the way.
 async fn until(ws: &mut Ws, lines: &mut Vec<String>, want: impl Fn(&Value) -> bool) -> Value {
@@ -228,4 +228,69 @@ async fn a_followed_setup_is_reset_when_its_daemon_is_lost() {
     .await
     .expect("a reset once the daemon was lost");
     assert_eq!(reset["location"], root.as_str(), "{reset}");
+}
+
+/// #2061 M6a2b T219: the orchestrator keeps the command in its store, so `get_project_setup`
+/// answers after the orchestrator restarted and the daemon restarted (holding no command), and a
+/// run sends the kept command to the daemon first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_command_survives_an_orchestrator_and_a_daemon_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let set = ws
+        .ask(
+            json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+            "command":"echo kept"}),
+        )
+        .await;
+    assert_eq!(set["command"], "echo kept", "{set}");
+    drop(ws);
+    drop(daemon);
+
+    let data = api.stop().await;
+    let api = Api::start_tokens_in(data, fast(), |_, _| {}).await;
+    // A fresh daemon state: the daemon restarted and holds no command.
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (again, root_again) = project_and_root(&mut ws).await;
+    assert_eq!((&again, &root_again), (&project, &root), "the same project");
+    let read = ws
+        .ask(json!({"id":2,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(read["command"], "echo kept", "kept across restarts: {read}");
+
+    ws.ask(at(3, "open_setup", &project, &root)).await;
+    let started = ws.ask(at(4, "run_setup", &project, &root)).await;
+    assert_eq!(
+        started["type"], "ok",
+        "the kept command is sent first: {started}"
+    );
+    let mut lines = Vec::new();
+    let ended = until(&mut ws, &mut lines, |m| {
+        m["type"] == "setup_changed" && m["run"]["state"] == "succeeded"
+    })
+    .await;
+    assert_eq!(ended["run"]["command"], "echo kept", "{ended}");
+
+    let cleared = ws
+        .ask(json!({"id":5,"type":"set_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(cleared["command"], Value::Null, "{cleared}");
+    drop(ws);
+    let data = api.stop().await;
+    let api = Api::start_tokens_in(data, fast(), |_, _| {}).await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let read = ws
+        .ask(json!({"id":6,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(
+        read["command"],
+        Value::Null,
+        "a cleared command stays cleared: {read}"
+    );
 }

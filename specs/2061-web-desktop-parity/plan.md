@@ -739,7 +739,7 @@ under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
 | M4 create worktree from a GitHub issue / a Jira ticket | delivered | M4c1-M4c3b #2084, #2085, #2087, #2092 |
 | M4 sidebar (state icons, groups, filter, stable order, refresh, copy name, tooltips) | delivered, per-detail trace open | M4b #2078, M5a-M5b; see *Open for jaro* 1 |
 | M4 hide agent worktrees | delivered | plan.md M4 (feature 040 FR-030 switch) |
-| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag and failure notification pending jaro (*Open for jaro* 6); start script (M6a3) next | M6a1, M6a2 #2152; *Open for jaro* 6 |
+| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag, failure notification and durable command in M6a2b (D17); start script (M6a3) next | M6a1, M6a2 #2152; *Open for jaro* 6 |
 | M4 PR / CI status, issue references, Jira status | delivered | M4c1-M4c3b |
 | M4 overview of worktrees and cards | delivered | M4b #2078, M5b #2101 (Overview entry) |
 | M3 structured transcript (rich rendering) | delivered | M3a-M3b #2067, #2068 |
@@ -779,7 +779,8 @@ escalation*):
 5. Orchestrator config, GitHub API base, container name: left to daemon and deployment
    configuration. Drop from the web?
 6. Setup runs (M6a2): the desktop's sidebar row tag and failure notification are not built in
-   M6a2. Build both in a follow-up (recommended, M6a2b T217, T218), or drop? Pending.
+   M6a2. Answered 2026-12-05 (ledger D17): build all three in M6a2b: the row tag (T217), the
+   failure notification (T218) and the durable, readable setup command (T219).
 
 ## M6a design (2026-12-04)
 
@@ -856,13 +857,39 @@ Decisions:
   run shows an alert on its worktree's entry in the Setup dialog; its output ends with the daemon's reason line.
 - **Row tag and failure notification are desktop items, not dropped.** The desktop tagged the
   sidebar row and raised one notification on a failed run. M6a2 delivers neither; dropping them
-  needs jaro's sign-off (SC-006), asked as *Open for jaro* 6 with the recommendation to build both in
-  M6a2b (T217, T218). Pending, not decided.
+  needs jaro's sign-off (SC-006), asked as *Open for jaro* 6; jaro answered build both, and T219
+  too, in M6a2b (ledger D17).
 - **Authorization** is D1's `may_drive` for every write (`set_project_setup`, `run_setup`,
   `stop_setup`, `open_setup`, `close_setup`); `get_project_setup` is a read.
 - **Not built**: a stack e2e (the mock covers the dialog; the daemon test covers the real relay; deferred as T221 in M6a2b);
   the setup command on *New worktree*'s own form (it runs in each new worktree once saved, as on the
   desktop).
+
+## M6a2b design (2026-12-05)
+
+jaro answered *Open for jaro* 6 (ledger D17): build the row tag (T217), the failure notification
+(T218) and the durable, readable command (T219). T221 adds the stack e2e M6a2 deferred.
+
+- **T219: the orchestrator keeps the command in its store.** A new table `project_setup` (migration
+  0005, SQLite and PostgreSQL, a v0005 fixture for the upgrade chain), keyed by tenant, daemon and
+  the client API's project id, on the store the token service opened (`SqlSetupStore`, held beside
+  `SqlProjectStore`). `set_project_setup` sends `ProjectSetupSet`, then writes the row (a clear
+  deletes it); `get_project_setup` reads it; a run and `create_worktree` send it first when kept.
+  Without a store (the JSON registry used by older tests) the in-memory map of M6a2 stays. No new
+  daemon message and no protocol bump: the daemon stays stateless about it (#2126), and reading it
+  back from the daemon would not survive a daemon restart.
+- **T217: one shared follow per location.** The orchestrator keeps one setup follow per location per
+  socket, so the sidebar row and the Setup dialog must not each open their own: `follows.ts` keeps
+  one per location, counted by its readers, and `useSetupRun` reads through it. Each row of a live,
+  not-cloning project mounts a `SetupTag` that reads its location's follow and shows *Setting up…*
+  while a run goes and *Setup failed* (an alert) after a failed run; other states show nothing, as
+  the desktop. The cost is one daemon watch per listed location while the page is open.
+- **T218: through `platform/notify`.** The tag raises `showNotification` once per failed run seen
+  failing (pure `newFailure`): a run already failed when the follow first went live is a baseline,
+  like the attention list's first snapshot. Clicking it opens the project's Setup dialog. No new
+  permission prompt: the attention list's *Allow notifications* covers it.
+- **T221: a stack e2e** (`e2e/stack/setup.spec.ts`): save, run and read the output, a failed run
+  flagged in the dialog and tagged on the row, the command read back after a reload.
 
 ## M6a3 design (T220, 2026-12-04)
 

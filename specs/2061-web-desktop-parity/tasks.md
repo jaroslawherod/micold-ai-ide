@@ -311,10 +311,10 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 
 ### M6a2b: setup follow-ups (pending jaro, plan.md *M6a2 design*)
 
-- [ ] T217 [US4] A setup tag on each worktree row of the sidebar (state: setting up, failed), from a setup watch per visible worktree; en + pl; user guide *Project setup* (build only once jaro agrees, plan.md *Open for jaro* 6)
-- [ ] T218 [US4] A notification when a setup run fails, through the web's notification machinery; en + pl (build only once jaro agrees, plan.md *Open for jaro* 6)
-- [ ] T219 [US4] The command durable and readable: the orchestrator persists the setup command (or reads it from the daemon with a new request) so `get_project_setup` answers after an orchestrator restart and a daemon restart; red first
-- [ ] T221 [US4] Stack e2e for the Setup dialog against a real orchestrator and daemon (deferred from M6a2)
+- [x] T217 [US4] A setup tag on each worktree row of the sidebar (state: setting up, failed), from a setup watch per visible worktree; en + pl; user guide *Project setup* (jaro agreed: ledger D17, plan.md *Open for jaro* 6)
+- [x] T218 [US4] A notification when a setup run fails, through the web's notification machinery; en + pl (jaro agreed: ledger D17, plan.md *Open for jaro* 6)
+- [x] T219 [US4] The command durable and readable: the orchestrator persists the setup command (or reads it from the daemon with a new request) so `get_project_setup` answers after an orchestrator restart and a daemon restart; red first
+- [x] T221 [US4] Stack e2e for the Setup dialog against a real orchestrator and daemon (deferred from M6a2)
 
 ### M6a3: start script, read side
 
@@ -692,12 +692,12 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M6a1
 - **Tier**: full
 
-### M6a2b: setup follow-ups (pending jaro)
+### M6a2b: setup follow-ups (D17: build all three)
 
 - **Tasks**: T217–T219, T221
-- **Deliverable**: the sidebar row tag and the failure notification the desktop had for setup runs (when jaro agrees), a durable setup command, and a stack e2e for the Setup dialog
+- **Deliverable**: the sidebar row tag and the failure notification the desktop had for setup runs, a durable setup command, and a stack e2e for the Setup dialog (plan.md *M6a2b design*)
 - **Satisfies**: FR-040 (sandbox project setup); SC-006 (plan.md *Open for jaro* 6)
-- **Verify**: set by its design pass
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_setup`; `cargo test -p micold-daemon --test orchestrator every_shipped_version_upgrades`; `pnpm --filter @micold/client test -- tests/setup`; `pnpm --filter @micold/client typecheck`; `pnpm --filter @micold/client e2e:stack -- setup.spec.ts`
 - **Depends on**: M6a2
 - **Tier**: full
 

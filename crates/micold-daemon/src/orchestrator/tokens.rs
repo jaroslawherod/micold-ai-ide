@@ -20,6 +20,7 @@ use micold_core::protocol::messages::SecretText;
 use micold_core::scoped_credential::SecretToken;
 
 use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
+use super::db::setup::SqlSetupStore;
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
 use super::db::{SqlAuditStore, StoreHandle};
 use super::Clock;
@@ -116,6 +117,8 @@ pub enum ChosenToken {
 pub struct TokenService {
     pub(super) rows: SqlTokenStore,
     pub(super) projects: SqlProjectStore,
+    /// Each project's setup command (#2061 M6a2b T219), on the same store.
+    pub(super) setups: SqlSetupStore,
     files: ValueFiles,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
@@ -133,6 +136,7 @@ impl TokenService {
         let service = Self {
             rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
             projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()),
+            setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             audit: SqlAuditStore::new(db, tenant),
             clock,

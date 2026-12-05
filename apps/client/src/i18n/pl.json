@@ -604,6 +604,8 @@
   "setup.state.stopped": "Konfiguracja zatrzymana",
   "setup.state.interrupted": "Konfiguracja przerwana",
   "setup.failed": "Konfiguracja w {location} nie powiodła się. Powód widać w jej wynikach.",
+  "setup.notifyTitle": "Konfiguracja nie powiodła się",
+  "setup.notifyBody": "Konfiguracja w {location} ({project}) nie powiodła się. Otwórz jej konfigurację, by zobaczyć powód.",
   "setup.lost": "Połączenie zostało utracone. Wyniki będą dalej napływać po jego przywróceniu.",
   "setup.output.show": "Wyniki",
   "setup.output.hide": "Ukryj wyniki",

@@ -4,6 +4,7 @@ import type { SetupRun } from "@micold/protocol";
 import {
   initialSetup,
   MAX_LINES,
+  newFailure,
   onSetupEvent,
 } from "../../src/features/setup/run";
 
@@ -126,5 +127,30 @@ describe("setup view reducer", () => {
     expect(onSetupEvent(refused, { type: "disconnected" }).connection).toBe(
       "disconnected",
     );
+  });
+});
+
+describe("newFailure (#2061 M6a2b T218)", () => {
+  const live = (r: SetupRun | null) => ({ ...initialSetup(), run: r, connection: "live" as const });
+
+  it("tells nothing until the follow is live, then takes a failure already there as seen", () => {
+    expect(newFailure(null, initialSetup())).toEqual({ seen: null, failed: null });
+    const first = newFailure(null, live(run(1, "failed")));
+    expect(first.failed).toBeNull();
+    expect(newFailure(first.seen, live(run(1, "failed"))).failed).toBeNull();
+  });
+
+  it("tells a run that fails after the follow went live, once", () => {
+    const opened = newFailure(null, live(run(2)));
+    const failed = newFailure(opened.seen, live(run(2, "failed")));
+    expect(failed.failed?.id).toBe(2);
+    expect(newFailure(failed.seen, live(run(2, "failed"))).failed).toBeNull();
+    expect(newFailure(failed.seen, live(run(3, "failed"))).failed?.id).toBe(3);
+  });
+
+  it("tells nothing for a run that succeeds or while the follow is down", () => {
+    const opened = newFailure(null, live(null));
+    expect(newFailure(opened.seen, live(run(4, "succeeded"))).failed).toBeNull();
+    expect(newFailure(opened.seen, { ...live(run(4, "failed")), connection: "disconnected" }).failed).toBeNull();
   });
 });
