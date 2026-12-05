@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-j1tsii
+- **Worktree branch**: claude/project-thread-4acb6c
 - **Started**: 2026-12-01
 - **Phase**: milestones
-- **Next step**: orchestrator waits on CI and merges the M5g4 PR; jaro answers the five *Open escalation* items (SC-006 sign-off); then close-out.
+- **Next step**: M6c3 (T260–T265: new-worktree prefill, raw events, spawn tree) and M6a3b (T226: edit the start script; needs a daemon write message + protocol bump + authz) and T219 (durable, readable setup command), each in a fresh unit; M6a2b (T217 row tag, T218 failure notification) waits on jaro's decision (recommended: build both); then close-out.
 
 ## Pull requests
 
@@ -53,6 +53,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2135 | M5g2 | merged | ba9aa6c |
 | #2137 | M5g3a | merged | f6c3a99 |
 | #2140 | M5g4 | draft | — |
+| #2143 | M6b | merged | a007266 |
+| #2147 | M6a1 | merged | 0c2b7d7 |
+| #2150 | M6c1 | merged | 647c4dd |
+| #2156 | M6a3 (read side) | merged | aa14595 |
+| #2155 | M6c2 | merged | c48c35a |
+| #2152 | M6a2 | merged | 03679d5 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -100,6 +106,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
 | M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | moved to #1729 (D15; comment issuecomment-7419949161) |
 | M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
+| M6a1 | T200–T204 | full | env-include settings | #2147 | merged 0c2b7d7 |
+| M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
+| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | — | pending jaro for T217/T218 (D17) |
+| M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
+| M6a3b | T226 | full | edit the start script (daemon write message, protocol bump, authz) | — | provisional |
+| M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
+| M6c1 | T238, T250 | full | default prompt template setting | #2150 | merged 647c4dd |
+| M6c2 | T254–T259 | full | plan usage status bar (planUsage test made clock-independent in #2152) | #2155 | merged c48c35a |
+| M6c3 | T260–T265 | full | new-worktree prefill, raw events, spawn tree | — | not started |
 
 ## Decisions
 
@@ -122,6 +137,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D14 | M5g3 | Does M5g3 (daemon connections, enrollment) clash with #2126 (orchestrator-owned registry, stateless daemon)? | No. M5g3a adds nothing a daemon holds and no orchestrator project or token table; forget drops the registry record and its link (projects and sessions are listed from live links only, so none are left), and must also drop the daemon's placements in #2126's `ProjectEntry` registry write once it exists (`InProcess::forget_daemon` is the one place); reconnect only ends the link, the daemon's own dial loop relinks; enrollment (M5g3b) is checked before a link is accepted and leaves #2126's `migration/1` upload on the first link untouched; #2126's Owner-only `forbidden` replaces this feature's D1 in `authz.rs` only when its roles land; #2126's spec has no enrollment text, so M5g3b owns the token flow | unit | plan.md *M5g3 design*; specs/2126-orchestrator-github-tokens (spec Q5, plan, contracts/client-api.md, work-order.md, migration.md) |
 | D15 | milestones | How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design? | Hand it to #1729 (option 1): no code in #2061; the web part (create, list, revoke enrollment tokens in the Daemons settings, en+pl) is added to #1729 by a comment; M5g4 records it as moved. (An earlier tap on option 2 was a misclick, undone.) | user | answered 2026-12-04 |
 | D16 | milestones | SC-006 sign-off (plan.md *M5g4: SC-006 sign-off*, *Open for jaro*), category: dropping a desktop item needs jaro's sign-off (D2). Not blocking the M5g4 PR. Recommended for each: deliver what the desktop had unless noted. | Accept all recommendations: 1 accept sidebar as delivered; 2 add a milestone for start/env-include scripts and sandbox setup; 3 add a milestone for transcript selection/raw events, composer template/large editor, commands fallback, spawn tree, plan usage (check each first); 4 drop file tree; 5 drop orchestrator config, GitHub API base, container name from the web | user | answered 2026-12-04 |
+| D17 | milestones | Setup row tag and failure notification (desktop items) — build or drop? | open: asked jaro on a decision card 2026-12-04, recommended build both | — |
 
 ## Review rounds
 
@@ -255,6 +271,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
+- 2026-12-05: M6b #2143 a007266, M6a1 #2147 0c2b7d7, M6c1 #2150 647c4dd, M6a3 read side #2156 aa14595, M6c2 #2155 c48c35a and M6a2 #2152 03679d5 merged. Open: D17 (M6a2b T217 row tag, T218 failure notification) waits on jaro, recommended build both. Next: M6c3 (T260–T265), M6a3b (T226, needs daemon write message, protocol bump, authz) and T219, each in a fresh unit; then close-out. Follow-ups: flaky core CA test reported to #1729; sandbox script-path check (feature 035) open.
 - 2026-12-04: M5g4 (T162–T164) written: plan.md *M5g4: SC-006 sign-off*, tasks.md, spec.md SC-006 pointer, user guide pointer to #1729; carries the M5g3b design commits. Docs only; gate: specs-only check. No review subagent (the unit had no Agent tool): the orchestrator may run one on the PR diff. Next: merge, jaro's five sign-off items, close-out.
 - 2026-12-04: M5g3b closed without code: jaro chose to hand enrollment to #1729 (D15); web part added to #1729 by comment https://github.com/jaroslawherod/micold-ai-ide/issues/1729#issuecomment-7419949161. Design commits are on this branch, unmerged. Next: M5g4 in a fresh thread with /speckit-autopilot resume (continue on this branch; set Worktree branch).
 - 2026-12-04: M5g3b design pass (plan.md *M5g3b design*) stopped on Q-M5g3b-1/2 (*Open escalation*): no network daemon link exists (#1730) and enrollment is #1729's mTLS design. No code, no PR. Previous PR #2137 merged f6c3a99. Next: orchestrator asks jaro; then continue per the answer in a fresh unit.
@@ -297,6 +314,8 @@ None.
 
 ## Follow-ups not done
 
+- micold-core `orchestrator::ca::tests::a_tampered_csr_is_refused_as_a_bad_signature` (from #2153/#1729) is nondeterministic (MalformedCsr vs BadCsrSignature); reported to #1729.
+- Sandbox script-path check (feature 035) still open.
 - M5g2 (pre-existing, found by its e2e): each `router.push` of `?session=` mounts the home page anew, so the kept terminals of T063 (`visited` in `SessionContent`) do not survive a session switch in the real app; only the shown session's xterm exists. `router.navigate` keeps the page but breaks Back (navigation.spec.ts). The M5g2 pane pair is in a store to survive it.
 - M5g2 (pre-existing): xterm's text draws above a dialog's backdrop (seen with End session and the Side by side dialog).
 - M5g1 review r2 (MINOR): `Views::set_relay_view` (attention.rs) copies `set_view` except the focus_order push; extract a shared store helper. e2e US3-3 no longer exercises the navigate-away withdrawal (covered by viewReport.test.tsx).
