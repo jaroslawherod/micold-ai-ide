@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-zdmqzt
 - **Started**: 2026-12-05
 - **Phase**: plan
-- **Next step**: plan review round 1 (Opus, plan rubric; prompt at /tmp/scratch-2174/plan-review1-prompt.txt), then tasks unit
+- **Next step**: plan review round 2 (Sonnet, scoped to round-1 findings and the fix diff; prompt at /tmp/scratch-2174/plan-review2-prompt.txt), then tasks unit
 
 ## Pull requests
 
@@ -49,7 +49,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 1 (superseded) | spec.md | ab1cbaca8a27b0e8fc1e198850e769949e180853 | 0f49285b8d811d44da43b9eec37a90618a00ba60:ab1cbaca8a27b0e8fc1e198850e769949e180853 | not run: `claude -p` in this container fails with "Authentication error · Claude Code isn't signed in" |
 | Spec review | 1 | design | da68fe5c932a4164ee705f36270cbe38962f3739 | 65f3af4f29c8dbddeac64e8943e61214d41fb6ad:da68fe5c932a4164ee705f36270cbe38962f3739 | CHANGES (2 MAJOR, 3 MINOR); all fixed in 499a2dfddaa583c5ddf9c642f0b703733e3239a4 |
 | Spec review | 2 | design | 499a2dfddaa583c5ddf9c642f0b703733e3239a4 | a8a69f63a34eea5df3e64240d8d3aadd1007b5ff:499a2dfddaa583c5ddf9c642f0b703733e3239a4 | CLEAN (2 MINOR: F1 modal-drawer focus order, F2 FAB under the scrim); both applied in the clarify commit (FR-005, FR-038, FR-043, US11 scenario 7) |
-| Plan review | 1 | plan.md, research.md, data-model.md, contracts/, quickstart.md | ee0207ecd86e41589270e58d500cd6c70c7af7ea | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | pending: orchestrator dispatches (prompt /tmp/scratch-2174/plan-review1-prompt.txt) |
+| Plan review | 1 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | CHANGES (opus; 2 MAJOR, 3 MINOR); all fixed in d875ab8664aeb5bcb89828e23e24056d52f626b4 |
+| Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | pending: orchestrator dispatches (sonnet, scoped; prompt /tmp/scratch-2174/plan-review2-prompt.txt) |
 
 ## Declined review findings
 
