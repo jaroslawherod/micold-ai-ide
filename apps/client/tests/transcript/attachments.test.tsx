@@ -2,7 +2,7 @@
 // checked against the daemon's limits and sent as `images`, with translated refusals.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PromptImage, type TranscriptEvent } from "@micold/protocol";
+import { ApiError, daemonId, projectId, sessionId, type PromptImage, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { Composer } from "../../src/features/transcript/Composer";
@@ -11,10 +11,10 @@ import { usageOf } from "../../src/features/transcript/usage";
 import type { PickedFile } from "../../src/platform/files";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { status } from "../support/entries";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
-const status = (seq: number, usage?: ContentEntry["usage"]): ContentEntry => ({ seq, role: "system", kind: "status", text: "done", ...(usage ? { usage } : {}) });
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();

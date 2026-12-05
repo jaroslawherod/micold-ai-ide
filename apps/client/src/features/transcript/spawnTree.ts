@@ -1,9 +1,10 @@
 // The spawn tree of a structured session (#2061 T268, plan.md *M6c3 design*, *Spawn tree*). Pure:
 // each agent tool call (`Task`, `Agent`) is a run; a run's parent is the run its call came from
-// (`parent_tool_use_id`, none: the main agent); it runs until a tool result names its call or a turn
-// outcome (a status entry) follows it, as when the agent was interrupted or stopped. A run's
-// entries leave the main flow and show under its call. An entry whose run's call is not held stays
-// in the main flow, so nothing is hidden.
+// (`parent_tool_use_id`, none: the main agent); it runs until a tool result names its call, a turn
+// outcome (a status entry with usage) follows it, as when the agent was interrupted, or the session
+// ended. A run's entries leave the main flow and show under its call. An entry is placed under a run
+// only when that run's call came before it, so the tree has no cycles; any other entry stays in the
+// main flow, so nothing is hidden.
 import type { ContentEntry } from "@micold/protocol";
 
 /** The tools that start a subagent. */
@@ -16,7 +17,7 @@ export interface SpawnRun {
   agentType: string | null;
   /** `description` from the call's input; null when absent or unreadable. */
   description: string | null;
-  /** No tool result names its call yet, and no turn ended after it. */
+  /** No tool result names its call yet, no turn ended after it, and the session goes on. */
   running: boolean;
   children: SpawnRun[];
 }
@@ -51,26 +52,34 @@ function agentCall(entry: ContentEntry): { agentType: string | null; description
   return { agentType: field("subagent_type"), description: field("description") };
 }
 
-export function spawnTree(entries: readonly ContentEntry[]): SpawnTree {
+/** `ended`: the session has ended, so no run goes on. */
+export function spawnTree(entries: readonly ContentEntry[], ended = false): SpawnTree {
   const runs = new Map<string, SpawnRun>();
   const parents = new Map<string, string | null>();
   /** The `seq` of each run's call. */
   const starts = new Map<string, number>();
   const answered = new Set<string>();
-  let lastStatus = 0;
+  let lastOutcome = 0;
+  /** The run `e` belongs to: its parent, when that is a run whose call came before it. */
+  const runOf = (e: ContentEntry): string | null => {
+    const parent = e.parent_tool_use_id;
+    const start = parent ? starts.get(parent) : undefined;
+    return parent && start !== undefined && start < e.seq ? parent : null;
+  };
   for (const e of entries) {
     if (e.kind === "tool_result" && e.tool_use_id) answered.add(e.tool_use_id);
-    if (e.kind === "status") lastStatus = Math.max(lastStatus, e.seq);
+    // An unreadable line is a status entry too, but carries no usage: it ends no turn.
+    if (e.kind === "status" && e.usage) lastOutcome = Math.max(lastOutcome, e.seq);
     const found = agentCall(e);
     if (found && e.tool_use_id && !runs.has(e.tool_use_id)) {
       runs.set(e.tool_use_id, { id: e.tool_use_id, ...found, running: true, children: [] });
-      parents.set(e.tool_use_id, e.parent_tool_use_id ?? null);
       starts.set(e.tool_use_id, e.seq);
+      parents.set(e.tool_use_id, runOf(e));
     }
   }
   const roots: SpawnRun[] = [];
   for (const [id, run] of runs) {
-    run.running = !answered.has(id) && lastStatus < starts.get(id)!;
+    run.running = !ended && !answered.has(id) && lastOutcome < starts.get(id)!;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;
     (holder ? holder.children : roots).push(run);
@@ -78,8 +87,8 @@ export function spawnTree(entries: readonly ContentEntry[]): SpawnTree {
   const main: ContentEntry[] = [];
   const byRun = new Map<string, ContentEntry[]>();
   for (const e of entries) {
-    const parent = e.parent_tool_use_id;
-    if (parent && runs.has(parent)) {
+    const parent = runOf(e);
+    if (parent) {
       const held = byRun.get(parent);
       if (held) held.push(e);
       else byRun.set(parent, [e]);

@@ -9,12 +9,9 @@ import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { spawnTree } from "../../src/features/transcript/spawnTree";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { call, result, said, status } from "../support/entries";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
-
-const call = (seq: number, id: string, text: string, parent?: string): ContentEntry => ({ seq, role: "assistant", kind: "tool_call", text, tool_use_id: id, ...(parent ? { parent_tool_use_id: parent } : {}) });
-const said = (seq: number, text: string, parent?: string): ContentEntry => ({ seq, role: "assistant", kind: "text", text, ...(parent ? { parent_tool_use_id: parent } : {}) });
-const result = (seq: number, id: string, text: string, parent?: string): ContentEntry => ({ seq, role: "system", kind: "tool_result", text, tool_use_id: id, ...(parent ? { parent_tool_use_id: parent } : {}) });
 
 // The main agent starts Explore; Explore reads a file and starts a nested general-purpose run, which
 // is still going; Explore itself has answered.
@@ -53,10 +50,19 @@ describe("spawnTree", () => {
     expect(tree.main.map((e) => e.seq)).toEqual([1, 2]);
   });
 
-  it("ends a run whose result never came once a turn outcome follows its call", () => {
-    const status = (seq: number): ContentEntry => ({ seq, role: "system", kind: "status", text: "interrupted" });
-    expect(spawnTree([call(1, "t", "Task {}"), status(2)]).roots[0]!.running).toBe(false);
-    expect(spawnTree([status(1), call(2, "t", "Task {}")]).roots[0]!.running).toBe(true);
+  it("ends a run whose result never came once a turn outcome follows its call, or the session ended", () => {
+    const outcome = (seq: number) => status(seq, { output_tokens: 1 });
+    expect(spawnTree([call(1, "t", "Task {}"), outcome(2)]).roots[0]!.running).toBe(false);
+    expect(spawnTree([outcome(1), call(2, "t", "Task {}")]).roots[0]!.running).toBe(true);
+    // An unreadable line is a status entry without usage: no turn ended.
+    expect(spawnTree([call(1, "t", "Task {}"), status(2)]).roots[0]!.running).toBe(true);
+    expect(spawnTree([call(1, "t", "Task {}")], true).roots[0]!.running).toBe(false);
+  });
+
+  it("places an entry under a run only when the run's call came first, so there are no cycles", () => {
+    const tree = spawnTree([call(1, "t", "Task {}", "t"), call(2, "u", "Task {}", "v"), call(3, "v", "Task {}", "u")]);
+    expect(tree.roots.map((r) => [r.id, r.children.map((c) => c.id)])).toEqual([["t", []], ["u", ["v"]]]);
+    expect(tree.main.map((e) => e.seq)).toEqual([1, 2]);
   });
 
   it("starts a run at the first call of its id only", () => {
@@ -117,22 +123,24 @@ describe("spawn tree in the transcript", () => {
     expect(screen.queryByText("Looking.")).toBeNull();
   });
 
-  it("opens a run that holds a pending permission prompt", async () => {
+  it("shows a prompt waiting inside a folded run under its fold, once, until answered", async () => {
     const { mock, send } = scripted();
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
     await view;
     const prompt = { id: 1, tool_use_id: "b1", tool_name: "Bash", input_preview: "{}", ask: { kind: "tool" as const } };
-    await send({ type: "opened", entries: [call(1, "t1", 'Task {"subagent_type":"Explore"}'), call(2, "b1", 'Bash {"command":"ls"}', "t1")], prompts: [prompt] });
-    expect(screen.getByRole("button", { name: "Hide the run" })).toBeTruthy();
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(2);
-    // Answered, it stays open; folded by the user, a new prompt in it opens it again.
-    await send({ type: "permission_resolved", prompt: 1, resolution: "allowed" });
-    expect(screen.getByRole("button", { name: "Hide the run" })).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Hide the run" })));
+    // A nested run's prompt counts too; the repeated call block draws no second card.
+    const entries = [call(1, "t1", 'Task {"subagent_type":"Explore"}'), call(2, "t2", "Task {}", "t1"), call(3, "b1", 'Bash {"command":"ls"}', "t2"), call(4, "b1", 'Bash {"command":"ls"}', "t2")];
+    await send({ type: "opened", entries, prompts: [prompt] });
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(1);
-    await send({ type: "entries", entries: [call(3, "b2", 'Bash {"command":"pwd"}', "t1")] });
-    await send({ type: "permission_requested", prompt: { ...prompt, id: 2, tool_use_id: "b2" } });
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(3);
-    expect(screen.getAllByTestId("permission-card")).toHaveLength(2);
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    // Opened, the card moves under its call; folded again, it is back under the fold.
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (1 entry)" })));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (2 entries)" })));
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(4);
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    await act(async () => fireEvent.press(screen.getAllByRole("button", { name: "Hide the run" })[0]!));
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    await send({ type: "permission_resolved", prompt: 1, resolution: "allowed" });
+    expect(screen.queryAllByTestId("permission-card")).toHaveLength(0);
   });
 });

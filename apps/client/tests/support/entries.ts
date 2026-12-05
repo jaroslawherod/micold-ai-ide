@@ -1,0 +1,13 @@
+// Content entry fixtures for the transcript tests.
+import type { ContentEntry } from "@micold/protocol";
+
+const under = (parent?: string) => (parent ? { parent_tool_use_id: parent } : {});
+
+/** A turn outcome (or, without usage, a notice such as an unreadable line). */
+export const status = (seq: number, usage?: ContentEntry["usage"]): ContentEntry => ({ seq, role: "system", kind: "status", text: "done", ...(usage ? { usage } : {}) });
+/** The model's prose, in run `parent` when given. */
+export const said = (seq: number, text: string, parent?: string): ContentEntry => ({ seq, role: "assistant", kind: "text", text, ...under(parent) });
+/** A tool call `id`, in run `parent` when given. */
+export const call = (seq: number, id: string, text: string, parent?: string): ContentEntry => ({ seq, role: "assistant", kind: "tool_call", text, tool_use_id: id, ...under(parent) });
+/** The result of call `id`, in run `parent` when given. */
+export const result = (seq: number, id: string, text: string, parent?: string): ContentEntry => ({ seq, role: "system", kind: "tool_result", text, tool_use_id: id, ...under(parent) });

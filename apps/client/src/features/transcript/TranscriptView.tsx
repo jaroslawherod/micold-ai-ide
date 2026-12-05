@@ -1,7 +1,8 @@
 // A structured session's live transcript and its prompt composer (#2061 T052, US3 scenario 1). It
 // follows the transcript while shown (stream.ts merges), opens again after a reset or a reconnect,
 // and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. A
-// subagent run's entries show under its call, folded until opened (#2061 T268, spawnTree.ts).
+// subagent run's entries show under its call, folded until opened; a folded run still shows the
+// permission prompts waiting inside it (#2061 T268, spawnTree.ts).
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
@@ -98,15 +99,12 @@ function Entry({ entry }: { entry: ContentEntry }) {
   );
 }
 
-/** A run's entries under its call: folded until opened. It opens whenever one of its calls starts
- * waiting on a permission prompt, and stays open after the answer until the user folds it. */
-function RunFold({ count, pending, children }: { count: number; pending: boolean; children: () => React.ReactNode }) {
+/** A run's entries under its call, folded until the user opens it. Folded, it still shows the
+ * permission prompts that wait inside it, so a question is never hidden. */
+function RunFold({ count, waiting, children }: { count: number; waiting: React.ReactNode[]; children: () => React.ReactNode }) {
   const t = useT();
   const theme = useTheme();
-  const [open, setOpen] = useState(pending);
-  useEffect(() => {
-    if (pending) setOpen(true);
-  }, [pending]);
+  const [open, setOpen] = useState(false);
   if (count === 0) return null;
   const label = open ? t("spawn.hide") : t("spawn.show", { count });
   return (
@@ -116,7 +114,7 @@ function RunFold({ count, pending, children }: { count: number; pending: boolean
           {label}
         </Text>
       </Pressable>
-      {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
+      {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : waiting}
     </View>
   );
 }
@@ -188,23 +186,35 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
   // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
   const calls = new Set(state.entries.flatMap((e) => (e.kind === "tool_call" && e.tool_use_id ? [e.tool_use_id] : [])));
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
-  const under = (toolUseId: string | null | undefined) => (toolUseId ? state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId).map(card) : null);
+  const promptsOf = (toolUseId: string) => state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !calls.has(h.prompt.tool_use_id));
-  const tree = spawnTree(state.entries);
-  const waiting = new Set(state.prompts.flatMap((h) => (!h.resolution && h.prompt.tool_use_id ? [h.prompt.tool_use_id] : [])));
-  const holdsPending = (run: string): boolean => tree.entriesOf(run).some((e) => e.kind === "tool_call" && !!e.tool_use_id && (waiting.has(e.tool_use_id) || (tree.isRun(e) && holdsPending(e.tool_use_id))));
+  const tree = spawnTree(state.entries, state.connection === "closed");
+  // A call's prompts go under its first entry only: the agent may repeat a call's block.
+  const firstCall = new Map<string, number>();
+  for (const e of state.entries) if (e.kind === "tool_call" && e.tool_use_id && !firstCall.has(e.tool_use_id)) firstCall.set(e.tool_use_id, e.seq);
+  const callId = (e: ContentEntry) => (e.kind === "tool_call" && e.tool_use_id && firstCall.get(e.tool_use_id) === e.seq ? e.tool_use_id : null);
+  /** The prompts still waiting on a call inside `run`, its nested runs included. */
+  const waitingIn = (run: string): typeof state.prompts =>
+    tree.entriesOf(run).flatMap((e) => {
+      const id = callId(e);
+      if (!id) return [];
+      return [...promptsOf(id).filter((h) => !h.resolution), ...(tree.isRun(e) ? waitingIn(id) : [])];
+    });
   const flow = (list: readonly ContentEntry[]): React.ReactNode =>
-    list.map((e) => (
-      <React.Fragment key={e.seq}>
-        <Entry entry={e} />
-        {e.kind === "tool_call" ? under(e.tool_use_id) : null}
-        {e.tool_use_id && tree.isRun(e) ? (
-          <RunFold count={tree.entriesOf(e.tool_use_id).length} pending={holdsPending(e.tool_use_id)}>
-            {() => flow(tree.entriesOf(e.tool_use_id!))}
-          </RunFold>
-        ) : null}
-      </React.Fragment>
-    ));
+    list.map((e) => {
+      const id = callId(e);
+      return (
+        <React.Fragment key={e.seq}>
+          <Entry entry={e} />
+          {id ? promptsOf(id).map(card) : null}
+          {id && tree.isRun(e) ? (
+            <RunFold count={tree.entriesOf(id).length} waiting={waitingIn(id).map(card)}>
+              {() => flow(tree.entriesOf(id))}
+            </RunFold>
+          ) : null}
+        </React.Fragment>
+      );
+    });
   return (
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
       <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
