@@ -27,7 +27,10 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
             StructuredEvent::UserSent { text, .. } => {
                 push(&mut out, Role::User, EntryKind::Text, (text.clone(), None))
             }
-            StructuredEvent::User { blocks, .. } => {
+            StructuredEvent::User {
+                blocks, raw: line, ..
+            } => {
+                let before = out.len();
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     let role = if kind == EntryKind::Text {
                         Role::User
@@ -36,10 +39,25 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     };
                     push(&mut out, role, kind, text);
                 }
+                if raw && out.len() == before {
+                    push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None));
+                }
             }
-            StructuredEvent::Assistant { blocks, .. } => {
+            StructuredEvent::Assistant {
+                blocks, raw: line, ..
+            } => {
+                let before = out.len();
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     push(&mut out, Role::Assistant, kind, text);
+                }
+                // A message with nothing to show (no blocks, or only an `error`) is shown as its line.
+                if raw && out.len() == before {
+                    push(
+                        &mut out,
+                        Role::Assistant,
+                        EntryKind::Raw,
+                        (line.clone(), None),
+                    );
                 }
             }
             StructuredEvent::Result {
@@ -114,7 +132,8 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
         ContentBlock::ToolResult { content, .. } => {
             Some((EntryKind::ToolResult, (content.clone(), None)))
         }
-        ContentBlock::Thinking { thinking } if raw => {
+        // Empty thinking (a signature only, or redacted) has nothing to show.
+        ContentBlock::Thinking { thinking } if raw && !thinking.is_empty() => {
             Some((EntryKind::Thinking, (thinking.clone(), None)))
         }
         ContentBlock::Other { raw: line } if raw => Some((EntryKind::Raw, (line.clone(), None))),
@@ -341,6 +360,15 @@ mod tests {
                 },
             ),
             at(9, StructuredEvent::InterruptAsked),
+            at(
+                10,
+                assistant(
+                    vec![ContentBlock::Thinking {
+                        thinking: String::new(),
+                    }],
+                    "EMPTY",
+                ),
+            ),
         ]
     }
 
@@ -374,8 +402,9 @@ mod tests {
                 line(7, "COMPACT"),
                 line(8, "RESET"),
                 line(9, "CONTROL"),
+                (10, Role::Assistant, EntryKind::Raw, "EMPTY".to_owned()),
             ],
-            "deltas repeat the message that follows them, and daemon notes have no CLI line"
+            "deltas repeat the message that follows them, daemon notes have no CLI line, and a message with nothing to show is its line"
         );
     }
 }

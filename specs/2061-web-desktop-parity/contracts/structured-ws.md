@@ -48,7 +48,12 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   content blocks. Partial-message deltas are never sent: the full message follows them. A line
   that is not JSON is a `status` entry with or without `raw`.
 - Entries are numbered within what the request shows, so a client that turns `raw` on or off opens
-  the transcript again rather than merging the two.
+  the transcript again rather than merging the two. A raw relay's `transcript_entries` carry
+  `"raw":true`, and the client takes only pushes whose `raw` matches its open and only the
+  `transcript_opened` answering its current open: what an earlier relay still had in flight is
+  numbered otherwise.
+- With `raw`, an assistant or user message with nothing to show (no blocks, or only an `error`) is
+  its line; empty thinking (a signature only) shows nothing.
 - No daemon wire change: the daemon already sends every event with its CLI line.
 
 ## Permission prompts and effort (#2061 M3c)

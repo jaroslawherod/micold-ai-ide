@@ -1270,6 +1270,12 @@ export type ServerMessage1 =
        */
       entries: ContentEntry[];
       /**
+       * The `raw` its `open_transcript` asked: a client that opened the transcript again with
+       * the other value drops what the earlier relay still had in flight, numbered otherwise
+       * (#2061 T266).
+       */
+      raw?: boolean;
+      /**
        * The session.
        */
       session: string;

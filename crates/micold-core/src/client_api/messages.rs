@@ -1529,6 +1529,11 @@ pub enum ServerBody {
         session: String,
         /// The entries, oldest first.
         entries: Vec<ContentEntry>,
+        /// The `raw` its `open_transcript` asked: a client that opened the transcript again with
+        /// the other value drops what the earlier relay still had in flight, numbered otherwise
+        /// (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
     },
     /// The transcript stream restarted or fell behind: drop it and open it again (#2061).
     TranscriptReset {
@@ -2497,7 +2502,7 @@ mod tests {
             "entries":[{"seq":2,"role":"assistant","kind":"text","text":"hello","truncated":false}]}));
         round_trips_server(json!({"type":"transcript_entries","session":"s9",
             "entries":[{"seq":3,"role":"assistant","kind":"thinking","text":"hm","truncated":false},
-                {"seq":4,"role":"system","kind":"raw","text":"{}","truncated":false}]}));
+                {"seq":4,"role":"system","kind":"raw","text":"{}","truncated":false}],"raw":true}));
         round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
         round_trips_server(json!({"type":"setup_reset","location":"d:p#x"}));
     }

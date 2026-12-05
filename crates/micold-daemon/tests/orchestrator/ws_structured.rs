@@ -452,6 +452,10 @@ async fn raw_events_are_shown_only_when_asked() {
         [r#"{"type":"system","subtype":"status","n":1}"#],
         "{more}"
     );
+    assert_eq!(
+        more["raw"], true,
+        "a raw relay says so on its pushes: {more}"
+    );
     let read = ws
         .ask(json!({"id":4,"type":"read_session","daemon":"d1","project":project,"session":id,"raw":true}))
         .await;

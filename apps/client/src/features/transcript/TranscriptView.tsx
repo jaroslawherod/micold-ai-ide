@@ -185,7 +185,8 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
       </View>
       <TranscriptHeader usage={usageOf(state.entries)} agents={agents} />
       {state.entries.map((e) => (
-        <React.Fragment key={e.seq}>
+        // Keyed by the toggle too: it numbers the entries again, and an expanded one must not pass its state on.
+        <React.Fragment key={`${showRaw}:${e.seq}`}>
           <Entry entry={e} />
           {e.kind === "tool_call" ? under(e.tool_use_id) : null}
         </React.Fragment>

@@ -33,6 +33,29 @@ describe("raw events, real client", () => {
   });
 });
 
+describe("raw events, real client, switching", () => {
+  const entry = (seq: number, text: string) => ({ seq, role: "assistant", kind: "text", text, truncated: false });
+
+  it("drops what the earlier relay still had in flight once opened again with the other raw", async () => {
+    const { transport, api } = await real();
+    const first = api.openTranscript(ref);
+    const firstId = transport.sent.at(-1)!.id as number;
+    first.close();
+    const events: TranscriptEvent[] = [];
+    api.openTranscript(ref, { raw: true }).onEvent((e) => events.push(e));
+    const secondId = transport.sent.at(-1)!.id as number;
+    // The first open's answer and a push of its relay arrive after the second open was sent.
+    transport.deliver({ id: firstId, type: "transcript_opened", session: "s9", entries: [entry(1, "old")] });
+    transport.deliver({ type: "transcript_entries", session: "s9", entries: [entry(2, "old live")] });
+    transport.deliver({ type: "transcript_entries", session: "s9", entries: [entry(3, "new live")], raw: true });
+    transport.deliver({ id: secondId, type: "transcript_opened", session: "s9", entries: [entry(1, "new")] });
+    expect(events).toEqual([
+      { type: "entries", entries: [entry(3, "new live")] },
+      { type: "opened", entries: [entry(1, "new")] },
+    ]);
+  });
+});
+
 const kinds = (entries: ContentEntry[]) => entries.map((e) => [e.seq, e.kind]);
 
 describe("raw events, mock", () => {

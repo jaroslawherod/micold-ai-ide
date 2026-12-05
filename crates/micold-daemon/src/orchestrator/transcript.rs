@@ -156,6 +156,7 @@ impl Relay {
                     ServerBody::TranscriptEntries {
                         session: name.clone(),
                         entries,
+                        raw: self.cursor.raw,
                     }
                 }
                 // The daemon's follow ended.

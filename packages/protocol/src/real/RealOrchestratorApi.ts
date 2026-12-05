@@ -100,6 +100,8 @@ interface TerminalStream {
 interface TranscriptStream {
   session: string;
   daemon: string;
+  /** Whether it was opened with `raw` (#2061 T266): pushes of a relay with the other value are an earlier open's. */
+  raw: boolean;
   listeners: Set<(e: TranscriptEvent) => void>;
 }
 
@@ -276,7 +278,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   openTranscript(ref: SessionRef, options?: TranscriptOptions): TranscriptHandle {
     this.start();
-    const stream: TranscriptStream = { session: ref.session, daemon: ref.daemon, listeners: new Set() };
+    const stream: TranscriptStream = { session: ref.session, daemon: ref.daemon, raw: options?.raw === true, listeners: new Set() };
     if (this.state.kind === "connected") {
       // One transcript per session per socket: an older one for this session ends here.
       const replaced = this.transcripts.get(ref.session);
@@ -815,11 +817,17 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "terminal_ended":
         this.toTerminal(message.session, { type: "ended", exitStatus: message.exit_status ?? null });
         return;
-      case "transcript_opened":
+      case "transcript_opened": {
+        // Only the open still current takes its history: an earlier one's (closed, or replaced
+        // with the other `raw`) is numbered for that open.
+        const opener = typeof message.id === "number" ? this.transcriptRequests.get(message.id) : undefined;
         if (typeof message.id === "number") this.transcriptRequests.delete(message.id);
+        if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
         this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
         return;
+      }
       case "transcript_entries":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
         return;
       case "transcript_reset":

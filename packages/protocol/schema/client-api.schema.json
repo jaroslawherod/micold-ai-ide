@@ -4933,6 +4933,10 @@
               },
               "type": "array"
             },
+            "raw": {
+              "description": "The `raw` its `open_transcript` asked: a client that opened the transcript again with\nthe other value drops what the earlier relay still had in flight, numbered otherwise\n(#2061 T266).",
+              "type": "boolean"
+            },
             "session": {
               "description": "The session.",
               "type": "string"
