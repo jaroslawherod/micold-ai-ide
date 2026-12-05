@@ -1259,6 +1259,11 @@ export type ServerMessage1 =
        */
       prompts?: PermissionPrompt[];
       /**
+       * Whether it shows raw entries (#2061 T266): absent from an orchestrator that does not
+       * know `raw`, whose pushes then carry none either.
+       */
+      raw?: boolean;
+      /**
        * The session.
        */
       session: string;
@@ -1282,6 +1287,10 @@ export type ServerMessage1 =
       type: "transcript_entries";
     }
   | {
+      /**
+       * The `raw` of the relay that ended, as on its `transcript_entries` (#2061 T266).
+       */
+      raw?: boolean;
       /**
        * The session.
        */

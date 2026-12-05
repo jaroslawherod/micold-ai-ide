@@ -1522,6 +1522,10 @@ pub enum ServerBody {
         /// Its permission prompts pending now, oldest first (#2061 M3c).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         prompts: Vec<super::permission::PermissionPrompt>,
+        /// Whether it shows raw entries (#2061 T266): absent from an orchestrator that does not
+        /// know `raw`, whose pushes then carry none either.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -1539,6 +1543,9 @@ pub enum ServerBody {
     TranscriptReset {
         /// The session.
         session: String,
+        /// The `raw` of the relay that ended, as on its `transcript_entries` (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
     },
     /// A followed session's agent asks the user, unsolicited (#2061 M3c).
     PermissionRequested {
@@ -2503,6 +2510,11 @@ mod tests {
         round_trips_server(json!({"type":"transcript_entries","session":"s9",
             "entries":[{"seq":3,"role":"assistant","kind":"thinking","text":"hm","truncated":false},
                 {"seq":4,"role":"system","kind":"raw","text":"{}","truncated":false}],"raw":true}));
+        round_trips_server(
+            json!({"id":2,"type":"transcript_opened","session":"s9","entries":[],
+            "raw":true}),
+        );
+        round_trips_server(json!({"type":"transcript_reset","session":"s9","raw":true}));
         round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
         round_trips_server(json!({"type":"setup_reset","location":"d:p#x"}));
     }

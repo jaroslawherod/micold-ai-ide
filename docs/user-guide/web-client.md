@@ -147,7 +147,7 @@ providers that support it (today Claude Code).
   session start and status changes. Each raw line starts collapsed under **Raw event**; **Show
   details** shows it exactly as the CLI wrote it. Turning the switch on or off reads the transcript
   again. The switch is off each time a session is opened. An orchestrator from before this switch
-  ignores it, so nothing more shows.
+  ignores it: the transcript stays as it was, with nothing more shown.
 - **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a

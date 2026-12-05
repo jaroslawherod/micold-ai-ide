@@ -441,6 +441,10 @@ async fn raw_events_are_shown_only_when_asked() {
         .await;
     assert_eq!(raw["type"], "transcript_opened", "{raw}");
     assert_eq!(
+        raw["raw"], true,
+        "the open says it shows raw entries: {raw}"
+    );
+    assert_eq!(
         raw_lines(&raw["entries"]),
         [r#"{"type":"system","subtype":"status","n":0}"#],
         "{raw}"

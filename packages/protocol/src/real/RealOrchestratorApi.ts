@@ -100,7 +100,9 @@ interface TerminalStream {
 interface TranscriptStream {
   session: string;
   daemon: string;
-  /** Whether it was opened with `raw` (#2061 T266): pushes of a relay with the other value are an earlier open's. */
+  /** Whether it shows raw entries (#2061 T266): as asked until the open's answer says (an older
+   * orchestrator ignores `raw` and says nothing); pushes and resets of a relay with the other value
+   * are an earlier open's. */
   raw: boolean;
   listeners: Set<(e: TranscriptEvent) => void>;
 }
@@ -823,6 +825,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
         const opener = typeof message.id === "number" ? this.transcriptRequests.get(message.id) : undefined;
         if (typeof message.id === "number") this.transcriptRequests.delete(message.id);
         if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
+        const current = this.transcripts.get(message.session);
+        if (current) current.raw = message.raw ?? false;
         this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
         return;
       }
@@ -831,6 +835,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
         return;
       case "transcript_reset":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "reset" });
         return;
       case "setup_opened":

@@ -1192,6 +1192,7 @@ impl InProcess {
             session: session.to_owned(),
             entries,
             prompts: prompts.into_prompts(),
+            raw,
         };
         Ok((opened, handle))
     }

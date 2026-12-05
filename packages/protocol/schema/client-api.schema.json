@@ -4907,6 +4907,10 @@
               },
               "type": "array"
             },
+            "raw": {
+              "description": "Whether it shows raw entries (#2061 T266): absent from an orchestrator that does not\nknow `raw`, whose pushes then carry none either.",
+              "type": "boolean"
+            },
             "session": {
               "description": "The session.",
               "type": "string"
@@ -4956,6 +4960,10 @@
         {
           "description": "The transcript stream restarted or fell behind: drop it and open it again (#2061).",
           "properties": {
+            "raw": {
+              "description": "The `raw` of the relay that ended, as on its `transcript_entries` (#2061 T266).",
+              "type": "boolean"
+            },
             "session": {
               "description": "The session.",
               "type": "string"

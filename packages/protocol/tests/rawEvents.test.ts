@@ -56,6 +56,30 @@ describe("raw events, real client, switching", () => {
   });
 });
 
+describe("raw events, real client, older orchestrator and resets", () => {
+  const entry = (seq: number, text: string) => ({ seq, role: "assistant", kind: "text", text, truncated: false });
+
+  it("keeps live entries when the orchestrator ignored raw (its answer does not say raw)", async () => {
+    const { transport, api } = await real();
+    const events: TranscriptEvent[] = [];
+    api.openTranscript(ref, { raw: true }).onEvent((e) => events.push(e));
+    transport.deliver({ id: transport.sent.at(-1)!.id as number, type: "transcript_opened", session: "s9", entries: [entry(1, "hi")] });
+    transport.deliver({ type: "transcript_entries", session: "s9", entries: [entry(2, "live")] });
+    expect(events.at(-1)).toEqual({ type: "entries", entries: [entry(2, "live")] });
+  });
+
+  it("drops a reset of the relay with the other raw", async () => {
+    const { transport, api } = await real();
+    api.openTranscript(ref).close();
+    const events: TranscriptEvent[] = [];
+    api.openTranscript(ref, { raw: true }).onEvent((e) => events.push(e));
+    transport.deliver({ type: "transcript_reset", session: "s9" });
+    expect(events).toEqual([]);
+    transport.deliver({ type: "transcript_reset", session: "s9", raw: true });
+    expect(events).toEqual([{ type: "reset" }]);
+  });
+});
+
 const kinds = (entries: ContentEntry[]) => entries.map((e) => [e.seq, e.kind]);
 
 describe("raw events, mock", () => {

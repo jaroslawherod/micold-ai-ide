@@ -30,7 +30,6 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
             StructuredEvent::User {
                 blocks, raw: line, ..
             } => {
-                let before = out.len();
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     let role = if kind == EntryKind::Text {
                         Role::User
@@ -39,19 +38,18 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     };
                     push(&mut out, role, kind, text);
                 }
-                if raw && out.len() == before {
+                if raw && blocks.is_empty() {
                     push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None));
                 }
             }
             StructuredEvent::Assistant {
                 blocks, raw: line, ..
             } => {
-                let before = out.len();
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     push(&mut out, Role::Assistant, kind, text);
                 }
-                // A message with nothing to show (no blocks, or only an `error`) is shown as its line.
-                if raw && out.len() == before {
+                // A message without blocks (one carrying only an `error`) is shown as its line.
+                if raw && blocks.is_empty() {
                     push(
                         &mut out,
                         Role::Assistant,
@@ -132,7 +130,7 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
         ContentBlock::ToolResult { content, .. } => {
             Some((EntryKind::ToolResult, (content.clone(), None)))
         }
-        // Empty thinking (a signature only, or redacted) has nothing to show.
+        // Empty thinking (a signature only) has nothing to show.
         ContentBlock::Thinking { thinking } if raw && !thinking.is_empty() => {
             Some((EntryKind::Thinking, (thinking.clone(), None)))
         }
@@ -366,8 +364,18 @@ mod tests {
                     vec![ContentBlock::Thinking {
                         thinking: String::new(),
                     }],
-                    "EMPTY",
+                    "SIGNATURE ONLY",
                 ),
+            ),
+            at(11, assistant(vec![], "ERROR ONLY")),
+            at(
+                12,
+                StructuredEvent::User {
+                    blocks: vec![],
+                    parent_tool_use_id: None,
+                    is_synthetic: false,
+                    raw: "EMPTY USER".into(),
+                },
             ),
         ]
     }
@@ -402,9 +410,10 @@ mod tests {
                 line(7, "COMPACT"),
                 line(8, "RESET"),
                 line(9, "CONTROL"),
-                (10, Role::Assistant, EntryKind::Raw, "EMPTY".to_owned()),
+                (10, Role::Assistant, EntryKind::Raw, "ERROR ONLY".to_owned()),
+                line(11, "EMPTY USER"),
             ],
-            "deltas repeat the message that follows them, daemon notes have no CLI line, and a message with nothing to show is its line"
+            "deltas repeat the message that follows them, daemon notes have no CLI line, empty thinking shows nothing, and a message without blocks is its line"
         );
     }
 }

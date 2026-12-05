@@ -180,7 +180,10 @@ impl Relay {
         }
         let reset = ServerMessage {
             id: None,
-            body: ServerBody::TranscriptReset { session: name },
+            body: ServerBody::TranscriptReset {
+                session: name,
+                raw: self.cursor.raw,
+            },
         };
         let _ = self.sink.send(reset).await;
     }
