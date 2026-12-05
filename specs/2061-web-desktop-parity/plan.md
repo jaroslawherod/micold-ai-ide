@@ -873,14 +873,19 @@ jaro answered *Open for jaro* 6 (ledger D17): build the row tag (T217), the fail
 - **T219: the orchestrator keeps the command in its store.** A new table `project_setup` (migration
   0005, SQLite and PostgreSQL, a v0005 fixture for the upgrade chain), keyed by tenant, daemon and
   the client API's project id, on the store the token service opened (`SqlSetupStore`, held beside
-  `SqlProjectStore`). `set_project_setup` sends `ProjectSetupSet`, then writes the row (a clear
-  deletes it); `get_project_setup` reads it; a run and `create_worktree` send it first when kept.
+  `SqlProjectStore`). `set_project_setup` writes the row first (a clear deletes it), then sends
+  `ProjectSetupSet` (the daemon always takes it; a timeout leaves the new row, which the next run
+  sends); a change and a send to a daemon hold one lock, so they never interleave;
+  `get_project_setup` reads the row; a run and `create_worktree` send it first when kept, and an
+  unreadable store sends nothing rather than failing them. Forgetting a project deletes its row
+  first (a failure refuses the forget); forgetting a daemon deletes its rows.
   Without a store (the JSON registry used by older tests) the in-memory map of M6a2 stays. No new
   daemon message and no protocol bump: the daemon stays stateless about it (#2126), and reading it
   back from the daemon would not survive a daemon restart.
 - **T217: one shared follow per location.** The orchestrator keeps one setup follow per location per
   socket, so the sidebar row and the Setup dialog must not each open their own: `follows.ts` keeps
-  one per location, counted by its readers, and `useSetupRun` reads through it. Each row of a live,
+  one per location, counted by its readers, and `useSetupRun` reads through it. A reader that joins
+  a follow lost, or refused for a passing reason (timeout, unavailable, internal), opens it again. Each row of a live,
   not-cloning project mounts a `SetupTag` that reads its location's follow and shows *Setting up…*
   while a run goes and *Setup failed* (an alert) after a failed run; other states show nothing, as
   the desktop. The cost is one daemon watch per listed location while the page is open.

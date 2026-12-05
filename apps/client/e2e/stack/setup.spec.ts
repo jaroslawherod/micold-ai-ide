@@ -43,9 +43,16 @@ test("Setup: save a command, run it, see a failure flagged and tagged, read it b
 
   const dialog = page.getByTestId("project-setup-dialog");
   const save = async (command: string) => {
-    await dialog.getByLabel("Setup command", { exact: true }).fill(command);
-    await dialog.getByRole("button", { name: "Save setup command" }).click();
-    await expect(dialog.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
+    const field = dialog.getByLabel("Setup command", { exact: true });
+    const button = dialog.getByRole("button", { name: "Save setup command" });
+    await field.fill(command);
+    await button.click();
+    // Saved once the field is editable again with Save off: while the save runs both are off, and
+    // before it Save is on ("Saved." may already show from an earlier save).
+    await expect(button).toBeDisabled({ timeout: 20_000 });
+    await expect(field).toBeEnabled({ timeout: 20_000 });
+    await expect(field).toHaveValue(command);
+    await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
   };
   const run = dialog.getByRole("button", { name: /^Run setup in / }).first();
 
@@ -55,7 +62,8 @@ test("Setup: save a command, run it, see a failure flagged and tagged, read it b
   await expect(run).toBeEnabled({ timeout: 20_000 });
   await run.click();
   await expect(dialog.getByText("Set up", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await dialog.getByRole("button", { name: /^Show the setup output of / }).first().click();
+  // Run shows the location's output.
+  await expect(dialog.getByRole("button", { name: /^Hide the setup output of / }).first()).toBeVisible();
   await expect(dialog.getByText("hello-from-setup", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(dialog.getByText("Exited with status 0.")).toBeVisible();
 
@@ -65,7 +73,7 @@ test("Setup: save a command, run it, see a failure flagged and tagged, read it b
   await expect(dialog.getByText("Setup failed", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(dialog.getByRole("alert").filter({ hasText: /^Setup failed in / })).toBeVisible();
   await expect(dialog.getByText("Exited with status 3.")).toBeVisible({ timeout: 20_000 });
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByTestId("project-setup-close").click();
   await expect(page.getByTestId("location-setup").first()).toHaveText("Setup failed", { timeout: 20_000 });
 
   await page.reload();

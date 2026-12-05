@@ -4,10 +4,12 @@
 // unix-only: the fixtures run `git` and a shell on temporary repositories.
 #![cfg(unix)]
 
+use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use serde_json::{json, Value};
 
 use crate::history::catalog;
 use crate::mcp::init_repo;
+use crate::support::record_when;
 use crate::ws_session_control::project_and_root;
 use crate::ws_support::{fast, Api, Ws};
 
@@ -321,5 +323,41 @@ async fn forgetting_a_project_forgets_its_setup_command() {
         read["command"],
         Value::Null,
         "forgotten with its project: {read}"
+    );
+}
+
+/// Forgetting an offline daemon forgets the setup commands kept for its projects (#2061 M6a2b
+/// review A): the daemon enrolled again under its id starts with none.
+#[tokio::test(flavor = "multi_thread")]
+async fn forgetting_a_daemon_forgets_its_setup_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    ws.ask(
+        json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+        "command":"echo kept"}),
+    )
+    .await;
+    daemon.drop_link();
+    api.orchestrator
+        .clock
+        .advance(LIVENESS_DEADLINE + std::time::Duration::from_secs(1));
+    record_when(&api.orchestrator, "d1", |r| r["health"] == "offline").await;
+    let forgotten = ws
+        .ask(json!({"id":2,"type":"forget_daemon","daemon":"d1"}))
+        .await;
+    assert_eq!(forgotten["type"], "ok", "{forgotten}");
+
+    let _again = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let read = ws
+        .ask(json!({"id":3,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(
+        read["command"],
+        Value::Null,
+        "forgotten with its daemon: {read}"
     );
 }

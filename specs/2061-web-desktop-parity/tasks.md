@@ -309,7 +309,7 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T215 [US4] en + pl for every M6a2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` *Project setup*
 - [x] T216 [US4] Review fixes (red first): the orchestrator sends only a command it holds, so the daemon's own command is never wiped by a run or a new worktree (`crates/micold-daemon/src/orchestrator/directory.rs`; `ws_setup` `a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree`); a lost daemon ends the relay with `setup_reset`, mapped to `disconnected` so `useSetupRun` opens again (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-daemon/src/orchestrator/setup.rs`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `apps/client/src/features/setup/useSetupRun.ts`; `ws_setup` `a_followed_setup_is_reset_when_its_daemon_is_lost`, `packages/protocol/tests/real/setup.test.ts`); contracts/setup-ws.md, user guide
 
-### M6a2b: setup follow-ups (pending jaro, plan.md *M6a2 design*)
+### M6a2b: setup follow-ups (D17: build all three, plan.md *M6a2b design*)
 
 - [x] T217 [US4] A setup tag on each worktree row of the sidebar (state: setting up, failed), from a setup watch per visible worktree; en + pl; user guide *Project setup* (jaro agreed: ledger D17, plan.md *Open for jaro* 6)
 - [x] T218 [US4] A notification when a setup run fails, through the web's notification machinery; en + pl (jaro agreed: ledger D17, plan.md *Open for jaro* 6)

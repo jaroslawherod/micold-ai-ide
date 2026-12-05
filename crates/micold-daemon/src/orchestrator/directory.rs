@@ -2215,30 +2215,13 @@ impl InProcess {
                 command: command.clone(),
             };
             // One change or send at a time, so a send never reads a command being changed. Kept
-            // first, so the daemon never holds a command the store does not. The daemon refusing it
-            // puts the kept one back; a timeout or a lost link keeps the new one, which the daemon
-            // may have taken, and the next run or worktree sends it again.
+            // first, so the daemon never holds a command the store does not. The daemon always
+            // takes it; a timeout or a lost link leaves the new one kept, and the next run or
+            // worktree sends it again.
             let _one_at_a_time = self.setup_lock.lock().await;
-            let before = self.held_setup(daemon, project).await;
             self.keep_setup(daemon, project, command.as_ref().map(|c| c.as_str()))
                 .await?;
-            if let Err(e) = Self::operation(&mut conversation, &set, LIST_DEADLINE).await {
-                if e.code == ErrorCode::Refused {
-                    match before {
-                        Ok(before) => {
-                            if let Err(undo) =
-                                self.keep_setup(daemon, project, before.as_deref()).await
-                            {
-                                tracing::warn!(daemon, project, error = %undo.message, "the kept setup command was not put back");
-                            }
-                        }
-                        Err(read) => {
-                            tracing::warn!(daemon, project, error = %read.message, "the kept setup command was not read, so it is not put back");
-                        }
-                    }
-                }
-                return Err(e);
-            }
+            Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
         }
         self.held_setup(daemon, project).await
     }
