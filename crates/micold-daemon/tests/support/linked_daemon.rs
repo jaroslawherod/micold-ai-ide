@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::daemon_config;
+use micold_core::orchestrator::announce::LinkAnnouncement;
 use micold_core::orchestrator::LinkStatus;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator_link::{announcement, spawn_with, LinkHandle};
@@ -46,9 +47,22 @@ impl Daemon {
 
     /// Link `state` as daemon `id`, without waiting.
     pub fn link_state(orchestrator: &Orchestrator, id: &str, state: Arc<DaemonState>) -> Self {
+        Self::link_announcing(orchestrator, id, state, |_| {})
+    }
+
+    /// [`Self::link_state`], announcing what `edit` makes of this build's announcement: an older
+    /// daemon's version or capabilities (#2126).
+    pub fn link_announcing(
+        orchestrator: &Orchestrator,
+        id: &str,
+        state: Arc<DaemonState>,
+        edit: impl FnOnce(&mut LinkAnnouncement),
+    ) -> Self {
         let config = config(id, &orchestrator.socket);
-        let link = spawn_with(&config, announcement(&config), Some(Arc::clone(&state)))
-            .expect("the link is enabled");
+        let mut announced = announcement(&config);
+        edit(&mut announced);
+        let link =
+            spawn_with(&config, announced, Some(Arc::clone(&state))).expect("the link is enabled");
         Self {
             id: id.to_owned(),
             state,

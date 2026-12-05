@@ -108,9 +108,9 @@ where
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
     }
     match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
-        LinkVerdict::Accepted if challenged || cert.is_none() => {}
+        LinkVerdict::Accepted { .. } if challenged || cert.is_none() => {}
         // An orchestrator of the pinned CA always challenges a certificate (FR-017).
-        LinkVerdict::Accepted => {
+        LinkVerdict::Accepted { .. } => {
             return Err(invalid(
                 "the orchestrator did not challenge the certificate",
             ))

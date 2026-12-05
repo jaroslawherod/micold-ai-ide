@@ -261,6 +261,7 @@ pub fn announcement(id: &str) -> LinkAnnouncement {
         capabilities: BTreeSet::from(["sessions".to_owned(), "git".to_owned()]),
         tenant: None,
         streams: Vec::new(),
+        boot_id: None,
     }
 }
 
@@ -309,7 +310,10 @@ impl FakeDaemon {
     /// Announce, expect `Accepted`, and switch to the wire codec.
     pub async fn accepted(mut self, announcement: &LinkAnnouncement) -> LinkedDaemon {
         let verdict = self.announce(announcement).await;
-        assert_eq!(verdict, LinkVerdict::Accepted);
+        assert!(
+            matches!(verdict, LinkVerdict::Accepted { .. }),
+            "not accepted: {verdict:?}"
+        );
         self.accepted_after_verdict()
     }
 

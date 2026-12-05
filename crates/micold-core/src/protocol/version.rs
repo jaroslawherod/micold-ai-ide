@@ -308,13 +308,18 @@
 /// `DaemonMsg::{LinkAck, LinkResume, StreamGap}`, `ConnResume`, dense per-direction `seq`.
 /// And 98 → 99 for #1729's certificate renewal on the link: `ClientMsg::RenewRequest`,
 /// `DaemonMsg::{RenewReply, RenewRefused}`, sent only to a peer announcing `cert-renew`.
-pub const PROTOCOL_VERSION: u32 = 99;
+/// And 99 → 100 for #2126's work orders: `ClientMsg::WorkOrder` (sent only to a daemon announcing
+/// `work-order/1`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97, so the daemons of M1-M4 still
+/// link and are driven the old way, research D13).
+pub const PROTOCOL_VERSION: u32 = 100;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
 /// that range. Raised only when a wire change breaks the older side, with a test naming why; new
 /// messages go only to a peer that announced the capability for them.
-pub const MIN_COMPATIBLE_PROTOCOL_VERSION: u32 = PROTOCOL_VERSION;
+///
+/// 97: a daemon of #2126 M1-M4 knows no work order, gets none, and starts its work the old way.
+pub const MIN_COMPATIBLE_PROTOCOL_VERSION: u32 = 97;
 
 // `build.rs` emits `pub const SCHEMA_HASH: [u8; 32] = [...];` into this file.
 include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));

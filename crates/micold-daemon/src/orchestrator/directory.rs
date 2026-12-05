@@ -23,6 +23,8 @@ use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
 use micold_core::plan_usage::UsageReading;
+use micold_core::project_identity::ProjectIdentity;
+use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
@@ -32,6 +34,9 @@ use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::work_order::{
+    build_work_order, takes_work_orders, OrderRequest, TaskId, WorkOrder,
+};
 use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
@@ -713,6 +718,43 @@ impl InProcess {
     pub fn with_github_api(mut self, base: String) -> Self {
         self.github_api = base;
         self
+    }
+
+    /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
+    fn takes_work_orders(&self, daemon: &str) -> bool {
+        self.shared
+            .registry()
+            .list()
+            .into_iter()
+            .find(|r| r.id.to_string() == daemon)
+            .is_some_and(|r| takes_work_orders(&r.capabilities))
+    }
+
+    /// The work order for `request` on the project `identity` (#2126 M5a, FR-007): built from
+    /// the registry with the token the project uses; with no token store (a JSON-registry
+    /// orchestrator) from the identity alone, with no token.
+    async fn work_order(
+        &self,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<WorkOrder, ApiError> {
+        let built = match self.tokens.clone() {
+            None => build_work_order(
+                &ProjectEntry::new(identity.clone()),
+                &ProjectTokenChoice::None,
+                request,
+            ),
+            Some(tokens) => {
+                let identity = identity.clone();
+                tokio::task::spawn_blocking(move || tokens.work_order(&identity, request))
+                    .await
+                    .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                    .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+            }
+        };
+        built
+            .map(|built| built.order)
+            .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))
     }
 
     /// The id of `daemon` when the registry lists it.
@@ -2090,8 +2132,13 @@ impl InProcess {
                 format!("no worktree can be named from the branch {branch:?}"),
             ));
         }
-        let (mut conversation, path) = self.project(daemon, project).await?;
-        self.send_setup(&mut conversation, daemon, project, &path)
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        self.send_setup(&mut conversation, daemon, project, &found.path)
             .await?;
         let mode = match from {
             BranchSource::New => CreateMode::NewBranch,
@@ -2100,13 +2147,30 @@ impl InProcess {
                 remote: remote.clone(),
             },
         };
-        let create = ClientMsg::WorktreeCreate {
-            req: REQ,
-            project: path,
-            branch: branch.to_owned(),
-            dir_name,
-            mode,
-            session: None,
+        // #2126 M5a (FR-019, FR-025): a daemon that takes work orders gets one built from the
+        // registry; an older daemon is driven the old way.
+        let create = if self.takes_work_orders(daemon) {
+            let request = OrderRequest {
+                task_id: TaskId::generate(),
+                branch: branch.to_owned(),
+                mode,
+                issue: None,
+                session: None,
+            };
+            ClientMsg::WorkOrder {
+                req: REQ,
+                project: found.path.clone(),
+                order: self.work_order(&found.identity, request).await?,
+            }
+        } else {
+            ClientMsg::WorktreeCreate {
+                req: REQ,
+                project: found.path.clone(),
+                branch: branch.to_owned(),
+                dir_name,
+                mode,
+                session: None,
+            }
         };
         let OperationResult::WorktreeCreated { dir_name, .. } =
             Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await?

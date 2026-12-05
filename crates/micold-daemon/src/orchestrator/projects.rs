@@ -12,6 +12,8 @@ use micold_core::project_registry::{
     choose_project_token, GitIdentity, Placement, ProjectEntry, ProjectTokenChoice, TokenCandidate,
 };
 
+use micold_core::work_order::{build_work_order, BuiltOrder, OrderRefusal, OrderRequest};
+
 use super::db::projects::{ProjectRow, RowChange};
 use super::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
 
@@ -32,26 +34,56 @@ pub const BRANCH_MAX: usize = 255;
 impl TokenService {
     /// Every registry project, in identity order, with the token it would use (FR-006).
     pub fn registry(&self) -> Result<Vec<RegistryProject>, TokenFailure> {
-        let tokens = self.rows.list()?;
-        let parsed: Vec<(TokenId, Option<TokenOwner>)> = tokens
-            .iter()
-            .filter_map(|row| {
-                let id = TokenId::parse(&row.id)?;
-                Some((id, TokenOwner::parse(row.owner.as_deref()).ok().flatten()))
-            })
-            .collect();
-        let candidates: Vec<TokenCandidate<'_>> = parsed
-            .iter()
-            .map(|(id, owner)| TokenCandidate {
-                id,
-                owner: owner.as_ref(),
-            })
-            .collect();
+        let parsed = self.parsed_tokens()?;
+        let candidates = candidates(&parsed);
         Ok(self
             .projects
             .list()?
             .into_iter()
             .filter_map(|row| to_wire(row, &candidates))
+            .collect())
+    }
+
+    /// The work order for `request` on project `identity` (#2126 M5a, FR-007, FR-019): built from
+    /// its registry row, or from the identity alone when the registry has none, with the token
+    /// the project would use (FR-006). An ambiguous choice builds no order.
+    pub fn work_order(
+        &self,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<Result<BuiltOrder, OrderRefusal>, TokenFailure> {
+        let parsed = self.parsed_tokens()?;
+        let candidates = candidates(&parsed);
+        let row = self
+            .projects
+            .list()?
+            .into_iter()
+            .find(|row| row.identity == identity.as_str());
+        let mut entry = ProjectEntry::new(identity.clone());
+        let mut mapped = None;
+        if let Some(row) = row {
+            entry.repository_url = row.repository_url.filter(|s| !s.is_empty());
+            entry.default_branch = row.default_branch.filter(|s| !s.is_empty());
+            entry.git_identity = row
+                .git_author
+                .map(|(name, email)| GitIdentity { name, email });
+            mapped = row.token.as_deref().and_then(TokenId::parse);
+        }
+        let choice =
+            choose_project_token(mapped.as_ref(), entry.repo_owner.as_deref(), &candidates);
+        Ok(build_work_order(&entry, &choice, request))
+    }
+
+    /// Every stored token's id and declared owner; a row whose id does not parse is left out.
+    fn parsed_tokens(&self) -> Result<Vec<(TokenId, Option<TokenOwner>)>, TokenFailure> {
+        Ok(self
+            .rows
+            .list()?
+            .iter()
+            .filter_map(|row| {
+                let id = TokenId::parse(&row.id)?;
+                Some((id, TokenOwner::parse(row.owner.as_deref()).ok().flatten()))
+            })
             .collect())
     }
 
@@ -198,6 +230,17 @@ fn placements(list: &[Placement]) -> Result<Vec<(String, String)>, TokenFailure>
                 return Err(TokenFailure::Invalid("not a path"));
             }
             Ok((daemon.to_owned(), p.path.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// The choice's view of `parsed`.
+fn candidates(parsed: &[(TokenId, Option<TokenOwner>)]) -> Vec<TokenCandidate<'_>> {
+    parsed
+        .iter()
+        .map(|(id, owner)| TokenCandidate {
+            id,
+            owner: owner.as_ref(),
         })
         .collect()
 }
