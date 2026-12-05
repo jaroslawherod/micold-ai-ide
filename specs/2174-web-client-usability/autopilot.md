@@ -11,19 +11,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-p6imvl
 - **Started**: 2026-12-05
 - **Phase**: pr
-- **Next step**: M1a pushed on claude/project-thread-p6imvl; the orchestrator opens the PR (title /tmp/scratch-2174/pr-title.txt, body /tmp/scratch-2174/pr-body.md), records its number here, waits on CI and merges
+- **Next step**: PR #2181 CI red (Firefox only, smoke.spec.ts:68 Tab bound); fixed in c0b20a2 (test bound 20 -> 40, drift-M1a.md row), not pushed. Orchestrator runs Review A round 3 from /tmp/scratch-2174/review-A-r3.md (sonnet); on CLEAN the unit records it and pushes c0b20a2+ledger, then the orchestrator waits on CI and merges
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
+| #2181 | M1a | open, ready; CI red in Firefox (smoke.spec.ts:68), fix c0b20a2 awaiting re-review | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | to open | pushed, PR to open |
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | PR open; red-CI fix c0b20a2 awaiting Review A r3 |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
@@ -67,6 +68,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1a (conformance, sonnet) | 1 | M1a | 3858b504115120ee3c032543e6c5c88e990bf4c3 | adf809cb09d989744631918f6f73d5ea26b79cdd:6d2b1b9d506b03fb83b5da6a52c8cb7dd99566a9 | CHANGES (sonnet; 1 MAJOR, 3 MINOR); F1, F2 fixed in drift-M1a.md (3858b50), F4 fixed; F3 needs no fix |
 | Review A M1a (code-review high) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped; no findings) |
 | Review B M1a (conformance, sonnet) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped, Verify re-run; 1 MINOR F1 declined, see Declined) |
+| Review A M1a (code-review high) | 3 | M1a red-CI fix | c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | 5a5ab7754ee82b40d4a9930fc24bd82e6719616e:c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | pending (sonnet, scoped; prompt /tmp/scratch-2174/review-A-r3.md; does not count toward the limit unless it finds a BLOCKER or MAJOR: run only because a red CI's fix changed code). Review B not re-run: its rounds had no BLOCKER/MAJOR since r1 |
 
 ## Declined review findings
 
