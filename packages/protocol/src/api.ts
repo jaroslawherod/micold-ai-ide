@@ -103,6 +103,16 @@ export interface OrchestratorApi {
   replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
   /** Removes a token; without `confirm`, a token projects are mapped to is kept and the answer names them. */
   removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval>;
+  /** A project's setup command as the orchestrator holds it, `null` when it has none (#2061 M6a2). */
+  getProjectSetup(daemon: DaemonId, project: ProjectId): Promise<string | null>;
+  /** Sets a project's setup command, or clears it with `null` or blank text; resolves with what is kept. Never starts a run. */
+  setProjectSetup(daemon: DaemonId, project: ProjectId, command: string | null): Promise<string | null>;
+  /** Runs the project's setup command at a location; a project with no command is refused `invalid_input`, a run in progress `busy`, an unknown location `not_found`. */
+  runSetup(where: LocationRef): Promise<void>;
+  /** Ends the setup run at a location and what it started; none running is refused `not_found`. */
+  stopSetup(where: LocationRef): Promise<void>;
+  /** Follows a location's latest setup run: its state and output so far, then each change and batch. One per location per socket. */
+  openSetup(where: LocationRef): SetupHandle;
   /** The orchestrator's project registry, in identity order, with each project's token (#2126 M4). */
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
@@ -464,13 +474,49 @@ export type TranscriptEvent =
   | { type: "refused"; code: ApiErrorCode; reason?: string }
   /** The session left the feed or its daemon went away: the transcript is over. */
   | { type: "closed" }
-  /** The socket was lost: open again once connected. */
+  /** The socket or the daemon's relay was lost: open again once connected. */
   | { type: "disconnected" };
 
 /** One open transcript. `close` stops it; no event follows. */
 export interface TranscriptHandle {
   close(): void;
   onEvent(cb: (event: TranscriptEvent) => void): Unsubscribe;
+}
+
+/** Where a project's setup run is (#2061 M6a2). */
+export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "interrupted";
+
+/** A location's latest setup run. */
+export interface SetupRun {
+  id: number;
+  command: string;
+  state: SetupRunState;
+  /** Why it ended, in the daemon's words (the last line of its output); absent while it runs. */
+  reason?: string;
+  /** Seconds since the epoch. */
+  startedAt: number;
+  endedAt?: number;
+  /** The index one past its last output line. */
+  outputLines: number;
+}
+
+/** What one open setup follow delivers, in order (#2061 M6a2). */
+export type SetupEvent =
+  /** The latest run (`null`: none) and the output lines kept from `firstLine`; they replace whatever the view held. */
+  | { type: "opened"; run: SetupRun | null; firstLine: number; lines: string[]; dropped: number }
+  /** The run changed state, or its record went away (`null`). */
+  | { type: "changed"; run: SetupRun | null }
+  /** A batch of a run's output: a gap from the lines held means lines were dropped. */
+  | { type: "output"; run: number; firstLine: number; lines: string[]; dropped: number }
+  /** The open was refused. */
+  | { type: "refused"; code: ApiErrorCode; reason?: string }
+  /** The socket or the daemon's relay was lost: open again once connected. */
+  | { type: "disconnected" };
+
+/** One open setup follow. `close` stops it; no event follows. */
+export interface SetupHandle {
+  close(): void;
+  onEvent(cb: (event: SetupEvent) => void): Unsubscribe;
 }
 
 /** What a new session runs: a login shell, or an AI CLI by provider id. */

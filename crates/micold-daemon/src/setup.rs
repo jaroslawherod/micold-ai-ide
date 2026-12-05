@@ -562,8 +562,9 @@ impl SetupRuns {
         (runs, writes)
     }
 
-    /// `conn` watches `location`'s output from `from_line`: it is sent the backlog at once, when
-    /// there is a run, then every later batch (contract C1).
+    /// `conn` watches `location`'s output from `from_line`: it is sent the run's state (a
+    /// `SetupChanged`, `run: None` without a record), then the backlog at once, when there is a
+    /// run, then every later batch (contract C1).
     pub fn watch(
         &mut self,
         conn: ClientId,
@@ -573,6 +574,12 @@ impl SetupRuns {
         out: &mut Outgoing,
     ) {
         let key = (project.to_path_buf(), location.clone());
+        // The watcher learns where the run is first (#2061 M6a2): a connection that did not
+        // attach has no other way to read an ended run's state.
+        out.push((
+            To::One(conn),
+            changed(&key, self.runs.get(&key).map(Entry::summary)),
+        ));
         let next = match self.runs.get(&key) {
             Some(entry) => {
                 let from = from_line.max(entry.output.first_index());
@@ -1211,6 +1218,42 @@ mod tests {
         assert_eq!(lines, ["one", "two", "Exited with status 2."]);
         runs.unwatch_all(7);
         assert!(runs.watchers.is_empty());
+    }
+
+    /// #2061 M6a2: a watcher is first told where the run is, so a connection that never attached
+    /// still learns an ended run's state; with no record it is told `run: None`.
+    #[test]
+    fn a_watch_starts_with_the_runs_state_or_none() {
+        let mut runs = runs_with("true");
+        let mut out = Vec::new();
+        runs.watch(7, Path::new("/p"), &key("a").1, 0, &mut out);
+        assert!(
+            matches!(
+                &out[0],
+                (To::One(7), DaemonMsg::SetupChanged { run: None, .. })
+            ),
+            "no record: {out:?}"
+        );
+        let id = runs
+            .start(Path::new("/p"), &key("a").1, 1, &mut out)
+            .unwrap()
+            .id;
+        runs.finish(&key("a"), id, Ended::Exited(ExitKind::Code(2)), 2, &mut out);
+        out.clear();
+        runs.watch(8, Path::new("/p"), &key("a").1, 0, &mut out);
+        match &out[0] {
+            (To::One(8), DaemonMsg::SetupChanged { run: Some(s), .. }) => {
+                assert!(matches!(
+                    s.run.state(),
+                    SetupState::Failed(Failure::Exit(2))
+                ));
+            }
+            other => panic!("an ended run's state comes first: {other:?}"),
+        }
+        assert!(matches!(
+            &out[1],
+            (To::One(8), DaemonMsg::SetupOutput { .. })
+        ));
     }
 
     /// Review A-F1: the buffer holds more than one frame can carry, so a backlog or a flush goes

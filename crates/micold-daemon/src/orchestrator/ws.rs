@@ -38,6 +38,7 @@ use super::directory::{
     ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest, ReviewedFile,
 };
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
+use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
@@ -205,6 +206,8 @@ struct Terminals {
     /// The structured transcripts this socket follows (#2061 M3a), each opened by an
     /// `open_transcript` that passed [`authz::may_drive`].
     transcripts: HashMap<String, TranscriptHandle>,
+    /// The setup runs this socket follows (#2061 M6a2), by location id.
+    setups: HashMap<String, SetupHandle>,
     /// The `create_worktree` requests in flight (#2061 M4a), aborted when the socket ends.
     creates: tokio::task::JoinSet<()>,
     /// What this socket's window reports in view (#2061 M5g1); ends with the socket.
@@ -241,6 +244,7 @@ impl Connection {
         let mut terminals = Terminals {
             open: HashMap::new(),
             transcripts: HashMap::new(),
+            setups: HashMap::new(),
             creates: tokio::task::JoinSet::new(),
             view: None,
             sink,
@@ -978,6 +982,69 @@ impl Connection {
                     sending,
                     marks,
                 }
+            }
+            RequestBody::GetProjectSetup { daemon, project } => ServerBody::ProjectSetup {
+                command: self
+                    .directory
+                    .project_setup(&daemon, &project, None)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::SetProjectSetup {
+                daemon,
+                project,
+                command,
+            } => ServerBody::ProjectSetup {
+                command: self
+                    .directory
+                    .project_setup(&daemon, &project, Some(command.as_deref()))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::RunSetup {
+                daemon,
+                project,
+                location,
+            } => {
+                self.directory
+                    .drive_setup(&daemon, &project, &location, false)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::StopSetup {
+                daemon,
+                project,
+                location,
+            } => {
+                self.directory
+                    .drive_setup(&daemon, &project, &location, true)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::OpenSetup {
+                daemon,
+                project,
+                location,
+            } => {
+                let (opened, handle) = self
+                    .directory
+                    .open_setup(&daemon, &project, &location, terminals.sink.clone())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                terminals.setups.insert(location, handle);
+                opened
+            }
+            RequestBody::CloseSetup { location } => {
+                return match terminals.setups.remove(&location) {
+                    Some(_) => Ok(Ok(Vec::new())),
+                    None => Err(Box::new(ServerMessage::error(
+                        Some(id),
+                        ErrorCode::NotFound,
+                        "no setup run of this location is open on this socket",
+                    ))),
+                };
             }
             RequestBody::CreateWorktree {
                 daemon,

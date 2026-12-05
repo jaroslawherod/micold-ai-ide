@@ -45,11 +45,20 @@ it("shows nothing while the daemon holds no usage", async () => {
 });
 
 it("shows the headline window with its percent, and every window to a screen reader", async () => {
-  const { id } = await openWith({ ...usage(500), headline: 0 });
-  const label = screen.getByTestId(`status-bar-plan-${id}`);
-  expect(label).toHaveTextContent(/: Plan 5-hour: 42% · resets \d/);
-  expect(label).not.toHaveTextContent("near the limit");
-  expect(label).toHaveProp("accessibilityLabel", expect.stringMatching(/Claude plan usage: .*Plan 5-hour: 42%.*; Plan weekly: 50%/));
+  // Frozen at local noon (only Date is faked), so the reset an hour on is the same day at any real time of day.
+  const noon = new Date(2026, 5, 15, 12, 0, 0);
+  jest.useFakeTimers({ now: noon, doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "hrtime", "performance"] });
+  try {
+    const held = usage(500);
+    held.windows[0] = { ...held.windows[0]!, resetsAt: noon.getTime() / 1000 + 3600 };
+    const { id } = await openWith({ ...held, headline: 0 });
+    const label = screen.getByTestId(`status-bar-plan-${id}`);
+    expect(label).toHaveTextContent(/: Plan 5-hour: 42% · resets 01:00\sPM$/);
+    expect(label).not.toHaveTextContent("near the limit");
+    expect(label).toHaveProp("accessibilityLabel", expect.stringMatching(/Claude plan usage: .*Plan 5-hour: 42%.*; Plan weekly: 50%/));
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("leaves out a window past its reset and lists the rest in a tooltip", async () => {

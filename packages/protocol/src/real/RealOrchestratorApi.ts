@@ -47,6 +47,9 @@ import {
   type TerminalHandle,
   type TerminalPosition,
   type TerminalRef,
+  type SetupEvent,
+  type SetupHandle,
+  type SetupRun,
   type TranscriptEvent,
   type TranscriptHandle,
   type Transport,
@@ -97,10 +100,30 @@ interface TranscriptStream {
   listeners: Set<(e: TranscriptEvent) => void>;
 }
 
+/** One open setup follow's listeners (#2061 M6a2). */
+interface SetupStream {
+  location: string;
+  listeners: Set<(e: SetupEvent) => void>;
+}
+
 interface Pending {
   resolve(message: Wire.ServerMessage): void;
   reject(err: ApiError): void;
   timer: Handle;
+}
+
+/** A run as the wire names it, in the client's words. */
+function setupRun(run: Wire.SetupRunView | null | undefined): SetupRun | null {
+  if (!run) return null;
+  return {
+    id: run.id,
+    command: run.command,
+    state: run.state,
+    ...(run.reason ? { reason: run.reason } : {}),
+    startedAt: run.started_at,
+    ...(run.ended_at != null ? { endedAt: run.ended_at } : {}),
+    outputLines: run.output_lines,
+  };
 }
 
 export class RealOrchestratorApi implements OrchestratorApi {
@@ -119,6 +142,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private transcripts = new Map<string, TranscriptStream>();
   /** `open_transcript` request ids, for their refusal. */
   private transcriptRequests = new Map<number, TranscriptStream>();
+  /** Open setup follows by location id; one per location per socket. */
+  private setups = new Map<string, SetupStream>();
+  /** `open_setup` request ids, for their refusal. */
+  private setupRequests = new Map<number, SetupStream>();
   private snapshot: Snapshot | null = null;
   private epoch: number | null = null;
   private lastSeq = 0;
@@ -269,6 +296,55 @@ export class RealOrchestratorApi implements OrchestratorApi {
         return () => stream.listeners.delete(cb);
       },
     };
+  }
+
+  openSetup(where: LocationRef): SetupHandle {
+    this.start();
+    const stream: SetupStream = { location: where.location, listeners: new Set() };
+    if (this.state.kind === "connected") {
+      const replaced = this.setups.get(where.location);
+      this.setups.set(where.location, stream);
+      if (replaced) {
+        this.dropSetup(replaced);
+        emitTo(replaced.listeners, { type: "disconnected" });
+      }
+      this.setupRequests.set(this.send({ type: "open_setup", daemon: where.daemon, project: where.project, location: where.location }), stream);
+    } else {
+      queueMicrotask(() => emitTo(stream.listeners, { type: "disconnected" }));
+    }
+    return {
+      close: () => {
+        if (this.setups.get(where.location) !== stream) return;
+        this.send({ type: "close_setup", location: where.location });
+        this.dropSetup(stream);
+      },
+      onEvent: (cb) => {
+        stream.listeners.add(cb);
+        return () => stream.listeners.delete(cb);
+      },
+    };
+  }
+
+  async getProjectSetup(daemon: DaemonId, project: ProjectId): Promise<string | null> {
+    const reply = await this.request({ type: "get_project_setup", daemon, project });
+    if (reply.type !== "project_setup") throw new ApiError("internal");
+    return reply.command ?? null;
+  }
+
+  async setProjectSetup(daemon: DaemonId, project: ProjectId, command: string | null): Promise<string | null> {
+    const reply = await this.request(command === null ? { type: "set_project_setup", daemon, project } : { type: "set_project_setup", daemon, project, command });
+    if (reply.type !== "project_setup") throw new ApiError("internal");
+    return reply.command ?? null;
+  }
+
+  async runSetup(where: LocationRef): Promise<void> {
+    const reply = await this.request({ type: "run_setup", daemon: where.daemon, project: where.project, location: where.location });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async stopSetup(where: LocationRef): Promise<void> {
+    const reply = await this.request({ type: "stop_setup", daemon: where.daemon, project: where.project, location: where.location });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async sendPrompt(ref: TerminalRef, text: string, images: PromptImage[] = []): Promise<void> {
@@ -730,6 +806,20 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "transcript_reset":
         this.toTranscript(message.session, { type: "reset" });
         return;
+      case "setup_opened":
+        if (typeof message.id === "number") this.setupRequests.delete(message.id);
+        this.toSetup(message.location, { type: "opened", run: setupRun(message.run), firstLine: message.first_line, lines: message.lines, dropped: message.dropped });
+        return;
+      case "setup_changed":
+        this.toSetup(message.location, { type: "changed", run: setupRun(message.run) });
+        return;
+      case "setup_reset":
+        // The relay ended (daemon lost): the stream is over; the follower opens it again.
+        this.toSetup(message.location, { type: "disconnected" });
+        return;
+      case "setup_output":
+        this.toSetup(message.location, { type: "output", run: message.run, firstLine: message.first_line, lines: message.lines, dropped: message.dropped });
+        return;
       case "permission_requested":
         this.toTranscript(message.session, { type: "permission_requested", prompt: message.prompt });
         return;
@@ -738,6 +828,15 @@ export class RealOrchestratorApi implements OrchestratorApi {
         return;
       default: {
         if (typeof message.id !== "number") return;
+        const setup = this.setupRequests.get(message.id);
+        if (setup && message.type === "error") {
+          this.setupRequests.delete(message.id);
+          if (this.setups.get(setup.location) !== setup) return;
+          // Never opened on the server: nothing to close, and nothing to reopen after a drop.
+          this.dropSetup(setup);
+          emitTo(setup.listeners, message.reason ? { type: "refused", code: message.code, reason: message.reason } : { type: "refused", code: message.code });
+          return;
+        }
         const transcript = this.transcriptRequests.get(message.id);
         if (transcript && message.type === "error") {
           this.transcriptRequests.delete(message.id);
@@ -802,6 +901,16 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }
   }
 
+  private toSetup(location: string, event: SetupEvent): void {
+    const stream = this.setups.get(location);
+    if (stream) emitTo(stream.listeners, event);
+  }
+
+  private dropSetup(stream: SetupStream): void {
+    if (this.setups.get(stream.location) === stream) this.setups.delete(stream.location);
+    for (const [id, s] of this.setupRequests) if (s === stream) this.setupRequests.delete(id);
+  }
+
   private toTranscript(session: string, event: TranscriptEvent): void {
     const stream = this.transcripts.get(session);
     if (stream) emitTo(stream.listeners, event);
@@ -836,6 +945,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.transcripts.clear();
     this.transcriptRequests.clear();
     for (const t of transcripts) emitTo(t.listeners, { type: "disconnected" });
+    const setups = [...this.setups.values()];
+    this.setups.clear();
+    this.setupRequests.clear();
+    for (const t of setups) emitTo(t.listeners, { type: "disconnected" });
   }
 
   private send(body: Record<string, unknown>): number {

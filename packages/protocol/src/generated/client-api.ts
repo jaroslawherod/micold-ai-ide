@@ -711,6 +711,84 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "get_project_setup";
+    }
+  | {
+      /**
+       * The shell command line.
+       */
+      command?: string | null;
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "set_project_setup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "run_setup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "stop_setup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "open_setup";
+    }
+  | {
+      /**
+       * The location's id.
+       */
+      location: string;
+      type: "close_setup";
+    }
+  | {
+      /**
        * The branch.
        */
       branch: string;
@@ -1366,6 +1444,77 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The command line.
+       */
+      command?: string | null;
+      type: "project_setup";
+    }
+  | {
+      /**
+       * How many of the run's earliest lines the daemon no longer keeps.
+       */
+      dropped: number;
+      /**
+       * The index of `lines[0]`.
+       */
+      first_line: number;
+      /**
+       * The output lines kept, oldest first.
+       */
+      lines: string[];
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The latest run, `None` when the location has no record.
+       */
+      run?: SetupRunView | null;
+      type: "setup_opened";
+    }
+  | {
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The run, `None` when its record went away.
+       */
+      run?: SetupRunView | null;
+      type: "setup_changed";
+    }
+  | {
+      /**
+       * How many of the run's earliest lines the daemon no longer keeps.
+       */
+      dropped: number;
+      /**
+       * The index of `lines[0]`.
+       */
+      first_line: number;
+      /**
+       * The lines, oldest first.
+       */
+      lines: string[];
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The run the lines belong to.
+       */
+      run: number;
+      type: "setup_output";
+    }
+  | {
+      /**
+       * The location's id.
+       */
+      location: string;
+      type: "setup_reset";
+    }
+  | {
+      /**
        * The location.
        */
       location: string;
@@ -1644,6 +1793,10 @@ export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
  * See [`StartupRunReason::kind`].
  */
 export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+/**
+ * Where a project's setup run is (#2061 M6a2).
+ */
+export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "interrupted";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -2648,4 +2801,37 @@ export interface RegistryProject {
    * Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
    */
   token_choice: string;
+}
+/**
+ * A location's latest setup run as the client sees it (#2061 M6a2).
+ */
+export interface SetupRunView {
+  /**
+   * The command line it ran.
+   */
+  command: string;
+  /**
+   * When it ended, seconds since the epoch.
+   */
+  ended_at?: number | null;
+  /**
+   * The run's id, unique on its daemon.
+   */
+  id: number;
+  /**
+   * The index one past its last output line.
+   */
+  output_lines: number;
+  /**
+   * Why it ended, in the daemon's words (the last line of its output); absent while it runs.
+   */
+  reason?: string | null;
+  /**
+   * When it started, seconds since the epoch.
+   */
+  started_at: number;
+  /**
+   * Where it is.
+   */
+  state: SetupRunState;
 }

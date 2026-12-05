@@ -299,9 +299,22 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T203 [US4] Red then green: **Environment include** group in `DaemonSettingsSection` (`apps/client/src/features/settings/DaemonSettingsSection.tsx`, `apps/client/src/features/settings/EnvIncludeSettings.tsx`: switch, script path, timeout seconds, **Save**); `apps/client/tests/settings/envInclude.test.tsx`
 - [x] T204 [US4] en + pl for every M6a1 string; user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a1*
 
-### M6a2: project setup command (provisional)
+### M6a2: project setup command
 
-- [ ] T210 [US4] Design pass for M6a2 (output stream shape; run state on the worktree row; one failure notification), then tasks written here
+- [x] T210 [US4] Design pass for M6a2: plan.md *M6a2 design* (watch relayed on the socket like the transcript; the run state in a Setup dialog per project, not on the sidebar rows; the command held by the orchestrator; no desktop notification)
+- [x] T211 [US4] Tests with the code, no red recorded (daemon): a `SetupOutputWatch` is answered first with the location's `SetupChanged` (`run: None` without a record), so a connection that never attached reads an ended run's state; `crates/micold-daemon/src/setup.rs` (unit test `a_watch_starts_with_the_runs_state_or_none`)
+- [x] T212 [US4] Tests with the code, no red recorded (orchestrator): client API `get_project_setup`, `set_project_setup`, `run_setup`, `stop_setup`, `open_setup`, `close_setup` and `project_setup`, `setup_opened`, `setup_changed`, `setup_output` (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs`; schema and TypeScript regenerated); the relay `crates/micold-daemon/src/orchestrator/setup.rs`, `crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`, `crates/micold-daemon/src/orchestrator/mod.rs`; `crates/micold-daemon/tests/orchestrator/ws_setup.rs` (set, run, follow, a later client reads the ended run, stop, busy, refusals) and `crates/micold-daemon/tests/orchestrator/main.rs`; `specs/2061-web-desktop-parity/contracts/setup-ws.md`
+- [x] T213 [P] [US4] Tests with the code, no red recorded: `getProjectSetup`, `setProjectSetup`, `runSetup`, `stopSetup`, `openSetup` (and its handle's close) on the client API, real and mock (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts`); `packages/protocol/tests/real/setup.test.ts`, `packages/protocol/tests/mockProjects.test.ts`, `packages/protocol/tests/api.test.ts`
+- [x] T214 [US4] Tests with the code, no red recorded: a **Setup** button on each project opens a dialog with the command (Save, Clear) and, per worktree, its state, Run, Stop and live output (`apps/client/src/features/setup/run.ts`, `apps/client/src/features/setup/useSetupRun.ts`, `apps/client/src/features/setup/ProjectSetupDialog.tsx`, `apps/client/src/features/sidebar/Sidebar.tsx`); `apps/client/tests/setup/run.test.ts`, `apps/client/tests/setup/projectSetup.test.tsx`
+- [x] T215 [US4] en + pl for every M6a2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` *Project setup*
+- [x] T216 [US4] Review fixes (red first): the orchestrator sends only a command it holds, so the daemon's own command is never wiped by a run or a new worktree (`crates/micold-daemon/src/orchestrator/directory.rs`; `ws_setup` `a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree`); a lost daemon ends the relay with `setup_reset`, mapped to `disconnected` so `useSetupRun` opens again (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-daemon/src/orchestrator/setup.rs`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `apps/client/src/features/setup/useSetupRun.ts`; `ws_setup` `a_followed_setup_is_reset_when_its_daemon_is_lost`, `packages/protocol/tests/real/setup.test.ts`); contracts/setup-ws.md, user guide
+
+### M6a2b: setup follow-ups (pending jaro, plan.md *M6a2 design*)
+
+- [ ] T217 [US4] A setup tag on each worktree row of the sidebar (state: setting up, failed), from a setup watch per visible worktree; en + pl; user guide *Project setup* (build only once jaro agrees, plan.md *Open for jaro* 6)
+- [ ] T218 [US4] A notification when a setup run fails, through the web's notification machinery; en + pl (build only once jaro agrees, plan.md *Open for jaro* 6)
+- [ ] T219 [US4] The command durable and readable: the orchestrator persists the setup command (or reads it from the daemon with a new request) so `get_project_setup` answers after an orchestrator restart and a daemon restart; red first
+- [ ] T221 [US4] Stack e2e for the Setup dialog against a real orchestrator and daemon (deferred from M6a2)
 
 ### M6a3: start script, read side
 
@@ -670,13 +683,22 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M5g4
 - **Tier**: full
 
-### M6a2: project setup command (provisional)
+### M6a2: project setup command
 
-- **Tasks**: T210
-- **Deliverable**: set, run and stop a project's setup command and read its output from the web client (cut by its design pass)
+- **Tasks**: T210–T216
+- **Deliverable**: in the web client a project's Setup dialog sets and clears its setup command, runs and stops it at each worktree, and shows each worktree's run state and the live output of its latest run, as the desktop's setup did; en and pl
 - **Satisfies**: FR-040 (sandbox project setup); ledger D16 item 2
-- **Verify**: set by its design pass
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_setup`; `cargo test -p micold-daemon --lib setup`; `pnpm --filter @micold/client test -- tests/setup`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M6a1
+- **Tier**: full
+
+### M6a2b: setup follow-ups (pending jaro)
+
+- **Tasks**: T217–T219, T221
+- **Deliverable**: the sidebar row tag and the failure notification the desktop had for setup runs (when jaro agrees), a durable setup command, and a stack e2e for the Setup dialog
+- **Satisfies**: FR-040 (sandbox project setup); SC-006 (plan.md *Open for jaro* 6)
+- **Verify**: set by its design pass
+- **Depends on**: M6a2
 - **Tier**: full
 
 ### M6a3: start script, read side

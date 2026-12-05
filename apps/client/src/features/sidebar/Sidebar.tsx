@@ -12,6 +12,7 @@ import { NewSessionDialog } from "../session/NewSessionDialog";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
 import { ForgetProjectDialog } from "../projects/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../projects/NewWorktreeDialog";
+import { ProjectSetupDialog } from "../setup/ProjectSetupDialog";
 import { AttentionList } from "../attention/AttentionList";
 import { useReviewStatus } from "../review/useReviewStatus";
 import { spacing } from "../../theme/tokens.generated";
@@ -25,7 +26,8 @@ type OpenDialog =
   | { kind: "session"; location?: LocationId }
   | { kind: "add-project" }
   | { kind: "forget-project"; project: Project }
-  | { kind: "new-worktree"; project: Project };
+  | { kind: "new-worktree"; project: Project }
+  | { kind: "setup"; project: ProjectGroup };
 
 const STATUS_GLYPH: Record<DaemonStatus, string> = { online: "●", offline: "○", "needs-update": "▲" };
 
@@ -142,6 +144,9 @@ function ProjectSection({
           <>
             <Button compact testID="new-worktree-action" onPress={() => onDialog({ kind: "new-worktree", project: project.project })} accessibilityLabel={t("worktree.new.label", { project: project.project.name })}>
               {t("worktree.new.action")}
+            </Button>
+            <Button compact testID="project-setup-action" onPress={() => onDialog({ kind: "setup", project })} accessibilityLabel={t("setup.open.label", { project: project.project.name })}>
+              {t("setup.open")}
             </Button>
             <Button compact testID="forget-project-action" onPress={() => onDialog({ kind: "forget-project", project: project.project })} accessibilityLabel={t("project.forget.label", { name: project.project.name })}>
               {t("project.forget.action")}
@@ -268,6 +273,7 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
         // A new worktree is where the user wants to work: offer a session in it at once (US2 independent test).
         <NewWorktreeDialog project={dialog.project} onDismiss={close} onCreated={(location) => setDialog({ kind: "session", location })} />
       ) : null}
+      {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
       {body}
     </View>
   );
