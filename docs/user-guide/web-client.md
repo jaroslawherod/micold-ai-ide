@@ -144,7 +144,7 @@ providers that support it (today Claude Code).
   output) and cost so far, and one row per subagent the agent started, with its state.
 - **Raw events**: turn on **Show raw events** above the transcript to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
-  session start and status changes. Each raw line starts collapsed under **Raw event**; **Show
+  session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
   details** shows it exactly as the CLI wrote it. Turning the switch on or off reads the transcript
   again. The switch is off each time a session is opened. An orchestrator from before this switch
   ignores it: the transcript stays as it was, with nothing more shown.

@@ -7,7 +7,9 @@ use super::messages::{ContentEntry, EntryKind, Role, TurnUsage};
 use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent, Usage};
 
 /// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
-/// by default: thinking, and each CLI line no entry shows, as that line (#2061 T266).
+/// by default: thinking, and the CLI's other lines, as written (#2061 T266). Status changes and
+/// control answers are never shown: the desktop drops them, and an `initialize` answer carries the
+/// signed-in account.
 pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
     let mut out: Vec<ContentEntry> = Vec::new();
     fn push(
@@ -85,9 +87,9 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                 EntryKind::Status,
                 (text.clone(), None),
             ),
+            // Not `Status` or `ControlResponse`: the desktop leaves them out too, and the
+            // `initialize` answer carries the signed-in account (email, organization).
             StructuredEvent::Init { raw: line, .. }
-            | StructuredEvent::Status { raw: line, .. }
-            | StructuredEvent::ControlResponse { raw: line, .. }
             | StructuredEvent::CompactBoundary { raw: line, .. }
             | StructuredEvent::ConversationReset { raw: line, .. }
             | StructuredEvent::Unrecognised { raw: line }
@@ -373,7 +375,7 @@ mod tests {
             ),
             at(11, assistant(vec![], "NO BLOCKS")),
             at(
-                13,
+                12,
                 StructuredEvent::Assistant {
                     message_id: None,
                     blocks: vec![ContentBlock::Thinking {
@@ -386,7 +388,7 @@ mod tests {
                 },
             ),
             at(
-                12,
+                13,
                 StructuredEvent::User {
                     blocks: vec![],
                     parent_tool_use_id: None,
@@ -422,16 +424,39 @@ mod tests {
                 (2, Role::Assistant, EntryKind::Thinking, "hm".to_owned()),
                 (3, Role::Assistant, EntryKind::Raw, "BLOCK".to_owned()),
                 (4, Role::Assistant, EntryKind::Text, "ok".to_owned()),
-                line(5, "STATUS"),
-                line(6, "UNKNOWN"),
-                line(7, "COMPACT"),
-                line(8, "RESET"),
-                line(9, "CONTROL"),
-                (10, Role::Assistant, EntryKind::Raw, "NO BLOCKS".to_owned()),
-                (11, Role::Assistant, EntryKind::Raw, "ERROR".to_owned()),
-                line(12, "EMPTY USER"),
+                line(5, "UNKNOWN"),
+                line(6, "COMPACT"),
+                line(7, "RESET"),
+                (8, Role::Assistant, EntryKind::Raw, "NO BLOCKS".to_owned()),
+                (9, Role::Assistant, EntryKind::Raw, "ERROR".to_owned()),
+                line(10, "EMPTY USER"),
             ],
-            "deltas repeat the message that follows them, daemon notes have no CLI line, empty thinking shows nothing, and a message without blocks or with only an error is its line"
+            "deltas repeat the message that follows them, daemon notes have no CLI line, empty thinking shows nothing, a message without blocks or with only an error is its line, and status and control answers stay out as on the desktop"
         );
+    }
+
+    #[test]
+    fn an_initialize_answer_with_the_account_never_reaches_the_entries() {
+        let answer = r#"{"type":"control_response","response":{"subtype":"success","request_id":"r","response":{"account":{"email":"a@b.c","organization":"Org"},"pid":1}}}"#;
+        let events = vec![
+            at(
+                1,
+                StructuredEvent::ControlResponse {
+                    request_id: "r".into(),
+                    outcome: crate::structured::ControlOutcome::Success("{}".into()),
+                    raw: answer.into(),
+                },
+            ),
+            at(
+                2,
+                StructuredEvent::Status {
+                    permission_mode: None,
+                    raw: "STATUS".into(),
+                },
+            ),
+        ];
+        for raw in [false, true] {
+            assert!(entries(&events, raw).is_empty(), "raw {raw}");
+        }
     }
 }

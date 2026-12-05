@@ -44,8 +44,9 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
 - `raw` (on `open_transcript` and `read_session`) defaults to `false` and is sent only when `true`.
   With it the entries also hold the model's thinking (`kind: "thinking"`) and each line the CLI
   wrote that no other entry shows, as written (`kind: "raw"`): the session start (`system` `init`),
-  status changes, control answers, compaction and reset markers, unknown event types and unknown
-  content blocks. Partial-message deltas are never sent: the full message follows them. A line
+  compaction and reset markers, unknown event types and unknown content blocks. Status changes and
+  control answers are never sent, as on the desktop: an `initialize` answer carries the signed-in
+  account. Partial-message deltas are never sent: the full message follows them. A line
   that is not JSON is a `status` entry with or without `raw`.
 - Entries are numbered within what the request shows, so a client that turns `raw` on or off opens
   the transcript again rather than merging the two. A raw open's `transcript_opened`, and its

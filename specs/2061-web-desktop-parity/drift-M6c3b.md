@@ -4,9 +4,12 @@ T266 lists "unreadable lines" among the entries `client_api::content::entries` l
 already shows a line that is not JSON as a `status` entry (since M3a), so `raw` adds nothing for it
 and it keeps showing whatever the toggle says. Partial-message deltas (`StreamDelta`) stay out with
 `raw` too: each repeats a part of the full message that follows it (the desktop showed only the
-stream events it did not know, which the web's model does not tell apart). Besides thinking, init
-and status, `raw` also shows the other CLI lines no entry shows (control answers, compaction and
-reset markers, unknown event types and content blocks), each as written. The toggle is per view and
+stream events it did not know, which the web's model does not tell apart). Besides thinking and
+init, `raw` also shows the other CLI lines no entry shows (compaction and reset markers, unknown
+event types and content blocks), each as written. Status changes and control answers stay out, as
+on the desktop: an `initialize` answer carries the signed-in account (email, organization). The
+init line is kept: the desktop shows the session start, and the line holds the model, cwd, tools
+and mcp server names, no credential. The toggle is per view and
 starts off, as the desktop's did per transcript; it is not kept in settings.
 
 ## Unplanned paths
