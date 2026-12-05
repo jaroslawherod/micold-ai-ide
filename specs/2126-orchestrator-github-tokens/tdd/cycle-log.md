@@ -186,3 +186,11 @@ Review fixes (round 1, A and B), red first:
 - T052 red: `apps/client/tests/settings/heldTokens.test.tsx`, 4 of 4 failing (no
   `settings-held-tokens-d1`, no keys, `setHeldTokens` not on the mock); green with
   `HeldTokens.tsx` (`DaemonGithubTokens`) and the en and pl strings.
+- Part 3, T050, T053, T057 (migration step 1): exception, no red run. `ws_migration` (5 cases),
+  `store_migrations` (chain to v0006) and the daemon lib `migration` tests were written after the
+  code in that part; they pass on it and were not run against a tree without it.
+- Part 4, T055 red: `apps/client/tests/settings/migrationNotice.test.tsx` failed 2 of 3 with the
+  notice left out of `OrchestratorGithubTokens.tsx` (`Unable to find an element with testID:
+  settings-migration-notice`; the "nothing without a moved token" case passes either way); green
+  with `MigrationNotice.tsx` and the en and pl strings (3 of 3, with `orchestratorTokens` and the
+  i18n catalog tests: 122 passed).

@@ -51,7 +51,7 @@ export function createLocaleStore({ storage, languages = browserLanguages, pseud
   }));
 }
 
-function browserStorage(): KeyValueStorage | undefined {
+export function browserStorage(): KeyValueStorage | undefined {
   try {
     return typeof window !== "undefined" ? window.localStorage : undefined;
   } catch {

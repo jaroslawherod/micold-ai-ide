@@ -83,3 +83,16 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-daemon/src/{lib.rs,server.rs,state.rs,orchestrator_link/mod.rs}`: handlers, `migration_dir`, capability.
 - `crates/micold-daemon/src/orchestrator/{mod.rs,directory.rs,tokens.rs,db/mod.rs,db/daemon_migrations.rs}`.
 - `crates/micold-daemon/tests/orchestrator/{ws_migration.rs,ws_support.rs,main.rs}`: `older_daemon_with` drops `migration/1`.
+
+## Migration notice (T055)
+
+- No client read of the migration ledger: the notice is derived from the token list. A token whose
+  name starts with `daemon-` is a moved one (the import names it `daemon-<id>`, a rename keeps the
+  prefix); the notice names it and its mapped projects. Dismissal is kept in the browser under
+  `localStorage` key `micold.migrationNoticesSeen` (token names), so "once" is per browser, not per
+  user. A token the user named `daemon-…` themselves is announced too, once.
+- Files: `apps/client/src/features/settings/MigrationNotice.tsx` (new),
+  `OrchestratorGithubTokens.tsx`, `apps/client/src/i18n/{en,pl}.json`,
+  `apps/client/src/i18n/localeStore.ts` (`browserStorage` exported),
+  `apps/client/tests/settings/migrationNotice.test.tsx`.
+- Docs (T056): `docs/user-guide/orchestrator-mode.md`, `docs/user-guide/daemon-configuration.md`.

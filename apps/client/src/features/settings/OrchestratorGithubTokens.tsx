@@ -13,6 +13,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
+import { MigrationNotice } from "./MigrationNotice";
 import { OrchestratorProjects } from "./OrchestratorProjects";
 
 type Confirm = { token: GithubTokenEntry; projects: string[] };
@@ -83,6 +84,7 @@ export function OrchestratorGithubTokens() {
       <Text variant="bodySmall" testID="settings-orchestrator-tokens-security">
         {t("settings.orchestratorTokens.security")}
       </Text>
+      {tokens ? <MigrationNotice tokens={tokens} /> : null}
       {tokens?.length === 0 ? <Text variant="bodyMedium">{t("settings.orchestratorTokens.empty")}</Text> : null}
       {(tokens ?? []).map((token) => (
         <View key={token.id} testID={`orchestrator-token-${token.name}`} style={{ gap: spacing.xs }}>
