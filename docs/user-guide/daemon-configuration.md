@@ -223,7 +223,11 @@ for each daemon; one daemon's `[[ai.cli]]` entries never change another's, or yo
 ### `[orchestrator]`
 
 Absent means the daemon does not connect to an orchestrator. Present, it names the orchestrator and
-how this daemon proves who it is. Every `*_file` key is an absolute path to a file; the file holds
+how this daemon proves who it is. With `cert_file` and `key_file`, the daemon dials `url` as a TLS
+WebSocket (#1730): it trusts only `ca_file` for the orchestrator's certificate, checks that the
+certificate names the URL's host, and presents its own certificate. The files are read again at every
+dial, so a renewed certificate on disk is used at the next one without a restart. With only
+`enrollment_token_file` (no certificate yet) it dials nothing and logs "awaiting enrollment". Every `*_file` key is an absolute path to a file; the file holds
 the secret, never the configuration. `micold-daemon config check` shows each as a path and whether it
 is readable, with its mode, never its content.
 
@@ -298,8 +302,9 @@ others is a warning on a host or SSH daemon and an error in a container or pod.
 
 ### `[orchestrator_link]`
 
-Makes this daemon dial the orchestrator (#1725), so the orchestrator lists it `online`. Independent
-of `[orchestrator]`: neither table needs the other.
+Makes this daemon dial the orchestrator over a local socket (#1725), so the orchestrator lists it
+`online`. A daemon has one link carrier: `[orchestrator]` beside `[orchestrator_link] enabled = true`
+is refused (rule L2 below).
 
 ```toml
 [orchestrator_link]
@@ -383,6 +388,15 @@ has a `link` object (absent when `[orchestrator_link]` is not enabled):
 "link": {"state": "refused-version-mismatch", "since": 1763200000, "detail": "daemon hostbox speaks protocol version 49; this orchestrator speaks 50"}
 ```
 
+Over the TLS carrier the object also says `"carrier": "tls-websocket"` (`"unix"` for the local
+socket), and a certificate failure is `"state": "tls-failed"` with a `reason`: `expired`,
+`unknown-ca`, `hostname-mismatch`, `revoked` (the orchestrator refused a revoked certificate),
+`bad-credentials` (a file is missing or unreadable; `detail` names it) or `other`. An orchestrator that
+does not answer at all stays `not-linked`: that is not a certificate problem. A TLS failure is dialled
+again on the refusal delay, 15 seconds. The orchestrator may also refuse with
+`refused-identity-mismatch` (the daemon id in `[daemon]` is not the one in the certificate; `detail`
+names both), `refused-tenant-mismatch` or `refused-certificate-identity`.
+
 `state` is `not-linked`, `linking`, `linked` or one of the refusal reasons above; `since` is when the
 link entered it (Unix seconds); `detail` is the orchestrator's sentence for a refusal. The same line in
 words goes to stderr, for example `orchestrator link: refused-already-linked: a link for daemon hostbox is
@@ -391,6 +405,11 @@ already open`. The daemon's log has one line each time the state changes, never 
 Rule:
 
 - **L1**: `orchestrator_link.socket` is not empty. Reported at the value.
+- **L2**: `[orchestrator]` and `[orchestrator_link] enabled = true` are not both set: a daemon has
+  one link carrier. Reported at `enabled`.
+- **L3** (an orchestrator's file): `[link_listener]` names `cert_file`, `key_file` and
+  `client_ca_file`, and `listen`, when given, is an address. See
+  [Orchestrator mode](orchestrator-mode.md#accept-daemon-links-over-tls-link_listener).
 
 ```text
 daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove the key to use the default

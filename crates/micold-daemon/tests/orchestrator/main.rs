@@ -65,3 +65,4 @@ mod ws_startup;
 mod ws_structured;
 mod ws_terminal;
 mod ws_view;
+mod ws_work_orders;

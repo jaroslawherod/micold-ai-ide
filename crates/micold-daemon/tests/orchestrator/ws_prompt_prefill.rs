@@ -114,3 +114,32 @@ async fn a_created_sessions_prompt_reaches_its_cli() {
         "sent once: {lines:?}"
     );
 }
+
+/// A daemon one version behind reads `SessionCreate` without `first_prompt` and would type
+/// nothing, so a prompt for it is refused and no session is made; without a prompt it still works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_for_a_daemon_older_than_first_prompt_is_refused() {
+    crate::structured::fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.older_daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let refused = ws
+        .ask(
+            json!({"id":2,"type":"create_session","daemon":"d1","project":project,
+            "location":root,"kind":{"provider":"claude_code"},"structured":true,
+            "prompt":"Fix #42 first"}),
+        )
+        .await;
+    assert_eq!(refused["type"], "error", "{refused}");
+    assert_eq!(refused["code"], "refused", "{refused}");
+    assert_eq!(refused["reason"], "daemon_outdated", "{refused}");
+    let plain = ws
+        .ask(
+            json!({"id":3,"type":"create_session","daemon":"d1","project":project,
+            "location":root,"kind":{"provider":"claude_code"},"structured":true}),
+        )
+        .await;
+    assert_eq!(plain["type"], "session_created", "{plain}");
+}

@@ -749,7 +749,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 ### M6c3: new-worktree prefill, spawn tree design
 
 - **Tasks**: T260–T265
-- **Deliverable**: the new worktree's session step offers a first prompt prefilled from the daemon's default template (`render_prompt_template`, `SessionCreate.first_prompt`, `PROTOCOL_VERSION` 99 → 100), en and pl; plan.md *M6c3 design* with the spawn tree design; raw events and the spawn tree build cut to M6c3b and M6c3c (the 800-line split rule)
+- **Deliverable**: the new worktree's session step offers a first prompt prefilled from the daemon's default template (`render_prompt_template`, `SessionCreate.first_prompt`, `PROTOCOL_VERSION` 101 → 102), en and pl; plan.md *M6c3 design* with the spawn tree design; raw events and the spawn tree build cut to M6c3b and M6c3c (the 800-line split rule)
 - **Verify**: `cargo test -p micold-daemon --test orchestrator ws_prompt_prefill`; `cargo test -p micold-daemon --test mcp_default_prompt a_wire_session_create`; `cargo test -p micold-core --test main prompt_template`; client jest `tests/projects/promptPrefill.test.tsx`, protocol jest `tests/real/promptPrefill.test.ts`
 - **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3; 1161 FR-006, FR-007, FR-011, FR-012
 - **Depends on**: M6c2

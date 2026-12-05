@@ -71,6 +71,9 @@ pub struct DaemonConfig {
     pub orchestrator_link: Option<OrchestratorLink>,
     #[serde(default)]
     pub database: Option<DatabaseConfig>,
+    /// The orchestrator's TLS WebSocket listener for daemon links (#1730, FR-001); off when absent.
+    #[serde(default)]
+    pub link_listener: Option<LinkListenerConfig>,
 }
 
 /// What kind of daemon the file is for; sets defaults and is reported, nothing more.
@@ -287,6 +290,22 @@ pub struct Orchestrator {
     pub ca_sha256: Option<String>,
     /// #1729: where `micold-daemon enroll` enrolls, the create reply's `enroll_url`.
     pub enroll_url: Option<String>,
+}
+
+/// `[link_listener]` (#1730, FR-001): where an orchestrator accepts daemon links over mTLS
+/// WebSocket, its server certificate and the CA client certificates must chain to. Every key is
+/// required (rule L3); `--link-listen` overrides `listen`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkListenerConfig {
+    /// The address, like `0.0.0.0:8443`.
+    pub listen: Option<String>,
+    /// The server certificate chain, PEM.
+    pub cert_file: Option<SecretPath>,
+    /// The server private key, PEM (PKCS#8 or SEC1).
+    pub key_file: Option<SecretPath>,
+    /// The CA bundle client certificates must chain to, PEM.
+    pub client_ca_file: Option<SecretPath>,
 }
 
 /// `[database]` (#1948): the orchestrator's PostgreSQL server. `url_file` names a file holding the

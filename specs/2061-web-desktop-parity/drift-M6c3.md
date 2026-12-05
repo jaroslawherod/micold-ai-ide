@@ -2,7 +2,7 @@
 
 The design (plan.md *M6c3 design*) replaces the T260 wording "no daemon wire change": the web's own
 session start carried no prompt and the client cannot tell when a terminal CLI is ready, so
-`SessionCreate.first_prompt` was added (`PROTOCOL_VERSION` 99 → 100). Raw events and the spawn tree
+`SessionCreate.first_prompt` was added (`PROTOCOL_VERSION` 101 → 102). Raw events and the spawn tree
 build need no daemon wire change and moved to M6c3b (T266) and M6c3c (T268).
 
 ## Unplanned paths

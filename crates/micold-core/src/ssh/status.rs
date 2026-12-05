@@ -58,6 +58,13 @@ pub struct LinkStatusReport {
     pub since: u64,
     /// The orchestrator's refusal sentence; empty for every other state.
     pub detail: String,
+    /// The carrier: `unix` or `tls-websocket` (#1730); absent in a file an older build wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carrier: Option<String>,
+    /// A TLS failure's reason word (`expired`, `unknown-ca`, `hostname-mismatch`, `revoked`, ...)
+    /// beside the state `tls-failed` (#1730, FR-011).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl LinkStatusReport {
@@ -67,6 +74,16 @@ impl LinkStatusReport {
             state: status.word().to_owned(),
             since,
             detail: detail.to_owned(),
+            carrier: None,
+            reason: status.reason().map(str::to_owned),
+        }
+    }
+
+    /// The report naming its `carrier`.
+    pub fn on(self, carrier: &str) -> Self {
+        Self {
+            carrier: Some(carrier.to_owned()),
+            ..self
         }
     }
 }
@@ -190,6 +207,8 @@ mod tests {
             state: "refused-version-mismatch".into(),
             since: 1_700_000_000,
             detail: "daemon hostbox speaks protocol version 49".into(),
+            carrier: None,
+            reason: None,
         });
         let text = status.to_json();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -263,6 +282,20 @@ mod tests {
                 "refused-hello"
             ]
         );
+    }
+
+    #[test]
+    fn a_tls_failure_reports_its_carrier_and_reason() {
+        use crate::orchestrator::{LinkStatus, TlsFailure};
+        let report = LinkStatusReport::new(&LinkStatus::TlsFailed(TlsFailure::Expired), 3, "")
+            .on("tls-websocket");
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["state"], "tls-failed");
+        assert_eq!(value["reason"], "expired");
+        assert_eq!(value["carrier"], "tls-websocket");
+        let plain =
+            serde_json::to_value(LinkStatusReport::new(&LinkStatus::Linked, 3, "")).unwrap();
+        assert!(plain.get("reason").is_none() && plain.get("carrier").is_none());
     }
 
     struct Fake {

@@ -32,8 +32,8 @@ blank after trimming (1161 FR-006, FR-013).
 ```
 
 `prompt` is optional. The orchestrator passes a non-blank one for an agent kind as the daemon's
-`SessionCreate.first_prompt` (daemon wire, `PROTOCOL_VERSION` 99 → 100) and drops it for
-`"terminal"`. The answer (`session_created`) does not wait for it: the daemon types it once the CLI
+`SessionCreate.first_prompt` (daemon wire, `PROTOCOL_VERSION` 101 → 102) and drops it for
+`"terminal"`. A daemon older than 102 would drop it silently, so the orchestrator refuses (`refused`, reason `daemon_outdated`) a create with a prompt for it. The answer (`session_created`) does not wait for it: the daemon types it once the CLI
 is ready, as it types a new worktree's session definition (`ops::type_first_prompt`), or sends it as
 a structured session's first user message. A prompt that cannot be typed (trust question, not ready
 within the bound) is logged by its reason; the session stays.
