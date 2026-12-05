@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-04
 
-**Status**: Draft
+**Status**: Closed 2026-12-05 — shipped in PRs #2146, #2158, #2162, #2167, #2170
 
 **Input**: GitHub issue #1730, part of epic #1722 (plans: `specs/orchestrator/`, revised by
 `specs/1722-rn-client-k8s/`). "Carry the daemon link over a TLS WebSocket with mTLS, alongside the
