@@ -1,5 +1,74 @@
 # Changelog
 
+## [0.19.0](https://github.com/jaroslawherod/micold-ai-ide/compare/micold-ai-ide-v0.18.0...micold-ai-ide-v0.19.0) (2026-12-05)
+
+
+### Features
+
+* **1532:** keep a delivered AI CLI sign-in valid without a CLI refresh (T065a-c) ([b1d22e4](https://github.com/jaroslawherod/micold-ai-ide/commit/b1d22e4ae2b93a1bc96e022be70bdc00080c4269))
+* **1532:** seed .claude.json, settings copies, sign-in expiry, pod re-delivery, onboarding (T096-T100, wip) ([dccda86](https://github.com/jaroslawherod/micold-ai-ide/commit/dccda867b2ae5e887b89975ddd4b11b8abb66976))
+* **1724:** WIP M1 orchestrator registry, link, listing (uncompiled, handover) ([7703bcb](https://github.com/jaroslawherod/micold-ai-ide/commit/7703bcbb56c245b4c124a92fa030757bcfa34d93))
+* **1728:** refuse url credentials and fragments, close test gaps ([#1728](https://github.com/jaroslawherod/micold-ai-ide/issues/1728)) ([2f4c31c](https://github.com/jaroslawherod/micold-ai-ide/commit/2f4c31c459981868a9843b28d3c80a938cf34945))
+* **1792:** exempt SelectTrigger from the gallery; M1 handover ([#1792](https://github.com/jaroslawherod/micold-ai-ide/issues/1792)) ([dc92472](https://github.com/jaroslawherod/micold-ai-ide/commit/dc924722ea9460c57f400f7b1c4b40692cc5cdce))
+* **1792:** MenuSelect takes the shared Material 3 select trigger ([#1792](https://github.com/jaroslawherod/micold-ai-ide/issues/1792)) ([2917a7c](https://github.com/jaroslawherod/micold-ai-ide/commit/2917a7cb2f55d51325486143cd3c9671c1acdeb6))
+* **1792:** MenuSelect.filled opt-in keeps dense callers compact; accept layout snapshot ([#1792](https://github.com/jaroslawherod/micold-ai-ide/issues/1792)) ([218a3e1](https://github.com/jaroslawherod/micold-ai-ide/commit/218a3e1350b1e8f83dacabe16ad18237406cdaf2))
+* **1793:** add the worktree menu, re-point layout gates ([#1793](https://github.com/jaroslawherod/micold-ai-ide/issues/1793)) ([7610c33](https://github.com/jaroslawherod/micold-ai-ide/commit/7610c3362e31852ba2a72d44035b7787b0472ef6))
+* **1793:** close the + menu through header_bar follow, fix tab filter and tests ([#1793](https://github.com/jaroslawherod/micold-ai-ide/issues/1793)) ([6700101](https://github.com/jaroslawherod/micold-ai-ide/commit/67001012f86ee564dbdbc787e7714cf74ba02176))
+* **1793:** one-row header tests, docs, drift ([#1793](https://github.com/jaroslawherod/micold-ai-ide/issues/1793)) ([0cf45dc](https://github.com/jaroslawherod/micold-ai-ide/commit/0cf45dc922d4825311e3161e1503e5431efe685c))
+* **1802:** carry an approved verdict over a clean replay ([#1802](https://github.com/jaroslawherod/micold-ai-ide/issues/1802)) ([829d1f1](https://github.com/jaroslawherod/micold-ai-ide/commit/829d1f1cddf4a0b7f9df1fbe2ed9350d592b7f1d))
+* **1802:** record verdicts bound to the head and refuse stale merges ([#1802](https://github.com/jaroslawherod/micold-ai-ide/issues/1802)) ([07de67e](https://github.com/jaroslawherod/micold-ai-ide/commit/07de67eaa9342f53de4429b2c0c9e70ebf6fbf5b))
+* **1804:** describe the staged review flow in the skill files ([#1804](https://github.com/jaroslawherod/micold-ai-ide/issues/1804)) ([badf7c6](https://github.com/jaroslawherod/micold-ai-ide/commit/badf7c6e9eb1bad7ad1cfb011b3a27907b5d10af))
+* **1812:** add run-status.sh, the machine-readable run state ([#1812](https://github.com/jaroslawherod/micold-ai-ide/issues/1812)) ([d430eb2](https://github.com/jaroslawherod/micold-ai-ide/commit/d430eb2cedc34f5b8da8afafb02d41dd4fa7c2d6))
+* **1812:** supervised escalation, supervised.sh and answer.sh ([#1812](https://github.com/jaroslawherod/micold-ai-ide/issues/1812)) ([#1830](https://github.com/jaroslawherod/micold-ai-ide/issues/1830)) ([8753adb](https://github.com/jaroslawherod/micold-ai-ide/commit/8753adb2d4b25d900aa2b6558d07843712a158af))
+* **1948:** [database] config and the store backend rule ([#1948](https://github.com/jaroslawherod/micold-ai-ide/issues/1948)) ([#2006](https://github.com/jaroslawherod/micold-ai-ide/issues/2006)) ([3a74d30](https://github.com/jaroslawherod/micold-ai-ide/commit/3a74d30048d13f7ebe68d0d7bd90bdd853a543a7))
+* **daemon-config-file:** deliver the extras to container, pod and SSH daemons ([#1536](https://github.com/jaroslawherod/micold-ai-ide/issues/1536)) ([cd656bb](https://github.com/jaroslawherod/micold-ai-ide/commit/cd656bb4b0bb0d85d30638a790e68149bd5e3f8c))
+* **daemon-config-file:** gh shim sets GH_TOKEN/GH_HOST from the chosen token ([#1531](https://github.com/jaroslawherod/micold-ai-ide/issues/1531)) ([2ea7342](https://github.com/jaroslawherod/micold-ai-ide/commit/2ea7342ed041e5c5ce4df8127acc5e25fbd8a7e4))
+
+
+### Bug Fixes
+
+* **026:** remove a session whose conversation is gone (BUG-1795) ([b42b1d5](https://github.com/jaroslawherod/micold-ai-ide/commit/b42b1d5f36966b6641979e2f0f8dbb8317310ce5))
+* **1531:** fmt fallout in state.rs test helper, record part 4's review B and gate progress ([b4f4971](https://github.com/jaroslawherod/micold-ai-ide/commit/b4f49718f2d9d7f04d7be59fa67ccd0327c71dea))
+* **1531:** gate fallout from gh shim's PATH-first placement and the unix test gate ([b8d8743](https://github.com/jaroslawherod/micold-ai-ide/commit/b8d8743b51186585f2f30db6796cde2ba38be76f))
+* **1531:** gh shim bin dir leads the sandbox PATH in the toolchain-path test too ([8005a9c](https://github.com/jaroslawherod/micold-ai-ide/commit/8005a9cca74278cbe1144bcce05a5efd4a030b1b))
+* **1531:** gh shim finds the real gh by walking PATH, not by stripping a prefix ([f3113aa](https://github.com/jaroslawherod/micold-ai-ide/commit/f3113aae09d0d1dad5c403af4fed611e3df57c26))
+* **1532:** harden the sign-in relay copy and log token_file read failures (T065b, review A) ([980cf9d](https://github.com/jaroslawherod/micold-ai-ide/commit/980cf9d22f1b723f603c2e102bb557dc59862d7a))
+* **1532:** M4 - missing ai_cli field in a FileSettings test fixture ([8795234](https://github.com/jaroslawherod/micold-ai-ide/commit/8795234e15cbe902398f5807d154ca976e2197b8))
+* **1532:** M4 — focus-track the ai.cli fields, fix section order/height, test bugs ([2a32f43](https://github.com/jaroslawherod/micold-ai-ide/commit/2a32f431666b8598136101bdfb896111e4154cf2))
+* **1532:** seeded copies never write through links, survive relinking (T098, review A) ([e16701b](https://github.com/jaroslawherod/micold-ai-ide/commit/e16701b17970ebbc099698d26f04f3ea8cfacc6e))
+* **1724:** implement preamble_expired ([1331d94](https://github.com/jaroslawherod/micold-ai-ide/commit/1331d94eb754512653a692cb13938502e20faa96))
+* **1724:** name Bytes at the preamble sends ([d6501aa](https://github.com/jaroslawherod/micold-ai-ide/commit/d6501aa0487a1ff1322cdc5cbcb1ed185b4f1424))
+* **1724:** name Bytes in test support ([5cab7fb](https://github.com/jaroslawherod/micold-ai-ide/commit/5cab7fbc30d2cd477f79458f1ef20a1a59bcdba5))
+* **1724:** survive an accept error, log to stderr, count children of every thread ([d3c9ab0](https://github.com/jaroslawherod/micold-ai-ide/commit/d3c9ab04c7596e7d1db888de634dfb9a6d1dea66))
+* **1793:** drop the orphaned switch offer, test Escape, record M3 drift ([#1793](https://github.com/jaroslawherod/micold-ai-ide/issues/1793)) ([0802826](https://github.com/jaroslawherod/micold-ai-ide/commit/08028266f7e676496bc69a46d6deca898566cbca))
+* **1793:** hang the + menu below the header row, refresh the narrow-window note ([#1793](https://github.com/jaroslawherod/micold-ai-ide/issues/1793)) ([da60da9](https://github.com/jaroslawherod/micold-ai-ide/commit/da60da9e0ec23edc45e00d34fa0a5c78b9906b7a))
+* **1793:** review B drift entries, no expect in ring tooltip ([#1793](https://github.com/jaroslawherod/micold-ai-ide/issues/1793)) ([37eece7](https://github.com/jaroslawherod/micold-ai-ide/commit/37eece700d61bb0108f17afcb3cecd697678c096))
+* **1802:** harden hook merge deny, merge head pin, ledger cells ([#1802](https://github.com/jaroslawherod/micold-ai-ide/issues/1802)) ([c166d8a](https://github.com/jaroslawherod/micold-ai-ide/commit/c166d8a52ee0b1628a96db5e596df94309f9b671))
+* **1802:** pin carried merges to the guarded head, tell git errors from no-change ([#1802](https://github.com/jaroslawherod/micold-ai-ide/issues/1802)) ([15b4d1e](https://github.com/jaroslawherod/micold-ai-ide/commit/15b4d1e4533de58d44da66dff46cbc5f983f47dd))
+* **1804:** keep review.md within the skill line ceiling after rebase ([#1804](https://github.com/jaroslawherod/micold-ai-ide/issues/1804)) ([8b3cb67](https://github.com/jaroslawherod/micold-ai-ide/commit/8b3cb6737eb4e800dffe25da0e579bb1bf1b7f60))
+* **client:** find micold-daemon under any test layout ([#1863](https://github.com/jaroslawherod/micold-ai-ide/issues/1863)) ([4495c5b](https://github.com/jaroslawherod/micold-ai-ide/commit/4495c5bceaccfcf0de09002fd017c870a15cd011))
+* **client:** name the searched path when the daemon build is missing ([#1863](https://github.com/jaroslawherod/micold-ai-ide/issues/1863)) ([603a558](https://github.com/jaroslawherod/micold-ai-ide/commit/603a558a2b93bac6a0e7612d494d3b0108218bf2))
+* **daemon-config-file:** pass the extras at the call sites main added ([#1536](https://github.com/jaroslawherod/micold-ai-ide/issues/1536)) ([e05cd30](https://github.com/jaroslawherod/micold-ai-ide/commit/e05cd306ec3e110f5fd2257a84e8bffab7bc4bcd))
+* **daemon:** convert the remaining Windows-run fixture paths to TOML literals ([#1862](https://github.com/jaroslawherod/micold-ai-ide/issues/1862)) ([c7f41ba](https://github.com/jaroslawherod/micold-ai-ide/commit/c7f41bafc37df29fee3ae30b2ea3abeb6820fa2e))
+* **daemon:** correct stale wait comment ([#1787](https://github.com/jaroslawherod/micold-ai-ide/issues/1787)) ([f98916e](https://github.com/jaroslawherod/micold-ai-ide/commit/f98916eee51029be3bbe65a34286664117cc50e7))
+* **daemon:** poll for activity and widen test waits; retry self-install fetches ([#1787](https://github.com/jaroslawherod/micold-ai-ide/issues/1787)) ([686d543](https://github.com/jaroslawherod/micold-ai-ide/commit/686d5431f54917f9c115e6798392f3f700695608))
+* **daemon:** wait for bracketed paste before review_send in mcp_audit_log test ([#1864](https://github.com/jaroslawherod/micold-ai-ide/issues/1864)) ([c49b216](https://github.com/jaroslawherod/micold-ai-ide/commit/c49b21647cb2d891641d05c2586f7e7333242395))
+* **daemon:** wait for first client registration before connecting second in attention_error_notice ([#1766](https://github.com/jaroslawherod/micold-ai-ide/issues/1766)) ([3d4b709](https://github.com/jaroslawherod/micold-ai-ide/commit/3d4b70963ff9f8d9b36d3c5d5f09509191196323))
+* **daemon:** write fixture paths as TOML literal strings ([#1862](https://github.com/jaroslawherod/micold-ai-ide/issues/1862)) ([2473f8f](https://github.com/jaroslawherod/micold-ai-ide/commit/2473f8f539f25e16b80092d08f2c6c59e9ade0e3))
+* **deploy:** local stack add-by-URL clone works out of the box (2026-12-03-local-stack-clone-root) ([#2102](https://github.com/jaroslawherod/micold-ai-ide/issues/2102)) ([13222ec](https://github.com/jaroslawherod/micold-ai-ide/commit/13222eca935ea5164001e395e60f9bf0b03c4796))
+
+
+### Dependencies
+
+* Bump the cargo group across 1 directory with 6 updates ([#2058](https://github.com/jaroslawherod/micold-ai-ide/issues/2058)) ([5ccd8aa](https://github.com/jaroslawherod/micold-ai-ide/commit/5ccd8aa754f4270438c23387466f43bfac42cfdd))
+
+
+### Build & CI
+
+* Bump actions/download-artifact from 7.0.0 to 8.0.2 in the github-actions group across 1 directory ([#2005](https://github.com/jaroslawherod/micold-ai-ide/issues/2005)) ([e25ed23](https://github.com/jaroslawherod/micold-ai-ide/commit/e25ed233c76d621577656aef49d3b45e6f034f18))
+* bump playwright in /site/checks in the site-checks group ([86e52a4](https://github.com/jaroslawherod/micold-ai-ide/commit/86e52a44d6261907a5832d6f16c10184ce928702))
+* scope CI to Linux, disable macOS and Windows jobs ([#1877](https://github.com/jaroslawherod/micold-ai-ide/issues/1877)) ([f012269](https://github.com/jaroslawherod/micold-ai-ide/commit/f0122699d73dd1657f12dd0b3c61270810ef6c59))
+
 ## [0.18.0](https://github.com/jaroslawherod/micold-ai-ide/compare/micold-ai-ide-v0.17.0...micold-ai-ide-v0.18.0) (2026-10-12)
 
 
