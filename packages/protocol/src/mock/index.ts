@@ -178,6 +178,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   /** Pending permission prompts by session (#2061 M3c): a prompt that mentions "permission" asks one. */
   const prompts = new Map<SessionId, PermissionPrompt[]>();
   let nextPrompt = 1;
+  let nextAgent = 1;
   const addEntry = (id: SessionId, role: ContentEntry["role"], kind: ContentEntry["kind"], text: string, toolUseId?: string, parent?: string): ContentEntry => {
     const held = transcriptOf(id);
     const entry: ContentEntry = { seq: (held.at(-1)?.seq ?? 0) + 1, role, kind, text, ...(toolUseId ? { tool_use_id: toolUseId } : {}), ...(parent ? { parent_tool_use_id: parent } : {}) };
@@ -344,7 +345,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // "subagent" runs an Explore subagent first, its entries under its call (#2061 T268).
         const run: ContentEntry[] = [];
         if (/subagent/i.test(text)) {
-          const id = `toolu_mock_agent_${nextPrompt++}`;
+          const id = `toolu_mock_agent_${nextAgent++}`;
           const read = `${id}_read`;
           run.push(
             addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"Explore","description":"Find the tests","prompt":"List the test files."}', id),

@@ -98,18 +98,20 @@ function Entry({ entry }: { entry: ContentEntry }) {
   );
 }
 
-/** A run's entries under its call: folded until opened, open while one of its calls waits on a
- * permission prompt unless the user folded it. */
+/** A run's entries under its call: folded until opened. It opens whenever one of its calls starts
+ * waiting on a permission prompt, and stays open after the answer until the user folds it. */
 function RunFold({ count, pending, children }: { count: number; pending: boolean; children: () => React.ReactNode }) {
   const t = useT();
   const theme = useTheme();
-  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(pending);
+  useEffect(() => {
+    if (pending) setOpen(true);
+  }, [pending]);
   if (count === 0) return null;
-  const open = chosen ?? pending;
   const label = open ? t("spawn.hide") : t("spawn.show", { count });
   return (
     <View style={{ gap: spacing.sm }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={label} onPress={() => setChosen(!open)}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={label} onPress={() => setOpen(!open)}>
         <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
           {label}
         </Text>

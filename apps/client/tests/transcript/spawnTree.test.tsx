@@ -53,6 +53,18 @@ describe("spawnTree", () => {
     expect(tree.main.map((e) => e.seq)).toEqual([1, 2]);
   });
 
+  it("ends a run whose result never came once a turn outcome follows its call", () => {
+    const status = (seq: number): ContentEntry => ({ seq, role: "system", kind: "status", text: "interrupted" });
+    expect(spawnTree([call(1, "t", "Task {}"), status(2)]).roots[0]!.running).toBe(false);
+    expect(spawnTree([status(1), call(2, "t", "Task {}")]).roots[0]!.running).toBe(true);
+  });
+
+  it("starts a run at the first call of its id only", () => {
+    const tree = spawnTree([call(1, "t", "Task {}"), call(2, "t", "Task {}"), said(3, "in", "t")]);
+    expect(tree.roots).toHaveLength(1);
+    expect(tree.main.filter((e) => tree.isRun(e)).map((e) => e.seq)).toEqual([1]);
+  });
+
   it("reads no type or description from a call whose input was cut", () => {
     const tree = spawnTree([call(1, "t", 'Task {"subagent_type":"Expl')]);
     expect(tree.roots).toEqual([{ id: "t", agentType: null, description: null, running: true, children: [] }]);
@@ -113,5 +125,14 @@ describe("spawn tree in the transcript", () => {
     await send({ type: "opened", entries: [call(1, "t1", 'Task {"subagent_type":"Explore"}'), call(2, "b1", 'Bash {"command":"ls"}', "t1")], prompts: [prompt] });
     expect(screen.getByRole("button", { name: "Hide the run" })).toBeTruthy();
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(2);
+    // Answered, it stays open; folded by the user, a new prompt in it opens it again.
+    await send({ type: "permission_resolved", prompt: 1, resolution: "allowed" });
+    expect(screen.getByRole("button", { name: "Hide the run" })).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Hide the run" })));
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(1);
+    await send({ type: "entries", entries: [call(3, "b2", 'Bash {"command":"pwd"}', "t1")] });
+    await send({ type: "permission_requested", prompt: { ...prompt, id: 2, tool_use_id: "b2" } });
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(3);
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(2);
   });
 });
