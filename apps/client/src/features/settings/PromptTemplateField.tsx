@@ -47,7 +47,7 @@ export function PromptTemplateField({ daemon, saved, onSaved }: { daemon: Daemon
       </Button>
       {done ? (
         <Text testID="settings-template-saved" variant="bodySmall">
-          {t("settings.template.saved")}
+          {t("settings.saved")}
         </Text>
       ) : null}
       {failure ? (

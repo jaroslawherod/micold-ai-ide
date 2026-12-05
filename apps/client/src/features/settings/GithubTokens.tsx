@@ -68,13 +68,13 @@ export function GithubTokens({ daemon }: { daemon: DaemonId }) {
       />
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <Text variant="labelSmall" style={{ flex: 1 }}>
-          {state === undefined ? "" : t(state.saved ? "settings.githubTokens.saved" : "settings.githubTokens.none")}
+          {state === undefined ? "" : t(state.saved ? "settings.token.saved" : "settings.token.none")}
         </Text>
         <Button compact disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.githubTokens.save")}>
           {t("settings.save")}
         </Button>
         <Button compact disabled={busy || !state?.saved} onPress={() => store(null)} accessibilityLabel={t("settings.githubTokens.remove")}>
-          {t("settings.githubTokens.removeAction")}
+          {t("common.remove")}
         </Button>
       </View>
       {loadFailure ? (

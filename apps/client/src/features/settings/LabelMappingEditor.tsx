@@ -93,7 +93,7 @@ export function LabelMappingEditor({ daemon }: { daemon: DaemonId }) {
             disabled={busy}
           />
           <Button compact disabled={busy} onPress={() => edit(rows.filter((_, j) => j !== i))} accessibilityLabel={t("settings.labels.remove", { n: i + 1 })}>
-            {t("settings.labels.removeAction")}
+            {t("common.remove")}
           </Button>
         </View>
       ))}

@@ -64,13 +64,13 @@ function JiraTokenRow({ daemon, project }: { daemon: DaemonId; project: Project 
       />
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <Text variant="labelSmall" style={{ flex: 1 }}>
-          {saved === undefined ? "" : t(saved ? "settings.jiraTokens.saved" : "settings.jiraTokens.none")}
+          {saved === undefined ? "" : t(saved ? "settings.token.saved" : "settings.token.none")}
         </Text>
         <Button compact disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.jiraTokens.save", { project: project.name })}>
           {t("settings.save")}
         </Button>
         <Button compact disabled={busy || !saved} onPress={() => store(null)} accessibilityLabel={t("settings.jiraTokens.remove", { project: project.name })}>
-          {t("settings.jiraTokens.removeAction")}
+          {t("common.remove")}
         </Button>
       </View>
       {loadFailure ? (

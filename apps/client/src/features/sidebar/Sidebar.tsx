@@ -3,11 +3,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
+import { type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
 import { LocationRow } from "../../components/LocationRow";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
+import { statusLabel } from "./daemonStatus";
 import { NewSessionDialog } from "../session/NewSessionDialog";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
 import { ForgetProjectDialog } from "../projects/ForgetProjectDialog";
@@ -30,19 +31,6 @@ type OpenDialog =
   | { kind: "setup"; project: ProjectGroup };
 
 const STATUS_GLYPH: Record<DaemonStatus, string> = { online: "●", offline: "○", "needs-update": "▲" };
-
-export function statusLabel(status: DaemonStatus): MessageId {
-  switch (status) {
-    case "online":
-      return "daemon.status.online";
-    case "offline":
-      return "daemon.status.offline";
-    case "needs-update":
-      return "daemon.status.needsUpdate";
-    default:
-      return assertNever(status);
-  }
-}
 
 const CLONE_REASON: Record<CloneReason, MessageId> = {
   not_found_or_no_access: "project.clone.reason.notFoundOrNoAccess",
@@ -84,7 +72,7 @@ function CloneRow({ project, live, onDialog }: { project: Project; live: boolean
             </Button>
           ) : null}
           <Button compact testID="remove-project-action" disabled={busy} onPress={() => onDialog({ kind: "forget-project", project })} accessibilityLabel={t("project.clone.removeLabel", { name: project.name })}>
-            {t("project.clone.remove")}
+            {t("common.remove")}
           </Button>
         </View>
       ) : null}
@@ -154,7 +142,7 @@ function ProjectSection({
               {t("setup.open")}
             </Button>
             <Button compact testID="forget-project-action" onPress={() => onDialog({ kind: "forget-project", project: project.project })} accessibilityLabel={t("project.forget.label", { name: project.project.name })}>
-              {t("project.forget.action")}
+              {t("common.forget")}
             </Button>
           </>
         ) : null}

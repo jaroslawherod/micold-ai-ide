@@ -43,7 +43,7 @@ describe("message catalogs", () => {
     const ids = Object.keys(en).filter(
       (id) =>
         id.startsWith("settings.orchestratorTokens.") ||
-        ["error.forbidden", "error.duplicateName", "error.invalidName", "error.invalidOwner", "error.invalidToken"].includes(id),
+        ["common.remove", "error.forbidden", "error.duplicateName", "error.invalidName", "error.invalidOwner", "error.invalidToken"].includes(id),
     );
     expect(ids.length).toBeGreaterThanOrEqual(26);
     expect(ids.filter((id) => !(id in pl))).toEqual([]);
@@ -113,6 +113,21 @@ describe("message catalogs", () => {
       expect((en as Record<string, string>)[id]).toBeTruthy();
       expect((pl as Record<string, string>)[id]).toBeTruthy();
     }
+  });
+
+  // #2168: a settings string has one id. Two ids that read the same in both languages are one value
+  // kept twice, unless one is a section's title and the other a control named after it.
+  it("hold each settings string once", () => {
+    const meant = [["settings.open", "settings.title"], ["settings.githubTokens.field", "settings.githubTokens.title"]].map((pair) => pair.join(" "));
+    const seen = new Map<string, string>();
+    const repeated: string[] = [];
+    for (const [id, message] of Object.entries(en as Record<string, string>)) {
+      const value = `${message}\u0000${(pl as Record<string, string>)[id]}`;
+      const first = seen.get(value);
+      if (first === undefined) seen.set(value, id);
+      else if ((first.startsWith("settings.") || id.startsWith("settings.")) && !meant.includes([first, id].sort().join(" "))) repeated.push(`${first} = ${id}`);
+    }
+    expect(repeated).toEqual([]);
   });
 
   // #2082: a not_found also answers a project or worktree request, so it must not say "session".
