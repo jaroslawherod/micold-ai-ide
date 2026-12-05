@@ -324,9 +324,15 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T224 [US4] Red then green: **Start script** group in `DaemonSettingsSection` (`apps/client/src/features/settings/StartupScript.tsx`, `apps/client/src/features/settings/DaemonSettingsSection.tsx`): policy line, last run with reason and time, output of a run that went wrong, restart note, refresh; `apps/client/tests/settings/startupScript.test.tsx`
 - [x] T225 [US4] en + pl for every M6a3 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a3*
 
-### M6a3b: edit the start script (provisional)
+### M6a3b: edit the start script
 
-- [ ] T226 [US4] Design pass for M6a3b (a daemon wire message that writes the `[startup]` table and an inline script file on the daemon's machine, protocol bump, who may write it), then tasks written here
+- [x] T226 [US4] Design pass for M6a3b (a daemon wire message that writes the `[startup]` table and an inline script file on the daemon's machine, protocol bump, who may write it), then tasks written here: plan.md *M6a3b design*
+- [x] T227 [US4] Red then green: daemon wire `ClientMsg::{StartupScriptGet, StartupScriptSet}`, `OperationResult::StartupScript`, `StartupScriptForm`, `StartupScriptSource`, `StartupOnFailure`, `StartupRunPolicy` (`crates/micold-core/src/protocol/messages.rs`), `PROTOCOL_VERSION` bumped to 101 with its line, capability `startup-edit/1` (`crates/micold-daemon/src/startup_edit.rs`, `CAPABILITY`); `crates/micold-core/tests/protocol_roundtrip.rs`; `docs/daemon.md`
+- [x] T228 [US4] Red then green: the daemon reads and writes its `[startup]` table (`crates/micold-daemon/src/startup_edit.rs`, `toml_edit` keeping the rest of the file and `env_file`; inline script `web-startup.sh` beside the file, owner-only, the file's mode kept; checked with `validate_text` before the file is replaced; `not_editable` for no file or a sandbox kind, `invalid_startup`, `io_failed`; `ConfigRuntime::check` after a write so `restart_needed` shows), answered in `crates/micold-daemon/src/server.rs`; unit tests in `startup_edit.rs`
+- [x] T229 [US4] Red then green: client API `get_startup_script` / `set_startup_script` answered `startup_script` (`crates/micold-core/src/client_api/messages.rs`), both write access (`classify.rs`, D1 `may_drive`), relayed in `crates/micold-daemon/src/orchestrator/directory.rs` and `ws.rs`; `crates/micold-daemon/tests/orchestrator/ws_startup.rs` (write, read back, restart flag, not permitted for an unseen daemon); schema and TypeScript regenerated
+- [x] T241 [P] [US4] Red then green: `getStartupScript` / `setStartupScript` on the client API, real and mock (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts`); `packages/protocol/tests/real/settings.test.ts`
+- [x] T242 [US4] Red then green: **Edit** in the Start script group (`apps/client/src/features/settings/StartupScript.tsx`, `apps/client/src/features/settings/StartupScriptForm.tsx`): inline text or a path, shell, timeout, on failure, when to run, export environment; Save, Remove script, Cancel; refusal shown; read-only when not editable; `apps/client/tests/settings/startupScript.test.tsx`
+- [x] T243 [US4] en + pl for every M6a3b string; user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a3b*
 
 ## Dependencies
 
@@ -710,12 +716,12 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M6a1
 - **Tier**: full
 
-### M6a3b: edit the start script (provisional)
+### M6a3b: edit the start script
 
-- **Tasks**: T226
-- **Deliverable**: edit a daemon's start script and its run policy from the web client (cut by its design pass)
+- **Tasks**: T226–T229, T241–T243
+- **Deliverable**: edit a daemon's start script (inline text or a path on its machine) and its run policy from the web client; the daemon writes its own `[startup]` table and says a restart is needed; en and pl
 - **Satisfies**: FR-040 (start scripts, write side); ledger D16 item 2
-- **Verify**: set by its design pass
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_startup`; `cargo test -p micold-daemon --lib startup_edit`; `cargo test -p micold-core --test main protocol_roundtrip`; `pnpm --filter @micold/client test -- tests/settings/startupScript`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M6a3
 - **Tier**: full
 

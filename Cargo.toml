@@ -92,6 +92,8 @@ portable-pty = "0.9"
 alacritty_terminal = "0.26"
 # Feature 1521: the daemon configuration file (`daemon.toml`); spans give `file:line:col` errors.
 toml = "1.1.6"
+# #2061 M6a3b: the daemon rewrites its own `[startup]` table, keeping every other key and comment.
+toml_edit = "0.25.21"
 # --- shared dev deps ---
 tempfile = "3.27.0"
 # Internal crate, referenced by path so client & daemon share the one core.

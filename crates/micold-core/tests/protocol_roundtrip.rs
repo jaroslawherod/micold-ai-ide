@@ -35,6 +35,9 @@ use micold_core::protocol::messages::{
 use micold_core::protocol::messages::{
     PermissionRequest, PromptChoice, PromptId, QuestionAnswer, Resolution, WithdrawReason,
 };
+use micold_core::protocol::messages::{
+    StartupOnFailure, StartupRunPolicy, StartupScriptForm, StartupScriptSource,
+};
 use micold_core::pull_request::BranchPrState;
 use micold_core::session::PermissionMode;
 use micold_core::session::{AiCli, SessionId, SessionLabel, ShellInstanceId};
@@ -437,6 +440,26 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::GithubTokenSet {
             req: 163,
             token: None,
+        },
+        // #2061 M6a3b: the start script read and write, inline and by path, and its removal.
+        ClientMsg::StartupScriptGet { req: 170 },
+        ClientMsg::StartupScriptSet {
+            req: 171,
+            script: Some(startup_form(StartupScriptSource::Inline(
+                "echo hi\n".into(),
+            ))),
+        },
+        ClientMsg::StartupScriptSet {
+            req: 172,
+            script: Some(StartupScriptForm {
+                shell: None,
+                timeout_secs: None,
+                ..startup_form(StartupScriptSource::File("/srv/start.sh".into()))
+            }),
+        },
+        ClientMsg::StartupScriptSet {
+            req: 173,
+            script: None,
         },
         ClientMsg::LabelMappingGet { req: 153 },
         ClientMsg::LabelMappingSet {
@@ -1154,6 +1177,23 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             result: OperationResult::GithubTokens {
                 enabled: true,
                 saved: false,
+            },
+        },
+        // #2061 M6a3b: the start script as the file has it.
+        DaemonMsg::OperationOk {
+            req: 171,
+            result: OperationResult::StartupScript {
+                editable: true,
+                script: Some(startup_form(StartupScriptSource::Inline(
+                    "echo hi\n".into(),
+                ))),
+            },
+        },
+        DaemonMsg::OperationOk {
+            req: 173,
+            result: OperationResult::StartupScript {
+                editable: false,
+                script: None,
             },
         },
         // #2061 M5c2: the Jira token's state and the label mapping.
@@ -3755,4 +3795,16 @@ fn a_project_row_without_a_github_repository_decodes_with_none() {
     row.as_object_mut().unwrap().remove("github_repo");
     let decoded: ProjectSnapshot = serde_json::from_value(row).unwrap();
     assert_eq!(decoded.github_repo, None);
+}
+
+/// A start script form with every key set (#2061 M6a3b).
+fn startup_form(source: StartupScriptSource) -> StartupScriptForm {
+    StartupScriptForm {
+        source,
+        shell: Some("/bin/bash".into()),
+        timeout_secs: Some(300),
+        on_failure: StartupOnFailure::Warn,
+        run: StartupRunPolicy::OncePerContainer,
+        export_env: false,
+    }
 }

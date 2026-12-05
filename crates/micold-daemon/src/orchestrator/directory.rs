@@ -29,15 +29,14 @@ use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
-    StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeSnapshot,
+    WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::work_order::{
-    build_work_order, takes_work_orders, OrderRequest, TaskId, WorkOrder,
-};
+use micold_core::work_order::{build_work_order, OrderRequest, TaskId, WorkOrder, CAP_WORK_ORDER};
 use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
@@ -363,6 +362,16 @@ pub trait LinkDirectory: Send + Sync {
     /// M6a3).
     fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
         let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s start script as a client edits it and whether it may change it, after replacing
+    /// it when `change` is `Some` (`Some(None)` removes it) (#2061 M6a3b).
+    fn startup_script<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: Option<Option<&'a StartupScriptForm>>,
+    ) -> BoxFuture<'a, Result<(bool, Option<StartupScriptForm>), ApiError>> {
+        let _ = (daemon, change);
         async { Err(unsupported()) }.boxed()
     }
     /// Whether `project`'s Jira token is stored on its daemon's machine (#2061 M5c2). `token`:
@@ -720,12 +729,17 @@ impl InProcess {
 
     /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
     fn takes_work_orders(&self, daemon: &str) -> bool {
+        self.announced(daemon, CAP_WORK_ORDER)
+    }
+
+    /// Whether `daemon` announced `capability` on its link.
+    fn announced(&self, daemon: &str, capability: &str) -> bool {
         self.shared
             .registry()
             .list()
             .into_iter()
             .find(|r| r.id.to_string() == daemon)
-            .is_some_and(|r| takes_work_orders(&r.capabilities))
+            .is_some_and(|r| r.capabilities.iter().any(|c| c == capability))
     }
 
     /// Whether `daemon` is older than the first prompt on `SessionCreate` (protocol 102): it would
@@ -1553,6 +1567,35 @@ impl InProcess {
         match Self::github(&mut conversation, &ask).await? {
             OperationResult::LabelMapping { entries } => Ok(entries),
             _ => Err(ApiError::new(ErrorCode::Internal, "no label mapping")),
+        }
+    }
+
+    /// The daemon's start script, after replacing it when `change` is `Some` (#2061 M6a3b).
+    async fn startup_script_of(
+        &self,
+        daemon: &str,
+        change: Option<Option<&StartupScriptForm>>,
+    ) -> Result<(bool, Option<StartupScriptForm>), ApiError> {
+        // An offline daemon is unreachable; an older one would not decode the request, so it is
+        // refused before any conversation is opened.
+        self.online(daemon)?;
+        if !self.announced(daemon, crate::startup_edit::CAPABILITY) {
+            return Err(ApiError::refused(
+                "unsupported",
+                "this daemon is too old to edit its start script",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let ask = match change {
+            None => ClientMsg::StartupScriptGet { req: REQ },
+            Some(script) => ClientMsg::StartupScriptSet {
+                req: REQ,
+                script: script.cloned(),
+            },
+        };
+        match Self::github(&mut conversation, &ask).await? {
+            OperationResult::StartupScript { editable, script } => Ok((editable, script)),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no start script")),
         }
     }
 
@@ -2794,6 +2837,14 @@ impl LinkDirectory for InProcess {
 
     fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
         self.startup(daemon).boxed()
+    }
+
+    fn startup_script<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: Option<Option<&'a StartupScriptForm>>,
+    ) -> BoxFuture<'a, Result<(bool, Option<StartupScriptForm>), ApiError>> {
+        self.startup_script_of(daemon, change).boxed()
     }
 
     fn jira_token<'a>(

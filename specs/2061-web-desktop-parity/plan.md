@@ -897,6 +897,67 @@ Cut:
   orchestrator's owner, as for token writes, is the likely answer). Its own design pass decides these.
   Until then the group says the script is a file on the daemon's machine.
 
+### M6a3b design (T226, 2026-12-05)
+
+The desktop edited a `StartupSettings` (script: a picked file or inline text; shell; timeout;
+`on_failure`; `run`; `env_file`; `export_env`) and wrote it into the daemon's configuration file on
+the machine it spawned the daemon on. The web orchestrator spawns nothing, so the daemon writes its
+own file.
+
+- **Daemon wire (protocol 100 -> 101: #2126 took 100 first).** The variants are sent only to a
+  daemon announcing `startup-edit/1`: control frames are JSON tagged by variant name, so an older
+  daemon (`MIN_COMPATIBLE_PROTOCOL_VERSION` is 97) cannot decode them, and the capability gate is
+  what keeps them from it; another daemon is `unsupported`, refused before any conversation.
+  `ClientMsg::StartupScriptGet {req}` and `ClientMsg::StartupScriptSet {req, script:
+  Option<StartupScriptForm>}`, both answered `OperationResult::StartupScript {editable, script}`, or
+  `OperationError` `Refused` with `detail` `not_editable`, `invalid_startup`, `env_file_set`,
+  `config_invalid` or `io_failed` (and `unsupported` from the orchestrator for an older daemon).
+  `StartupScriptForm {source, shell?, timeout_secs?, on_failure, run, export_env}`; `source` is
+  `{inline: text}` or `{file: path}`. Defined once in `protocol/messages.rs` (hashed) with
+  `JsonSchema`, as `SecretText` is, so the client API carries the same type.
+- **What the daemon writes.** The `[startup]` table of the file it was started with, every other
+  table, key and comment kept (`toml_edit`, latest 0.25.21: the `toml` crate cannot keep comments).
+  `env_file` is a secret's path the machine's owner sets by hand: the web neither sees nor changes it,
+  and it is kept across a write; `script: null` removes the whole table. An inline script is the file
+  `web-startup.sh` beside the configuration file (not the data directory: the configuration's directory is
+  the one the daemon already reads from and is known without resolving `daemon.data_dir`; a name of
+  its own so a hand-written `startup.sh` there is never taken for it), written owner-only; the
+  configuration file keeps its mode and is written through a symlink; no directory's mode changes.
+  The relative `--config` path is made absolute. Moving off an inline script removes that file once
+  the file no longer names it. The new text is checked as the daemon loads it (`validate_text`, its
+  files included) after the inline script is written and before the file is replaced
+  (`invalid_startup` with the first error; a refusal puts the inline script back); a removal is
+  refused `env_file_set` while `env_file` is set (the table cannot hold `env_file` alone); a key
+  outside `startup` that would not load is `config_invalid`; the file keeps its owner too, and a read
+  answers the table the file names now, not the one the watcher last applied; a blank inline script, one over
+  64 KiB, or a relative script path is `invalid_startup` too. Then the daemon looks at its file at
+  once (`ConfigRuntime::check`), so `get_startup` answers `restart_needed: true` right away:
+  `startup` is restart-only, the script runs at the next start, never on save (FR-009 of #1533).
+- **Not editable** (`editable: false`, a set `not_editable`): a daemon started without a
+  configuration file, and a container or pod daemon (`Kind::is_sandbox`): its file is built by its
+  provisioning on every start (a pod's is a read-only ConfigMap), so an edit inside would be lost or
+  fail. Its start script stays a provisioning input; the group shows it read-only, as M6a3 does.
+- **Reading back.** The form as the file has it: `source` is `inline` with the file's text when
+  `script_file` is the inline file, else `file` with the path. The inline text is the script itself,
+  not what it read, so FR-029 (no output of a run that went well) is not touched.
+- **Who may.** `get_startup_script` and `set_startup_script` are both **write** access: D1's
+  `may_drive`, as every other daemon write (`update_settings`, `set_project_setup`,
+  `set_jira_token`). Reading is a write too because the inline text may hold what the script needs.
+  D1 holds here because a user who may drive a daemon's sessions already runs any command as that
+  daemon's user in a terminal session, including editing this file by hand; the start script grants
+  nothing a terminal does not. `may_write_settings` (Owner only, #2126) guards the orchestrator's own
+  settings, not a daemon's, and is not used. Revisiting D1 (roles) moves this with every other
+  daemon write.
+- **Client API.** `get_startup_script {daemon}` and `set_startup_script {daemon, script}` answered
+  `startup_script {editable, script}`; an offline daemon `daemon_unreachable`, a refusal `refused`
+  with the daemon's reason. Client: **Edit** in the Start script group opens a form (inline text or a
+  path on the daemon's machine; shell; timeout; on failure; when to run; export the environment),
+  **Save**, **Remove script**, **Cancel**; after a save the group refreshes `get_startup`, whose
+  restart note says when it takes effect. en + pl, user guide, contract.
+- **Not built:** choosing a file through a browser picker (a browser cannot name a path on the
+  daemon's machine; the path is typed), editing `env_file` from the web, and running the script
+  without a restart (the desktop did neither).
+
 ## M6b design (T230, 2026-12-04)
 
 Decision D16 item 3 asks to check *Open for jaro* 3 (transcript selection and raw events, composer

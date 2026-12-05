@@ -1,7 +1,7 @@
 // #2061 T224 (M6a3): a daemon's start script in the settings dialog: the daemon's own policy line,
 // how the last run went, the output of a run that went wrong, a restart note, a refresh, Polish.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
 import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
@@ -91,5 +91,65 @@ describe("start script (#2061 M6a3)", () => {
     await openSettings(mock);
     expect(screen.getAllByText("Skrypt startowy").length).toBeGreaterThan(0);
     expect(screen.getByTestId("startup-last-d1").props.children).toContain("nie powiódł się, demon odmówił startu (sygnał 9)");
+  });
+});
+
+describe("editing the start script (#2061 M6a3b)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  const group = () => within(screen.getByTestId("settings-startup-d1"));
+
+  it("writes an inline script, then says it runs at the next start", async () => {
+    const mock = await openSettings();
+    await press(group().getByLabelText("Edit start script"));
+    expect(group().getByTestId("startup-form-d1")).toBeTruthy();
+    const save = group().getByLabelText("Save start script");
+    expect(save.props.accessibilityState?.disabled).toBe(true);
+    await act(async () => fireEvent.changeText(group().getByLabelText("Script text"), "npm ci\n"));
+    await act(async () => fireEvent.changeText(group().getByLabelText("Timeout in seconds (empty: the default, 300)"), "120"));
+    await press(group().getByTestId("startup-on-failure-warn"));
+    await press(group().getByLabelText("Save start script"));
+    expect(group().queryByTestId("startup-form-d1")).toBeNull();
+    expect(group().getByTestId("startup-restart-d1")).toBeTruthy();
+    expect(await mock.api.orchestrator.getStartupScript(d1)).toEqual({
+      editable: true,
+      script: { source: { kind: "inline", text: "npm ci\n" }, timeoutSecs: 120, onFailure: "warn", run: "every_start", exportEnv: true },
+    });
+  });
+
+  it("opens with the script it has, removes it, and keeps a bad timeout from being sent", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.setStartupScript(d1, { source: { kind: "file", path: "/srv/start.sh" }, onFailure: "refuse", run: "once_per_container", exportEnv: false });
+    await openSettings(mock);
+    await press(group().getByLabelText("Edit start script"));
+    expect(group().getByLabelText("Script path on the daemon's machine (absolute)").props.value).toBe("/srv/start.sh");
+    await act(async () => fireEvent.changeText(group().getByLabelText("Timeout in seconds (empty: the default, 300)"), "9999"));
+    expect(group().getByText("Enter whole seconds from 1 to 3600, or leave it empty.")).toBeTruthy();
+    expect(group().getByLabelText("Save start script").props.accessibilityState?.disabled).toBe(true);
+    await press(group().getByLabelText("Remove start script"));
+    expect(group().queryByTestId("startup-form-d1")).toBeNull();
+    expect(await mock.api.orchestrator.getStartupScript(d1)).toEqual({ editable: true });
+  });
+
+  it("shows the daemon's refusal and keeps the form open", async () => {
+    const mock = createMockApi();
+    await openSettings(mock);
+    await press(group().getByLabelText("Edit start script"));
+    await press(group().getByTestId("startup-source-file"));
+    await act(async () => fireEvent.changeText(group().getByLabelText("Script path on the daemon's machine (absolute)"), "relative.sh"));
+    await press(group().getByLabelText("Save start script"));
+    expect(group().getByTestId("startup-form-d1")).toBeTruthy();
+    expect(group().getByRole("alert").props.children).toContain("The start script is not valid");
+  });
+
+  it("says a daemon that may not change it is read only, in Polish too", async () => {
+    const mock = createMockApi();
+    mock.control.setStartupEditable(d1, false);
+    localeStore.getState().setLocale("pl");
+    await openSettings(mock);
+    await press(group().getByLabelText("Edytuj skrypt startowy"));
+    expect(group().getByTestId("startup-read-only-d1")).toBeTruthy();
+    expect(group().queryByTestId("startup-form-d1")).toBeNull();
+    expect(group().queryByLabelText("Edytuj skrypt startowy")).toBeNull();
   });
 });

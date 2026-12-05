@@ -22,6 +22,8 @@ import {
   type DaemonDetail,
   type DaemonSettings,
   type DaemonStartup,
+  type DaemonStartupScript,
+  type StartupScript,
   type PlanUsage,
   type StartupRun,
   type GithubTokensState,
@@ -597,6 +599,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return startup;
   }
 
+  async getStartupScript(daemon: DaemonId): Promise<DaemonStartupScript> {
+    return startupScriptFromWire(await this.request({ type: "get_startup_script", daemon }));
+  }
+
+  async setStartupScript(daemon: DaemonId, script: StartupScript | null): Promise<DaemonStartupScript> {
+    return startupScriptFromWire(await this.request({ type: "set_startup_script", daemon, script: script && startupScriptToWire(script) }));
+  }
+
   async getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean> {
     const reply = await this.request({ type: "get_jira_token", daemon, project });
     if (reply.type !== "jira_token") throw new ApiError("internal");
@@ -1068,4 +1078,35 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
 /** A wire token row as the web sees it (#2126). */
 function tokenEntry(row: Wire.GithubTokenRow): GithubTokenEntry {
   return { id: row.id, name: row.name, owner: row.owner ?? null, saved: row.saved, mappedProjects: [...row.mapped_projects] };
+}
+
+/** A start script as the wire carries it (#2061 M6a3b). */
+function startupScriptToWire(script: StartupScript): Wire.StartupScriptForm {
+  return {
+    source: script.source.kind === "inline" ? { inline: script.source.text } : { file: script.source.path },
+    shell: script.shell ?? null,
+    timeout_secs: script.timeoutSecs ?? null,
+    on_failure: script.onFailure,
+    run: script.run,
+    export_env: script.exportEnv,
+  };
+}
+
+/** The `startup_script` reply by the client's names (#2061 M6a3b). */
+function startupScriptFromWire(reply: Wire.ServerMessage): DaemonStartupScript {
+  if (reply.type !== "startup_script") throw new ApiError("internal");
+  const out: DaemonStartupScript = { editable: reply.editable };
+  const s = reply.script;
+  if (s != null) {
+    const script: StartupScript = {
+      source: "inline" in s.source ? { kind: "inline", text: s.source.inline } : { kind: "file", path: s.source.file },
+      onFailure: s.on_failure,
+      run: s.run,
+      exportEnv: s.export_env,
+    };
+    if (s.shell != null) script.shell = s.shell;
+    if (s.timeout_secs != null) script.timeoutSecs = s.timeout_secs;
+    out.script = script;
+  }
+  return out;
 }

@@ -771,6 +771,22 @@ impl Connection {
                 self.registry(id, move |s| s.update_project(&actor, &project, &patch))
                     .await?
             }
+            RequestBody::GetStartupScript { daemon } => {
+                let (editable, script) = self
+                    .directory
+                    .startup_script(&daemon, None)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::StartupScript { editable, script }
+            }
+            RequestBody::SetStartupScript { daemon, script } => {
+                let (editable, script) = self
+                    .directory
+                    .startup_script(&daemon, Some(script.as_ref()))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::StartupScript { editable, script }
+            }
             RequestBody::GetLabelMapping { daemon } => ServerBody::LabelMapping {
                 entries: self
                     .directory

@@ -597,6 +597,24 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_startup_script";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The new start script; `null` removes it.
+       */
+      script?: StartupScriptForm | null;
+      type: "set_startup_script";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The project's id.
        */
@@ -971,6 +989,24 @@ export type ReviewSide = "new" | "old";
  * How a sent comment was handled, when a client marks it by hand (#2061 M5e2).
  */
 export type ReviewOutcome = "applied" | "answered";
+/**
+ * See [`StartupScriptForm::on_failure`].
+ */
+export type StartupOnFailure = "refuse" | "warn";
+/**
+ * See [`StartupScriptForm::run`].
+ */
+export type StartupRunPolicy = "every_start" | "once_per_container";
+/**
+ * See [`StartupScriptForm::source`].
+ */
+export type StartupScriptSource =
+  | {
+      inline: string;
+    }
+  | {
+      file: string;
+    };
 /**
  * A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose
  * `Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:
@@ -1428,6 +1464,18 @@ export type ServerMessage1 =
        */
       startup: StartupState;
       type: "startup";
+    }
+  | {
+      /**
+       * The daemon may change its start script: it started with a configuration file and is not
+       * a container or pod daemon.
+       */
+      editable: boolean;
+      /**
+       * The start script, `null` when the daemon has none.
+       */
+      script?: StartupScriptForm | null;
+      type: "startup_script";
     }
   | {
       /**
@@ -1919,6 +1967,36 @@ export interface ReviewPrAnchor {
    * The pull request's number, above 0.
    */
   number: number;
+}
+/**
+ * A daemon's start script and how it runs, as a client edits it (#2061 M6a3b): the `[startup]`
+ * table without `env_file`, which only the machine's owner sets. Shared with the client API.
+ */
+export interface StartupScriptForm {
+  /**
+   * `startup.export_env`.
+   */
+  export_env: boolean;
+  /**
+   * `startup.on_failure`.
+   */
+  on_failure: StartupOnFailure;
+  /**
+   * `startup.run`.
+   */
+  run: StartupRunPolicy;
+  /**
+   * `startup.shell`; `None` is the daemon's default shell.
+   */
+  shell?: string | null;
+  /**
+   * Where the script is.
+   */
+  source: StartupScriptSource;
+  /**
+   * `startup.timeout_secs`, 1 to 3600; `None` is the daemon's default, 300.
+   */
+  timeout_secs?: number | null;
 }
 /**
  * A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`

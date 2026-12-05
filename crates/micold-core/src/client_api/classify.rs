@@ -65,6 +65,8 @@ pub const KINDS: &[&str] = &[
     "get_plan_usage",
     "render_prompt_template",
     "get_startup",
+    "get_startup_script",
+    "set_startup_script",
     "update_settings",
     "get_jira_token",
     "set_jira_token",
@@ -138,6 +140,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetGithubTokens { .. }
         | RequestBody::SetGithubToken { .. }
         | RequestBody::SetLabelMapping { .. }
+        // The inline text may hold what the script needs: reading it is a write (M6a3b).
+        | RequestBody::GetStartupScript { .. }
+        | RequestBody::SetStartupScript { .. }
         | RequestBody::SetProjectSetup { .. }
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
@@ -198,7 +203,9 @@ mod tests {
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
             "report_view" => r#","daemon":"d","session":"s""#,
             "list_providers" | "get_settings" | "get_plan_usage" | "get_startup"
-            | "update_settings" | "get_label_mapping" | "get_github_tokens" => r#","daemon":"d""#,
+            | "get_startup_script" | "update_settings" | "get_label_mapping"
+            | "get_github_tokens" => r#","daemon":"d""#,
+            "set_startup_script" => r#","daemon":"d","script":null"#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
             "set_github_tokens" => r#","daemon":"d","enabled":true"#,
             "set_github_token" => r#","daemon":"d","token":null"#,
