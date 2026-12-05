@@ -118,7 +118,8 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
   });
 
   it("leaves the field empty when the render fails, and still starts", async () => {
-    const { created } = await afterNewWorktree(true, () => Promise.reject(new Error("offline")));
+    const { rendered, created } = await afterNewWorktree(true, () => Promise.reject(new Error("offline")));
+    expect(rendered).toHaveLength(1);
     const dialog = screen.getByTestId("new-session-dialog");
     await press(within(dialog).getByRole("radio", { name: "claude_code" }));
     expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("");

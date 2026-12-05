@@ -1217,12 +1217,7 @@ impl InProcess {
         project: &str,
     ) -> Result<(Conversation, std::path::PathBuf), ApiError> {
         let (conversation, catalog) = self.welcome(daemon).await?;
-        let path = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .map(|p| p.path.clone())
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        let path = find_project(&catalog, project)?.path.clone();
         Ok((conversation, path))
     }
 
@@ -2771,6 +2766,18 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
     })
 }
 
+/// The project `project` names in `catalog`; `not_found` when there is none.
+fn find_project<'c>(
+    catalog: &'c CatalogSnapshot,
+    project: &str,
+) -> Result<&'c ProjectSnapshot, ApiError> {
+    catalog
+        .projects
+        .iter()
+        .find(|p| project_id(p) == project)
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))
+}
+
 /// The project `project` names in `catalog` and the location `location` names in it: its worktree
 /// directory (`""` for the project root) and that worktree's row. `not_found` for either unknown.
 fn find_location<'c>(
@@ -2778,11 +2785,7 @@ fn find_location<'c>(
     project: &str,
     location: &str,
 ) -> Result<(&'c ProjectSnapshot, &'c str, Option<&'c WorktreeSnapshot>), ApiError> {
-    let found = catalog
-        .projects
-        .iter()
-        .find(|p| project_id(p) == project)
-        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+    let found = find_project(catalog, project)?;
     let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
     let dir = location
         .strip_prefix(&format!("{project}#"))

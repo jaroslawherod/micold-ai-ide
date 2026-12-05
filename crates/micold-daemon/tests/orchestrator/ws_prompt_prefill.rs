@@ -103,4 +103,14 @@ async fn a_created_sessions_prompt_reaches_its_cli() {
     })
     .await;
     assert!(delivered.is_ok(), "the CLI never got the first prompt");
+    let lines = crate::structured::stdin_lines(dir.path());
+    assert!(
+        lines[0].contains("Fix #42 first"),
+        "the first message: {lines:?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.contains("Fix #42 first")).count(),
+        1,
+        "sent once: {lines:?}"
+    );
 }
