@@ -10,21 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2174
 - **Worktree branch**: claude/project-thread-p6imvl
 - **Started**: 2026-12-05
-- **Phase**: pr
-- **Next step**: PR #2181 CI red (Firefox only, smoke.spec.ts:68 Tab bound); fixed in c0b20a2 (test bound 20 -> 40, drift-M1a.md row), not pushed. Orchestrator runs Review A round 3 from /tmp/scratch-2174/review-A-r3.md (sonnet); on CLEAN the unit records it and pushes c0b20a2+ledger, then the orchestrator waits on CI and merges
+- **Phase**: milestone
+- **Next step**: milestone M1b (T022–T034); branch claude/project-thread-p6imvl has origin/main (42c0670f7) merged in
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
-| #2181 | M1a | open, ready; CI red in Firefox (smoke.spec.ts:68), fix c0b20a2 awaiting re-review | — |
+| #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | PR open; red-CI fix c0b20a2 awaiting Review A r3 |
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
@@ -78,7 +78,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.
 
 ## Open escalation
 
