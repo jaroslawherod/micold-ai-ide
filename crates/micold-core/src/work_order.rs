@@ -1,0 +1,420 @@
+//! Work orders (#2126, FR-007, FR-019, FR-025; contracts/work-order.md): what the orchestrator
+//! sends a daemon to do git work for one project of its registry, and the capability names both
+//! sides announce. Pure types and the builder; the daemon executes an order as the worktree create
+//! it already knows ([`WorkOrder::worktree_create`]).
+//!
+//! An order never carries a token in M5a: the per-task hand-over is M5b. The builder already
+//! decides which token an order *would* use, so M5b only fills the value in.
+//!
+//! The wire hash (`SCHEMA_HASH`) covers `protocol/messages.rs`, not this file: a change to
+//! [`WorkOrder`]'s fields must bump `PROTOCOL_VERSION` by hand, as `SessionLabel`'s did.
+
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::github_token_store::TokenId;
+use crate::project_registry::{GitIdentity, ProjectEntry, ProjectTokenChoice};
+use crate::protocol::messages::{ClientMsg, SessionDefinition};
+use crate::worktree::CreateMode;
+
+/// The daemon's capability: it executes [`ClientMsg::WorkOrder`] (announced in its
+/// `LinkAnnouncement.capabilities`).
+pub const CAP_WORK_ORDER: &str = "work-order/1";
+
+/// The orchestrator's capability: it takes a daemon's migration upload (carried in
+/// `LinkVerdict::Accepted { capabilities }`; the upload itself is M6).
+pub const CAP_MIGRATION: &str = "migration/1";
+
+/// The capabilities an orchestrator of this build announces in its verdict.
+pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION];
+
+/// Whether a daemon that announced `capabilities` takes work orders; a daemon that did not gets
+/// none and is driven the old way (FR-025).
+pub fn takes_work_orders<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_WORK_ORDER)
+}
+
+/// A task's id: the session's id, or a generated one for a task with no session.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TaskId(String);
+
+impl TaskId {
+    /// A fresh id.
+    pub fn generate() -> Self {
+        Self(uuid::Uuid::new_v4().to_string())
+    }
+
+    /// Wrap a known id (a session id).
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// The text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for TaskId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// What an order asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkOrderKind {
+    /// A worktree on `branch`, with no session.
+    Worktree,
+    /// A worktree on `branch` and a session in it.
+    Session,
+}
+
+/// The issue a worktree is created for (FR-019): the daemon does only git work with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderIssue {
+    /// The issue's number or key.
+    pub reference: String,
+    /// Its title.
+    #[serde(default)]
+    pub title: String,
+}
+
+/// One order for one project's work on one daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkOrder {
+    /// The task this order starts.
+    pub task_id: TaskId,
+    /// What to do.
+    pub kind: WorkOrderKind,
+    /// The registry identity of the project (FR-023).
+    pub project_identity: String,
+    /// The repository URL, when the registry has one.
+    #[serde(default)]
+    pub repository_url: Option<String>,
+    /// The branch of the new worktree.
+    pub branch: String,
+    /// The worktree directory name.
+    pub dir_name: String,
+    /// How to obtain the branch, as [`ClientMsg::WorktreeCreate`]'s `mode`.
+    #[serde(default)]
+    pub mode: CreateMode,
+    /// The issue the work is for, if any.
+    #[serde(default)]
+    pub issue: Option<OrderIssue>,
+    /// The project's git author.
+    #[serde(default)]
+    pub git_identity: Option<GitIdentity>,
+    /// The session to start, for [`WorkOrderKind::Session`].
+    #[serde(default)]
+    pub session: Option<SessionDefinition>,
+}
+
+impl WorkOrder {
+    /// The worktree create the daemon runs for this order on the project at `project`, or why
+    /// the order is refused: its `dir_name` must be the one [`dir_name_from_branch`] gives for
+    /// its branch (so no order names a directory outside the worktree root), and its `kind` must
+    /// agree with whether it carries a session.
+    ///
+    /// [`dir_name_from_branch`]: crate::naming::dir_name_from_branch
+    pub fn worktree_create(&self, req: u64, project: PathBuf) -> Result<ClientMsg, String> {
+        let branch = self.branch.trim();
+        let expected = crate::naming::dir_name_from_branch(branch);
+        if branch.is_empty()
+            || expected.is_empty()
+            || self.dir_name != expected
+            || self.dir_name.contains(['/', '\\'])
+            || self.dir_name.contains("..")
+        {
+            return Err(format!(
+                "work order refused: directory name {:?} does not match branch {:?}",
+                self.dir_name, self.branch
+            ));
+        }
+        let session = match (self.kind, &self.session) {
+            (WorkOrderKind::Session, Some(session)) => Some(session.clone()),
+            (WorkOrderKind::Worktree, None) => None,
+            _ => {
+                return Err(
+                    "work order refused: its kind does not match whether it carries a session"
+                        .to_owned(),
+                );
+            }
+        };
+        Ok(ClientMsg::WorktreeCreate {
+            req,
+            project,
+            branch: branch.to_owned(),
+            dir_name: self.dir_name.clone(),
+            mode: self.mode.clone(),
+            session,
+        })
+    }
+}
+
+/// What the order asks the daemon for, before the registry fills in the project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderRequest {
+    /// The task's id.
+    pub task_id: TaskId,
+    /// The branch; trimmed, non-empty.
+    pub branch: String,
+    /// How to obtain the branch.
+    pub mode: CreateMode,
+    /// The issue, if the work is for one.
+    pub issue: Option<OrderIssue>,
+    /// The session to start with the worktree, if any.
+    pub session: Option<SessionDefinition>,
+}
+
+/// An order and the token it would hand over (M5b fills the value in).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltOrder {
+    /// The order.
+    pub order: WorkOrder,
+    /// The token the project uses, when one is chosen.
+    pub token: Option<TokenId>,
+}
+
+/// Why no order was built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrderRefusal {
+    /// Two or more tokens could serve the project and none is mapped: no work starts with a
+    /// guessed token (FR-006).
+    TokenAmbiguous(Vec<TokenId>),
+    /// No worktree can be named from the branch.
+    InvalidBranch(String),
+}
+
+impl OrderRefusal {
+    /// The client's error code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::TokenAmbiguous(_) => "github_token_ambiguous",
+            Self::InvalidBranch(_) => "invalid_branch",
+        }
+    }
+}
+
+impl fmt::Display for OrderRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TokenAmbiguous(ids) => {
+                let ids: Vec<&str> = ids.iter().map(TokenId::as_str).collect();
+                write!(
+                    f,
+                    "more than one token could serve this project ({}); map one to it",
+                    ids.join(", ")
+                )
+            }
+            Self::InvalidBranch(branch) => {
+                write!(f, "no worktree can be named from the branch {branch:?}")
+            }
+        }
+    }
+}
+
+/// The order for `request` on `entry` whose token choice is `choice`. Only a
+/// [`Mapped`](ProjectTokenChoice::Mapped) or [`ByOwner`](ProjectTokenChoice::ByOwner) choice names
+/// a token; `None` builds an order with no token; `Ambiguous` builds none.
+pub fn build_work_order(
+    entry: &ProjectEntry,
+    choice: &ProjectTokenChoice,
+    request: OrderRequest,
+) -> Result<BuiltOrder, OrderRefusal> {
+    let token = match choice {
+        ProjectTokenChoice::Mapped(id) | ProjectTokenChoice::ByOwner(id) => Some(id.clone()),
+        ProjectTokenChoice::None => None,
+        ProjectTokenChoice::Ambiguous(ids) => {
+            return Err(OrderRefusal::TokenAmbiguous(ids.clone()));
+        }
+    };
+    let branch = request.branch.trim();
+    let dir_name = crate::naming::dir_name_from_branch(branch);
+    if branch.is_empty() || dir_name.is_empty() {
+        return Err(OrderRefusal::InvalidBranch(request.branch));
+    }
+    let kind = if request.session.is_some() {
+        WorkOrderKind::Session
+    } else {
+        WorkOrderKind::Worktree
+    };
+    Ok(BuiltOrder {
+        order: WorkOrder {
+            task_id: request.task_id,
+            kind,
+            project_identity: entry.key().to_owned(),
+            repository_url: entry.repository_url.clone(),
+            branch: branch.to_owned(),
+            dir_name,
+            mode: request.mode,
+            issue: request.issue,
+            git_identity: entry.git_identity.clone(),
+            session: request.session,
+        },
+        token,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project_identity::ProjectIdentity;
+    use crate::session::AiCli;
+
+    fn entry() -> ProjectEntry {
+        let mut e = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+        e.repository_url = Some("https://github.com/acme/app.git".into());
+        e
+    }
+
+    fn request(session: Option<SessionDefinition>) -> OrderRequest {
+        OrderRequest {
+            task_id: TaskId::new("t1"),
+            branch: " feature/42-login ".into(),
+            mode: CreateMode::NewBranch,
+            issue: Some(OrderIssue {
+                reference: "42".into(),
+                title: "Login".into(),
+            }),
+            session,
+        }
+    }
+
+    fn token(id: &str) -> TokenId {
+        TokenId::parse(id).unwrap()
+    }
+
+    #[test]
+    fn mapped_and_by_owner_name_their_token() {
+        let id = token("00000000-0000-4000-8000-000000000001");
+        for choice in [
+            ProjectTokenChoice::Mapped(id.clone()),
+            ProjectTokenChoice::ByOwner(id.clone()),
+        ] {
+            let built = build_work_order(&entry(), &choice, request(None)).unwrap();
+            assert_eq!(built.token, Some(id.clone()));
+        }
+    }
+
+    #[test]
+    fn no_choice_builds_an_order_without_a_token() {
+        let built = build_work_order(&entry(), &ProjectTokenChoice::None, request(None)).unwrap();
+        assert_eq!(built.token, None);
+        assert_eq!(built.order.kind, WorkOrderKind::Worktree);
+        assert_eq!(built.order.project_identity, "remote:github.com/acme/app");
+        assert_eq!(built.order.branch, "feature/42-login");
+        assert_eq!(built.order.issue.as_ref().unwrap().reference, "42");
+    }
+
+    #[test]
+    fn an_ambiguous_choice_builds_no_order() {
+        let ids = vec![
+            token("00000000-0000-4000-8000-000000000001"),
+            token("00000000-0000-4000-8000-000000000002"),
+        ];
+        let refused = build_work_order(
+            &entry(),
+            &ProjectTokenChoice::Ambiguous(ids.clone()),
+            request(None),
+        )
+        .unwrap_err();
+        assert_eq!(refused, OrderRefusal::TokenAmbiguous(ids));
+        assert_eq!(refused.code(), "github_token_ambiguous");
+    }
+
+    #[test]
+    fn a_blank_branch_is_refused() {
+        let mut r = request(None);
+        r.branch = "  ".into();
+        let refused = build_work_order(&entry(), &ProjectTokenChoice::None, r).unwrap_err();
+        assert_eq!(refused.code(), "invalid_branch");
+    }
+
+    #[test]
+    fn the_order_carries_no_token_on_the_wire() {
+        let id = token("00000000-0000-4000-8000-000000000001");
+        let built =
+            build_work_order(&entry(), &ProjectTokenChoice::Mapped(id), request(None)).unwrap();
+        let wire = serde_json::to_string(&built.order).unwrap();
+        assert!(!wire.contains("token"), "{wire}");
+    }
+
+    #[test]
+    fn a_session_order_becomes_a_worktree_create_with_its_session() {
+        let definition = SessionDefinition::new(AiCli::default(), Some("fix #42".into()));
+        let built = build_work_order(
+            &entry(),
+            &ProjectTokenChoice::None,
+            request(Some(definition.clone())),
+        )
+        .unwrap();
+        assert_eq!(built.order.kind, WorkOrderKind::Session);
+        let ClientMsg::WorktreeCreate {
+            req,
+            project,
+            branch,
+            dir_name,
+            mode,
+            session,
+        } = built.order.worktree_create(7, PathBuf::from("/p")).unwrap()
+        else {
+            panic!("not a worktree create");
+        };
+        assert_eq!(req, 7);
+        assert_eq!(project, PathBuf::from("/p"));
+        assert_eq!(branch, "feature/42-login");
+        assert_eq!(
+            dir_name,
+            crate::naming::dir_name_from_branch("feature/42-login")
+        );
+        assert_eq!(mode, CreateMode::NewBranch);
+        assert_eq!(session, Some(definition));
+    }
+
+    #[test]
+    fn an_order_naming_another_directory_or_a_wrong_kind_is_refused() {
+        let built = build_work_order(&entry(), &ProjectTokenChoice::None, request(None)).unwrap();
+        for bad in ["../escape", "a/b", "a\\b", "", "other"] {
+            let mut order = built.order.clone();
+            order.dir_name = bad.to_owned();
+            assert!(
+                order.worktree_create(1, PathBuf::from("/p")).is_err(),
+                "{bad}"
+            );
+        }
+        let mut order = built.order.clone();
+        order.kind = WorkOrderKind::Session;
+        assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+        order.kind = WorkOrderKind::Worktree;
+        order.session = Some(SessionDefinition::new(AiCli::default(), None));
+        assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+    }
+
+    #[test]
+    fn an_order_round_trips_and_an_old_frame_decodes() {
+        let built = build_work_order(&entry(), &ProjectTokenChoice::None, request(None)).unwrap();
+        let wire = serde_json::to_string(&built.order).unwrap();
+        assert_eq!(
+            serde_json::from_str::<WorkOrder>(&wire).unwrap(),
+            built.order
+        );
+        let minimal = r#"{"task_id":"t","kind":"worktree","project_identity":"path:/p",
+            "branch":"b","dir_name":"b"}"#;
+        let order: WorkOrder = serde_json::from_str(minimal).unwrap();
+        assert_eq!(order.issue, None);
+        assert_eq!(order.session, None);
+    }
+
+    #[test]
+    fn only_work_order_capability_takes_orders() {
+        let old: Vec<String> = vec!["sessions".into()];
+        let new: Vec<String> = vec!["sessions".into(), CAP_WORK_ORDER.into()];
+        assert!(!takes_work_orders(&old));
+        assert!(takes_work_orders(&new));
+    }
+}

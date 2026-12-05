@@ -25,7 +25,10 @@ async fn relink(orchestrator: &Orchestrator) -> LinkedDaemon {
         loop {
             let mut dialled = FakeDaemon::dial(orchestrator).await;
             let verdict = dialled.announce(&announcement("box")).await;
-            if matches!(verdict, micold_core::orchestrator::LinkVerdict::Accepted) {
+            if matches!(
+                verdict,
+                micold_core::orchestrator::LinkVerdict::Accepted { .. }
+            ) {
                 let mut linked = dialled.accepted_after_verdict();
                 linked.hello().await;
                 linked.expect_welcome().await;

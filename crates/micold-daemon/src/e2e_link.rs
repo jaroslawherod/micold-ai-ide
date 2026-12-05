@@ -150,6 +150,7 @@ fn announcement(name: &str) -> io::Result<LinkAnnouncement> {
         capabilities: Default::default(),
         tenant: None,
         streams: Vec::new(),
+        boot_id: None,
     })
 }
 
