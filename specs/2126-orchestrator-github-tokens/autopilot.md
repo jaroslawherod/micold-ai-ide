@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-7kgzi4
+- **Worktree branch**: claude/project-thread-c0dg9l
 - **Started**: 2026-12-04
-- **Phase**: implement
-- **Next step**: M5a reviews A and B (orchestrator thread), then part 2 unit
+- **Phase**: implement (M5b round 1 review fixes done; awaiting scoped re-review of A and CI)
+- **Next step**: M5b scoped re-review of the fix diff (A), CI, merge; then M6 (session orders from the orchestrator must send `EndTask` when a session ends)
 
 ## Pull requests
 
@@ -25,6 +25,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2138 | M2 | merged | c6c21ad95 |
 | #2139 | M3 | merged | 4a4ed19e8 |
 | #2144 | M4 | merged | 1545dc5b1 |
+| #2161 | M5a | merged | f4c645c49 |
+| #2180 | M5b | draft | |
 
 ## Milestones
 
@@ -34,8 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
-| M5a | T035–T041 | full | work orders, session from a work order | | part 1 pushed |
-| M5b | T042–T048 | full | per-task token hand-over | | pending |
+| M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
+| M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 (draft) | built, review round 1 fixed, gate green (cloud, raw commands), re-review pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
@@ -108,6 +110,9 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - Sub-epic D design (snapshot d501e681:d60a4695): no review run, the unit had no Agent tool in this cloud thread; review owed before M11.
 - Sub-epic D design review round 1 (fresh reviewer via the coordinator): CHANGES, 5 major / 3 minor (cgroup delegation per runtime, rootless install, storage announce rule, remote scan, reuse #1729 tokens, time bound, M12 deps, Delegate); all fixed.
 
+- M5b review A (code-review high, opus, run by the orchestrator), round 1, snapshot 1cc869b3b09f5601e3ef44d6d825714df28812d5:f013855b94f0ed24bdd8e16f766fb81646b8af6e: 1 BLOCKER, 7 MAJOR; all verified against the code and fixed, none declined. F1 BLOCKER and F8: the socket path is `<root>/micold-tasks-<uid>/<pid>-<n>/t<k>/sock` (a numbered directory per task: short and injective; a path over 107 bytes is refused with a message); test with real UUID ids under a `/run/user/1000`-length root. F2: `task_env` has no insteadOf (`git_env_with_helper_rewriting`), the create's rewrites only with a token and `git.ssh_to_https`. F3: `work_orders::TaskEnd` drop guard in `server.rs` ends the task on every way out (kept only when a session was created), the orchestrator sends `EndTask` after a worktree order, `Handovers` keep a note until its task ends (a clone's 30 minutes, as no end is reported). F4: end by own TaskId (the `ops` `end_task_at` is gone), `begin_session_task` refuses a directory a live task is in. F5: sweep only dead-pid directories. F6: `MICOLD_TASK_HOST` checked by the shim. F7: `#[cfg(unix)]` on the announcement. Fixed, code changed: a scoped round 2 is due from the orchestrator on the fix diff.
+- M5b review B (conformance, sonnet, run by the orchestrator), round 1, same snapshot: 3 MAJOR, 1 MINOR; all fixed. F1: M5b section in `tdd/cycle-log.md` (red runs of the fixes, the exception for the original build). F2: `drift-M5b.md` lists every file beyond the task lines, `plan-drift.sh` reports none. F3: `ws_clone_token::a_changed_token_is_told_to_the_daemon_with_its_work_and_to_no_other` (FR-008; `TaskTokens::messages`) and the no-socket-directory-left assert in `ws_worktree_token`; the two-project session over the link is not built (the orchestrator sends no session orders until M6) and T048 says so. F4: T048 reworded. Docs and tests only for B, but A's fixes changed code: B does not re-run (no BLOCKER or MAJOR of B's own is open).
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -115,7 +120,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None. M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR #2161 opened (draft). Merged origin/main (#1730 took protocol 98): work orders now 99, MIN_COMPATIBLE stays 97; link_drop verdict match and two version-pin tests updated.
+None. M5b (2026-12-05): built T042-T048e; gate run as raw commands (fmt, clippy core and workspace, `cargo test --workspace --no-fail-fast`, scripts/tests): only the root-only permission tests, ssh-keygen, `container-runtime`/`local-stack-kind` script tests (no runtime, pre-existing) fail. Reviews A/B left to the orchestrator. M5a (earlier): M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR #2161 opened (draft). Merged origin/main (#1730 took protocol 98): work orders now 99, MIN_COMPATIBLE stays 97; link_drop verdict match and two version-pin tests updated.
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 
@@ -123,3 +128,4 @@ None. M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_na
 
 - FR-021 parts not in M3 (live script issue list, worktree from an issue, cross-project token isolation): T058 (B e2e: per-project token on clone and fetch, worktree from an issue), T074 (full FR-021) and T075 (live issue-list probe) cover them; M3 asserts the A-side flow only.
 - "could not read GitHub issues: gh: command not found" is a separate bug, handled elsewhere.
+- M6: a session order's task lives until `EndTask` (no orchestrator path sends session orders yet); when M6 sends them it must send `EndTask` as the session ends, and the daemon's lease alone does not end a held task (every frame renews it).

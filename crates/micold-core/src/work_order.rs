@@ -3,8 +3,10 @@
 //! sides announce. Pure types and the builder; the daemon executes an order as the worktree create
 //! it already knows ([`WorkOrder::worktree_create`]).
 //!
-//! An order never carries a token in M5a: the per-task hand-over is M5b. The builder already
-//! decides which token an order *would* use, so M5b only fills the value in.
+//! An order carries the project's token only to a daemon that announced [`CAP_TASK_TOKEN`] (M5b,
+//! FR-008): [`HandedToken`] wraps the value in a redacting `SecretToken`. The builder decides which
+//! token an order uses ([`BuiltOrder::token`]); the orchestrator reads its value and calls
+//! [`WorkOrder::with_token`], only when the daemon has the work for it.
 //!
 //! The wire hash (`SCHEMA_HASH`) covers `protocol/messages.rs`, not this file: a change to
 //! [`WorkOrder`]'s fields must bump `PROTOCOL_VERSION` by hand, as `SessionLabel`'s did.
@@ -17,11 +19,20 @@ use serde::{Deserialize, Serialize};
 use crate::github_token_store::TokenId;
 use crate::project_registry::{GitIdentity, ProjectEntry, ProjectTokenChoice};
 use crate::protocol::messages::{ClientMsg, SessionDefinition};
+use crate::scoped_credential::SecretToken;
 use crate::worktree::CreateMode;
 
 /// The daemon's capability: it executes [`ClientMsg::WorkOrder`] (announced in its
 /// `LinkAnnouncement.capabilities`).
 pub const CAP_WORK_ORDER: &str = "work-order/1";
+
+/// The daemon's capability: it holds a [`HandedToken`] per task, executes [`WorkOrderKind::Clone`]
+/// and takes `TokenUpdate`, `TokenRevoke` and `EndTask` (#2126 M5b). A daemon with only
+/// [`CAP_WORK_ORDER`] gets orders with no token and no clone order.
+pub const CAP_TASK_TOKEN: &str = "task-token/1";
+
+/// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
+pub const LEASE_SECS: u64 = 60;
 
 /// The orchestrator's capability: it takes a daemon's migration upload (carried in
 /// `LinkVerdict::Accepted { capabilities }`; the upload itself is M6).
@@ -34,6 +45,11 @@ pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION];
 /// none and is driven the old way (FR-025).
 pub fn takes_work_orders<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
     capabilities.into_iter().any(|c| c == CAP_WORK_ORDER)
+}
+
+/// Whether a daemon that announced `capabilities` holds per-task tokens and takes clone orders.
+pub fn takes_task_tokens<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_TASK_TOKEN)
 }
 
 /// A task's id: the session's id, or a generated one for a task with no session.
@@ -72,6 +88,32 @@ pub enum WorkOrderKind {
     Worktree,
     /// A worktree on `branch` and a session in it.
     Session,
+    /// Clone `repository_url` into the daemon's clone root (add by URL, #2126 M5b): the only kind
+    /// that carries no branch, and the one whose token is used for the clone's git child alone.
+    Clone,
+}
+
+/// A project's token for one task (FR-008): its name (never secret), the value and how long the
+/// daemon serves it without hearing from the orchestrator. Its `Debug` prints `<redacted>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedToken {
+    /// The token's name in the orchestrator's store, for audit rows and error messages.
+    pub name: String,
+    /// The value.
+    pub value: SecretToken,
+    /// The lease, in seconds ([`LEASE_SECS`]).
+    pub lease_secs: u64,
+}
+
+impl HandedToken {
+    /// A token handed for [`LEASE_SECS`].
+    pub fn new(name: impl Into<String>, value: SecretToken) -> Self {
+        Self {
+            name: name.into(),
+            value,
+            lease_secs: LEASE_SECS,
+        }
+    }
 }
 
 /// The issue a worktree is created for (FR-019): the daemon does only git work with it.
@@ -96,9 +138,11 @@ pub struct WorkOrder {
     /// The repository URL, when the registry has one.
     #[serde(default)]
     pub repository_url: Option<String>,
-    /// The branch of the new worktree.
+    /// The branch of the new worktree; empty for a clone.
+    #[serde(default)]
     pub branch: String,
-    /// The worktree directory name.
+    /// The worktree directory name; empty for a clone.
+    #[serde(default)]
     pub dir_name: String,
     /// How to obtain the branch, as [`ClientMsg::WorktreeCreate`]'s `mode`.
     #[serde(default)]
@@ -112,9 +156,28 @@ pub struct WorkOrder {
     /// The session to start, for [`WorkOrderKind::Session`].
     #[serde(default)]
     pub session: Option<SessionDefinition>,
+    /// The project's token for this task, only for a daemon that announced [`CAP_TASK_TOKEN`]
+    /// and has work for the project (FR-008).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<HandedToken>,
 }
 
 impl WorkOrder {
+    /// This order carrying `token`.
+    #[must_use]
+    pub fn with_token(mut self, token: HandedToken) -> Self {
+        self.token = Some(token);
+        self
+    }
+
+    /// The URL of a [`WorkOrderKind::Clone`] order, or why the order is refused.
+    pub fn clone_url(&self) -> Result<&str, String> {
+        match (self.kind, self.repository_url.as_deref()) {
+            (WorkOrderKind::Clone, Some(url)) if !url.trim().is_empty() => Ok(url),
+            _ => Err("work order refused: a clone order names its repository URL".to_owned()),
+        }
+    }
+
     /// The worktree create the daemon runs for this order on the project at `project`, or why
     /// the order is refused: its `dir_name` must be the one [`dir_name_from_branch`] gives for
     /// its branch (so no order names a directory outside the worktree root), and its `kind` must
@@ -255,6 +318,40 @@ pub fn build_work_order(
             issue: request.issue,
             git_identity: entry.git_identity.clone(),
             session: request.session,
+            token: None,
+        },
+        token,
+    })
+}
+
+/// The order that clones `url` for project `entry` with the token `choice` names (#2126 M5b):
+/// like [`build_work_order`], an ambiguous choice builds none, and the value is the caller's to add.
+pub fn build_clone_order(
+    entry: &ProjectEntry,
+    choice: &ProjectTokenChoice,
+    task_id: TaskId,
+    url: &str,
+) -> Result<BuiltOrder, OrderRefusal> {
+    let token = match choice {
+        ProjectTokenChoice::Mapped(id) | ProjectTokenChoice::ByOwner(id) => Some(id.clone()),
+        ProjectTokenChoice::None => None,
+        ProjectTokenChoice::Ambiguous(ids) => {
+            return Err(OrderRefusal::TokenAmbiguous(ids.clone()));
+        }
+    };
+    Ok(BuiltOrder {
+        order: WorkOrder {
+            task_id,
+            kind: WorkOrderKind::Clone,
+            project_identity: entry.key().to_owned(),
+            repository_url: Some(url.to_owned()),
+            branch: String::new(),
+            dir_name: String::new(),
+            mode: CreateMode::default(),
+            issue: None,
+            git_identity: entry.git_identity.clone(),
+            session: None,
+            token: None,
         },
         token,
     })
@@ -416,5 +513,63 @@ mod tests {
         let new: Vec<String> = vec!["sessions".into(), CAP_WORK_ORDER.into()];
         assert!(!takes_work_orders(&old));
         assert!(takes_work_orders(&new));
+    }
+
+    #[test]
+    fn a_clone_order_names_its_url_carries_no_branch_and_hands_a_redacted_token() {
+        let id = token("00000000-0000-4000-8000-000000000001");
+        let built = build_clone_order(
+            &entry(),
+            &ProjectTokenChoice::ByOwner(id.clone()),
+            TaskId::new("c1"),
+            "https://github.com/acme/app.git",
+        )
+        .unwrap();
+        assert_eq!(built.token, Some(id));
+        let order = built
+            .order
+            .with_token(HandedToken::new("org", SecretToken::new("ghp_VALUE")));
+        assert_eq!(order.kind, WorkOrderKind::Clone);
+        assert_eq!(order.clone_url(), Ok("https://github.com/acme/app.git"));
+        assert!(order.branch.is_empty() && order.dir_name.is_empty());
+        // The value never prints; it travels only through the codec.
+        assert!(!format!("{order:?}").contains("ghp_VALUE"), "{order:?}");
+        let wire = serde_json::to_string(&order).unwrap();
+        assert!(wire.contains("ghp_VALUE"), "the daemon needs it");
+        let back: WorkOrder = serde_json::from_str(&wire).unwrap();
+        assert_eq!(back, order);
+        // A worktree is not what a clone order asks for.
+        assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+    }
+
+    #[test]
+    fn an_order_with_no_token_leaves_the_field_off_the_wire_and_an_ambiguous_clone_builds_none() {
+        let built = build_work_order(&entry(), &ProjectTokenChoice::None, request(None)).unwrap();
+        assert!(!serde_json::to_string(&built.order)
+            .unwrap()
+            .contains("token"));
+        let ids = vec![
+            token("00000000-0000-4000-8000-000000000001"),
+            token("00000000-0000-4000-8000-000000000002"),
+        ];
+        let refused = build_clone_order(
+            &entry(),
+            &ProjectTokenChoice::Ambiguous(ids.clone()),
+            TaskId::new("c2"),
+            "https://github.com/acme/app.git",
+        )
+        .unwrap_err();
+        assert_eq!(refused, OrderRefusal::TokenAmbiguous(ids));
+        let mut order = built.order;
+        order.kind = WorkOrderKind::Clone;
+        order.repository_url = None;
+        assert!(order.clone_url().is_err(), "a clone order names its URL");
+    }
+
+    #[test]
+    fn only_a_daemon_announcing_task_tokens_takes_them() {
+        let old = vec![CAP_WORK_ORDER.to_owned()];
+        let new = vec![CAP_WORK_ORDER.to_owned(), CAP_TASK_TOKEN.to_owned()];
+        assert!(!takes_task_tokens(&old) && takes_task_tokens(&new));
     }
 }

@@ -125,3 +125,48 @@ implementation.
   `cargo test -p micold-daemon --test one_session_per_worktree work_order` (T037);
   `--test orchestrator ws_work_orders` (T036/T041); dial and version-mismatch tests moved to
   `MIN_COMPATIBLE_PROTOCOL_VERSION - 1`.
+
+## M5b — per-task token hand-over, clone and worktree orders (T042–T048i)
+
+Round 1 (code written with its tests; the red-first evidence for the original build is recorded
+per task, and where there is none, the exception and its reason).
+
+- T042–T044 (two-project socket test, environ scan): tests written with code. Exception: the
+  tests need the daemon's `TaskTokens`, the helper and the fake GitHub library to compile, so the
+  red state is a compile error, not a failing assertion; they were written in the same step as
+  T045 and run green there (`cargo test -p micold-daemon --test orchestrator task_tokens_git`).
+- T045–T047 (`task_tokens.rs`, helper, shim, `task_env`, user guide): tests written with code, same
+  exception; green: `cargo test -p micold-daemon --lib task_tokens`, `--test gh_shim`.
+- T048, T048a–T048e (clone by URL with the orchestrator's token): tests written with code
+  (compile-red, `fake_github` library and `WorkOrderKind::Clone` did not exist); green:
+  `--test orchestrator ws_clone_token` (4 tests), `--test one_session_per_worktree` T048.
+- T048f–T048i (worktree create with a private SSH submodule, jaro's failure): tests written with
+  code (compile-red: `GitCli::with_extras`); green: `--test orchestrator ws_worktree_token` (3).
+  The failing-without-a-token case reproduces jaro's `git_failed`.
+
+Review fixes (round 1, A and B), red first:
+
+- A F1: `task_tokens::tests::real_task_ids_under_a_run_user_sized_root_fit_a_socket_path` red:
+  `hold` failed `InvalidInput: path must be shorter than SUN_LEN` (real UUID ids under a root of
+  `/run/user/1000/micold-tasks-1000` length); green after the short `<pid>-<n>/t<k>` layout.
+- A F8: `ids_that_differ_only_by_an_unsafe_character_get_sockets_of_their_own` red (`a.b` and `a_b`
+  got one socket); green with the numbered directory.
+- A F5: `the_sweep_spares_a_live_process_and_removes_a_dead_one` red (`sweep` removed
+  every directory, the live process's too; the count assertion failed); green with the pid-owner check.
+- A F2: `credential_config::tests::a_task_environment_rewrites_no_ssh_url` red (`task_env` carried the
+  `url.<base>/.insteadOf=git@github.com:` pairs); green with `git_env_with_helper_rewriting(.., false)`;
+  `ssh_rewrites_follow_the_setting_and_the_host_is_bare` written with the code (the `[git] ssh_to_https` flag).
+- A F6: `gh_shim::a_task_token_is_not_given_for_an_origin_on_another_host` red (printed the token
+  and `evil.example`); green with `MICOLD_TASK_HOST`; `a_task_token_is_given_for_an_origin_on_the_tasks_host`
+  written with the code.
+- A F3: `one_session_per_worktree::a_session_order_that_is_refused_leaves_no_token_held` red (a
+  session order with a missing CLI left its holding); green with `work_orders::TaskEnd`.
+  `handovers::a_hand_over_lasts_until_its_task_ends` written with the code.
+- A F4: `an_order_for_a_directory_a_live_task_is_in_cannot_end_that_task` red (the second order was
+  refused by git with `A worktree folder named 'same' already exists`, not by name of the live task); green: refused `a task is already running in ...`, the first
+  task's holding and environment intact.
+- A F7: one `#[cfg(unix)]` on the announcement; no behaviour test (Linux-only project, compile-time).
+- B F3: `ws_clone_token::a_changed_token_is_told_to_the_daemon_with_its_work_and_to_no_other` written
+  with the counter `TaskTokens::messages` (coverage of behaviour that already held, so no red);
+  `ws_worktree_token` now asserts no socket directory is left after the order and its `EndTask`.
+- B F1, F2, F4: documentation (this section, drift-M5b.md, T048's wording).

@@ -56,14 +56,39 @@ pub fn run(args: &[OsString], input: &mut impl Read, output: &mut impl Write) ->
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let config = std::env::var_os(CONFIG_ENV).filter(|v| !v.is_empty());
-        let reply = match config {
-            Some(file) => answer_from_config(Path::new(&file), &text, now),
+        let task_sock =
+            std::env::var_os(crate::task_tokens::TASK_SOCK_ENV).filter(|v| !v.is_empty());
+        let reply = match (task_sock, config) {
+            // A task's git asks its own socket and nothing else (#2126 M5b, FR-011): never the
+            // configuration's token, never another task's.
+            (Some(sock), _) => answer_from_task(Path::new(&sock), &text),
+            (None, Some(file)) => answer_from_config(Path::new(&file), &text, now),
             // No file, no token to choose from: git moves on to "no credential".
-            None => String::new(),
+            (None, None) => String::new(),
         };
         let _ = output.write_all(reply.as_bytes());
     }
     0
+}
+
+/// The answer from a task's socket: the token handed for the work in hand, or nothing, with the
+/// reason on stderr (it names the token or the project, never a value) so git's failure says why.
+fn answer_from_task(sock: &Path, request_text: &str) -> String {
+    let request = parse_request(request_text);
+    if request.host.is_none() {
+        return String::new();
+    }
+    match crate::task_tokens::ask(sock) {
+        Ok(token) => format!(
+            "username={}\npassword={}\n",
+            micold_core::scoped_credential::helper::CREDENTIAL_USERNAME,
+            token.expose()
+        ),
+        Err(why) => {
+            eprintln!("micold: no GitHub token for this task: {why}");
+            String::new()
+        }
+    }
 }
 
 /// The answer from the configuration file `file`: the token it chooses for the repository, else the

@@ -805,15 +805,31 @@ impl Connection {
                 owner,
             } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| {
-                    s.replace(&actor, &token, &value, owner.as_deref())
-                })
-                .await?
+                let (changed, new_value) = (
+                    token.clone(),
+                    micold_core::scoped_credential::SecretToken::new(value.expose().trim()),
+                );
+                let body = self
+                    .tokens(id, move |s| {
+                        s.replace(&actor, &token, &value, owner.as_deref())
+                    })
+                    .await?;
+                // Work in hand holds the old value: it gets the new one before its next git
+                // command (#2126 M5b, FR-010).
+                self.directory
+                    .token_changed(&changed, Some(new_value))
+                    .await;
+                body
             }
             RequestBody::RemoveGithubToken { token, confirm } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| s.remove(&actor, &token, confirm))
-                    .await?
+                let changed = token.clone();
+                let body = self
+                    .tokens(id, move |s| s.remove(&actor, &token, confirm))
+                    .await?;
+                // Work in hand loses it: its git then fails naming the token (FR-010).
+                self.directory.token_changed(&changed, None).await;
+                body
             }
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();

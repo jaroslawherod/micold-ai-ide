@@ -62,6 +62,8 @@ pub mod status_relay;
 pub mod structured;
 pub mod supervision;
 pub mod supervisor;
+pub mod task_tokens;
 pub mod terminal;
+pub mod work_orders;
 
 pub use server::run;

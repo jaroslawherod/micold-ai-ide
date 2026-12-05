@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-6amwf3
+- **Worktree branch**: claude/project-thread-2timod
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M1b reviews done (round 2 CLEAN, two prose-only MINORs fixed), branch pushed; orchestrator opens the M1b PR from /tmp/scratch-2174/pr-title and pr-body, records its number here, waits on CI and merges
+- **Next step**: open the M2 PR from /tmp/scratch-2174/pr-title and pr-body (label `docs-not-needed`), wait on CI, merge; then M3a
 
 ## Pull requests
 
@@ -19,14 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
 | #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
+| #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
-| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | PR pending (branch pushed) | reviews CLEAN; on 42c0670f7, M1a's merge |
-| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
+| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | reviewed, pushed; PR to open |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
@@ -74,6 +75,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1b (conformance, sonnet) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CLEAN (sonnet; no BLOCKER or MAJOR; Verify: jest 969, Chromium composer/terminal/changes/pseudo 22 passed) |
 | Review A M1b (code-review high) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; no findings) |
 | Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; Verify: jest 977, lint 0, typecheck 0, web:export:mock 0, Chromium composer/terminal/changes/pseudo 23 passed; plan-drift no MISSING. 2 MINOR, both fixed, prose only, no new round: F1 spec.md FR-030 and US9 scenario 2 say "Changes pane 600 px or wider" (D17); F2 user guide's pinned-composer condition now names both the 600 px window width and the session pane's 600 px least height (`MIN_SESSION_HEIGHT`), not width alone) |
+| Review A M2 (code-review high) | 1 | M2 | 0176f5a8d00ce7f324603d2e4cf07c78e1c655d2 | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | CLEAN (opus; 1 MINOR F1 fixed in 0176f5a8d: mockContract test drops the hand-inverted wire round-trip, keeps the three-case asserts; no new round) |
+| Review B M2 (conformance, sonnet) | 1 | M2 | 0176f5a8d00ce7f324603d2e4cf07c78e1c655d2 | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | CLEAN (sonnet; Verify: targeted tests, api-types --check, protocol jest 209, plan-drift clean, cycle-log C1-C4 red-then-green; quickstart B M2 not runnable here) |
 
 ## Declined review findings
 
@@ -83,7 +86,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (Previous: M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.)
+None.
 
 ## Open escalation
 
@@ -91,6 +94,7 @@ None.
 
 ## Follow-ups not done
 
+- M2 unit: `scripts/gate.sh` fmt and both clippy passes green at 79e1a6ade, stopped at `cargo nextest` (not installed), so the full Rust suite and `scripts/tests/*.test.sh` are left to CI; targeted M2 tests green (core lib 2443, core protocol/schema tests 86, daemon M2 lib 2, `--test mcp worktree_parent` 41, `--test orchestrator ws_projects` 7, api-types --check, protocol jest 209, client jest 982). Quickstart §B M2 (live daemon) not run in the cloud container.
 - M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1). Not folded into M1b: no M1b task touches attention.ts or its tests (M1b is composer, terminal, Changes); fits M4a (sidebar tree) or a chore.
 - M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
 - M1b unit: `scripts/gate.sh` at 4b1a2fc88: fmt, clippy (core, workspace) and doctests passed; GATE_EXIT=101 at `cargo nextest` (not installed), as in M1a, so `scripts/tests/*.test.sh` did not run. The diff is client-only: client lint, typecheck, jest (969) and the Chromium e2e suite (60, incl. composer, terminal, changes, pseudo) passed. Firefox/WebKit left to CI.

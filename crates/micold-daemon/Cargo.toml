@@ -85,6 +85,8 @@ libc = { workspace = true }
 
 [dev-dependencies]
 postcard = { workspace = true }
+# `orchestrator/ws_clone_token.rs` serves a private repository from the e2e suite's fake GitHub (#2126 M5b).
+micold-e2e = { path = "../micold-e2e" }
 # Turns `test-env` on for the daemon's own tests, the spawned binary included.
 micold-daemon = { path = ".", features = ["test-env"] }
 # `sandbox_real_no_user_credentials.rs` builds its host with `sandbox::hostile_host` (#1002).

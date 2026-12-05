@@ -69,13 +69,22 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 ### M5b per-task token hand-over (US2, FR-008 to FR-011, FR-016, SC-002 to SC-004)
 
-- [ ] T042 [US2] (Before it: the daemon must compare `order.project_identity` with its project's identity and refuse `project_mismatch`, drift-M5a.md.) Red daemon unit `task_tokens.rs`: lease 60 s, sweep on start, per-task socket, isolation (P2's helper never answers P1's token), no value on disk (SC-004)
-- [ ] T043 [US2] Red integration: two projects on one daemon (SC-002); token never sent to a daemon without work (FR-008); revoke and update take effect on the next git command (FR-010); each hand-over writes an audit row without the value (FR-016)
-- [ ] T044 [US2] Red: extend the SC-003 scan to `/proc/*/environ` of daemon, session and shell (`tests/orchestrator/`)
-- [ ] T045 [US2] Implement `task_tokens.rs`, `git_credential.rs`, `gh_shim.rs` (`GH_TOKEN` on the one child, D14), `credential_config.rs`, session git environment; never a global token
-- [ ] T046 [US2] Orchestrator side in `orchestrator/projects.rs`: token chosen per order, delivered only with work, revoke and update messages, hand-over audit rows
-- [ ] T047 [US2] User guide `docs/user-guide/daemon-configuration.md`: per-task tokens, sweep, what a daemon holds
-- [ ] T048 [US2] e2e (integration over a real link): session on a daemon for two projects with two tokens, then release and sweep
+- [x] T042 [US2] (Before it: the daemon must compare `order.project_identity` with its project's identity and refuse `project_mismatch`, drift-M5a.md.) Red daemon unit `task_tokens.rs`: lease 60 s, sweep on start, per-task socket, isolation (P2's helper never answers P1's token), no value on disk (SC-004)
+- [x] T043 [US2] Red integration: two projects on one daemon (SC-002); token never sent to a daemon without work (FR-008); revoke and update take effect on the next git command (FR-010); each hand-over writes an audit row without the value (FR-016)
+- [x] T044 [US2] Red: extend the SC-003 scan to `/proc/*/environ` of daemon, session and shell (`tests/orchestrator/`)
+- [x] T045 [US2] Implement `task_tokens.rs`, `git_credential.rs`, `gh_shim.rs` (`GH_TOKEN` on the one child, D14), `credential_config.rs`, session git environment; never a global token
+- [x] T046 [US2] Orchestrator side in `orchestrator/projects.rs`: token chosen per order, delivered only with work, revoke and update messages, hand-over audit rows
+- [x] T047 [US2] User guide `docs/user-guide/daemon-configuration.md`: per-task tokens, sweep, what a daemon holds
+- [x] T048 [US2] e2e at the daemon's wire: sessions on a daemon for two projects with two tokens, then `EndTask` and release (`one_session_per_worktree.rs`); over the `/api/ws` link: a worktree order with a token, `EndTask`, no socket directory left, and a changed token told only to the daemon with its work (`ws_worktree_token.rs`, `ws_clone_token.rs`). The two-project session over the link needs session orders from the orchestrator (M6)
+- [x] T048a [US2] Red (add-by-URL, jaro's failure `clone by URL failed ... the remote needs a credential`): `micold-fake-github` serves a library entry point and a `--private-git` mode (git smart-HTTP needs a `fake-good*` token); daemon/orchestrator integration over `/api/ws` `add_project` with `url`: with the org token stored in the orchestrator the project clones, the fake's log shows that token on the git requests; without a token the clone fails cleanly (`failed`, class `needs_credential`, no value anywhere) and a daemon without `work-order/1` keeps the old `ProjectAddUrl` (`crates/micold-daemon/tests/orchestrator/ws_clone_token.rs`)
+- [x] T048b [US2] Core: `WorkOrderKind::Clone`, `WorkOrder.token: Option<HandedToken>` (`SecretToken`, redacting), `build_clone_order`, `ClientMsg::{TokenUpdate, TokenRevoke, EndTask}`, `PROTOCOL_VERSION` bump (contracts/work-order.md)
+- [x] T048c [US2] Daemon: a `clone` order holds its token for the clone's task, runs `project_clone` with the per-task helper on that one git child (no file, no global config), ends the holding when the clone ends; the helper command is `credential_config::task_clone_config`, the one named place of the task git environment
+- [x] T048d [US2] Orchestrator: `add_project_url` builds a `clone` order (token by the URL's owner/repo identity, M1/M4 mapping) for a daemon with `work-order/1`, audits the hand-over; ambiguous mapping refused `github_token_ambiguous`; no token: the order carries none
+- [x] T048e [US2] Kind e2e for clone-with-token: not writable in the cloud (kind runs in CI); recorded for M7 T058 (drift-M5b.md, *Left for M7*)
+- [x] T048f [US2] Red (jaro's failure, a worktree create on a kube daemon: `git submodule update --init --recursive failed: Cloning into ...`, a private submodule): integration over `/api/ws` `create_worktree` against `micold-fake-github --private-git`, the home repo's submodule named by an SSH URL; with the org token the create succeeds and the fake's log shows only that token on the submodule fetch; without a token it fails and leaves nothing; an older daemon gets no token (`crates/micold-daemon/tests/orchestrator/ws_worktree_token.rs`)
+- [x] T048g [US2] Core: `GitCli::with_extras(config, env)` runs the worktree add and the submodule update with leading `-c` pairs and extra environment, per command, never a config file; core stays token-agnostic; unit test that both reach the submodule command (`git.rs`, `extras_tests`)
+- [x] T048h [US2] Daemon: a worktree or session order holds its token (a worktree order only when it has one), `ops::create_worktree` runs git through `DaemonState::git_for_create` (the task's credential env, plus `credential_config::ssh_rewrites`: `url.<base>/.insteadOf=git@github.com:` and `ssh://git@github.com/` only with a token), the holding ends with a worktree-only or failed create
+- [x] T048i [US2] Orchestrator: `Directory::work_order` hands the project's token to a daemon with `task-token/1` (`TokenService::work_order_handed`, audit `token.handed`, `handovers` note, forgotten when the create ends); an older daemon keeps the order without a token
 
 ### M6 migration and retirement of the per-daemon token (US4, US5, FR-012, FR-013, FR-017, FR-024)
 
@@ -264,7 +273,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M5b — Per-task token hand-over
 
-- **Tasks**: T042–T048
+- **Tasks**: T042–T048 (with T048a–T048i)
 - **Deliverable**: a session runs with its project's token, delivered per task over a socket and swept after, no value on disk or in `environ`.
 - **Satisfies**: US2; FR-008–FR-011, FR-016, SC-002–SC-004
 - **Verify**: the T043 two-project integration test; T044 environ scan
