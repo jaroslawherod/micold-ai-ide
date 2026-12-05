@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-j6nphh
 - **Started**: 2026-12-05
-- **Phase**: tasks
-- **Next step**: orchestrator runs tasks review round 1 (opus) on the snapshot below, then the local specs-only gate and the design PR (title and body in /tmp/2175-pr-title.txt, /tmp/2175-pr-body.md). Clarify still pending with the user.
+- **Phase**: design PR
+- **Next step**: design PR open as draft; merge after the user answers the 3 clarify questions (then remove the markers). M15 waits on #2126 M5a merging.
 
 ## Pull requests
 
@@ -43,6 +43,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
 | Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
+| Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
 
