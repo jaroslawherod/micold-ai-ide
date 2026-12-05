@@ -54,8 +54,26 @@ pub fn editable(config: &DaemonConfig) -> bool {
 
 /// The configuration file at `config_path` by an absolute path: a daemon started with a relative
 /// `--config` keeps the path as given.
+/// `..` and a symlinked directory are resolved, so the inline file has one spelling; the file's own
+/// name is kept (a symlinked file is written through at [`write`]).
 pub fn config_file(config_path: &Path) -> PathBuf {
-    std::path::absolute(config_path).unwrap_or_else(|_| config_path.to_path_buf())
+    let absolute = std::path::absolute(config_path).unwrap_or_else(|_| config_path.to_path_buf());
+    match (
+        absolute.parent().map(std::fs::canonicalize),
+        absolute.file_name(),
+    ) {
+        (Some(Ok(dir)), Some(name)) => dir.join(name),
+        _ => absolute,
+    }
+}
+
+/// Whether `a` and `b` name one file (one of them may be spelled through a symlink or `..`).
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
 }
 
 /// Where the inline script of the configuration file at `config_path` (absolute) is kept.
@@ -134,9 +152,11 @@ pub fn render(
     if let Some(form) = form {
         check_form(form)?;
     }
-    let mut doc: DocumentMut = text
-        .parse()
-        .map_err(|e: toml_edit::TomlError| invalid(e.message().to_owned()))?;
+    // The file itself does not parse: nothing in the form is at fault.
+    let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| Refusal {
+        code: "config_invalid",
+        message: e.message().to_owned(),
+    })?;
     let env_file = doc
         .get("startup")
         .and_then(|startup| startup.get("env_file"))
@@ -178,14 +198,7 @@ pub fn render(
         doc.insert("startup", Item::Table(table));
     }
     let out = doc.to_string();
-    micold_core::daemon_config::parse(&out, origin).map_err(|errors| {
-        invalid(
-            errors
-                .first()
-                .map(|e| format!("{}: {}", e.key, e.message))
-                .unwrap_or_else(|| "the configuration would not load".to_owned()),
-        )
-    })?;
+    micold_core::daemon_config::parse(&out, origin).map_err(|errors| refused_load(&errors))?;
     Ok(out)
 }
 
@@ -269,7 +282,7 @@ pub fn write(
     let names_inline = written
         .startup
         .as_ref()
-        .is_some_and(|s| s.script_file == inline);
+        .is_some_and(|s| same_file(&s.script_file, &inline));
     if was_inline && !names_inline {
         if let Err(e) = std::fs::remove_file(&inline) {
             if e.kind() != std::io::ErrorKind::NotFound {
@@ -280,18 +293,23 @@ pub fn write(
     Ok(form_of(written.startup.as_ref(), &inline))
 }
 
-/// The refusal for a file the daemon would not load: `invalid_startup` for a `startup` key,
-/// `config_invalid` for any other (the start script is not what is wrong).
+/// The refusal for a file the daemon would not load: `invalid_startup` when any error is about a
+/// `startup` key (what the form set), else `config_invalid` (the start script is not what is wrong).
 fn refused_load(errors: &[micold_core::daemon_config::ConfigError]) -> Refusal {
-    let first = errors
-        .iter()
-        .find(|e| e.severity == micold_core::daemon_config::Severity::Error);
-    let message = first.map_or_else(
+    let is_error = |e: &&micold_core::daemon_config::ConfigError| {
+        e.severity == micold_core::daemon_config::Severity::Error
+    };
+    let of_startup = |e: &&micold_core::daemon_config::ConfigError| {
+        e.key == "startup" || e.key.starts_with("startup.")
+    };
+    let startup = errors.iter().filter(is_error).find(of_startup);
+    let shown = startup.or_else(|| errors.iter().find(is_error));
+    let message = shown.map_or_else(
         || "the configuration would not load".to_owned(),
         |e| format!("{}: {}", e.key, e.message),
     );
-    match first {
-        Some(e) if !e.key.starts_with("startup") => Refusal {
+    match (startup, shown) {
+        (None, Some(_)) => Refusal {
             code: "config_invalid",
             message,
         },
@@ -332,10 +350,16 @@ fn replace_file(
         #[cfg(unix)]
         if let Some(like) = like {
             use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            // The owner first (a change of owner may clear set-id bits), then the mode. A daemon
-            // that may not give the file away keeps it its own.
-            let _ = std::os::unix::fs::fchown(&*out, Some(like.uid()), Some(like.gid()));
-            out.set_permissions(std::fs::Permissions::from_mode(like.mode() & 0o7777))?;
+            // The owner first (a change of owner may clear set-id bits), then the mode; user and
+            // group apart, since a daemon may keep one and not the other. A file left in another
+            // group than the old one gets no group access, so no new group can read it.
+            let _ = std::os::unix::fs::fchown(&*out, Some(like.uid()), None);
+            let _ = std::os::unix::fs::fchown(&*out, None, Some(like.gid()));
+            let mut mode = like.mode() & 0o7777;
+            if out.metadata()?.gid() != like.gid() {
+                mode &= !0o070;
+            }
+            out.set_permissions(std::fs::Permissions::from_mode(mode))?;
         }
         #[cfg(not(unix))]
         let _ = like;
@@ -495,6 +519,28 @@ mod tests {
         let text = format!("{BASE}[startup]\nscript_file = \"/old.sh\"\nenv_file = \"/e\"\n");
         let refusal = render(&text, "t", None, Path::new("/cfg/web-startup.sh")).unwrap_err();
         assert_eq!(refusal.code, "env_file_set");
+    }
+
+    #[test]
+    fn a_problem_outside_the_start_script_is_config_invalid() {
+        let broken = BASE.replace("\"host\"", "\"bogus\"");
+        let script = form(StartupScriptSource::File("/s.sh".into()));
+        let refusal = render(
+            &broken,
+            "t",
+            Some(&script),
+            Path::new("/cfg/web-startup.sh"),
+        )
+        .unwrap_err();
+        assert_eq!(refusal.code, "config_invalid", "{refusal:?}");
+        let refusal = render(
+            "[daemon",
+            "t",
+            Some(&script),
+            Path::new("/cfg/web-startup.sh"),
+        )
+        .unwrap_err();
+        assert_eq!(refusal.code, "config_invalid", "{refusal:?}");
     }
 
     #[test]

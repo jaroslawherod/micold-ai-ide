@@ -2115,6 +2115,11 @@ impl DaemonState {
         let Some(runtime) = self.config.get() else {
             return (false, None);
         };
+        // Not while a write may have put a script in place it could still take back.
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let file = crate::startup_edit::config_file(runtime.path());
         crate::startup_edit::read(&file, &runtime.current())
     }
