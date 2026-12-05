@@ -304,9 +304,13 @@ stopped* or *Setup interrupted* (the daemon stopped while it ran).
 **Run** runs the command in that worktree (or the project folder) now; it is refused while a run is
 already going there. **Stop** ends the run and everything it started. **Output** shows the latest
 run's output as it arrives, ending with how the run ended; a run that failed also shows an alert on
-its worktree. The daemon keeps the command, so restarting the orchestrator does not stop setup from
-running in new worktrees; the dialog, however, shows no command until you save it again, and a
-restarted daemon forgets it until the orchestrator sends it again.
+its worktree. The orchestrator keeps the saved command, so it is still there after the orchestrator or
+the daemon restarts, and it is sent to the daemon again before a run or a new worktree.
+
+The sidebar tags a worktree's row *Setting up…* while its setup runs and *Setup failed* after a run
+failed. When a run fails while the page is open, the browser shows one notification (once you allowed
+notifications); clicking it opens the project's setup dialog. A run that had already failed when the
+page opened is tagged but not notified.
 
 ### Checking a repository's changes
 

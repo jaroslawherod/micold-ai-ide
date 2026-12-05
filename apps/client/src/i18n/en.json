@@ -630,6 +630,8 @@
   "setup.state.stopped": "Setup stopped",
   "setup.state.interrupted": "Setup interrupted",
   "setup.failed": "Setup failed in {location}. Its output says why.",
+  "setup.notifyTitle": "Setup failed",
+  "setup.notifyBody": "Setup failed in {location} of {project}. Open its Setup to see why.",
   "setup.lost": "The connection was lost. The output continues when it returns.",
   "setup.output.show": "Output",
   "setup.output.hide": "Hide output",

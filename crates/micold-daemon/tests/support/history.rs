@@ -164,7 +164,22 @@ pub fn service(project: &Path, sessions: Vec<Session>) -> Arc<DaemonState> {
 }
 
 /// The catalog of [`service`].
-pub fn catalog(project: &Path, mut sessions: Vec<Session>) -> Catalog {
+pub fn catalog(project: &Path, sessions: Vec<Session>) -> Catalog {
+    catalog_in(project, sessions, FakeProjectStore::loaded)
+}
+
+/// [`catalog`] whose store refuses its next save: the daemon cannot forget a project.
+pub fn catalog_failing_save(project: &Path) -> Catalog {
+    catalog_in(project, Vec::new(), |workspace| {
+        FakeProjectStore::loaded(workspace).failing_save(std::io::ErrorKind::PermissionDenied)
+    })
+}
+
+fn catalog_in(
+    project: &Path,
+    mut sessions: Vec<Session>,
+    store: impl FnOnce(Workspace) -> FakeProjectStore,
+) -> Catalog {
     // A fixture session is not running: `Session::start_new` says `Starting`, which counts as live
     // beside its siblings (feature 776, FR-013).
     for session in &mut sessions {
@@ -182,7 +197,7 @@ pub fn catalog(project: &Path, mut sessions: Vec<Session>) -> Catalog {
         ..Default::default()
     };
     Catalog::load(
-        Box::new(FakeProjectStore::loaded(workspace)),
+        Box::new(store(workspace)),
         Box::new(FakeSettingsStore::new()),
     )
 }
