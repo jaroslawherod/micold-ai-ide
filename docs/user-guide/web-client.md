@@ -269,8 +269,9 @@ Change it as you like; **Start** sends exactly what the field holds. Leave it em
 With no template on the daemon the field starts empty. The issue's title is filled in only while the
 branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
 first message at once. In a terminal the prompt is typed once the agent is ready for input; it is
-not typed when the agent would first ask whether to trust the folder, when it is not ready within the
-daemon's first-prompt wait, or when the session fails to start. The daemon's log says why (as for the
+not typed when the agent would first ask whether to trust the folder, or when it is not ready within
+the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
+says why (as for the
 desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
