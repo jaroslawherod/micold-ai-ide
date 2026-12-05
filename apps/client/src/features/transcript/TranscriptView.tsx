@@ -1,6 +1,7 @@
 // A structured session's live transcript and its prompt composer (#2061 T052, US3 scenario 1). It
 // follows the transcript while shown (stream.ts merges), opens again after a reset or a reconnect,
-// and says when it is opening, refused, lost or ended. Tool calls and results start collapsed.
+// and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. A
+// subagent run's entries show under its call, folded until opened (#2061 T268, spawnTree.ts).
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
@@ -16,6 +17,7 @@ import { EffortPicker } from "./EffortPicker";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { TranscriptHeader } from "./TranscriptHeader";
+import { spawnTree } from "./spawnTree";
 import { usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 
@@ -96,6 +98,27 @@ function Entry({ entry }: { entry: ContentEntry }) {
   );
 }
 
+/** A run's entries under its call: folded until opened, open while one of its calls waits on a
+ * permission prompt unless the user folded it. */
+function RunFold({ count, pending, children }: { count: number; pending: boolean; children: () => React.ReactNode }) {
+  const t = useT();
+  const theme = useTheme();
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  if (count === 0) return null;
+  const open = chosen ?? pending;
+  const label = open ? t("spawn.hide") : t("spawn.show", { count });
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={label} onPress={() => setChosen(!open)}>
+        <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
+          {label}
+        </Text>
+      </Pressable>
+      {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
+    </View>
+  );
+}
+
 const NOTICE: Partial<Record<TranscriptState["connection"], MessageId>> = {
   opening: "transcript.opening",
   disconnected: "transcript.disconnected",
@@ -165,16 +188,26 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
   const under = (toolUseId: string | null | undefined) => (toolUseId ? state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId).map(card) : null);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !calls.has(h.prompt.tool_use_id));
+  const tree = spawnTree(state.entries);
+  const waiting = new Set(state.prompts.flatMap((h) => (!h.resolution && h.prompt.tool_use_id ? [h.prompt.tool_use_id] : [])));
+  const holdsPending = (run: string): boolean => tree.entriesOf(run).some((e) => e.kind === "tool_call" && !!e.tool_use_id && (waiting.has(e.tool_use_id) || (tree.isRun(e) && holdsPending(e.tool_use_id))));
+  const flow = (list: readonly ContentEntry[]): React.ReactNode =>
+    list.map((e) => (
+      <React.Fragment key={e.seq}>
+        <Entry entry={e} />
+        {e.kind === "tool_call" ? under(e.tool_use_id) : null}
+        {e.tool_use_id && tree.isRun(e) ? (
+          <RunFold count={tree.entriesOf(e.tool_use_id).length} pending={holdsPending(e.tool_use_id)}>
+            {() => flow(tree.entriesOf(e.tool_use_id!))}
+          </RunFold>
+        ) : null}
+      </React.Fragment>
+    ));
   return (
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
       <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
-      <TranscriptHeader usage={usageOf(state.entries)} agents={agents} />
-      {state.entries.map((e) => (
-        <React.Fragment key={e.seq}>
-          <Entry entry={e} />
-          {e.kind === "tool_call" ? under(e.tool_use_id) : null}
-        </React.Fragment>
-      ))}
+      <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
+      {flow(tree.main)}
       {loose.map(card)}
       {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
       {notice ? (

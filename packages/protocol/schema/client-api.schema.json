@@ -2293,6 +2293,13 @@
           ],
           "description": "What."
         },
+        "parent_tool_use_id": {
+          "description": "The agent tool call whose subagent run produced this entry; absent for the main agent\n(#2061 M6c3c, the spawn tree).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "role": {
           "allOf": [
             {
@@ -2312,7 +2319,7 @@
           "type": "string"
         },
         "tool_use_id": {
-          "description": "A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).",
+          "description": "A tool call's id: a permission prompt names it to be shown under it (#2061 M3c). A tool\nresult names the call it answers (#2061 M6c3c).",
           "type": [
             "string",
             "null"

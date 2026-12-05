@@ -178,9 +178,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   /** Pending permission prompts by session (#2061 M3c): a prompt that mentions "permission" asks one. */
   const prompts = new Map<SessionId, PermissionPrompt[]>();
   let nextPrompt = 1;
-  const addEntry = (id: SessionId, role: ContentEntry["role"], kind: ContentEntry["kind"], text: string, toolUseId?: string): ContentEntry => {
+  const addEntry = (id: SessionId, role: ContentEntry["role"], kind: ContentEntry["kind"], text: string, toolUseId?: string, parent?: string): ContentEntry => {
     const held = transcriptOf(id);
-    const entry: ContentEntry = { seq: (held.at(-1)?.seq ?? 0) + 1, role, kind, text, ...(toolUseId ? { tool_use_id: toolUseId } : {}) };
+    const entry: ContentEntry = { seq: (held.at(-1)?.seq ?? 0) + 1, role, kind, text, ...(toolUseId ? { tool_use_id: toolUseId } : {}), ...(parent ? { parent_tool_use_id: parent } : {}) };
     transcripts.set(id, [...held, entry]);
     return entry;
   };
@@ -341,10 +341,23 @@ export function createMockApi(): { api: Api; control: MockControl } {
           });
           return;
         }
+        // "subagent" runs an Explore subagent first, its entries under its call (#2061 T268).
+        const run: ContentEntry[] = [];
+        if (/subagent/i.test(text)) {
+          const id = `toolu_mock_agent_${nextPrompt++}`;
+          const read = `${id}_read`;
+          run.push(
+            addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"Explore","description":"Find the tests","prompt":"List the test files."}', id),
+            addEntry(ref.session, "assistant", "text", "Looking for the tests.", undefined, id),
+            addEntry(ref.session, "assistant", "tool_call", 'Glob {"pattern":"**/*.test.ts"}', read, id),
+            addEntry(ref.session, "system", "tool_result", "src/app.test.ts", read, id),
+            addEntry(ref.session, "system", "tool_result", "One test file: src/app.test.ts.", id),
+          );
+        }
         const echo = addEntry(ref.session, "assistant", "text", `Echo: ${text}`);
         const done = addEntry(ref.session, "system", "status", "Done.");
         done.usage = { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 };
-        queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, echo, done] }));
+        queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, ...run, echo, done] }));
         // "attention" asks for the user a moment later, as an agent that stops on a question does (#2061 M3d).
         if (/attention/i.test(text)) {
           setTimeout(() => {

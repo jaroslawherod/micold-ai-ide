@@ -826,5 +826,5 @@ rest is M6c2 (T250 onward), each item its own pass.
 
 ### M6c3c: spawn tree
 
-- [ ] T268 [US3] Spawn tree build per plan.md *M6c3 design*: `ContentEntry.parent_tool_use_id` and a tool result's `tool_use_id`; the client's tree of agent tool calls in the transcript header, each run's entries folded under it; mock and real; en + pl; user guide
+- [x] T268 [US3] Spawn tree build per plan.md *M6c3 design*: `ContentEntry.parent_tool_use_id` and a tool result's `tool_use_id`; the client's tree of agent tool calls in the transcript header, each run's entries folded under it; mock and real; en + pl; user guide
 - [ ] T269 [US3] Reviews A and B for M6c3c, findings fixed

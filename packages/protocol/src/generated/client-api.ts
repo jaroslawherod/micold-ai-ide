@@ -2184,6 +2184,11 @@ export interface ContentEntry {
    */
   kind: EntryKind;
   /**
+   * The agent tool call whose subagent run produced this entry; absent for the main agent
+   * (#2061 M6c3c, the spawn tree).
+   */
+  parent_tool_use_id?: string | null;
+  /**
    * Who.
    */
   role: Role;
@@ -2196,7 +2201,8 @@ export interface ContentEntry {
    */
   text: string;
   /**
-   * A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).
+   * A tool call's id: a permission prompt names it to be shown under it (#2061 M3c). A tool
+   * result names the call it answers (#2061 M6c3c).
    */
   tool_use_id?: string | null;
   /**

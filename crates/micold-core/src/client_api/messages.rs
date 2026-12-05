@@ -2285,9 +2285,14 @@ pub struct ContentEntry {
     /// Whether `text` was cut.
     #[serde(default)]
     pub truncated: bool,
-    /// A tool call's id: a permission prompt names it to be shown under it (#2061 M3c).
+    /// A tool call's id: a permission prompt names it to be shown under it (#2061 M3c). A tool
+    /// result names the call it answers (#2061 M6c3c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_use_id: Option<String>,
+    /// The agent tool call whose subagent run produced this entry; absent for the main agent
+    /// (#2061 M6c3c, the spawn tree).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_tool_use_id: Option<String>,
     /// A turn outcome's usage (#2061 M3d).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
@@ -2311,6 +2316,7 @@ impl ContentEntry {
             text,
             truncated,
             tool_use_id: None,
+            parent_tool_use_id: None,
             usage: None,
         }
     }

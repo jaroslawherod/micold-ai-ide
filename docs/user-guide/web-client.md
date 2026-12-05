@@ -141,7 +141,13 @@ providers that support it (today Claude Code).
   with the session and every window shows it.
 - Every signed-in user may start sessions, send prompts, answer permission prompts and set effort.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
-  output) and cost so far, and one row per subagent the agent started, with its state.
+  output) and cost so far, and the subagents the agent started, with their state (running or
+  finished). They show as a tree: each subagent with the type and description the agent gave it,
+  and a subagent's own subagents indented under it.
+- **Subagent runs**: what a subagent writes and runs does not mix into the main conversation. It is
+  folded under the agent's call that started it; choose **Show the run** to open it and **Hide the
+  run** to fold it again. A run whose tool call waits on a permission prompt opens by itself, so
+  the card is in view.
 - **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a

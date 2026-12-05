@@ -119,7 +119,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6c2 | T254–T259 | full | plan usage status bar (planUsage test made clock-independent in #2152) | #2155 | merged c48c35a |
 | M6c3 | T260–T265 | full | new-worktree first prompt prefill (`render_prompt_template`, `SessionCreate.first_prompt`, protocol 99 → 100), spawn tree design (plan.md *M6c3 design*); split by the 800-line rule | #2164 | PR open, reviews A and B clean (base 37a7f6b, after #2163) |
 | M6c3b | T266–T267 | full | raw events toggle (client API only) | — | not started |
-| M6c3c | T268–T269 | full | spawn tree build (client API only) | — | not started |
+| M6c3c | T268–T269 | full | spawn tree build (client API only); the header shows the tree instead of the hook rows when the transcript holds a run (same rows, more facts), the hook rows otherwise | — | T268 done (base c2d4691bb, after #2164), reviews next |
 
 ## Decisions
 

@@ -1,7 +1,8 @@
 import { isAuthFailure } from "../src/api";
 import { createMockApi, MOCK_SENTINEL } from "../src/mock";
 import type { Change, ConnectionState } from "../src/types";
-import { sessionId } from "../src/types";
+import type { TranscriptEvent } from "../src/api";
+import { daemonId as daemonIdOf, projectId as projectIdOf, sessionId } from "../src/types";
 
 describe("mock orchestrator", () => {
   it("carries the bundle-check sentinel", () => {
@@ -148,5 +149,20 @@ describe("mock auth", () => {
     expect(b.auth.currentSession()).toBeNull();
     const sb = await b.auth.signIn("github");
     expect((sa as { accessToken: string }).accessToken).not.toBe((sb as { accessToken: string }).accessToken);
+  });
+});
+
+describe("mock echo agent", () => {
+  it("runs a subagent for a prompt that mentions one (#2061 T268): its entries name the run, a result names its call", async () => {
+    const { api } = createMockApi();
+    const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("d1-p1"), session: sessionId("d1-p1-l1-s1") };
+    await api.orchestrator.sendPrompt(ref, "start a subagent");
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    const call = entries.find((e) => e.kind === "tool_call" && e.text.startsWith("Task "));
+    expect(call?.parent_tool_use_id).toBeUndefined();
+    const run = entries.filter((e) => e.parent_tool_use_id === call?.tool_use_id);
+    expect(run.map((e) => e.kind)).toEqual(["text", "tool_call", "tool_result"]);
+    expect(entries.some((e) => e.kind === "tool_result" && e.tool_use_id === call?.tool_use_id && !e.parent_tool_use_id)).toBe(true);
   });
 });
