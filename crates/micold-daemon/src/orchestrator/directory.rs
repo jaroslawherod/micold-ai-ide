@@ -13,13 +13,16 @@ use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine, DiffLineKind,
     ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview,
-    LocationStatus, NewSessionKind, PrHead, Project, PullRequest, PullRequestState, ReviewComment,
-    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
-    SessionState, Settings, SettingsChange, Snapshot, TerminalPosition,
+    LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead, Project, PullRequest,
+    PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark, ServerBody,
+    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
+    StartupRun, StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState,
+    TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
+use micold_core::plan_usage::UsageReading;
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
 use micold_core::protocol::messages::{
@@ -39,6 +42,7 @@ use tokio::sync::mpsc;
 
 use super::list::{self, Conversation, LIST_DEADLINE};
 use super::review_relay;
+use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
@@ -92,6 +96,9 @@ pub type OpenedTerminal = (ServerBody, TerminalHandle);
 
 /// The answer to `open_transcript` and the handle that keeps its relay running.
 pub type OpenedTranscript = (ServerBody, TranscriptHandle);
+
+/// The answer to `open_setup` and the handle that keeps its relay running (#2061 M6a2).
+pub type OpenedSetup = (ServerBody, SetupHandle);
 
 /// What a web client changes about a daemon's stored GitHub token (#2061 M5d2).
 #[derive(Clone, Copy)]
@@ -317,6 +324,15 @@ pub trait LinkDirectory: Send + Sync {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
+    /// The plan usage `daemon` holds now, when plan usage is on and a reading is current (#2061
+    /// M6c2).
+    fn get_plan_usage<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
     /// Change the named settings of `daemon`; its settings after the change (#2061 M5c).
     fn update_settings<'a>(
         &'a self,
@@ -324,6 +340,12 @@ pub trait LinkDirectory: Send + Sync {
         change: &'a SettingsChange,
     ) -> BoxFuture<'a, Result<Settings, ApiError>> {
         let _ = (daemon, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s start script as its configuration resolved it and how its last run went (#2061
+    /// M6a3).
+    fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
+        let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
     /// Whether `project`'s Jira token is stored on its daemon's machine (#2061 M5c2). `token`:
@@ -462,6 +484,41 @@ pub trait LinkDirectory: Send + Sync {
         from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         let _ = (daemon, project, branch, from);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `project`'s setup command, after replacing it when `change` is given: `Some(None)` clears
+    /// it (#2061 M6a2).
+    fn project_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        change: Option<Option<&'a str>>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        let _ = (daemon, project, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Run `project`'s setup command at `location`, or end the run there when `stop` (#2061
+    /// M6a2).
+    fn drive_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        stop: bool,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, project, location, stop);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Follow `location`'s latest setup run; its later changes and output go to `sink` until the
+    /// handle drops (#2061 M6a2).
+    fn open_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedSetup, ApiError>> {
+        let _ = (daemon, project, location, sink);
         async { Err(unsupported()) }.boxed()
     }
 }
@@ -614,6 +671,9 @@ pub struct InProcess {
     tokens: Option<Arc<super::tokens::TokenService>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
+    /// Each project's setup command, by daemon and project id (#2061 M6a2): the daemon holds it
+    /// in memory only, so it is sent again before a run or a worktree's creation.
+    setup_commands: Mutex<std::collections::HashMap<(String, String), String>>,
 }
 
 impl InProcess {
@@ -625,6 +685,7 @@ impl InProcess {
             serials: Mutex::default(),
             tokens: None,
             github_api: super::github_api::base_url(),
+            setup_commands: Mutex::default(),
         }
     }
 
@@ -1476,6 +1537,36 @@ impl InProcess {
         Ok(web_settings(&settings))
     }
 
+    /// The plan usage of online `daemon`, from a `Welcome` of its own: the windows still current,
+    /// none while plan usage is off (#2061 M6c2).
+    async fn plan_usage(&self, daemon: &str) -> Result<Option<PlanUsage>, ApiError> {
+        let id = self.online(daemon)?;
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        let (reading, settings) = within(LIST_DEADLINE, conversation.welcome_plan_usage()).await?;
+        Ok(web_plan_usage(
+            reading.filter(|_| settings.plan_usage_enabled),
+            settings.plan_usage_warn_percent,
+            crate::state::unix_secs(),
+        ))
+    }
+
+    /// The start script of online `daemon`, from its `config` section (#2061 M6a3).
+    async fn startup(&self, daemon: &str) -> Result<StartupState, ApiError> {
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        conversation
+            .send(&ClientMsg::ConfigRequest { req: REQ })
+            .map_err(missing)?;
+        let status = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::Config { req: REQ, status } => Some(status),
+                _ => None,
+            }),
+        )
+        .await?;
+        Ok(startup_state(status.as_ref()))
+    }
+
     /// One `SettingsSet` with the named changes, then the settings a fresh `Welcome` carries.
     async fn update(&self, daemon: &str, change: &SettingsChange) -> Result<Settings, ApiError> {
         if *change == SettingsChange::default() {
@@ -2025,6 +2116,8 @@ impl InProcess {
             .iter()
             .find(|p| project_id(p) == project)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        self.send_setup(&mut conversation, daemon, project, &found.path)
+            .await?;
         let mode = match from {
             BranchSource::New => CreateMode::NewBranch,
             BranchSource::Local => CreateMode::ReuseLocal,
@@ -2063,6 +2156,139 @@ impl InProcess {
             return Err(ApiError::new(ErrorCode::Internal, "no worktree created"));
         };
         Ok(location_id(project, Some(&dir_name)))
+    }
+
+    /// The setup command held for `project`.
+    fn held_setup(&self, daemon: &str, project: &str) -> Option<String> {
+        self.setup_commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(daemon.to_owned(), project.to_owned()))
+            .cloned()
+    }
+
+    /// Give the daemon the command held for `project`, so a run or a new worktree finds it after
+    /// the daemon restarted. Holding none sends nothing: the daemon's own command stands (it may
+    /// have been set elsewhere, or before this orchestrator restarted); only an explicit
+    /// `set_project_setup` clears it.
+    async fn send_setup(
+        &self,
+        conversation: &mut Conversation,
+        daemon: &str,
+        project: &str,
+        path: &std::path::Path,
+    ) -> Result<(), ApiError> {
+        let Some(command) = self
+            .held_setup(daemon, project)
+            .and_then(|text| micold_core::setup::SetupCommand::parse(&text))
+        else {
+            return Ok(());
+        };
+        let set = ClientMsg::ProjectSetupSet {
+            req: REQ,
+            project: path.to_path_buf(),
+            command: Some(command),
+        };
+        Self::operation(conversation, &set, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    async fn setup_of(
+        &self,
+        daemon: &str,
+        project: &str,
+        change: Option<Option<&str>>,
+    ) -> Result<Option<String>, ApiError> {
+        if let Some(command) = change {
+            let command = command.and_then(micold_core::setup::SetupCommand::parse);
+            let (mut conversation, path) = self.project(daemon, project).await?;
+            let set = ClientMsg::ProjectSetupSet {
+                req: REQ,
+                project: path,
+                command: command.clone(),
+            };
+            Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+            let mut held = self
+                .setup_commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let key = (daemon.to_owned(), project.to_owned());
+            match command {
+                Some(command) => held.insert(key, command.as_str().to_owned()),
+                None => held.remove(&key),
+            };
+        }
+        Ok(self.held_setup(daemon, project))
+    }
+
+    async fn drive_setup_at(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        stop: bool,
+    ) -> Result<(), ApiError> {
+        let location = setup::location_of(project, location)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?;
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        let request = if stop {
+            ClientMsg::SetupStop {
+                req: REQ,
+                project: path,
+                location,
+            }
+        } else {
+            self.send_setup(&mut conversation, daemon, project, &path)
+                .await?;
+            ClientMsg::SetupRun {
+                req: REQ,
+                project: path,
+                location,
+            }
+        };
+        Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
+        Ok(())
+    }
+
+    async fn setup_follow(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> Result<OpenedSetup, ApiError> {
+        let name = location;
+        let location = setup::location_of(project, location)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?;
+        let (mut conversation, path) = self.project(daemon, project).await?;
+        conversation
+            .send(&ClientMsg::SetupOutputWatch {
+                project: path.clone(),
+                location: location.clone(),
+                from_line: 0,
+            })
+            .map_err(missing)?;
+        let opening = within(
+            LIST_DEADLINE,
+            setup::opening(&mut conversation, &path, &location),
+        )
+        .await?;
+        let handle = setup::Relay {
+            conversation,
+            project: path,
+            location,
+            name: name.to_owned(),
+            sink,
+        }
+        .spawn();
+        let opened = ServerBody::SetupOpened {
+            location: name.to_owned(),
+            run: opening.run,
+            first_line: opening.first_line,
+            lines: opening.lines,
+            dropped: opening.dropped,
+        };
+        Ok((opened, handle))
     }
 
     async fn read(
@@ -2363,6 +2589,35 @@ impl LinkDirectory for InProcess {
         self.worktree(daemon, project, branch, from).boxed()
     }
 
+    fn project_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        change: Option<Option<&'a str>>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        self.setup_of(daemon, project, change).boxed()
+    }
+
+    fn drive_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        stop: bool,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.drive_setup_at(daemon, project, location, stop).boxed()
+    }
+
+    fn open_setup<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> BoxFuture<'a, Result<OpenedSetup, ApiError>> {
+        self.setup_follow(daemon, project, location, sink).boxed()
+    }
+
     fn list_issues<'a>(
         &'a self,
         daemon: &'a str,
@@ -2465,12 +2720,23 @@ impl LinkDirectory for InProcess {
         self.settings(daemon).boxed()
     }
 
+    fn get_plan_usage<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
+        self.plan_usage(daemon).boxed()
+    }
+
     fn update_settings<'a>(
         &'a self,
         daemon: &'a str,
         change: &'a SettingsChange,
     ) -> BoxFuture<'a, Result<Settings, ApiError>> {
         self.update(daemon, change).boxed()
+    }
+
+    fn get_startup<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<StartupState, ApiError>> {
+        self.startup(daemon).boxed()
     }
 
     fn jira_token<'a>(
@@ -2508,6 +2774,27 @@ impl LinkDirectory for InProcess {
     }
 }
 
+/// The web's plan usage: the windows of `reading` still current at `now`, with the headline the
+/// desktop's indicator picks; `None` once none is (#2061 M6c2).
+fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> Option<PlanUsage> {
+    let current = reading?.current(now)?;
+    Some(PlanUsage {
+        headline: current.headline,
+        warn_percent,
+        obtained_at: current.obtained_at,
+        windows: current
+            .windows
+            .iter()
+            .map(|w| PlanWindow {
+                key: w.key.clone(),
+                name: w.name(),
+                used_tenths: w.used_tenths,
+                resets_at: w.resets_at,
+            })
+            .collect(),
+    })
+}
+
 /// A daemon's settings by the web's names (contracts/settings-ws.md).
 fn web_settings(settings: &DaemonSettings) -> Settings {
     Settings {
@@ -2522,6 +2809,67 @@ fn web_settings(settings: &DaemonSettings) -> Settings {
         env_include_enabled: settings.env_include_enabled,
         env_include_script_path: settings.env_include_script_path.clone(),
         env_include_timeout_secs: settings.env_include_timeout_secs,
+    }
+}
+
+/// The start script of a daemon's `config` section by the web's names (contracts/settings-ws.md
+/// *M6a3*): the daemon's own resolved `startup:` line, the last run, and the output of a run that
+/// went wrong only.
+fn startup_state(status: Option<&micold_core::protocol::messages::ConfigStatus>) -> StartupState {
+    use micold_core::protocol::messages::{StartupOutcome, StartupReason};
+    let Some(status) = status else {
+        return StartupState {
+            configured: false,
+            policy: None,
+            restart_needed: false,
+            last: None,
+        };
+    };
+    let policy = status
+        .resolved
+        .lines()
+        .find_map(|line| line.strip_prefix("startup: "))
+        .map(str::to_owned);
+    let last = status.startup.as_ref().map(|report| {
+        let wrong = matches!(
+            report.outcome,
+            StartupOutcome::Warned | StartupOutcome::Failed
+        );
+        let (kind, detail) = match &report.reason {
+            None => (None, None),
+            Some(StartupReason::Exit(code)) => {
+                (Some(StartupRunReasonKind::Exit), Some(code.to_string()))
+            }
+            Some(StartupReason::Signal(n)) => {
+                (Some(StartupRunReasonKind::Signal), Some(n.to_string()))
+            }
+            Some(StartupReason::Timeout) => (Some(StartupRunReasonKind::Timeout), None),
+            Some(StartupReason::Spawn(e)) => (Some(StartupRunReasonKind::Spawn), Some(e.clone())),
+            Some(StartupReason::FileMissing(f)) => {
+                (Some(StartupRunReasonKind::FileMissing), Some(f.clone()))
+            }
+        };
+        StartupRun {
+            outcome: match report.outcome {
+                StartupOutcome::Ok => StartupRunOutcome::Ok,
+                StartupOutcome::Skipped => StartupRunOutcome::Skipped,
+                StartupOutcome::Warned => StartupRunOutcome::Warned,
+                StartupOutcome::Failed => StartupRunOutcome::Failed,
+            },
+            reason: kind.map(|kind| StartupRunReason { kind, detail }),
+            finished_at: report.finished_at_secs,
+            output: if wrong {
+                report.tail.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    });
+    StartupState {
+        configured: policy.is_some() || last.is_some(),
+        policy,
+        restart_needed: status.restart_needed,
+        last,
     }
 }
 
@@ -2815,6 +3163,43 @@ fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::plan_usage::LimitWindow;
+
+    /// #2061 M6c2 (T255): a window past its reset is dropped before the headline is picked, so the
+    /// headline's index counts the windows that stay; a reading with none left is no usage.
+    #[test]
+    fn plan_usage_keeps_the_current_windows_and_remaps_the_headline() {
+        let window = |key: &str, used_tenths, resets_at| LimitWindow {
+            key: key.into(),
+            used_tenths,
+            resets_at,
+        };
+        let reading = UsageReading {
+            windows: vec![
+                window("five_hour", 990, Some(50)),
+                window("seven_day", 420, Some(500)),
+                window("seven_day_opus", 610, None),
+            ],
+            obtained_at: 10,
+        };
+        let usage = web_plan_usage(Some(reading.clone()), 80, 100).expect("windows remain");
+        let keys: Vec<_> = usage.windows.iter().map(|w| w.key.as_str()).collect();
+        assert_eq!(keys, ["seven_day", "seven_day_opus"]);
+        assert_eq!(usage.headline, 1, "the highest of those that stay");
+        assert_eq!((usage.warn_percent, usage.obtained_at), (80, 10));
+        assert_eq!(usage.windows[0].name, "Weekly");
+
+        assert_eq!(
+            web_plan_usage(Some(reading), 80, 600).map(|u| u.windows.len()),
+            Some(1)
+        );
+        let expired = UsageReading {
+            windows: vec![window("five_hour", 990, Some(50))],
+            obtained_at: 10,
+        };
+        assert_eq!(web_plan_usage(Some(expired), 80, 100), None);
+        assert_eq!(web_plan_usage(None, 80, 100), None);
+    }
 
     #[test]
     fn agent_runs_become_rows_with_their_type_and_whether_they_run() {
@@ -2879,5 +3264,7 @@ mod tests {
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,
         );
+        assert_unsupported(d.project_setup("d", "p", None).await);
+        assert_unsupported(d.drive_setup("d", "p", "p#", false).await);
     }
 }

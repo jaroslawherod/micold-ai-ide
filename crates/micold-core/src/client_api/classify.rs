@@ -44,6 +44,12 @@ pub const KINDS: &[&str] = &[
     "forget_project",
     "list_branches",
     "create_worktree",
+    "get_project_setup",
+    "set_project_setup",
+    "run_setup",
+    "stop_setup",
+    "open_setup",
+    "close_setup",
     "list_issues",
     "review_status",
     "list_changes",
@@ -56,6 +62,8 @@ pub const KINDS: &[&str] = &[
     "send_review",
     "list_tickets",
     "get_settings",
+    "get_plan_usage",
+    "get_startup",
     "update_settings",
     "get_jira_token",
     "set_jira_token",
@@ -93,11 +101,14 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetReview { .. }
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
+        | RequestBody::GetPlanUsage { .. }
+        | RequestBody::GetStartup { .. }
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
         | RequestBody::ListGithubTokens
         | RequestBody::ListProjectRegistry
-        | RequestBody::GetLabelMapping { .. } => Access::Read,
+        | RequestBody::GetLabelMapping { .. }
+        | RequestBody::GetProjectSetup { .. } => Access::Read,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
@@ -125,6 +136,11 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetGithubTokens { .. }
         | RequestBody::SetGithubToken { .. }
         | RequestBody::SetLabelMapping { .. }
+        | RequestBody::SetProjectSetup { .. }
+        | RequestBody::RunSetup { .. }
+        | RequestBody::StopSetup { .. }
+        | RequestBody::OpenSetup { .. }
+        | RequestBody::CloseSetup { .. }
         | RequestBody::CreateWorktree { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
@@ -179,8 +195,8 @@ mod tests {
             }
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
             "report_view" => r#","daemon":"d","session":"s""#,
-            "list_providers" | "get_settings" | "update_settings" | "get_label_mapping"
-            | "get_github_tokens" => r#","daemon":"d""#,
+            "list_providers" | "get_settings" | "get_plan_usage" | "get_startup"
+            | "update_settings" | "get_label_mapping" | "get_github_tokens" => r#","daemon":"d""#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
             "set_github_tokens" => r#","daemon":"d","enabled":true"#,
             "set_github_token" => r#","daemon":"d","token":null"#,
@@ -195,7 +211,13 @@ mod tests {
             "add_project" => r#","daemon":"d","path":"/r""#,
             "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
             "forget_project" | "list_branches" | "list_issues" | "review_status"
-            | "list_tickets" => r#","daemon":"d","project":"p""#,
+            | "list_tickets" | "get_project_setup" | "set_project_setup" => {
+                r#","daemon":"d","project":"p""#
+            }
+            "run_setup" | "stop_setup" | "open_setup" => {
+                r#","daemon":"d","project":"p","location":"p#""#
+            }
+            "close_setup" => r#","location":"p#""#,
             "list_changes" | "get_review" | "send_review" => {
                 r#","daemon":"d","project":"p","location":"p#""#
             }
@@ -245,7 +267,10 @@ mod tests {
             "pr_file_diff",
             "get_review",
             "list_tickets",
+            "get_project_setup",
             "get_settings",
+            "get_plan_usage",
+            "get_startup",
             "get_jira_token",
             "get_label_mapping",
             "get_github_tokens",

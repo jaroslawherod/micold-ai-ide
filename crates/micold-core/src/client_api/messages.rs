@@ -362,6 +362,11 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// The Claude plan usage a daemon holds, as of now; answered `plan_usage` (#2061 M6c2).
+    GetPlanUsage {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Change the named settings of a daemon, leaving the absent ones; answered `settings` with
     /// the daemon's settings after the change (#2061 M5c).
     UpdateSettings {
@@ -370,6 +375,12 @@ pub enum RequestBody {
         /// What is changed; absent fields are left as they are.
         #[serde(flatten)]
         change: SettingsChange,
+    },
+    /// The daemon's start script as its configuration resolved it and how its last run went;
+    /// answered `startup` (#2061 M6a3).
+    GetStartup {
+        /// The daemon's id.
+        daemon: String,
     },
     /// Whether the project's Jira API token is stored on its daemon's machine; answered
     /// `jira_token` (#2061 M5c2).
@@ -476,6 +487,60 @@ pub enum RequestBody {
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
     },
+    /// A project's setup command as this orchestrator holds it; answered `project_setup`
+    /// (#2061 M6a2).
+    GetProjectSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+    },
+    /// Set (or, with `command` absent or blank, clear) a project's setup command; answered
+    /// `project_setup` with what is kept. Never starts a run (#2061 M6a2).
+    SetProjectSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The shell command line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+    },
+    /// Run the project's setup command at a location; answered `ok`, or refused `invalid_input`
+    /// (no command), `busy` (already running) or `not_found` (#2061 M6a2).
+    RunSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
+    /// End the setup run at a location and what it started; answered `ok`, or refused
+    /// `not_found` when none runs there (#2061 M6a2).
+    StopSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
+    /// Follow a location's latest setup run: answered `setup_opened` with its state and output so
+    /// far, then `setup_changed` and `setup_output` as it goes (#2061 M6a2).
+    OpenSetup {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The location's id.
+        location: String,
+    },
+    /// Stop following a location's setup run. No reply on success.
+    CloseSetup {
+        /// The location's id.
+        location: String,
+    },
     /// Create a worktree on `branch`; answered `worktree_created` (#2061 M4a).
     CreateWorktree {
         /// The daemon's id.
@@ -487,6 +552,43 @@ pub enum RequestBody {
         /// Where the branch comes from.
         from: BranchSource,
     },
+}
+
+/// Where a project's setup run is (#2061 M6a2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupRunState {
+    /// Still going.
+    Running,
+    /// Exited with status 0.
+    Succeeded,
+    /// Exited non-zero, was ended by a signal, or could not start.
+    Failed,
+    /// Ended by **Stop setup**.
+    Stopped,
+    /// The daemon stopped while it ran.
+    Interrupted,
+}
+
+/// A location's latest setup run as the client sees it (#2061 M6a2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SetupRunView {
+    /// The run's id, unique on its daemon.
+    pub id: u64,
+    /// The command line it ran.
+    pub command: String,
+    /// Where it is.
+    pub state: SetupRunState,
+    /// Why it ended, in the daemon's words (the last line of its output); absent while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// When it started, seconds since the epoch.
+    pub started_at: u64,
+    /// When it ended, seconds since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
+    /// The index one past its last output line.
+    pub output_lines: u64,
 }
 
 /// Where a new worktree's branch comes from (#2061 M4a).
@@ -617,6 +719,34 @@ pub struct Settings {
     pub env_include_timeout_secs: u64,
 }
 
+/// The Claude plan's usage a daemon holds, the windows still current (#2061 M6c2,
+/// contracts/plan-usage-ws.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlanUsage {
+    /// Non-empty, in the source's key order.
+    pub windows: Vec<PlanWindow>,
+    /// Index into `windows` of the window the status bar shows.
+    pub headline: usize,
+    /// The percentage at which a window warns (50 to 100), from the daemon's setting.
+    pub warn_percent: u8,
+    /// When the daemon accepted the reading, in Unix seconds.
+    pub obtained_at: i64,
+}
+
+/// One limit window of a [`PlanUsage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlanWindow {
+    /// The source's key (`five_hour`, `seven_day`, ...).
+    pub key: String,
+    /// The window's name as the user reads it (`5-hour`, `Weekly`).
+    pub name: String,
+    /// The used percentage times ten, rounded; above 1000 when the plan is over its limit.
+    pub used_tenths: u32,
+    /// When the window resets, in Unix seconds; absent when the source gave no time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<i64>,
+}
+
 /// The settings an `update_settings` changes; `None` leaves one as it is (#2061 M5c).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsChange {
@@ -650,6 +780,79 @@ pub struct SettingsChange {
     /// See [`Settings::env_include_timeout_secs`]; the daemon clamps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_include_timeout_secs: Option<u64>,
+}
+
+/// A daemon's start script as its configuration file resolved it, and how the last run went
+/// (#2061 M6a3, contracts/settings-ws.md). Read-only: the script is a file on the daemon's machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupState {
+    /// The daemon's configuration file has a `[startup]` table.
+    pub configured: bool,
+    /// The daemon's own resolved line for it (script, shell, timeout, `on_failure`, `run`,
+    /// `export_env`); never a secret. Absent when not `configured`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    /// A restart-only key (this one included) changed since the daemon started.
+    pub restart_needed: bool,
+    /// How this start's run of the script went; absent when it ran none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<StartupRun>,
+}
+
+/// How a run of a daemon's start script ended (#2061 M6a3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupRun {
+    /// How it ended.
+    pub outcome: StartupRunOutcome,
+    /// Why it counts as a failure; absent for `ok` and `skipped`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<StartupRunReason>,
+    /// Unix seconds when it ended.
+    pub finished_at: u64,
+    /// The end of its output, only for `warned` and `failed`: a script that went well may have
+    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output: Vec<String>,
+}
+
+/// See [`StartupRun::outcome`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupRunOutcome {
+    /// It exited 0.
+    Ok,
+    /// `run = once_per_container` and nothing it reads changed.
+    Skipped,
+    /// It failed and the daemon serves (`on_failure = warn`).
+    Warned,
+    /// It failed and the daemon refused to start (`on_failure = refuse`).
+    Failed,
+}
+
+/// See [`StartupRun::reason`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupRunReason {
+    /// What kind of failure.
+    pub kind: StartupRunReasonKind,
+    /// The exit status, signal number, error text or path the kind has; absent for `timeout`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// See [`StartupRunReason::kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupRunReasonKind {
+    /// A non-zero exit status.
+    Exit,
+    /// A signal ended it.
+    Signal,
+    /// `timeout_secs` ran out.
+    Timeout,
+    /// The shell could not be started.
+    Spawn,
+    /// The script or its env file could not be read.
+    FileMissing,
 }
 
 /// One open Jira ticket (#2061 M4c3).
@@ -1028,6 +1231,8 @@ impl RequestBody {
             | Self::SendReview { daemon, .. }
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
+            | Self::GetPlanUsage { daemon }
+            | Self::GetStartup { daemon }
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
@@ -1036,6 +1241,11 @@ impl RequestBody {
             | Self::SetGithubToken { daemon, .. }
             | Self::GetLabelMapping { daemon }
             | Self::SetLabelMapping { daemon, .. }
+            | Self::GetProjectSetup { daemon, .. }
+            | Self::SetProjectSetup { daemon, .. }
+            | Self::RunSetup { daemon, .. }
+            | Self::StopSetup { daemon, .. }
+            | Self::OpenSetup { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::ReportView { daemon, .. } => daemon.as_deref(),
             Self::ListGithubTokens
@@ -1053,7 +1263,8 @@ impl RequestBody {
             | Self::CloseTerminal { .. }
             | Self::TerminalInput { .. }
             | Self::TerminalResize { .. }
-            | Self::CloseTranscript { .. } => None,
+            | Self::CloseTranscript { .. }
+            | Self::CloseSetup { .. } => None,
         }
     }
 }
@@ -1393,6 +1604,17 @@ pub enum ServerBody {
         /// The daemon's settings.
         settings: Settings,
     },
+    /// The answer to `get_plan_usage` (#2061 M6c2).
+    PlanUsage {
+        /// The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<PlanUsage>,
+    },
+    /// The answer to `get_startup` (#2061 M6a3).
+    Startup {
+        /// The daemon's start script and last run.
+        startup: StartupState,
+    },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
         /// A token is stored for the project.
@@ -1426,6 +1648,52 @@ pub enum ServerBody {
     LabelMapping {
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
+    },
+    /// A project's setup command, `None` when it has none (#2061 M6a2).
+    ProjectSetup {
+        /// The command line.
+        command: Option<String>,
+    },
+    /// The answer to `open_setup`: the latest run's state (none when there is no record) and the
+    /// output lines it keeps from `first_line` (#2061 M6a2).
+    SetupOpened {
+        /// The location's id.
+        location: String,
+        /// The latest run, `None` when the location has no record.
+        run: Option<SetupRunView>,
+        /// The index of `lines[0]`.
+        first_line: u64,
+        /// The output lines kept, oldest first.
+        lines: Vec<String>,
+        /// How many of the run's earliest lines the daemon no longer keeps.
+        dropped: u64,
+    },
+    /// A followed location's setup run changed state, unsolicited (#2061 M6a2).
+    SetupChanged {
+        /// The location's id.
+        location: String,
+        /// The run, `None` when its record went away.
+        run: Option<SetupRunView>,
+    },
+    /// A batch of a followed run's output, unsolicited; a gap from the lines held means lines
+    /// were dropped (#2061 M6a2).
+    SetupOutput {
+        /// The location's id.
+        location: String,
+        /// The run the lines belong to.
+        run: u64,
+        /// The index of `lines[0]`.
+        first_line: u64,
+        /// The lines, oldest first.
+        lines: Vec<String>,
+        /// How many of the run's earliest lines the daemon no longer keeps.
+        dropped: u64,
+    },
+    /// A followed location's setup relay ended (the daemon was lost, or this socket stopped
+    /// reading), unsolicited: drop what is held and open it again (#2061 M6a2).
+    SetupReset {
+        /// The location's id.
+        location: String,
     },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
@@ -2163,6 +2431,7 @@ mod tests {
         round_trips_server(json!({"type":"transcript_entries","session":"s9",
             "entries":[{"seq":2,"role":"assistant","kind":"text","text":"hello","truncated":false}]}));
         round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
+        round_trips_server(json!({"type":"setup_reset","location":"d:p#x"}));
     }
 
     /// #2061 T055/T056: the permission and effort examples of contracts/structured-ws.md.
@@ -2373,6 +2642,20 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #2061 T255: each JSON example of contracts/plan-usage-ws.md parses and serializes exactly.
+    #[test]
+    fn the_plan_usage_contract_round_trips() {
+        let value = json!({"id":1,"type":"get_plan_usage","daemon":"d1"});
+        let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        assert_eq!(request.body.daemon(), Some("d1"));
+        round_trips_server(json!({"id":1,"type":"plan_usage"}));
+        round_trips_server(json!({"id":2,"type":"plan_usage","usage":{"windows":[
+            {"key":"five_hour","name":"5-hour","used_tenths":420,"resets_at":1_800_000_000},
+            {"key":"seven_day","name":"Weekly","used_tenths":835}],
+            "headline":1,"warn_percent":80,"obtained_at":1_799_990_000}}));
     }
 
     /// #2061 T093: each JSON example of contracts/settings-ws.md parses and serializes exactly.

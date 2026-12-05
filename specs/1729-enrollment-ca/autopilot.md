@@ -10,21 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-3g0bgq
 - **Started**: 2026-12-04
-- **Phase**: implement (M1)
-- **Next step**: orchestrator diff review of M1 (head in the unit's return), open the M1 PR, merge, then M2
+- **Phase**: implement (M2)
+- **Next step**: M2 PR #2159: review B (conformance) not run by the unit (no subagent tool), CI, merge; then M3
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2159 | M2 | open (draft) | |
+| #2153 | M1 | merged | 04b7c66cc |
 | #2145 | design | merged | 797fdc24e |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | | implemented, gate green, awaiting diff review |
-| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | | pending |
+| M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
+| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | PR open |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
@@ -50,22 +52,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review tasks | 2 | tasks fix diff |  |  | F1–F7 fixed (sonnet); last nits fixed: sign() tenant arg, T037 order, T023/T027 paths, RevocationSource named; no round 3 per coordinator |
 | Clarify | 1 | spec.md |  |  | CLEAN: no NEEDS CLARIFICATION markers |
 | tasks | 3 | 2145 | 85927c62d7f6fc01031beec3c9061c5d3bca57b0 | tasks.md | CLEAN (sonnet re-review) |
+| Review A M2 | 1 | origin/main...HEAD | dfd37c3e3 | | CHANGES: 6 important, 4 nit (code-review high, forked). Fixed: revoke race before register_link (re-check after registration), renew resend vs slow reply (wait 2x liveness deadline), two-file swap (.next then rename), version-incompatible peers never challenged, link closes at cert expiry (revoke always has a serial), log wording, idempotent revoke + publish before audit, shared hex/certificate_der helpers, renewal before halfway refused (not_due). Declined 2 (see below) |
+| Review M2 | 2 | origin/main...HEAD |  |  | CHANGES: 2 MINOR fixed (a refusal before any challenge is `Handshake::Refused`, not an error; renewal backoff advances once per failed attempt and is jittered) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M2 | A | renew.rs proof(): daemon cannot verify the orchestrator holds the CA key on the local socket | By design (research R12): the local-socket link has no TLS; the socket owner is the trust there, and FR-017's server proof comes with #1730's TLS link. Docs reworded to say so. |
+| M2 | A | link.rs renew reply uses send().await, not try_send | A dropped reply would strand the daemon on an old cert after the orchestrator moved the link identity; the send is bounded by the writer's liveness timeout, and renewals are now limited by not_due. |
 
 ## Handover
 
-None. M1 (T001-T019) is implemented and ticked. Notes for the reviewer and for M2/M3:
-
-- Migration is `0003_enrollment_ca.sql` (main had 0001, 0002); fixture `v0003.sql` added, the shipped `v0002.sql` is untouched. The backfill case seeds two pending enrollments at version 2 in `store_migrations.rs` (a fixture is never edited once shipped).
-- `AuthStore::redeem_enrollment` is replaced by `redeem_enrollment_issuing` (token spend, `enrolled_daemons` row and `cert_serials` row in one transaction); existing store tests were moved to it. `revoke_daemon`, `revoked_since`, `record_renewal` are implemented in both stores and tested (M2 uses them).
-- `[orchestrator]` already had `enrollment_token_file`; FR-018's "token_file" is that key. Added `ca_sha256` (rule O6) and `enroll_url` to the config. Config parsing is tested in `micold-core` `daemon_config/tests.rs` (not `config_wiring.rs`, which is a process test).
-- `micold-daemon enroll` writes `daemon.key`, `daemon.crt`, `ca.crt` into `<data_dir>/enrollment/` (`--out-dir`, `--key-file`, `--cert-file`, `--ca-out`) and prints the `[orchestrator]` table to stdout; it does not edit `daemon.toml`.
-- Server cert for the enrollment listener is refreshed by a 10-minute task (reissue in the last third); only `ca_files` tests cover the reissue rule, the swap in `ServerCert::replace` is not exercised by a timer test.
-- Postgres cases ran against a local PostgreSQL 16 (`MICOLD_TEST_POSTGRES_URL`); `cargo-nextest` is not installed here, so the gate ran `cargo test`.
+None. (M1 notes: F1 was already in M1, `--ca-sha256` is lower-cased at parse, enroll.rs:93, covered by enroll_cli; F2 comment added at core enroll.rs redeem; F3 `#[allow(deprecated, reason = ...)]` on ring_provider. M1 PR #2153 merged as 04b7c66cc.)
 
 ## Open escalation
 
@@ -74,3 +73,5 @@ None.
 ## Follow-ups not done
 
 None.
+
+- 2026-12-04 M2 part 2: merged origin/main e5d705f (#1730 M1, PR #2158) into the branch with a merge commit. Protocol 98 (#1730) -> 99 (M2 renewal); schema_hash, roundtrip pin, mock MOCK_PROTOCOL_VERSION (now exported; daemons.test.tsx reads it). Daemon link: `dial::steady_link` carries both resumable conns and renewal; `spawn_link` behind `spawn_certified`/`spawn_bounded`. R12 unchanged: #1730 M1 adds resume/acks only, the daemon's link dial still has no TLS (no rustls in orchestrator_link), so the server-proof note stands until a TLS link lands.

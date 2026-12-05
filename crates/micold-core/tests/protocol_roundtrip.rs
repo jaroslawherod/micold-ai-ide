@@ -625,6 +625,9 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             conn: micold_core::protocol::routing::ConnectionId(3),
             seq: 41,
         },
+        ClientMsg::RenewRequest {
+            csr_pem: "-----BEGIN CERTIFICATE REQUEST-----".into(),
+        },
         // Feature 034 M5 (FR-014): a window's answer to an agent's destructive request.
         ClientMsg::ConfirmationAnswer { id: 7, allow: true },
         ClientMsg::ConfirmationAnswer {
@@ -886,6 +889,13 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
         DaemonMsg::StreamGap {
             frames: None,
             bytes: None,
+        },
+        DaemonMsg::RenewReply {
+            certificate_pem: "-----BEGIN CERTIFICATE-----".into(),
+            not_after: 1_800_000_000,
+        },
+        DaemonMsg::RenewRefused {
+            error: "revoked".into(),
         },
         DaemonMsg::OperationProgress {
             req: 7,
@@ -1448,7 +1458,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 99);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 100);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

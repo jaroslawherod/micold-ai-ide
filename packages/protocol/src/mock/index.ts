@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -22,8 +22,12 @@ export interface MockControl {
   restoreConnection(): void;
   /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
   finishClone(project: ProjectId, reason?: CloneReason): void;
+  /** Sets what `getStartup` reads for a daemon (default: no start script). */
+  setStartup(daemon: DaemonId, startup: DaemonStartup): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
+  setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
 }
@@ -37,7 +41,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-const MOCK_PROTOCOL_VERSION = 97;
+export const MOCK_PROTOCOL_VERSION = 99;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;
@@ -92,6 +96,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const settings = new Map<DaemonId, DaemonSettings>();
   const settingsOf = (daemon: DaemonId) => settings.get(daemon) ?? { ...DEFAULT_SETTINGS };
   const jiraTokens = new Set<ProjectId>();
+  // Setup (#2061 M6a2): a command with "fail" ends failed, one with "sleep" keeps running until stopped, any other succeeds.
+  const setupCommands = new Map<ProjectId, string>();
+  const setupRuns = new Map<LocationId, { run: SetupRun; lines: string[] }>();
+  const setupFollowers = new Map<LocationId, Set<(e: SetupEvent) => void>>();
+  let nextSetupRun = 1;
+  const setupTell = (location: LocationId, event: SetupEvent) => {
+    for (const cb of [...(setupFollowers.get(location) ?? [])]) cb(event);
+  };
+  const setupEnd = (location: LocationId, state: SetupRun["state"], reason: string) => {
+    const held = setupRuns.get(location);
+    if (!held) return;
+    held.lines.push(reason);
+    held.run = { ...held.run, state, reason, endedAt: held.run.startedAt + 1, outputLines: held.lines.length };
+    setupTell(location, { type: "output", run: held.run.id, firstLine: held.lines.length - 1, lines: [reason], dropped: 0 });
+    setupTell(location, { type: "changed", run: { ...held.run } });
+  };
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // The orchestrator's named tokens (#2126): values are dropped, only "saved" is kept.
@@ -129,6 +149,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   });
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
+  const planUsage = new Map<DaemonId, PlanUsage>();
+  const startups = new Map<DaemonId, DaemonStartup>();
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
   const terminals = new Map<SessionId, Set<(e: TerminalEvent) => void>>();
@@ -245,6 +267,55 @@ export function createMockApi(): { api: Api; control: MockControl } {
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),
+          onEvent: (cb) => listen(listeners, cb),
+        };
+      },
+      async getProjectSetup(_daemon, project) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        return setupCommands.get(project) ?? null;
+      },
+      async setProjectSetup(_daemon, project, command) {
+        if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
+        const text = command?.trim() ?? "";
+        if (text) setupCommands.set(project, text);
+        else setupCommands.delete(project);
+        return setupCommands.get(project) ?? null;
+      },
+      async runSetup(where) {
+        if (!snap.locations.some((l) => l.id === where.location)) throw new ApiError("refused", "not_found");
+        const command = setupCommands.get(where.project);
+        if (!command) throw new ApiError("refused", "invalid_input");
+        if (setupRuns.get(where.location)?.run.state === "running") throw new ApiError("refused", "busy");
+        const run: SetupRun = { id: nextSetupRun++, command, state: "running", startedAt: 1_700_000_000, outputLines: 1 };
+        setupRuns.set(where.location, { run, lines: [`$ ${command}`] });
+        queueMicrotask(() => {
+          setupTell(where.location, { type: "changed", run: { ...run } });
+          setupTell(where.location, { type: "output", run: run.id, firstLine: 0, lines: [`$ ${command}`], dropped: 0 });
+          if (/sleep/.test(command)) return;
+          if (/fail/.test(command)) setupEnd(where.location, "failed", "Exited with status 1.");
+          else setupEnd(where.location, "succeeded", "Exited with status 0.");
+        });
+      },
+      async stopSetup(where) {
+        if (setupRuns.get(where.location)?.run.state !== "running") throw new ApiError("refused", "not_found");
+        queueMicrotask(() => setupEnd(where.location, "stopped", "Stopped."));
+      },
+      openSetup(where) {
+        const listeners = new Set<(e: SetupEvent) => void>();
+        const follower = (e: SetupEvent) => {
+          for (const cb of [...listeners]) cb(e);
+        };
+        setupFollowers.set(where.location, new Set([...(setupFollowers.get(where.location) ?? []), follower]));
+        queueMicrotask(() => {
+          if (!snap.locations.some((l) => l.id === where.location)) {
+            follower({ type: "refused", code: "not_found" });
+            return;
+          }
+          const held = setupRuns.get(where.location);
+          follower({ type: "opened", run: held ? { ...held.run } : null, firstLine: 0, lines: held ? [...held.lines] : [], dropped: 0 });
+        });
+        return {
+          close: () => setupFollowers.get(where.location)?.delete(follower),
           onEvent: (cb) => listen(listeners, cb),
         };
       },
@@ -475,6 +546,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async getSettings(daemon) {
         return { ...settingsOf(daemon) };
       },
+      async getPlanUsage(daemon) {
+        return planUsage.get(daemon) ?? null;
+      },
       async updateSettings(daemon, change) {
         // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).
         if (settingsFailure) throw new ApiError("refused", "io_failed");
@@ -483,6 +557,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         next.envIncludeTimeoutSecs = Math.min(Math.max(next.envIncludeTimeoutSecs, 1), 60);
         settings.set(daemon, next);
         return { ...next };
+      },
+      async getStartup(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
+        return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
       },
       async getJiraToken(_daemon, project) {
         if (!snap.projects.some((p) => p.id === project)) throw new ApiError("refused", "not_found");
@@ -619,6 +697,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     goOffline: () => setConnection({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
     markReviewSent: (location) => sendDrafts(location),
+    setPlanUsage: (daemon, usage) => {
+      if (usage) planUsage.set(daemon, usage);
+      else planUsage.delete(daemon);
+    },
+    setStartup: (daemon, startup) => {
+      startups.set(daemon, startup);
+    },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
     },

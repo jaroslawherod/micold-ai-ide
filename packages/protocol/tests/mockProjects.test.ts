@@ -328,3 +328,30 @@ describe("mock pull request diff, anchors and send (#2061 M5e6b)", () => {
     await expect(api.prFileDiff(d1, loc.projectId, locationId("nowhere"), pr, file)).rejects.toMatchObject({ code: "not_found" });
   });
 });
+
+describe("mock setup (#2061 M6a2)", () => {
+  it("holds a command, runs it, follows state and output, and stops a sleeping run", async () => {
+    const { api } = createMockApi();
+    const o = api.orchestrator;
+    const snap = await o.getSnapshot();
+    const loc = snap.locations[0]!;
+    const where = { daemon: d1, project: loc.projectId, location: loc.id };
+    expect(await o.getProjectSetup(d1, loc.projectId)).toBeNull();
+    await expect(o.runSetup(where)).rejects.toEqual(new ApiError("refused", "invalid_input"));
+    expect(await o.setProjectSetup(d1, loc.projectId, "  mise install  ")).toBe("mise install");
+    const events: string[] = [];
+    o.openSetup(where).onEvent((e) => events.push(e.type === "changed" || e.type === "opened" ? `${e.type}:${e.run?.state ?? "none"}` : e.type));
+    await Promise.resolve();
+    await o.runSetup(where);
+    await Promise.resolve();
+    expect(events).toEqual(["opened:none", "changed:running", "output", "output", "changed:succeeded"]);
+    await o.setProjectSetup(d1, loc.projectId, "sleep 9");
+    await o.runSetup(where);
+    await expect(o.runSetup(where)).rejects.toEqual(new ApiError("refused", "busy"));
+    await o.stopSetup(where);
+    await Promise.resolve();
+    expect(events.at(-1)).toBe("changed:stopped");
+    await expect(o.stopSetup(where)).rejects.toEqual(new ApiError("refused", "not_found"));
+    expect(await o.setProjectSetup(d1, loc.projectId, null)).toBeNull();
+  });
+});

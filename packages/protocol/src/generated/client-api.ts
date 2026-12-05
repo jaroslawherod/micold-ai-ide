@@ -511,6 +511,13 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_plan_usage";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * See [`Settings::default_prompt_template`] (#2061 M6c).
        */
@@ -552,6 +559,13 @@ export type ClientRequest1 =
        * See [`Settings::worktree_guard`].
        */
       worktree_guard?: boolean | null;
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "get_startup";
     }
   | {
       /**
@@ -694,6 +708,84 @@ export type ClientRequest1 =
        */
       entries: LabelTypeEntry[];
       type: "set_label_mapping";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "get_project_setup";
+    }
+  | {
+      /**
+       * The shell command line.
+       */
+      command?: string | null;
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "set_project_setup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "run_setup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "stop_setup";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The project's id.
+       */
+      project: string;
+      type: "open_setup";
+    }
+  | {
+      /**
+       * The location's id.
+       */
+      location: string;
+      type: "close_setup";
     }
   | {
       /**
@@ -1291,6 +1383,20 @@ export type ServerMessage1 =
       type: "settings";
     }
   | {
+      type: "plan_usage";
+      /**
+       * The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
+       */
+      usage?: PlanUsage | null;
+    }
+  | {
+      /**
+       * The daemon's start script and last run.
+       */
+      startup: StartupState;
+      type: "startup";
+    }
+  | {
       /**
        * A token is stored for the project.
        */
@@ -1335,6 +1441,77 @@ export type ServerMessage1 =
        */
       entries: LabelTypeEntry[];
       type: "label_mapping";
+    }
+  | {
+      /**
+       * The command line.
+       */
+      command?: string | null;
+      type: "project_setup";
+    }
+  | {
+      /**
+       * How many of the run's earliest lines the daemon no longer keeps.
+       */
+      dropped: number;
+      /**
+       * The index of `lines[0]`.
+       */
+      first_line: number;
+      /**
+       * The output lines kept, oldest first.
+       */
+      lines: string[];
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The latest run, `None` when the location has no record.
+       */
+      run?: SetupRunView | null;
+      type: "setup_opened";
+    }
+  | {
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The run, `None` when its record went away.
+       */
+      run?: SetupRunView | null;
+      type: "setup_changed";
+    }
+  | {
+      /**
+       * How many of the run's earliest lines the daemon no longer keeps.
+       */
+      dropped: number;
+      /**
+       * The index of `lines[0]`.
+       */
+      first_line: number;
+      /**
+       * The lines, oldest first.
+       */
+      lines: string[];
+      /**
+       * The location's id.
+       */
+      location: string;
+      /**
+       * The run the lines belong to.
+       */
+      run: number;
+      type: "setup_output";
+    }
+  | {
+      /**
+       * The location's id.
+       */
+      location: string;
+      type: "setup_reset";
     }
   | {
       /**
@@ -1608,6 +1785,18 @@ export type DiffLineKind = "context" | "added" | "removed";
  * What a review comment's state means to the user (#2061 M5e2).
  */
 export type CommentStatus = "draft" | "sent" | "applied" | "answered";
+/**
+ * See [`StartupRun::outcome`].
+ */
+export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
+/**
+ * See [`StartupRunReason::kind`].
+ */
+export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+/**
+ * Where a project's setup run is (#2061 M6a2).
+ */
+export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "interrupted";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -2450,6 +2639,107 @@ export interface Settings {
   worktree_guard: boolean;
 }
 /**
+ * The Claude plan's usage a daemon holds, the windows still current (#2061 M6c2,
+ * contracts/plan-usage-ws.md).
+ */
+export interface PlanUsage {
+  /**
+   * Index into `windows` of the window the status bar shows.
+   */
+  headline: number;
+  /**
+   * When the daemon accepted the reading, in Unix seconds.
+   */
+  obtained_at: number;
+  /**
+   * The percentage at which a window warns (50 to 100), from the daemon's setting.
+   */
+  warn_percent: number;
+  /**
+   * Non-empty, in the source's key order.
+   */
+  windows: PlanWindow[];
+}
+/**
+ * One limit window of a [`PlanUsage`].
+ */
+export interface PlanWindow {
+  /**
+   * The source's key (`five_hour`, `seven_day`, ...).
+   */
+  key: string;
+  /**
+   * The window's name as the user reads it (`5-hour`, `Weekly`).
+   */
+  name: string;
+  /**
+   * When the window resets, in Unix seconds; absent when the source gave no time.
+   */
+  resets_at?: number | null;
+  /**
+   * The used percentage times ten, rounded; above 1000 when the plan is over its limit.
+   */
+  used_tenths: number;
+}
+/**
+ * A daemon's start script as its configuration file resolved it, and how the last run went
+ * (#2061 M6a3, contracts/settings-ws.md). Read-only: the script is a file on the daemon's machine.
+ */
+export interface StartupState {
+  /**
+   * The daemon's configuration file has a `[startup]` table.
+   */
+  configured: boolean;
+  /**
+   * How this start's run of the script went; absent when it ran none.
+   */
+  last?: StartupRun | null;
+  /**
+   * The daemon's own resolved line for it (script, shell, timeout, `on_failure`, `run`,
+   * `export_env`); never a secret. Absent when not `configured`.
+   */
+  policy?: string | null;
+  /**
+   * A restart-only key (this one included) changed since the daemon started.
+   */
+  restart_needed: boolean;
+}
+/**
+ * How a run of a daemon's start script ended (#2061 M6a3).
+ */
+export interface StartupRun {
+  /**
+   * Unix seconds when it ended.
+   */
+  finished_at: number;
+  /**
+   * How it ended.
+   */
+  outcome: StartupRunOutcome;
+  /**
+   * The end of its output, only for `warned` and `failed`: a script that went well may have
+   * echoed what it read, so none of it is sent (as the desktop showed none).
+   */
+  output?: string[];
+  /**
+   * Why it counts as a failure; absent for `ok` and `skipped`.
+   */
+  reason?: StartupRunReason | null;
+}
+/**
+ * See [`StartupRun::reason`].
+ */
+export interface StartupRunReason {
+  /**
+   * The exit status, signal number, error text or path the kind has; absent for `timeout`.
+   */
+  detail?: string | null;
+  /**
+   * What kind of failure.
+   */
+  kind: StartupRunReasonKind;
+}
+/**
  * One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
  * never its value.
  */
@@ -2511,4 +2801,37 @@ export interface RegistryProject {
    * Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
    */
   token_choice: string;
+}
+/**
+ * A location's latest setup run as the client sees it (#2061 M6a2).
+ */
+export interface SetupRunView {
+  /**
+   * The command line it ran.
+   */
+  command: string;
+  /**
+   * When it ended, seconds since the epoch.
+   */
+  ended_at?: number | null;
+  /**
+   * The run's id, unique on its daemon.
+   */
+  id: number;
+  /**
+   * The index one past its last output line.
+   */
+  output_lines: number;
+  /**
+   * Why it ended, in the daemon's words (the last line of its output); absent while it runs.
+   */
+  reason?: string | null;
+  /**
+   * When it started, seconds since the epoch.
+   */
+  started_at: number;
+  /**
+   * Where it is.
+   */
+  state: SetupRunState;
 }

@@ -300,6 +300,34 @@ request wording; the one that passed is "offers no switch where the location has
 | M6b A r1 F3 | Enter on an open palette is consumed and picks; after Escape Enter is not consumed so it adds a line break (`commandPalette.test.tsx`) | written with the fix; not run red separately | passed |
 
 Note: the M6b red runs (T231-T233) were not committed separately; the evidence for them is the failure messages logged above.
+
+## M6a2 (project setup command)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
+| T210 | design pass | n/a (docs) | n/a |
+| T211 | a watch answers with the location's `SetupChanged` first (none without a record; an ended run's state) | written with the change in `setup.rs`: no separate red run recorded | daemon `setup` lib tests 27 passed |
+| T212 | `ws_setup`: set and trimmed, read back, run without a command `invalid_input`, open with no run, run, state and lines pushed, a later client reads the ended run, stop with nothing running `not_found`, stop a sleeping run, second run `busy`, foreign daemon `not_permitted`, foreign location `not_found`, close twice | written with the relay: no separate red run recorded (the request kinds did not exist, so a red run would only have failed to parse) | `ws_setup` 2 passed; `classify` and `client_api` core tests 54 passed |
+| T213 | real client: get/set/run/stop requests and refusal reason, follow events for that location only, refused open; mock: command, run, follow, stop | written with the code: no separate red run recorded | protocol jest 188 passed (19 suites) |
+| T214 | reducer (open replaces, repeat dropped, hole flagged, new run restarts output, tail kept, refusal, lost); dialog: save, reopen, clear, run disabled without a command, success, failed alert, stop, Polish | written with the code: no separate red run recorded | client jest 96 suites, 783 tests passed; eslint and tsc clean |
+| T215 | en and pl strings, user guide | n/a (copy) | pseudo-locale and catalog tests passed |
+| T216 | a command the daemon holds is run by `run_setup` and kept by `create_worktree` | `ws_setup` `a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree` failed: `This project has no setup command.` (`invalid_input`) | passed after `send_setup` stopped sending `None` |
+| T216 | a lost daemon pushes `setup_reset` | `a_followed_setup_is_reset_when_its_daemon_is_lost` timed out after 15 s with no reset (relay returned silently) | passed with the reset push; `setup.test.ts` maps it to `disconnected` |
+
+Note: M6a2's tests were written together with the code, so none has a recorded red run; the evidence is the green runs above and a review of what each test would catch.
+
+## M6c1 (default prompt template)
+
+| Task | Behavior | Red | Green |
+|---|---|---|---|
 | M6c1/T238 | the default prompt template is read and saved over the settings relay (`ws_settings.rs` `the_default_prompt_template_is_read_and_saved`) | written with the code, not run red separately; passed | passed |
 | M6c1/T238 | `sends the default prompt template` on the real API (`packages/protocol/tests/real/settings.test.ts`) | written with the code, not run red separately; passed | passed |
 | M6c1/T238 | Settings field for the default prompt template, 5 cases (`apps/client/tests/settings/promptTemplate.test.tsx`) | written with the code, not run red separately; passed | passed |
+| M6c2/T255 | `get_plan_usage` relays the daemon's reading: none held, the headline and threshold, none while plan usage is off, unknown daemon refused (`ws_plan_usage.rs`); `plan_usage_keeps_the_current_windows_and_remaps_the_headline` (`directory.rs` unit); contract round trip (`the_plan_usage_contract_round_trips`) | written with the code, not run red separately (a full red build of the daemon tests was not worth the shared disk); against origin/main the request is `unknown_type` and `web_plan_usage`, `PlanUsage` do not exist, so none compile there | passed |
+| M6c2/T256 | `getPlanUsage` on the real client (read, none, refusal) and the mock's `setPlanUsage` (`packages/protocol/tests/real/planUsage.test.ts`) | with `packages/protocol/src` at origin/main: failed 4 of 4 (`api.getPlanUsage is not a function`) | passed |
+| M6c2/T257 | status bar plan usage: none while none held, headline and every window to a screen reader, warning in words and bold, Polish, refresh every minute and drop once none (`apps/client/tests/navigation/planUsage.test.tsx`) | with `apps/client/src` at origin/main: failed (`Cannot find module '../../src/features/navigation/PlanUsageStatus'`, suite did not run) | passed (5 of 5) |
+| M6a3/T222 | `get_startup`: no file is `configured: false`, unknown daemon `not_found`; policy line, last run with output only for `warned`/`failed`, none for `ok` (`ws_startup.rs`, 2 tests) | test written first, but the red run was not observed: the source edits landed while cargo was still compiling, so the first run already saw the code; passed (2 passed) | passed |
+| M6a3/T223 | real `getStartup` sends `get_startup` and maps the reply, with and without `last` (`settings.test.ts`) | written with the code; red not observed (typecheck of `api.test.ts` was red: `Property 'getStartup' is missing`) | passed |
+| M6a3/T224 | Start script group: none, policy and never ran, warned run with output, ok run without output, timeout reason, restart note and refresh, Polish (`startupScript.test.tsx`, 7 cases) | written with the component; red not observed | passed |
+| M6a3/T225 | en + pl strings; user guide; contract | docs, no test | i18n key parity test passed |
+| M6c2/T257 (flake fix) | `planUsage.test.tsx` headline case depended on the time of day: the reset an hour out rendered a weekday near midnight (`resets Sat 12:58 AM`) and failed `resets \d` | clock frozen at local noon (Date only faked), reset 1h on, asserts exact `resets 01:00 PM`; component unchanged | navigation suite passed 3 of 3 runs (29 tests), tsc and eslint clean |

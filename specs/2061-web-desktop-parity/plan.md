@@ -739,7 +739,7 @@ under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
 | M4 create worktree from a GitHub issue / a Jira ticket | delivered | M4c1-M4c3b #2084, #2085, #2087, #2092 |
 | M4 sidebar (state icons, groups, filter, stable order, refresh, copy name, tooltips) | delivered, per-detail trace open | M4b #2078, M5a-M5b; see *Open for jaro* 1 |
 | M4 hide agent worktrees | delivered | plan.md M4 (feature 040 FR-030 switch) |
-| M4 start / env-include scripts, sandbox project setup | not traced | *Open for jaro* 2 |
+| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag and failure notification pending jaro (*Open for jaro* 6); start script (M6a3) next | M6a1, M6a2 #2152; *Open for jaro* 6 |
 | M4 PR / CI status, issue references, Jira status | delivered | M4c1-M4c3b |
 | M4 overview of worktrees and cards | delivered | M4b #2078, M5b #2101 (Overview entry) |
 | M3 structured transcript (rich rendering) | delivered | M3a-M3b #2067, #2068 |
@@ -778,6 +778,8 @@ escalation*):
 4. File tree: the Changes view lists changed files; a full repository tree is not built. Drop?
 5. Orchestrator config, GitHub API base, container name: left to daemon and deployment
    configuration. Drop from the web?
+6. Setup runs (M6a2): the desktop's sidebar row tag and failure notification are not built in
+   M6a2. Build both in a follow-up (recommended, M6a2b T217, T218), or drop? Pending.
 
 ## M6a design (2026-12-04)
 
@@ -817,6 +819,83 @@ desktop starting a local container; in the web the orchestrator links daemons an
 section (M5g3a) already shows their status. The script-path check (feature 035: a missing script is
 reported) is a follow-up of M6a1 if the daemon exposes it; M6a1 shows the saved path and the daemon's
 timeout only.
+
+## M6a2 design (T210, 2026-12-04)
+
+The daemon keeps a project's setup command **in memory only** (`ProjectSetupSet`, contract C1 of
+feature 1289; the desktop kept it in its own settings and sent it on connect) and tells only the
+clients it knows: `SetupChanged` goes to every client on a change and, after `Attach`, once per
+location with a record; `SetupOutput` goes to a location's watchers. `Attach` is exclusive per
+project, so a relay must not use it.
+
+Decisions:
+
+- **Output stream shape.** A followed location, like the transcript: `open_setup` answers
+  `setup_opened {location, run, first_line, lines, dropped}` (the state and every line the daemon
+  keeps, from one `SetupOutputWatch` on a conversation of the orchestrator's own), then the relay
+  pushes `setup_changed` and `setup_output` for that location until `close_setup`, the end of the
+  socket or the end of the conversation. One follow per location per socket.
+- **A daemon change, one message.** The daemon answers a watch first with the location's
+  `SetupChanged` (`run: None` without a record), because a connection that did not attach cannot
+  learn an ended run's state any other way. No new type, no protocol bump; the desktop is gone, the
+  orchestrator is the only watcher. (Considered and refused: reading the state from the output's
+  reason line, which is English text; `Attach`, which takes the project from its other holder.)
+- **The daemon's command is the source of truth.** `set_project_setup` sends `ProjectSetupSet` to
+  the daemon and the orchestrator keeps the text it was given; `run_setup` and `create_worktree` send
+  it again only when they hold one, never `None`, so a command the daemon already has (set
+  elsewhere, kept across an orchestrator restart) is not wiped and a new worktree still gets its
+  setup. The daemon holds it in memory only (a daemon restart forgets it, the orchestrator's copy
+  resends it while it lives), and no daemon request reads it back, so after an orchestrator restart
+  the Setup dialog shows none until it is saved again, though the daemon keeps running the one it
+  has. Making it durable and readable is T219 (M6a2b).
+- **Run state shown in a dialog, not on the sidebar rows.** The sidebar's rows come from the
+  change feed, which does not carry setup, and a tag on every row would need one watch per worktree
+  for the whole session. The project's **Setup** button opens a dialog that follows every worktree
+  of the project while it is open and shows each one's state (*Not run*, *Setting up…*, *Set up*,
+  *Setup failed*, *Setup stopped*, *Setup interrupted*), Run, Stop and the output on demand. A failed
+  run shows an alert on its worktree's entry in the Setup dialog; its output ends with the daemon's reason line.
+- **Row tag and failure notification are desktop items, not dropped.** The desktop tagged the
+  sidebar row and raised one notification on a failed run. M6a2 delivers neither; dropping them
+  needs jaro's sign-off (SC-006), asked as *Open for jaro* 6 with the recommendation to build both in
+  M6a2b (T217, T218). Pending, not decided.
+- **Authorization** is D1's `may_drive` for every write (`set_project_setup`, `run_setup`,
+  `stop_setup`, `open_setup`, `close_setup`); `get_project_setup` is a read.
+- **Not built**: a stack e2e (the mock covers the dialog; the daemon test covers the real relay; deferred as T221 in M6a2b);
+  the setup command on *New worktree*'s own form (it runs in each new worktree once saved, as on the
+  desktop).
+
+## M6a3 design (T220, 2026-12-04)
+
+The desktop (`ui/daemon_details_dialog.rs` before #2048, feature 1533) showed the daemon's last
+`StartupReport` as one line (outcome, reason, time) and, for `Failed` and `Warned`, the end of the
+script's output; it never rendered the output of a run that went well (FR-029: it may echo what the
+script read). The script and its run policy were edited in Settings -> Daemons and **delivered** by the
+application: it wrote the daemon's configuration file (`DaemonEntry.file.startup`, `core/daemons.rs`)
+on the machine it spawned the daemon on.
+
+What exists for the web: the daemon wire answers `ConfigRequest` with `ConfigStatus`: `resolved` (every
+resolved value, with a `startup: script ..., shell ..., timeout ... s, on_failure ..., run ...,
+export_env ...` line), `startup: Option<StartupReport>` and `restart_needed`. The client API has none
+of it. What does not exist: any message that changes a daemon's configuration. The daemon reads its file
+(`config_watch`); `startup` is a restart-only key; nothing in the daemon, orchestrator or client API
+writes the file. The web orchestrator does not spawn daemons (they link to it), so it has no delivery.
+
+Cut:
+
+- **M6a3 (this PR): read side.** `get_startup` -> `startup {configured, policy?, restart_needed, last?}`,
+  relayed from `ConfigRequest` (no daemon wire change, no protocol bump). `policy` is the daemon's own
+  resolved line, passed on as text (no secret: `env_file` is a separate line that is not sent);
+  `last` is the report with `reason {kind, detail?}` structured so the client translates it, and
+  `output` only for `warned` and `failed`. A daemon with no configuration file, or no `[startup]` table
+  and no report, is `configured: false`. Read access (like `get_settings`). Client: a **Start script**
+  group in each daemon's settings, with a Refresh button (the report is this start's, it does not
+  push), en + pl, user guide.
+- **M6a3b (provisional): edit.** Needs a new daemon wire message that writes the `[startup]` table
+  and, for an inline script, a file in the daemon's data directory, then the daemon's restart-only
+  flag (`restart_needed`) tells the user to restart. That is a protocol bump, a write to a file that
+  makes the daemon run a script as its user, and an authorization rule (who may write it: the
+  orchestrator's owner, as for token writes, is the likely answer). Its own design pass decides these.
+  Until then the group says the script is a file on the daemon's machine.
 
 ## M6b design (T230, 2026-12-04)
 
@@ -869,6 +948,40 @@ The four M6c items each need a daemon or wire change, and two have a hard part, 
 with the six placeholders named under it and a **Save prompt template** button. Save sends the text
 as written (`update_settings` with `default_prompt_template`) and the field shows what the daemon
 answered; a refused save says why and leaves the daemon's text. An empty text means no template.
+
+## M6c2 design (T254, 2026-12-04)
+
+What is left of M6c (the table above), judged for value and size. `PROTOCOL_VERSION` is 97 on `main`
+(checked before this pass); #2152 adds an `/api/ws` message only.
+
+| Item | Finding | Cut |
+|---|---|---|
+| Plan usage | The daemon's `Welcome` already carries `plan_usage` (`UsageReading`) and the settings with `plan_usage_enabled` and `plan_usage_warn_percent`. The orchestrator reads a daemon's settings this way (`Conversation::welcome_settings`), so the same read gives the usage: no daemon wire change, no `PROTOCOL_VERSION` bump. Only the web client API gains a message | **M6c2** (this PR): the most valuable slice that is one coherent PR: a read relay, the status bar label, the warning look |
+| Template prefill | `PromptTemplate::render` is in `micold-core`, which the orchestrator links. The orchestrator can answer a `render_prompt_template` request itself from the template its daemon's `Welcome` carries and the dialog's facts | M6c3 T260: a client API message, no daemon wire change |
+| Raw events | The daemon keeps no raw event lines for the web: a daemon wire request, so `PROTOCOL_VERSION` moves (check `main` first) | M6c3 T261 |
+| Spawn tree | `SubagentStart` and `SubagentStop` carry no parent id; the parent is the transcript's parent tool call. Needs its own design pass from the transcript's shape | M6c3 T262 (design), T263 (build) |
+
+**Why not push.** The daemon pushes `PlanUsageChanged` to its own clients, but the orchestrator holds
+no standing connection to a daemon for the web: it opens a short conversation per request. A
+standing subscription per daemon is a larger change (reconnect, fan-out), so M6c2 reads: the status
+bar asks each online daemon every 60 seconds. A reading changes only when a session reports (its
+status line or a plan-limit event), and the daemon keeps an unchanged reading for a minute
+(`PLAN_USAGE_UNCHANGED_SECS`), so a faster poll shows little more. Push is a follow-up if the lag
+matters.
+
+**Wire** (`contracts/plan-usage-ws.md`). `get_plan_usage { daemon }` is a read request answered
+`plan_usage { usage? }`. The orchestrator drops windows that have reset (`UsageReading::current`),
+picks the headline as the desktop does (highest used percentage, then earliest reset), and sends
+none while the daemon's plan usage setting is off. The warning threshold travels with the reading
+so the client needs no second call.
+
+**Status bar.** One label per online daemon after the counts: `Plan <window>: <percent>% · resets
+<time>` for the headline window, the daemon's name before it while several daemons are online. A
+window at or over the threshold makes the label bold and in the error colour and adds "near the
+limit" to its line, so the warning does not rest on colour. The accessible label lists every window.
+The label is absent while the daemon answers none, is offline, or the client is not connected
+(a stale reading would look current). Window names for `five_hour` and `seven_day` are translated;
+another key keeps the daemon's name.
 
 ## Risks
 
