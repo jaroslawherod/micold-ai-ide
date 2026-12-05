@@ -765,6 +765,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 - **Tasks**: T266–T267
 - **Deliverable**: a "Show raw events" toggle in the transcript showing the entries `content::entries` leaves out, with the CLI's line; client API only (the daemon already sends `raw`); en and pl
+- **Verify**: `cargo test -p micold-core --lib client_api::content`; `cargo test -p micold-daemon --test orchestrator ws_structured`; protocol jest `packages/protocol/tests/rawEvents.test.ts`; client jest `apps/client/tests/transcript/rawEvents.test.tsx`
 - **Satisfies**: FR-040; ledger D16 item 3
 - **Depends on**: M6c3
 - **Tier**: full

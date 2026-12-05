@@ -17,6 +17,22 @@ starts off, as the desktop's did per transcript; it is not kept in settings.
   a thinking entry, shown only with `raw`), `packages/protocol/src/generated/client-api.ts` and
   `packages/protocol/schema/client-api.schema.json` (regenerated), `packages/protocol/tests/rawEvents.test.ts`,
   `apps/client/src/features/transcript/TranscriptView.tsx`, `apps/client/tests/transcript/rawEvents.test.tsx`.
+- `crates/micold-core/src/client_api/messages.rs`: the `raw` request field on `read_session` and
+  `open_transcript`, the entry kinds `thinking` and `raw`, and the `raw` echo on
+  `transcript_opened`, `transcript_entries` and `transcript_reset` (review A rounds 1 and 2: a
+  switch must not mix two relays' entries, numbered otherwise).
+- `crates/micold-daemon/src/orchestrator/transcript.rs`: the relay's `Cursor` carries `raw` and its
+  pushes and reset echo it. `crates/micold-daemon/src/orchestrator/ws.rs`: passes `raw` on.
+  `crates/micold-daemon/src/orchestrator/directory.rs`: `read`/`transcript` take `raw` and the
+  open's answer echoes it.
+- `crates/micold-daemon/tests/orchestrator/ws_structured.rs`: the orchestrator test
+  `raw_events_are_shown_only_when_asked`, and the lag test opens with `raw` to see its reset echo.
 - The `LinkDirectory::read_session` and `open_transcript` signatures gain `raw`, so every test
   double of the trait changes: `crates/micold-daemon/src/orchestrator/feed.rs`,
   `crates/micold-daemon/tests/orchestrator/ws_liveness.rs`, `ws_resume.rs`, `ws_support.rs`.
+
+## Missing paths
+
+- `crates/micold-core/src/structured/transcript/visibility.rs`: T266 names it as the desktop's
+  reference for which entries the toggle governs; it is read, not changed (the web's entries come
+  from `client_api::content`).

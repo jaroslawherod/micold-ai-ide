@@ -168,6 +168,7 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
+    // Opened with `raw` (#2061 T266): the reset echoes it.
     let dir = tempfile::tempdir().unwrap();
     fake_stream_cli();
     let structured = structured_session(SessionLocation::Default);
@@ -188,7 +189,7 @@ async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
     let mut ws = api.client().await;
     let (project, _) = project_and_root(&mut ws).await;
     let opened = ws
-        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id,"raw":true}))
         .await;
     assert_eq!(opened["type"], "transcript_opened", "{opened}");
     // A burst past the live buffer makes the daemon resend its snapshot, which the relay cannot
@@ -212,6 +213,8 @@ async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
     .await
     .expect("a reset once the follower lagged");
     assert_eq!(reset["session"], id.as_str(), "{reset}");
+    // #2061 T266: opened with `raw`, so its reset says so; the client drops one that does not.
+    assert_eq!(reset["raw"], true, "{reset}");
     burst.abort();
 }
 
