@@ -1,0 +1,502 @@
+# Feature Specification: Web client usability improvements
+
+**Feature Branch**: `claude/project-thread-zdmqzt`
+
+**Created**: 2026-12-05
+
+**Status**: Draft
+
+**Input**: User description: "Issue #2174 — Web client: usability improvements from the layout
+review of 2026-12-05 (main at 2b79c52, mock API, 1440 and 390 px, light and dark). Quick wins
+Q1–Q14 and bigger changes B1–B6; all changes in `apps/client` unless noted; strings through the
+i18n catalog (en + pl). Additional instruction (jaro, 2026-12-05): move language selection to
+Settings."
+
+The issue's item IDs (Q1–Q14, B1–B6) are kept beside each requirement so every review item can be
+traced to it.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - The Overview tells me what needs me and takes me there (Priority: P1)
+
+A user opens the client to see which of their sessions need them. The Overview groups sessions as
+a triage board (needs you, then errors, then working, then idle) with counts on top, uses one
+meaning of "needs you" everywhere, and every card and session line opens what it shows.
+
+**Why this priority**: The Overview is the landing page. Today its cards do nothing when pressed
+and the two "needs you" counts disagree (12 sessions "Waiting for you" against "Need you: 0" in the
+mock), so the page that should route the user to work misleads them.
+
+**Independent Test**: With the mock API, open the Overview: the counts agree with the groups, the
+needs-you group comes first, pressing a session line opens that session and pressing a card
+opens that worktree's changes, by mouse and by keyboard.
+
+**Acceptance Scenarios**:
+
+1. **Given** the Overview shows a worktree card with sessions, **When** the user presses one of its
+   session lines, **Then** that session opens. (Q1)
+2. **Given** the Overview shows a worktree card, **When** the user presses the card outside any
+   session line, **Then** that worktree's Changes view opens. (Q1)
+3. **Given** the keyboard focus is on the Overview, **When** the user presses Tab, **Then** each
+   card and each session line takes focus in turn, shows a visible focus ring, and Enter or Space
+   activates it as a press would. (Q1)
+4. **Given** some sessions are in the waiting state and others carry the daemon's attention flag,
+   **When** the user reads the status bar's "Need you" count and the Overview's needs-you group,
+   **Then** both count the same sessions: every session that is waiting or flagged. (Q2)
+5. **Given** at least one session needs the user, **When** the user presses "Need you: N", **Then**
+   the first session of the needs-you group opens. (Q2)
+6. **Given** sessions in several states, **When** the Overview renders, **Then** it shows a count per
+   group at the top and the groups in the order needs you, errors, working, idle (stopped sessions
+   with idle), each group omitted when empty. (B3)
+7. **Given** a session changes state (for example from working to waiting), **When** the snapshot
+   update arrives, **Then** the session moves group and the counts change without a reload. (B3)
+
+---
+
+### User Story 2 - Using the client on a phone (Priority: P1)
+
+On a screen narrower than 600 px the client shows one level at a time: a list (Overview or
+sidebar tree), then the chosen session or Changes view in full, with a back arrow to return.
+
+**Why this priority**: Today a tapped session opens 4,526 px below the fold at 390 px wide, so the
+client is not usable on a phone at all.
+
+**Independent Test**: At 390 px wide, tap a session in the list: its content fills the screen with
+no scrolling; tap the back arrow: the list returns at the scroll position it had.
+
+**Acceptance Scenarios**:
+
+1. **Given** a window narrower than 600 px showing the list, **When** the user taps a session,
+   **Then** the session replaces the list and its header is at the top of the viewport. (B1)
+2. **Given** a session open on a narrow window, **When** the user taps the back arrow or uses the
+   browser's Back, **Then** the list returns with its previous scroll position. (B1, Q8)
+3. **Given** a session open on a narrow window, **When** the window is widened past 600 px,
+   **Then** the wide arrangement shows the sidebar beside the same open session. (B1)
+
+---
+
+### User Story 3 - Dialogs that behave (Priority: P1)
+
+Every dialog closes with Escape, and the New session dialog starts with the choices the user
+most likely wants, so starting a session takes two actions.
+
+**Why this priority**: Escape is the first key users press to back out, and today Paper's dialogs
+ignore it on the web. The New session dialog preselects Terminal although the daemon's default is
+an agent, so most starts need extra clicks.
+
+**Independent Test**: Open each dialog and press Escape; open New session from a selected worktree
+and press Start: an agent session of the daemon's default kind starts in that worktree.
+
+**Acceptance Scenarios**:
+
+1. **Given** any dialog is open (Settings when shown as a dialog, New session, New worktree, Add
+   project, Setup, Rename, End session, Forget project, any confirmation), **When** the user presses
+   Escape, **Then** the dialog closes as its Cancel would, unless it is busy with a request, in
+   which case it stays open as Cancel would. (Q3)
+2. **Given** a worktree is selected or a session in it is open, **When** the user opens New
+   session, **Then** that worktree is the preselected location. (Q4)
+3. **Given** the daemon reports a default session kind, **When** New session opens, **Then** that
+   kind is preselected; Terminal is preselected only when the daemon reports none. (Q4)
+4. **Given** many locations, **When** the user types in the location picker's search box, **Then**
+   only locations whose project, worktree or branch name contains the text are listed. (Q4)
+5. **Given** the New session dialog, **When** it renders, **Then** Start is the one filled
+   (primary) button. (Q4)
+
+---
+
+### User Story 4 - Settings as a page, with language and theme (Priority: P2)
+
+Settings becomes its own page with sections: Account, Appearance (Language and Theme), Daemons,
+Integrations, Tokens. Language selection lives there and only there; the theme can be System,
+Light or Dark.
+
+**Why this priority**: The user asked for the language move explicitly. The settings dialog has
+outgrown a dialog, and there is no way to choose a theme other than the system one.
+
+**Independent Test**: Open Settings, go to Appearance, switch the language to Polski and the theme
+to Dark: the whole client changes at once, and both choices survive a reload. The header and the
+sign-in page show no language picker.
+
+**Acceptance Scenarios**:
+
+1. **Given** the user is signed in, **When** they open Settings, **Then** a page with its own address
+   opens, listing the sections Account, Appearance, Daemons, Integrations and Tokens, and the
+   browser's Back returns to where they were. (B4)
+2. **Given** Settings › Appearance, **When** the user picks a language, **Then** every string in the
+   client switches to it at once and the choice survives a reload. (Q7, B4)
+3. **Given** the language list, **When** any locale is active (the pseudo locale included),
+   **Then** each language name shows in its own language ("English", "Polski"), never
+   translated or pseudo-transformed. (Q7)
+4. **Given** Settings › Appearance, **When** the user picks System, Light or Dark, **Then** the
+   client's colours follow that choice at once, and System follows the operating system's setting
+   live; the choice survives a reload. (Q7, B4)
+5. **Given** the top bar and the sign-in page, **When** they render, **Then** neither shows a
+   language picker. (Q7)
+6. **Given** a sign-in page shown before sign-in, **When** the browser's preferred language is
+   Polish and no choice was saved, **Then** the page is in Polish. (Q7, assumption A3)
+7. **Given** Settings › Account lists tokens or sign-ins with a last-seen time, **When** it renders,
+   **Then** the time reads as relative ("3 hours ago") and the full date and time show on hover or
+   focus. (Q14)
+
+---
+
+### User Story 5 - A slim top bar and a tidy sign-in page (Priority: P2)
+
+The top bar is about 48 px tall and holds the app name, "Go to… Ctrl+K", Settings, and an account
+menu with Sign out. Sign-in is a centred card.
+
+**Why this priority**: The header today takes vertical room from every page and carries controls
+that belong in Settings.
+
+**Independent Test**: At 1440 px, the top bar measures at most 48 px and holds exactly those four
+items; opening the account menu offers Sign out; the sign-in page shows a centred card at most
+400 px wide.
+
+**Acceptance Scenarios**:
+
+1. **Given** a signed-in user, **When** any page renders, **Then** the top bar is at most 48 px tall
+   and shows the app name, a "Go to… Ctrl+K" control that opens the quick switcher, a Settings
+   control, and an account menu. (Q7)
+2. **Given** the account menu, **When** the user opens it and chooses Sign out, **Then** they are
+   signed out and land on the sign-in page. (Q7)
+3. **Given** the sign-in page at any width from 390 px up, **When** it renders, **Then** its content
+   sits in one card, centred horizontally, at most 400 px wide (full width less margins below
+   that). (Q12)
+
+---
+
+### User Story 6 - A sidebar tree I can navigate (Priority: P2)
+
+The sidebar is a collapsible tree (daemon › project › worktree › session) with a filter box,
+sticky actions, icons, its own surface tone, and one Tab stop with arrow-key navigation.
+
+**Why this priority**: The sidebar is the main navigation on wide screens; today it takes about
+140 Tab stops to cross, truncates project names to "proje…", and repeats a "Changes" text line under
+every worktree.
+
+**Independent Test**: Tab into the sidebar once, use arrow keys to move, expand and collapse;
+type in the filter box: only matching rows remain with their ancestors; one more Tab leaves the
+sidebar.
+
+**Acceptance Scenarios**:
+
+1. **Given** the sidebar, **When** it renders, **Then** it shows daemons, their projects, each
+   project's worktrees, and each worktree's sessions as a tree whose branches can be expanded and
+   collapsed. (B2)
+2. **Given** keyboard focus enters the sidebar tree, **When** the user presses Tab again, **Then**
+   focus leaves the tree; inside it, Up/Down move between visible rows, Right expands or moves to
+   the first child, Left collapses or moves to the parent, Home/End go to the first/last row, and
+   Enter opens the row. (B2)
+3. **Given** the filter box, **When** the user types text, **Then** only rows whose name matches,
+   plus their ancestors, are shown; clearing the box restores the previous expansion. (B2)
+4. **Given** a long sidebar, **When** the user scrolls it, **Then** the filter box and the sidebar's
+   actions (New session, Add project) stay visible. (B2)
+5. **Given** a project row, **When** it renders, **Then** New worktree is an icon button with a
+   tooltip, Setup and Forget are in an overflow menu, and the full project name is readable (it
+   wraps or shows in a tooltip, never cut to a fixed short prefix). (Q5)
+6. **Given** a worktree with uncommitted changes, **When** its row renders, **Then** a badge or icon
+   on that row shows it and pressing it opens the worktree's Changes; no separate "Changes" text
+   line appears. (Q6)
+7. **Given** the sidebar in light and dark themes, **When** it renders, **Then** it has a surface tone
+   distinct from the main pane and a divider between them, and its actions carry icons. (Q13)
+8. **Given** worktrees of a project, **When** the tree renders, **Then** each is nested under its
+   parent and a worktree without one is nested under the project's `default` row. (B2)
+   [NEEDS CLARIFICATION: What is a worktree's "parent"? The client's data has no parent for a
+   worktree. Recommended: drop parent nesting from this spec (all worktrees list directly under
+   their project, `default` first) and file it as a follow-up that needs the daemon to record the
+   worktree a worktree was created from. Alternative: the daemon records it now, which takes this
+   feature outside `apps/client`.]
+
+---
+
+### User Story 7 - A sidebar I can size and hide (Priority: P2)
+
+On wide screens the user drags the sidebar's edge to resize it between 240 and 480 px, or
+collapses it; the browser remembers both.
+
+**Why this priority**: Long project and branch names need room on some screens and none on others.
+
+**Independent Test**: Drag the sidebar edge to 400 px, collapse it, reload: it is still collapsed;
+expand it: it is 400 px wide.
+
+**Acceptance Scenarios**:
+
+1. **Given** a wide window, **When** the user drags the sidebar's edge, **Then** its width follows,
+   clamped to 240–480 px. (B5)
+2. **Given** the resize handle has keyboard focus, **When** the user presses Left or Right, **Then**
+   the width changes in steps within the same bounds. (B5)
+3. **Given** the sidebar, **When** the user presses its collapse control, **Then** it hides and the
+   main pane takes the space; a visible control brings it back. (B5)
+4. **Given** a width and a collapsed state set in this browser, **When** the page reloads, **Then**
+   both are restored. (B5)
+
+---
+
+### User Story 8 - A session pane that reads like a chat and a terminal (Priority: P2)
+
+The session header has a back arrow and a clickable breadcrumb. In an agent session the composer
+stays at the bottom, the transcript scrolls above it, and effort is a chip beside Send. A terminal
+session sits in a framed surface with a placeholder until output arrives.
+
+**Why this priority**: The composer scrolls away with the transcript today, and a fresh terminal
+shows an empty area with no sign that it is connecting.
+
+**Independent Test**: Open a long agent transcript: the composer stays visible while the
+transcript scrolls; open a new terminal session: "Connecting…" shows until the first output.
+
+**Acceptance Scenarios**:
+
+1. **Given** an open session, **When** its header renders, **Then** it shows a back arrow in place of
+   the "Overview" text button, and a breadcrumb (project › worktree › session) whose project and
+   worktree parts open those. (Q8)
+2. **Given** an agent session with a transcript taller than the pane, **When** the user scrolls the
+   transcript, **Then** the composer stays pinned at the bottom of the pane. (Q9)
+3. **Given** the composer, **When** it renders, **Then** the effort level shows as a compact chip
+   beside Send that opens the effort choices, and a "Ctrl+Enter to send" hint is shown. (Q9)
+4. **Given** a terminal session with no output yet, **When** it renders, **Then** a framed surface
+   shows "Connecting…" until the connection opens and "No output yet" once it is open but empty.
+   (Q10)
+5. **Given** a terminal session, **When** its header renders, **Then** the Paste action sits in the
+   header row. (Q10)
+
+---
+
+### User Story 9 - Changes view starts on a file (Priority: P3)
+
+The Changes view selects the first changed file when it opens and, on wide screens, shows the file
+list and the diff side by side.
+
+**Why this priority**: Today the view opens on an empty diff and the user must pick a file first.
+
+**Independent Test**: Open Changes for a worktree with changes at 1440 px: the first file's diff is
+shown beside the list; at 390 px the list shows first and a file opens as its own level.
+
+**Acceptance Scenarios**:
+
+1. **Given** a worktree with changed files, **When** its Changes view opens, **Then** the first file
+   in the list is selected and its diff is shown. (Q11)
+2. **Given** a wide window, **When** the Changes view renders, **Then** the file list and the diff sit
+   side by side. (Q11)
+3. **Given** a worktree with no changes, **When** its Changes view opens, **Then** it says there are
+   no changes and selects nothing. (Q11)
+
+---
+
+### User Story 10 - Keyboard use I can discover (Priority: P3)
+
+Pressing "?" shows every shortcut; tooltips name the shortcut of the action they describe; a
+shortcut opens New session.
+
+**Why this priority**: Shortcuts exist (Ctrl+K, Alt+Up/Down) but nothing tells the user.
+
+**Independent Test**: Press "?" outside a text field: a sheet lists every shortcut; hover the
+Settings and Go to controls: their tooltips name their shortcuts; press the New session shortcut:
+the dialog opens.
+
+**Acceptance Scenarios**:
+
+1. **Given** focus is not in a text field, **When** the user presses "?", **Then** a sheet lists every
+   shortcut with its action, and Escape closes it. (B6)
+2. **Given** a control that has a shortcut, **When** the user hovers or focuses it, **Then** its
+   tooltip names the shortcut. (B6)
+3. **Given** focus is not in a text field and no dialog is open, **When** the user presses the New
+   session shortcut, **Then** the New session dialog opens. (B6) [NEEDS CLARIFICATION: Ctrl+N is
+   reserved by Chromium and Firefox (new window) and a page cannot take it. Recommended: Alt+N on
+   all three browsers, shown in the "?" sheet; Ctrl+N only where the browser delivers it (installed
+   app window). Alternative: a single-key "n" outside text fields.]
+
+### Edge Cases
+
+- **Empty**: no daemon online, no projects, or no sessions: the Overview shows an empty state with
+  the next action (Add project or New session), not empty groups; the triage counts read 0. A
+  filter that matches nothing shows "No matches" and keeps the filter box. New session with no
+  selected worktree preselects the first online location, as today. A daemon that reports no
+  default kind leaves Terminal preselected.
+- **Failure**: a daemon going offline greys its subtree in the sidebar and removes its sessions from
+  the Overview counts with an offline note. A terminal that never connects keeps "Connecting…" and
+  then shows the connection error the client already reports. When the browser refuses local
+  storage (private mode, quota), sidebar width, collapsed state, theme and language fall back to
+  defaults for the page's life without an error.
+- **Concurrency (Principle II)**: sessions change state while the user looks at the Overview or the
+  tree; counts, groups and badges update live and keyboard focus stays on the same session row
+  when it moves group. "Need you: N" opens the first needs-you session at the moment of the press;
+  if it no longer needs the user, the next one opens, or nothing when none remain. A session ended
+  in another window while open on a phone returns the phone to the list with a notice. Two tabs of
+  one browser share the remembered sidebar width, collapsed state, theme and language: the last
+  change wins and the other tab applies it at its next load.
+- **Sessions needing attention while open**: the session open in view is left out of "Need you"
+  (as today for the attention flag) and counted again when the user leaves it.
+- **Browser differences (Principle VI)**: Escape, "?" (Shift+/ on US layouts, a different key on
+  others: match the typed character, not the key code), Ctrl+K, Ctrl+Enter and the resize drag
+  behave the same on Chromium, Firefox and Safari; on macOS, Cmd stands in for Ctrl and the hints
+  say so. Safari's Escape-exits-fullscreen does not also close a dialog twice.
+- **Long names**: project, worktree and session names longer than the sidebar wrap or truncate with
+  the full name in a tooltip at every sidebar width from 240 to 480 px.
+- **Right-to-left**: the back arrow, breadcrumb separators, the sidebar side and the resize
+  direction mirror under a right-to-left locale (layout uses start/end only).
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Overview (Q1, Q2, B3)**
+
+- **FR-001**: Each Overview card MUST be a focusable control that opens its worktree's Changes view
+  when pressed or activated by Enter/Space, and each session line within it MUST be a focusable
+  control that opens that session. (Q1)
+- **FR-002**: A session "needs you" when its state is waiting or the daemon flagged it for
+  attention, and it is not the session open in view. The status bar count, the Overview's needs-you
+  group and the attention list MUST all use this one definition. (Q2)
+- **FR-003**: Pressing the "Need you: N" status MUST open the first session of the needs-you group;
+  the control MUST be absent or inert when N is 0. (Q2)
+- **FR-004**: The Overview MUST group sessions as needs you, errors, working, idle (stopped with
+  idle), in that order, omit empty groups, and show each group's count at the top of the page.
+  (B3)
+
+**Layout and navigation (B1, Q8, Q7, Q12)**
+
+- **FR-005**: Below 600 px the client MUST show one level at a time (list, then detail) with a back
+  arrow and browser Back returning to the list at its previous scroll position; from 600 px up it
+  MUST show the sidebar beside the detail. (B1)
+- **FR-006**: The session header MUST show a back arrow in place of the "Overview" text button and a
+  breadcrumb whose project and worktree parts are links. (Q8)
+- **FR-007**: The top bar MUST be at most 48 px tall and contain exactly the app name, a "Go to…
+  Ctrl+K" control, a Settings control and an account menu offering Sign out. (Q7)
+- **FR-008**: The sign-in page MUST show its content in one card centred horizontally, at most
+  400 px wide, with no language picker. (Q7, Q12)
+
+**Dialogs (Q3, Q4)**
+
+- **FR-009**: Every dialog in the client MUST close on Escape exactly as its Cancel/close action
+  would, including staying open while busy; Escape MUST close only the topmost dialog. (Q3)
+- **FR-010**: The New session dialog MUST preselect the selected or open worktree when there is one,
+  and the daemon's default session kind when the daemon reports one. (Q4)
+- **FR-011**: The New session location picker MUST offer a search box that filters locations by
+  project, worktree and branch name, case-insensitively. (Q4)
+- **FR-012**: Start MUST be the New session dialog's only filled button. (Q4)
+
+**Settings (B4, Q7, Q14)**
+
+- **FR-013**: Settings MUST be a page with its own address and the sections Account, Appearance,
+  Daemons, Integrations and Tokens, reachable from the top bar; browser Back MUST leave it. All
+  settings the current dialog offers MUST be reachable in one of these sections. (B4)
+- **FR-014**: Language selection MUST be offered in Settings › Appearance and nowhere else; the
+  header and the sign-in page MUST NOT show it. (Q7, user instruction 2026-12-05)
+- **FR-015**: Each language MUST be named in its own language, unchanged by the active locale and by
+  the pseudo locale. (Q7)
+- **FR-016**: Settings › Appearance MUST offer the theme System, Light or Dark; the choice MUST apply
+  at once, System MUST follow the operating system live, and the choice MUST persist in the
+  browser. Default: System. (Q7, B4)
+- **FR-017**: Every "Last seen" time in Settings MUST read as relative time, with the full date and
+  time available on hover and focus. (Q14)
+
+**Sidebar (B2, B5, Q5, Q6, Q13)**
+
+- **FR-018**: The sidebar MUST be a tree daemon › project › worktree › session whose daemon,
+  project and worktree rows expand and collapse. (B2)
+- **FR-019**: The tree MUST be a single Tab stop and support Up, Down, Left, Right, Home, End and
+  Enter as in User Story 6, scenario 2. (B2)
+- **FR-020**: A filter box MUST narrow the tree to matching rows and their ancestors, and clearing it
+  MUST restore the prior expansion. (B2)
+- **FR-021**: The filter box and the sidebar's actions MUST stay visible while the tree scrolls. (B2)
+- **FR-022**: Worktrees MUST nest under their parent worktree, and worktrees without one under the
+  project's `default` row. (B2) [See the clarification in User Story 6, scenario 8.]
+- **FR-023**: A project row MUST offer New worktree as an icon button and Setup and Forget in an
+  overflow menu, and MUST show the full project name by wrapping or a tooltip. (Q5)
+- **FR-024**: A worktree with changes MUST show that on its own row as a badge or icon that opens
+  its Changes view; the separate "Changes" line MUST go. (Q6)
+- **FR-025**: The sidebar MUST have a surface tone distinct from the main pane and a divider, in
+  light and dark, and its actions MUST carry icons with accessible labels. (Q13)
+- **FR-026**: On wide screens the sidebar MUST be resizable by pointer and keyboard between 240 and
+  480 px and collapsible; width and collapsed state MUST persist per browser. (B5)
+
+**Session pane and Changes (Q9, Q10, Q11)**
+
+- **FR-027**: In an agent session the composer MUST stay pinned to the bottom of the session pane
+  while the transcript scrolls above it. (Q9)
+- **FR-028**: The effort picker MUST be a compact chip beside Send, and the composer MUST show a
+  "Ctrl+Enter to send" hint (Cmd on macOS). (Q9)
+- **FR-029**: A terminal session MUST render in a framed surface, show "Connecting…" before the
+  connection opens and "No output yet" while connected without output, and place Paste in its
+  header row. (Q10)
+- **FR-030**: The Changes view MUST select the first changed file on open and, from 600 px up, show
+  the list and the diff side by side. (Q11)
+
+**Keyboard (B6)**
+
+- **FR-031**: "?" outside a text field MUST open a sheet listing every shortcut; it closes on
+  Escape. (B6)
+- **FR-032**: Tooltips of controls that have a shortcut MUST name it. (B6)
+- **FR-033**: A keyboard shortcut MUST open the New session dialog outside text fields. (B6) [See
+  the clarification in User Story 10, scenario 3.]
+
+**Cross-cutting**
+
+- **FR-034**: Every new or changed user-visible string MUST come from the i18n catalog with English
+  and Polish entries. (issue)
+- **FR-035**: Every new control MUST be reachable and operable by keyboard, carry an accessible
+  name, and show a visible focus indicator, in light and dark themes.
+- **FR-036**: New interactive elements (icon button with tooltip, overflow menu, tree, resizable
+  panel, chip, shortcut sheet) MUST come from the client's shared component library, created there
+  when missing (Principle VIII).
+- **FR-037**: The user guide (`docs/user-guide/web-client.md`) MUST describe the new Overview,
+  phone layout, sidebar, Settings page (with Language and Theme), and shortcuts in the same change
+  that ships each (Principle VII).
+
+### Key Entities
+
+- **Needs-you set**: the sessions that are waiting or flagged for attention, minus the one in view;
+  drives the status count, the Overview's first group and the "Need you" jump.
+- **Triage group**: needs you, errors, working, idle; each session belongs to exactly one, in that
+  priority order.
+- **Browser preferences**: language, theme (System/Light/Dark), sidebar width (240–480 px) and
+  sidebar collapsed state, kept per browser, not per account.
+- **Sidebar tree row**: a daemon, project, worktree or session, with an expanded state for the
+  first three and a parent for every row but daemons.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: In the mock data set, the "Need you" count equals the size of the Overview's needs-you
+  group in 100% of states (today 0 against 12).
+- **SC-002**: At 390 px wide, a tapped session's header is visible with zero scrolling (today it
+  lands 4,526 px below the fold).
+- **SC-003**: Crossing the sidebar with Tab takes 1 stop (today about 140).
+- **SC-004**: Each dialog listed in User Story 3 closes on Escape on Chromium, Firefox and Safari:
+  100% of dialogs on all three.
+- **SC-005**: From a selected worktree, starting a session of the daemon's default kind takes 2
+  actions (open New session, press Start).
+- **SC-006**: Every Overview card and session line opens its target in 1 press or 1 key.
+- **SC-007**: The top bar measures at most 48 px tall at 1440 px wide, and no page outside Settings
+  shows a language picker.
+- **SC-008**: Theme, language, sidebar width and collapsed state survive a reload in 100% of
+  trials in each of the three browsers.
+- **SC-009**: The i18n catalog check reports 0 missing English or Polish entries.
+- **SC-010**: The "?" sheet lists 100% of the client's keyboard shortcuts.
+
+## Assumptions
+
+- **A1 (Q2)**: "Count both" is chosen over renaming the state: a session needs you when it is
+  waiting or attention-flagged. The state label "Waiting for you" stays.
+- **A2**: All changes are in `apps/client` plus `docs/`; no daemon or orchestrator API change, unless
+  the worktree-parent clarification decides otherwise. The daemon's default session kind is already
+  available to the client (Settings shows it).
+- **A3**: Before sign-in, the client uses the language saved in this browser, else the browser's
+  preferred language when the catalog has it, else English.
+- **A4**: Language, theme and sidebar preferences are per browser (local), not synced to the
+  account.
+- **A5**: The phone layout's breakpoint is the client's existing 600 px; tablets at 600 px and up get
+  the wide arrangement with a collapsible sidebar.
+- **A6**: "Errors" are sessions in the error state; stopped sessions join idle.
+- **A7**: The work is too large for one pull request; the plan splits it into milestones by user
+  story, each shippable alone in priority order (constitution, Task-size gate).
+
+## Out of Scope
+
+- Changes to the daemon, orchestrator or protocol (beyond what the worktree-parent clarification
+  may add).
+- New themes or colour tokens beyond light and dark; a high-contrast theme.
+- Native mobile apps; the phone layout is the web client in a phone browser.
+- Syncing preferences across browsers or devices.
+- Rebinding keyboard shortcuts.
