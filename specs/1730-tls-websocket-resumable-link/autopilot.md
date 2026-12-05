@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-ysxci2
+- **Worktree branch**: claude/project-thread-mv9nf8
 - **Started**: 2026-12-04
 - **Phase**: close
 - **Next step**: dispatch the close unit (fresh thread, `/speckit-autopilot resume`). M3 merged as #2167 (37c0fc6f). jaro approved merging #1730 PRs on green.
