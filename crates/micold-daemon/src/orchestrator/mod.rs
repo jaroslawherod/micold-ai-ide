@@ -32,6 +32,7 @@ pub mod directory;
 pub mod enroll_http;
 pub mod feed;
 pub mod github_api;
+pub mod handovers;
 pub mod hub;
 pub mod link;
 pub mod link_listener;

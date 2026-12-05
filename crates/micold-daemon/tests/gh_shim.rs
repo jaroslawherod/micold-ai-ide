@@ -125,6 +125,69 @@ fn gh_token_matches_a_non_default_host_for_a_github_enterprise_token() {
     assert_eq!(lines.next(), Some("ghe.example.com"));
 }
 
+/// F6 (review A): a task's token is for the forge its project is on; the cwd's `origin` naming
+/// another host gets nothing, whatever `GH_HOST` the session sets.
+#[cfg(unix)]
+#[test]
+fn a_task_token_is_not_given_for_an_origin_on_another_host() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{HandedToken, TaskId};
+    let s = Setup::new();
+    let tokens = micold_daemon::task_tokens::TaskTokens::new(s.path("tasks"));
+    let env = tokens
+        .hold(
+            &TaskId::new("t1"),
+            "remote:github.com/acme/app",
+            Some(&HandedToken::new("one", SecretToken::new("ghp_task_token"))),
+        )
+        .unwrap();
+    let repo = s.repo("elsewhere", "https://evil.example/acme/app.git");
+    let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+        .args(["gh-token", "--cwd"])
+        .arg(&repo)
+        .env(micold_daemon::task_tokens::TASK_SOCK_ENV, &env.sock)
+        .env_remove("MICOLD_DAEMON_CONFIG")
+        .output()
+        .unwrap();
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).as_ref()
+        ),
+        (Some(1), "")
+    );
+}
+
+/// A task's own forge gets the token: the host the task's environment names is the origin's.
+#[cfg(unix)]
+#[test]
+fn a_task_token_is_given_for_an_origin_on_the_tasks_host() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{HandedToken, TaskId};
+    let s = Setup::new();
+    let tokens = micold_daemon::task_tokens::TaskTokens::new(s.path("tasks"));
+    let env = tokens
+        .hold(
+            &TaskId::new("t1"),
+            "remote:github.com/acme/app",
+            Some(&HandedToken::new("one", SecretToken::new("ghp_task_token"))),
+        )
+        .unwrap();
+    let repo = s.repo("app", "https://github.com/acme/app.git");
+    let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+        .args(["gh-token", "--cwd"])
+        .arg(&repo)
+        .env(micold_daemon::task_tokens::TASK_SOCK_ENV, &env.sock)
+        .env(micold_daemon::task_tokens::TASK_HOST_ENV, "github.com")
+        .env_remove("MICOLD_DAEMON_CONFIG")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).as_ref(),
+        "ghp_task_token\ngithub.com\n"
+    );
+}
+
 /// A fake `gh` that prints `GH_TOKEN=<...>` and `GH_HOST=<...>` (each `unset` if absent) and exits
 /// with a code no real `gh` or the shim's own fallback (`1`) would produce, so the test can tell
 /// the shim's `exec` really replaced the process image rather than, say, silently swallowing it.

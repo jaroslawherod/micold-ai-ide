@@ -139,15 +139,29 @@ impl Api {
         self.daemon_with(id, catalog, |_| {}).await
     }
 
-    /// Daemon `id` linked with `catalog` as a daemon of #2126 M1-M4 links: one protocol version
-    /// behind, announcing no `work-order/1` (nor #2061's `startup-edit/1`); once it is listed online.
-    pub async fn older_daemon(&self, id: &str, mut catalog: Catalog) -> LinkedDaemon {
+    /// Daemon `id` linked with `catalog` as a daemon of #2126 M1-M4 links: older (protocol 101), announcing no `work-order/1` (nor #2061's `startup-edit/1`); once it is listed online.
+    pub async fn older_daemon(&self, id: &str, catalog: Catalog) -> LinkedDaemon {
+        self.older_daemon_with(id, catalog, |_| {}).await
+    }
+
+    /// [`Self::older_daemon`], with its state set up by `setup` before it links.
+    pub async fn older_daemon_with(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+        setup: impl FnOnce(&DaemonState),
+    ) -> LinkedDaemon {
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        setup(&state);
         let daemon = LinkedDaemon::link_announcing(&self.orchestrator, id, state, |a| {
-            a.protocol_version = micold_core::protocol::version::PROTOCOL_VERSION - 1;
+            // Protocol 101: before #2061's first prompt (102) and #2126 M5b's task tokens (103), and
+            // inside the compatible range (97 to now).
+            a.protocol_version = 101;
             a.capabilities
                 .remove(micold_core::work_order::CAP_WORK_ORDER);
+            a.capabilities
+                .remove(micold_core::work_order::CAP_TASK_TOKEN);
             a.capabilities
                 .remove(micold_daemon::startup_edit::CAPABILITY);
             a.boot_id = None;

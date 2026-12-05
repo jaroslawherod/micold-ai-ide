@@ -15,23 +15,31 @@ pub fn git_env(base: &str) -> BTreeMap<String, String> {
 /// [`git_env`] with the daemon named by `daemon` (a command word the shell git runs the helper
 /// through expands): a pod's daemon is not on `PATH`, so the client names its build directory.
 pub fn git_env_with_helper(base: &str, daemon: &str) -> BTreeMap<String, String> {
+    git_env_with_helper_rewriting(base, daemon, true)
+}
+
+/// [`git_env_with_helper`] with the SSH-to-HTTPS rewrites of `base`'s remote only when
+/// `rewrite_ssh`: a task's environment has none (#2126 M5b), a project with no token must keep
+/// reaching its SSH submodules with the user's key.
+pub fn git_env_with_helper_rewriting(
+    base: &str,
+    daemon: &str,
+    rewrite_ssh: bool,
+) -> BTreeMap<String, String> {
     let base = base.trim_end_matches('/');
-    let entries = [
+    let mut entries = vec![
         ("credential.helper".to_string(), String::new()),
         (
             format!("credential.{base}.helper"),
             format!("!{daemon} git-credential"),
         ),
         (format!("credential.{base}.useHttpPath"), "true".to_string()),
-        (
-            format!("url.{base}/.insteadOf"),
-            "git@github.com:".to_string(),
-        ),
-        (
-            format!("url.{base}/.insteadOf"),
-            "ssh://git@github.com/".to_string(),
-        ),
     ];
+    if rewrite_ssh {
+        for ssh in ["git@github.com:", "ssh://git@github.com/"] {
+            entries.push((format!("url.{base}/.insteadOf"), ssh.to_string()));
+        }
+    }
     let mut env = BTreeMap::from([
         ("GIT_CONFIG_COUNT".to_string(), entries.len().to_string()),
         // A missing credential fails at once instead of waiting on a prompt no one sees.

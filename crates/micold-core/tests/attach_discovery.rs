@@ -31,7 +31,7 @@ mod resumable {
         known: &BTreeSet<Uuid>,
         page: usize,
     ) -> ResumableDiscovery {
-        let found = discover(&GitCli, &fx.repo, &[]);
+        let found = discover(&GitCli::new(), &fx.repo, &[]);
         let stores = [StoreView {
             provider,
             config_dir: Some(fx.home.join(".claude")),

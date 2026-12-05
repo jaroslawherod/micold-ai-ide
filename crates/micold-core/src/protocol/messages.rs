@@ -604,8 +604,9 @@ pub enum ClientMsg {
     /// Do one project's git work for the orchestrator (#2126, FR-019, contracts/work-order.md):
     /// sent only to a daemon that announced `work-order/1`. The daemon runs it as the
     /// [`ClientMsg::WorktreeCreate`] of [`WorkOrder::worktree_create`] on `project`, and answers
-    /// it as that: [`OperationResult::WorktreeCreated`] or an operation error. It carries the
-    /// project, never a token (the hand-over is M5b).
+    /// it as that: [`OperationResult::WorktreeCreated`] or an operation error. A
+    /// [`WorkOrderKind::Clone`](crate::work_order::WorkOrderKind::Clone) order is answered as a
+    /// `ProjectAddUrl`. It carries a token only for a daemon that announced `task-token/1`.
     WorkOrder {
         /// Correlation id.
         req: u64,
@@ -613,6 +614,31 @@ pub enum ClientMsg {
         project: PathBuf,
         /// The order.
         order: WorkOrder,
+    },
+    /// Replace the value of the token named `token_name` held for the tasks `task_ids` (#2126
+    /// M5b, FR-010), before the next helper answer. Sent only to a daemon that announced
+    /// `task-token/1`; answered with nothing.
+    TokenUpdate {
+        /// The token's name.
+        token_name: String,
+        /// The new value.
+        value: crate::scoped_credential::SecretToken,
+        /// The tasks that hold it on this daemon.
+        task_ids: Vec<crate::work_order::TaskId>,
+    },
+    /// Drop the token named `token_name` held for `task_ids` (#2126 M5b, FR-010): the helper then
+    /// fails naming the token. Sent only to a daemon that announced `task-token/1`.
+    TokenRevoke {
+        /// The token's name.
+        token_name: String,
+        /// The tasks that hold it on this daemon.
+        task_ids: Vec<crate::work_order::TaskId>,
+    },
+    /// The task is over: drop its holding and remove its socket (#2126 M5b, FR-009). Sent only to
+    /// a daemon that announced `task-token/1`.
+    EndTask {
+        /// The task.
+        task_id: crate::work_order::TaskId,
     },
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
@@ -2747,7 +2773,7 @@ pub struct WorktreeSnapshot {
     /// Its parent's directory while that parent is a live worktree (#2174, FR-022): what the
     /// orchestrator turns into the client's `Location.parent_id`. Absent for the project root, a
     /// removed parent and no link. Always written: postcard is not self-describing and this is
-    /// not the last field of a frame; JSON without it, from a daemon older than protocol 103,
+    /// not the last field of a frame; JSON without it, from a daemon older than protocol 104,
     /// reads as `None`.
     #[serde(default)]
     pub parent_dir: Option<String>,

@@ -89,7 +89,7 @@ impl From<StoreError> for TokenFailure {
     }
 }
 
-fn io_failure(error: &std::io::Error) -> TokenFailure {
+pub(super) fn io_failure(error: &std::io::Error) -> TokenFailure {
     TokenFailure::Store(format!("the token directory: {}", error.kind()))
 }
 
@@ -119,7 +119,7 @@ pub struct TokenService {
     pub(super) projects: SqlProjectStore,
     /// Each project's setup command (#2061 M6a2b T219), on the same store.
     pub(super) setups: SqlSetupStore,
-    files: ValueFiles,
+    pub(super) files: ValueFiles,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
 }
@@ -461,6 +461,84 @@ mod tests {
         assert_eq!(updated.len(), 1, "{trail:?}");
         assert_eq!(updated[0].target, project);
         assert_eq!(updated[0].detail, "repository_url");
+    }
+
+    /// #2126 M5b (T043, FR-008, FR-011, FR-016): a clone order carries the token the URL's owner
+    /// chooses, its hand-over is audited by token and project without the value, a project no
+    /// token serves gets none, and two tokens for one owner build no order.
+    #[test]
+    fn a_clone_order_hands_over_the_owners_token_and_is_audited_without_the_value() {
+        use micold_core::work_order::{TaskId, WorkOrderKind};
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let url = "https://github.com/max-speed/max-speed.git";
+        let identity = ProjectIdentity::new("remote:github.com/max-speed/max-speed").unwrap();
+        let none = service
+            .clone_order("t", &identity, TaskId::new("t0"), url)
+            .unwrap()
+            .unwrap();
+        assert!(
+            none.order.token.is_none() && none.token.is_none(),
+            "no token serves it"
+        );
+
+        service
+            .add(
+                "t",
+                "org",
+                &SecretText::new("github_pat_ORGVALUE"),
+                Some("max-speed"),
+            )
+            .unwrap();
+        let handed = service
+            .clone_order("t", &identity, TaskId::new("t1"), url)
+            .unwrap()
+            .unwrap();
+        assert_eq!(handed.order.kind, WorkOrderKind::Clone);
+        let token = handed.order.token.as_ref().expect("the owner's token");
+        assert_eq!(
+            (token.name.as_str(), token.value.expose()),
+            ("org", "github_pat_ORGVALUE")
+        );
+        assert_eq!(token.lease_secs, micold_core::work_order::LEASE_SECS);
+        assert_eq!(
+            handed.token.as_ref().map(|(_, name)| name.as_str()),
+            Some("org")
+        );
+
+        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        let rows: Vec<_> = trail
+            .iter()
+            .filter(|e| e.action == super::super::projects::HANDED)
+            .collect();
+        assert_eq!(rows.len(), 1, "{trail:?}");
+        assert_eq!(
+            (rows[0].target.as_str(), rows[0].detail.as_str()),
+            ("org", identity.as_str())
+        );
+        assert!(
+            !format!("{trail:?}").contains("ORGVALUE"),
+            "the audit trail holds no value"
+        );
+
+        service
+            .add(
+                "t",
+                "org2",
+                &SecretText::new("github_pat_OTHER"),
+                Some("max-speed"),
+            )
+            .unwrap();
+        let refused = service
+            .clone_order("t", &identity, TaskId::new("t2"), url)
+            .unwrap();
+        assert_eq!(
+            refused.err().map(|r| r.code()),
+            Some("github_token_ambiguous")
+        );
     }
 
     #[test]

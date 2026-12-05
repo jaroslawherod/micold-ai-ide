@@ -313,10 +313,47 @@ pub fn containment(tip: Option<&str>, head: &str, ancestor: Option<bool>) -> Bra
 
 /// Production [`Git`] backed by the user's `git` binary (research R7). Cross-platform via the
 /// git CLI (Constitution Principle VI); each method is a thin `std::process::Command`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct GitCli;
+#[derive(Debug, Clone, Default)]
+pub struct GitCli {
+    /// Extra `-c key=value` pairs for the commands that reach a remote: a worktree add and the
+    /// submodule fetch (#2126 M5b). Passed per command, never written to a git config file.
+    config: Vec<String>,
+    /// Extra environment for those commands. Core does not know what they carry: the caller says
+    /// (a task's credential helper), and core stays token-agnostic.
+    env: Vec<(String, String)>,
+}
 
 impl GitCli {
+    /// A git boundary whose worktree-add and submodule commands run with `config` as leading
+    /// `-c key=value` pairs and `env` added to their environment (#2126 M5b, FR-011). A child
+    /// git of `submodule update` inherits both, so a private submodule is fetched the same way.
+    #[must_use]
+    pub fn with_extras(config: Vec<String>, env: Vec<(String, String)>) -> Self {
+        Self { config, env }
+    }
+
+    /// `git [-c extra...] -C <repo> <args...>` with the extra environment, stdout on success.
+    fn run_extra(&self, repo: &Path, args: &[&str]) -> io::Result<String> {
+        let output = self.extra_command(repo, args).output()?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            Err(git_failed(args, &output.stderr))
+        }
+    }
+
+    /// The command of [`Self::run_extra`], not yet run.
+    fn extra_command(&self, repo: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new("git");
+        no_window(&mut command);
+        for pair in &self.config {
+            command.arg("-c").arg(pair);
+        }
+        command.arg("-C").arg(repo).args(args);
+        command.envs(self.env.iter().map(|(k, v)| (k, v)));
+        command
+    }
+
     /// Whether `checkout` has a merge left in progress (`MERGE_HEAD` present).
     fn merge_in_progress(&self, checkout: &Path) -> io::Result<bool> {
         Ok(local_only(no_window(&mut Command::new("git")))
@@ -330,7 +367,7 @@ impl GitCli {
 
     /// Create a git-CLI boundary.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// Whether git accepts `branch` as a branch name (`git check-ref-format --branch`); the error
@@ -442,7 +479,8 @@ impl Git for GitCli {
 
     fn worktree_add_new_branch(&self, repo: &Path, branch: &str, path: &Path) -> io::Result<()> {
         let path = path.to_string_lossy();
-        run_git(repo, &["worktree", "add", "-b", branch, &path, "HEAD"]).map(|_| ())
+        self.run_extra(repo, &["worktree", "add", "-b", branch, &path, "HEAD"])
+            .map(|_| ())
     }
 
     fn worktree_add_new_branch_at(
@@ -453,7 +491,8 @@ impl Git for GitCli {
         path: &Path,
     ) -> io::Result<()> {
         let path = path.to_string_lossy();
-        run_git(repo, &["worktree", "add", "-b", branch, &path, start]).map(|_| ())
+        self.run_extra(repo, &["worktree", "add", "-b", branch, &path, start])
+            .map(|_| ())
     }
 
     fn list_branch_refs(&self, repo: &Path) -> io::Result<String> {
@@ -480,14 +519,16 @@ impl Git for GitCli {
         let path = path.to_string_lossy();
         // Positional branch, no `-b`: git checks the existing branch out and refuses if it is
         // already checked out elsewhere — the backstop behind pre-flight (research R2).
-        run_git(repo, &["worktree", "add", &path, branch]).map(|_| ())
+        self.run_extra(repo, &["worktree", "add", &path, branch])
+            .map(|_| ())
     }
 
     fn worktree_add_reset_branch(&self, repo: &Path, branch: &str, path: &Path) -> io::Result<()> {
         let path = path.to_string_lossy();
         // `-B` = create-or-reset then check out, in one command, so there is never a window in
         // which the old branch is gone and no worktree exists yet (research R3).
-        run_git(repo, &["worktree", "add", "-B", branch, &path, "HEAD"]).map(|_| ())
+        self.run_extra(repo, &["worktree", "add", "-B", branch, &path, "HEAD"])
+            .map(|_| ())
     }
 
     fn worktree_add_tracking_branch(
@@ -499,7 +540,7 @@ impl Git for GitCli {
     ) -> io::Result<()> {
         let path = path.to_string_lossy();
         let start_point = format!("{remote}/{branch}");
-        run_git(
+        self.run_extra(
             repo,
             &[
                 "worktree",
@@ -748,10 +789,11 @@ impl Git for GitCli {
         use std::process::Stdio;
         use std::sync::mpsc;
 
-        let mut child = no_window(&mut Command::new("git"))
-            .arg("-C")
-            .arg(worktree_path)
-            .args(["submodule", "update", "--init", "--recursive"])
+        let mut child = self
+            .extra_command(
+                worktree_path,
+                &["submodule", "update", "--init", "--recursive"],
+            )
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
@@ -1810,5 +1852,62 @@ mod config_local_get_tests {
                 .unwrap(),
             None
         );
+    }
+}
+
+/// #2126 M5b T048f: the extra `-c` pairs and environment of a task's worktree create reach the
+/// commands that fetch (the worktree add and the submodule update), and only those.
+#[cfg(test)]
+mod extras_tests {
+    use super::*;
+
+    fn extras() -> GitCli {
+        GitCli::with_extras(
+            vec!["micold.probe=from-config".into()],
+            vec![("MICOLD_PROBE_ENV".into(), "from-env".into())],
+        )
+    }
+
+    #[test]
+    fn the_submodule_command_carries_the_extra_pairs_and_environment() {
+        let command = extras().extra_command(Path::new("/w"), &["submodule", "update"]);
+        let args: Vec<_> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-c",
+                "micold.probe=from-config",
+                "-C",
+                "/w",
+                "submodule",
+                "update"
+            ]
+        );
+        let env: Vec<_> = command
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert!(env.contains(&("MICOLD_PROBE_ENV".into(), Some("from-env".into()))));
+    }
+
+    #[test]
+    fn git_sees_the_extra_pair_and_a_plain_boundary_adds_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        run_git(dir.path(), &["init", "-q"]).unwrap();
+        let seen = extras()
+            .run_extra(dir.path(), &["config", "--get", "micold.probe"])
+            .unwrap();
+        assert_eq!(seen.trim(), "from-config");
+        let plain = GitCli::new().extra_command(dir.path(), &["status"]);
+        assert_eq!(plain.get_args().count(), 3, "no -c pair");
+        assert_eq!(plain.get_envs().count(), 0);
     }
 }

@@ -12,7 +12,10 @@ use micold_core::project_registry::{
     choose_project_token, GitIdentity, Placement, ProjectEntry, ProjectTokenChoice, TokenCandidate,
 };
 
-use micold_core::work_order::{build_work_order, BuiltOrder, OrderRefusal, OrderRequest};
+use micold_core::work_order::{
+    build_clone_order, build_work_order, BuiltOrder, HandedToken, OrderRefusal, OrderRequest,
+    TaskId, WorkOrder,
+};
 
 use super::db::projects::{ProjectRow, RowChange};
 use super::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
@@ -20,6 +23,9 @@ use super::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
 /// Audit action for a change to a project's other fields; the detail names the fields, never
 /// their values (FR-016).
 pub const PROJECT_UPDATED: &str = "project.updated";
+/// Audit action for a token handed to a daemon with a work order; the detail is the project's
+/// identity, never the value (FR-016).
+pub const HANDED: &str = "token.handed";
 /// The most placements one project holds.
 pub const PLACEMENTS_MAX: usize = 64;
 /// The longest daemon id a placement names, in characters.
@@ -30,6 +36,14 @@ pub const PATH_MAX: usize = 1024;
 pub const URL_MAX: usize = 2048;
 /// The longest default branch name, in characters.
 pub const BRANCH_MAX: usize = 255;
+
+/// An order with its token's value in it, and which token that was.
+pub struct Handed {
+    /// The order, carrying the token when one was handed.
+    pub order: WorkOrder,
+    /// The token's id and name, to follow it when it changes (FR-010).
+    pub token: Option<(TokenId, String)>,
+}
 
 impl TokenService {
     /// Every registry project, in identity order, with the token it would use (FR-006).
@@ -52,6 +66,75 @@ impl TokenService {
         identity: &ProjectIdentity,
         request: OrderRequest,
     ) -> Result<Result<BuiltOrder, OrderRefusal>, TokenFailure> {
+        let (entry, choice) = self.entry_and_choice(identity)?;
+        Ok(build_work_order(&entry, &choice, request))
+    }
+
+    /// [`Self::work_order`] for a daemon that takes task tokens (#2126 M5b, FR-008, FR-011): the
+    /// order carries the project's token, its value read now, and the hand-over is audited like a
+    /// clone's (FR-016). A project no token serves, or a chosen token with no saved value, gets
+    /// an order with none.
+    pub fn work_order_handed(
+        &self,
+        actor: &str,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
+        let (entry, choice) = self.entry_and_choice(identity)?;
+        match build_work_order(&entry, &choice, request) {
+            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
+    /// The order that clones `url` for project `identity` (#2126 M5b, FR-011): built like
+    /// [`Self::work_order`], with the token the project's owner and mapping choose, its value
+    /// read now and handed over in the order (FR-008) and the hand-over audited (FR-016). A
+    /// project no token serves gets an order with none; an ambiguous choice builds none; a chosen
+    /// token with no saved value hands none.
+    pub fn clone_order(
+        &self,
+        actor: &str,
+        identity: &ProjectIdentity,
+        task: TaskId,
+        url: &str,
+    ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
+        let (entry, choice) = self.entry_and_choice(identity)?;
+        match build_clone_order(&entry, &choice, task, url) {
+            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
+    /// `built` with its token's value in it, and the hand-over audited naming the token and the
+    /// project, never the value (FR-016).
+    fn hand_over(&self, actor: &str, built: BuiltOrder) -> Result<Handed, TokenFailure> {
+        let BuiltOrder { order, token } = built;
+        let Some(id) = token else {
+            return Ok(Handed { order, token: None });
+        };
+        let (_, name) = self.known(id.as_str())?;
+        let Some(value) = self
+            .files
+            .read(&id)
+            .map_err(|e| super::tokens::io_failure(&e))?
+        else {
+            tracing::warn!(token = %name, "a chosen token has no saved value: none is handed over");
+            return Ok(Handed { order, token: None });
+        };
+        self.audit(actor, HANDED, &name, &order.project_identity);
+        Ok(Handed {
+            order: order.with_token(HandedToken::new(name.clone(), value)),
+            token: Some((id, name)),
+        })
+    }
+
+    /// The registry entry of `identity` (or one made from the identity alone) and the token
+    /// choice for it (FR-006).
+    fn entry_and_choice(
+        &self,
+        identity: &ProjectIdentity,
+    ) -> Result<(ProjectEntry, ProjectTokenChoice), TokenFailure> {
         let parsed = self.parsed_tokens()?;
         let candidates = candidates(&parsed);
         let row = self
@@ -71,7 +154,7 @@ impl TokenService {
         }
         let choice =
             choose_project_token(mapped.as_ref(), entry.repo_owner.as_deref(), &candidates);
-        Ok(build_work_order(&entry, &choice, request))
+        Ok((entry, choice))
     }
 
     /// Every stored token's id and declared owner; a row whose id does not parse is left out.
