@@ -285,8 +285,8 @@ pub fn task_env(
             &word,
             rewrite_ssh,
         )
-            .into_iter()
-            .collect();
+        .into_iter()
+        .collect();
     env.push((crate::task_tokens::TASK_ID_ENV.to_owned(), task.id.clone()));
     env.push((
         crate::task_tokens::TASK_HOST_ENV.to_owned(),

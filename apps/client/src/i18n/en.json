@@ -122,6 +122,7 @@
   "terminal.webOnly": "The terminal is available in the web client only.",
   "refusal.unknownProvider": "That daemon does not offer this provider.",
   "refusal.unsupported": "This request is not supported here.",
+  "refusal.githubTokensMoved": "This daemon takes its GitHub tokens from the orchestrator: set them under Settings, GitHub tokens.",
   "switcher.title": "Go to session",
   "switcher.field": "Session, worktree or project name",
   "switcher.none": "No matching session",

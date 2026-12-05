@@ -13,8 +13,8 @@ use micold_core::project_registry::{
 };
 
 use micold_core::work_order::{
-    build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken, OrderRefusal, OrderRequest,
-    TaskId, WorkOrder,
+    build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken,
+    OrderRefusal, OrderRequest, TaskId, WorkOrder,
 };
 
 use super::db::projects::{ProjectRow, RowChange};

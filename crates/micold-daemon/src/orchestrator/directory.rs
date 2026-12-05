@@ -92,6 +92,10 @@ impl ApiError {
 }
 
 /// What the directory answers to a request it does not serve.
+/// The refusal of a per-daemon GitHub token request for a daemon that takes work orders (#2126
+/// M6, FR-013): the client names the orchestrator's GitHub tokens section.
+pub const GITHUB_TOKENS_MOVED: &str = "github_tokens_moved";
+
 fn unsupported() -> ApiError {
     ApiError::refused("unsupported", "this request is not served here")
 }
@@ -1063,9 +1067,10 @@ impl InProcess {
         // daemon's lease alone never would (every frame renews it).
         let last = find_session(&catalog, &session.to_string()).and_then(|(p, s)| {
             let dir = s.worktree_dir.as_deref().unwrap_or("");
-            let others = p.sessions.iter().any(|o| {
-                o.id != s.id && o.worktree_dir.as_deref().unwrap_or("") == dir
-            });
+            let others = p
+                .sessions
+                .iter()
+                .any(|o| o.id != s.id && o.worktree_dir.as_deref().unwrap_or("") == dir);
             (!others).then(|| TaskId::for_location(&location_id(&project_id(p), Some(dir))))
         });
         let ended = within(
@@ -1122,7 +1127,8 @@ impl InProcess {
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
         if let Some((id, name)) = &handed.token {
-            self.handovers.record(daemon, task.clone(), id.as_str(), name);
+            self.handovers
+                .record(daemon, task.clone(), id.as_str(), name);
         }
         let order = ClientMsg::WorkOrder {
             req: REQ,
@@ -1764,6 +1770,15 @@ impl InProcess {
         daemon: &str,
         change: GithubTokensChange<'_>,
     ) -> Result<GithubTokensState, ApiError> {
+        // #2126 M6 (FR-013, FR-025): a daemon that takes work orders is handed the orchestrator's
+        // tokens per task; its own token is retired and these requests change nothing. An older
+        // daemon keeps it.
+        if self.takes_work_orders(daemon) {
+            return Err(ApiError::refused(
+                GITHUB_TOKENS_MOVED,
+                "this daemon's GitHub tokens are set in the orchestrator's GitHub tokens section",
+            ));
+        }
         let (mut conversation, _) = self.welcome(daemon).await?;
         let ask = match change {
             GithubTokensChange::Read => ClientMsg::GithubTokensState { req: REQ },

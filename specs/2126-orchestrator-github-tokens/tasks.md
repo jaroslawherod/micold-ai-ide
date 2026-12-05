@@ -90,7 +90,7 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 Migration is two steps, so no milestone deletes what a later one still needs: step 1 (here, `migration/1`) uploads projects and the token and deletes only the token file; step 2 (M8, `migration/2`) uploads Jira and review settings; `projects.json` and per-project settings are deleted only in M9, when the daemon runs stateless (contracts/migration.md).
 
-- [ ] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test
+- [x] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test
 - [ ] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
 - [ ] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests answer `unsupported` only for a work-order-capable daemon, an older daemon keeps them
 - [ ] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist

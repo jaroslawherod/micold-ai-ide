@@ -411,7 +411,10 @@ mod tests {
     fn a_location_order_names_the_location_and_its_token() {
         let id = TokenId::parse("0123456789abcdef0123456789abcdef").unwrap();
         let task = TaskId::for_location("d1:remote:github.com/acme/app#fix-1");
-        assert_eq!(task, TaskId::for_location("d1:remote:github.com/acme/app#fix-1"));
+        assert_eq!(
+            task,
+            TaskId::for_location("d1:remote:github.com/acme/app#fix-1")
+        );
         let built = build_location_order(
             &entry(),
             &ProjectTokenChoice::Mapped(id.clone()),
@@ -424,9 +427,11 @@ mod tests {
         assert_eq!(built.order.task_id, task);
         assert_eq!(built.order.location_dir(), Ok("fix-1"));
         assert!(built.order.worktree_create(1, PathBuf::from("/p")).is_err());
-        let checkout =
-            build_location_order(&entry(), &ProjectTokenChoice::None, task, "").unwrap();
-        assert_eq!((checkout.token, checkout.order.location_dir()), (None, Ok("")));
+        let checkout = build_location_order(&entry(), &ProjectTokenChoice::None, task, "").unwrap();
+        assert_eq!(
+            (checkout.token, checkout.order.location_dir()),
+            (None, Ok(""))
+        );
     }
 
     #[test]
@@ -434,13 +439,19 @@ mod tests {
         let ids = vec![TokenId::generate(), TokenId::generate()];
         let task = TaskId::new("t");
         assert!(matches!(
-            build_location_order(&entry(), &ProjectTokenChoice::Ambiguous(ids), task.clone(), ""),
+            build_location_order(
+                &entry(),
+                &ProjectTokenChoice::Ambiguous(ids),
+                task.clone(),
+                ""
+            ),
             Err(OrderRefusal::TokenAmbiguous(_))
         ));
         for dir in ["../x", "a/b", "..", ".", "a\\b"] {
-            let order = build_location_order(&entry(), &ProjectTokenChoice::None, task.clone(), dir)
-                .unwrap()
-                .order;
+            let order =
+                build_location_order(&entry(), &ProjectTokenChoice::None, task.clone(), dir)
+                    .unwrap()
+                    .order;
             assert!(order.location_dir().is_err(), "{dir}");
         }
         let mut worktree = build_location_order(&entry(), &ProjectTokenChoice::None, task, "w")

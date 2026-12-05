@@ -122,6 +122,7 @@
   "terminal.webOnly": "Terminal jest dostępny tylko w kliencie webowym.",
   "refusal.unknownProvider": "Ten daemon nie oferuje tego dostawcy.",
   "refusal.unsupported": "To żądanie nie jest tu obsługiwane.",
+  "refusal.githubTokensMoved": "Ten demon dostaje tokeny GitHub od orkiestratora: ustaw je w Ustawieniach, w sekcji Tokeny GitHub.",
   "switcher.title": "Przejdź do sesji",
   "switcher.field": "Nazwa sesji, worktree lub projektu",
   "switcher.none": "Brak pasującej sesji",
