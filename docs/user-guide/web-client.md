@@ -262,6 +262,18 @@ Creating a worktree can take a few minutes when the repository runs setup script
 submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
 new worktree already chosen.
 
+When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
+default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
+issue or ticket number and title, branch, type and name (the issue's body is not filled in here).
+Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
+With no template on the daemon the field starts empty. The issue's title is filled in only while the
+branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
+first message at once. In a terminal the prompt is typed once the agent is ready for input; it is
+not typed when the agent would first ask whether to trust the folder, or when it is not ready within
+the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
+says why (as for the
+desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
+
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
 
@@ -421,7 +433,7 @@ its settings file, the switch stays where it was and the dialog says it did not 
 - **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
   starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
   and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
-  The new-worktree dialog does not fill it in yet.
+  A new worktree's session step fills it in as its **First prompt** (see *Projects and worktrees*).
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session
   and gives the session the variables the script sets (for example your version manager's `PATH`).

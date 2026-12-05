@@ -610,21 +610,7 @@ pub async fn prompt_facts(
     dir_name: &str,
     branch: &str,
 ) -> WorktreeFacts {
-    use micold_core::naming::{name_words, parse_tags, ticket, Tag};
-    let issue = ticket(dir_name).unwrap_or_default();
-    let mut facts = WorktreeFacts {
-        type_: parse_tags(dir_name)
-            .into_iter()
-            .find_map(|tag| match tag {
-                Tag::Type(t) => Some(t.as_str().to_string()),
-                _ => None,
-            })
-            .unwrap_or_default(),
-        name: name_words(dir_name),
-        branch: branch.to_string(),
-        issue,
-        ..WorktreeFacts::default()
-    };
+    let mut facts = WorktreeFacts::for_worktree(dir_name, branch);
     let Ok(number) = facts.issue.parse::<u32>() else {
         return facts;
     };
@@ -826,6 +812,33 @@ async fn type_first_prompt(
     };
     write_submission(&pty, prompt.text, prompt.require_bracketed)
         .map_err(FirstPromptUndelivered::Typing)
+}
+
+/// Type `text` into `session`, which has just started, as its first input once its CLI is ready
+/// (see [`type_first_prompt`]); a prompt that cannot be typed is logged by its reason, never by
+/// its text (#2061 M6c3: a web client's new session with a first prompt).
+pub async fn type_after_start(
+    state: &Arc<DaemonState>,
+    session: SessionId,
+    text: &str,
+    asked: tokio::time::Instant,
+) {
+    let Some((cwd, cli)) = state.session_cwd_and_cli(session) else {
+        return;
+    };
+    // As the create-worktree dialog's first prompt (`WorktreeCreate.session`): a plain paste will do.
+    let prompt = FirstPrompt {
+        text,
+        asked,
+        require_bracketed: false,
+    };
+    if let Err(why) = type_first_prompt(state, session, &cwd, cli, prompt).await {
+        tracing::warn!(
+            session = %session.0,
+            reason = %why.message(session),
+            "a new session's first prompt was not typed"
+        );
+    }
 }
 
 /// Carry out a switch of kind [`DaemonState::begin_switch`] began (#943 R8 steps 4–5): the

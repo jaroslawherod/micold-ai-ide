@@ -25,10 +25,12 @@ use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
 use micold_core::plan_usage::UsageReading;
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
-    StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeStatus,
+    StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle, WorktreeSnapshot,
+    WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
@@ -44,6 +46,9 @@ use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
+
+/// The first protocol version whose `SessionCreate` carries `first_prompt` (#2061 M6c3).
+const FIRST_PROMPT_PROTOCOL_VERSION: u32 = 102;
 
 /// A request the directory could not answer, as the client sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,8 +157,9 @@ pub trait LinkDirectory: Send + Sync {
         location: &'a str,
         kind: &'a NewSessionKind,
         structured: bool,
+        prompt: Option<&'a str>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        let _ = (daemon, project, location, kind, structured);
+        let _ = (daemon, project, location, kind, structured, prompt);
         async { Err(unsupported()) }.boxed()
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
@@ -329,6 +335,18 @@ pub trait LinkDirectory: Send + Sync {
         daemon: &'a str,
     ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
         let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s default prompt template rendered for the worktree at `location`, with the
+    /// title of its issue when the client holds it; `None` when it renders nothing (#2061 M6c3).
+    fn render_prompt_template<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        issue_title: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        let _ = (daemon, project, location, issue_title);
         async { Err(unsupported()) }.boxed()
     }
     /// Change the named settings of `daemon`; its settings after the change (#2061 M5c).
@@ -747,6 +765,18 @@ impl InProcess {
             .is_some_and(|r| r.capabilities.iter().any(|c| c == capability))
     }
 
+    /// Whether `daemon` is older than the first prompt on `SessionCreate` (protocol 102): it would
+    /// read the frame without that trailing field and type nothing, so a prompt is refused for it
+    /// rather than dropped (#2061 M6c3).
+    fn predates_first_prompt(&self, daemon: &str) -> bool {
+        self.shared
+            .registry()
+            .list()
+            .into_iter()
+            .find(|r| r.id.to_string() == daemon)
+            .is_some_and(|r| r.protocol_version < FIRST_PROMPT_PROTOCOL_VERSION)
+    }
+
     /// The work order for `request` on the project `identity` (#2126 M5a, FR-007): built from
     /// the registry with the token the project uses; with no token store (a JSON-registry
     /// orchestrator) from the identity alone, with no token.
@@ -871,6 +901,7 @@ impl InProcess {
         location: &str,
         kind: &NewSessionKind,
         structured: bool,
+        prompt: Option<&str>,
     ) -> Result<String, ApiError> {
         if structured && *kind == NewSessionKind::Terminal {
             return Err(ApiError::refused(
@@ -878,17 +909,17 @@ impl InProcess {
                 "a terminal session cannot be structured",
             ));
         }
-        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
+        let first_prompt = prompt
+            .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
+            .map(str::to_owned);
+        if first_prompt.is_some() && self.predates_first_prompt(daemon) {
+            return Err(ApiError::refused(
+                "daemon_outdated",
+                "this daemon is too old to type a first prompt; update it, or create the session without one",
+            ));
+        }
         let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(not_found)?;
-        let dir = location
-            .strip_prefix(&format!("{project}#"))
-            .filter(|d| d.is_empty() || found.worktrees.iter().any(|w| w.dir_name == *d))
-            .ok_or_else(not_found)?;
+        let (found, dir, _) = find_location(&catalog, project, location)?;
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -912,6 +943,8 @@ impl InProcess {
                 micold_core::session::SessionKind::Terminal
             },
             permission_mode: micold_core::session::PermissionMode::default(),
+            // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
+            first_prompt,
         };
         let OperationResult::SessionCreated { session: created } =
             Self::operation(&mut conversation, &request, CREATE_DEADLINE).await?
@@ -1285,12 +1318,7 @@ impl InProcess {
         project: &str,
     ) -> Result<(Conversation, std::path::PathBuf), ApiError> {
         let (conversation, catalog) = self.welcome(daemon).await?;
-        let path = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .map(|p| p.path.clone())
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        let path = find_project(&catalog, project)?.path.clone();
         Ok((conversation, path))
     }
 
@@ -1610,6 +1638,34 @@ impl InProcess {
         Ok(web_settings(&settings))
     }
 
+    /// The default prompt template of online `daemon`, from a `Welcome` of its own, rendered for
+    /// the worktree `location` names: the facts its directory name and branch carry, as the
+    /// daemon's MCP tools read them, and `issue_title` (#2061 M6c3, 1161 FR-011, FR-014). The
+    /// project root names no worktree: its facts are empty but the title.
+    async fn prefill(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        issue_title: Option<&str>,
+    ) -> Result<Option<String>, ApiError> {
+        let (conversation, catalog) = self.welcome(daemon).await?;
+        let (_, dir, worktree) = find_location(&catalog, project, location)?;
+        let branch = worktree
+            .and_then(|w| w.branch.as_deref())
+            .unwrap_or_default();
+        let mut facts = match worktree {
+            Some(_) => WorktreeFacts::for_worktree(dir, branch),
+            None => WorktreeFacts::default(),
+        };
+        facts.issue_title = issue_title.unwrap_or_default().to_owned();
+        let template = conversation
+            .welcomed()
+            .map(|(_, settings)| settings.default_prompt_template.as_str())
+            .unwrap_or_default();
+        Ok(render_text(template, &facts))
+    }
+
     /// The plan usage of online `daemon`, from a `Welcome` of its own: the windows still current,
     /// none while plan usage is off (#2061 M6c2).
     async fn plan_usage(&self, daemon: &str) -> Result<Option<PlanUsage>, ApiError> {
@@ -1738,17 +1794,8 @@ impl InProcess {
         project: &str,
         location: &str,
     ) -> Result<(Conversation, std::path::PathBuf, Option<String>), ApiError> {
-        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
         let (conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
-        let dir = location
-            .strip_prefix(&format!("{project}#"))
-            .filter(|d| d.is_empty() || found.worktrees.iter().any(|w| w.dir_name == *d))
-            .ok_or_else(not_found)?;
+        let (found, dir, _) = find_location(&catalog, project, location)?;
         let worktree = (!dir.is_empty()).then(|| dir.to_owned());
         Ok((conversation, found.path.clone(), worktree))
     }
@@ -2628,8 +2675,9 @@ impl LinkDirectory for InProcess {
         location: &'a str,
         kind: &'a NewSessionKind,
         structured: bool,
+        prompt: Option<&'a str>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.create(daemon, project, location, kind, structured)
+        self.create(daemon, project, location, kind, structured, prompt)
             .boxed()
     }
 
@@ -2900,6 +2948,16 @@ impl LinkDirectory for InProcess {
         self.plan_usage(daemon).boxed()
     }
 
+    fn render_prompt_template<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        issue_title: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        self.prefill(daemon, project, location, issue_title).boxed()
+    }
+
     fn update_settings<'a>(
         &'a self,
         daemon: &'a str,
@@ -2974,6 +3032,41 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
             })
             .collect(),
     })
+}
+
+/// The project `project` names in `catalog`; `not_found` when there is none.
+fn find_project<'c>(
+    catalog: &'c CatalogSnapshot,
+    project: &str,
+) -> Result<&'c ProjectSnapshot, ApiError> {
+    catalog
+        .projects
+        .iter()
+        .find(|p| project_id(p) == project)
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))
+}
+
+/// The project `project` names in `catalog` and the location `location` names in it: its worktree
+/// directory (`""` for the project root) and that worktree's row. `not_found` for either unknown.
+fn find_location<'c>(
+    catalog: &'c CatalogSnapshot,
+    project: &str,
+    location: &str,
+) -> Result<(&'c ProjectSnapshot, &'c str, Option<&'c WorktreeSnapshot>), ApiError> {
+    let found = find_project(catalog, project)?;
+    let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
+    let dir = location
+        .strip_prefix(&format!("{project}#"))
+        .ok_or_else(not_found)?;
+    if dir.is_empty() {
+        return Ok((found, "", None));
+    }
+    let worktree = found
+        .worktrees
+        .iter()
+        .find(|w| w.dir_name == dir)
+        .ok_or_else(not_found)?;
+    Ok((found, worktree.dir_name.as_str(), Some(worktree)))
 }
 
 /// A daemon's settings by the web's names (contracts/settings-ws.md).

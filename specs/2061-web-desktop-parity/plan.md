@@ -1081,6 +1081,64 @@ The label is absent while the daemon answers none, is offline, or the client is 
 (a stale reading would look current). Window names for `five_hour` and `seven_day` are translated;
 another key keeps the daemon's name.
 
+## M6c3 design (T260, T262, 2026-12-05)
+
+`PROTOCOL_VERSION` is 99 on `main` (checked before this pass: #1729 took 98 and 99). The three
+items left by M6c2, judged again against the code:
+
+| Item | Finding | Cut |
+|---|---|---|
+| Template prefill | The web makes a worktree, then offers a session in it (`NewSessionDialog`); the desktop's first prompt rode `WorktreeCreate.session` and was typed by the daemon once the CLI was ready (`ops::type_first_prompt`). The web's own session start (`SessionCreate`) carries no prompt, and the client cannot tell when a terminal CLI is ready, so the prompt needs one optional daemon wire field | **M6c3** (this PR): `render_prompt_template` (orchestrator only) and `SessionCreate.first_prompt` (daemon wire, 99 → 100) |
+| Raw events | The daemon already sends every structured event with its CLI line (`StructuredEvent::*.raw`) to the orchestrator (`ReadStructuredEvents`); `client_api::content::entries` drops the low-signal ones. No daemon wire change is needed, only a client API option and a toggle | **M6c3b** (T266) |
+| Spawn tree | See *Spawn tree* below: built from the structured transcript's `parent_tool_use_id`, not from the hook rows; client API only | **M6c3c** (T268) |
+
+The milestone would pass the 800-line split rule with all three, so it is cut in three PRs.
+
+**Prefill.** After *Create* in the new-worktree dialog, the session step opens for the new worktree
+as before. While an agent provider is chosen for that worktree it shows a multiline **First prompt**
+field, prefilled with the daemon's default prompt template rendered for the worktree; a plain
+terminal shows none (it runs a shell). The text the user types is kept (a late render does not
+overwrite it), and *Start* sends exactly what the field holds; a blank field sends nothing (1161
+FR-006, FR-007). Rendering never blocks the start: a failed render leaves the field empty (FR-012).
+
+**Render.** `render_prompt_template { daemon, project, location, issue_title? }` is answered
+`rendered_prompt { text? }` by the orchestrator: the template from the daemon's `Welcome`, the facts
+from the worktree's directory name and branch in the same `Welcome`'s catalog
+(`WorktreeFacts::for_worktree`, the same function the daemon's MCP tools use, FR-011) and the issue
+or ticket title the dialog holds. The body stays empty: the web's issue rows carry none (FR-004).
+
+**Delivery.** `create_session` gains `prompt?`; the orchestrator passes it, for an agent session
+only, as `SessionCreate.first_prompt`. The daemon answers the create as before and types the prompt
+on a task of its own once the CLI is ready, through the path a new worktree's session definition
+takes (`type_first_prompt`: trust question, readiness bound, a structured session's first user
+message). A prompt that cannot be typed is logged by its reason, never by its text.
+
+### Spawn tree (T262)
+
+What each source holds, from the code:
+
+- **Hooks** (`AgentSignal::Started`/`Stopped`, `AgentRun`): the provider's agent id, its type and
+  its transcript path. No parent, and no key shared with the transcript's tool calls, so a hook row
+  cannot be placed in a tree. These rows stay the flat list they are (and the only one a terminal
+  session has).
+- **Structured stream** (`StructuredEvent::{Assistant, User, StreamDelta}.parent_tool_use_id`):
+  every event a subagent produces names the tool call that started it. A subagent's own `Task`
+  (or `Agent`) tool call is in an assistant event whose `parent_tool_use_id` names the outer call,
+  so the tree is: a node per agent tool call, its parent the `parent_tool_use_id` of the event that
+  holds it (none: the main agent), running until a tool result for its id arrives. The desktop
+  built its threads this way (`Transcript::subagent_events`, `is_subagent_event`; the removed
+  `structured_insights.rs` at `f2deb55ff^`).
+- **Web content today** (`client_api::content::entries`): flattens subagent events into the main
+  flow; a tool call keeps its id, a tool result does not, and no entry names its parent.
+
+**Build (M6c3c, T268).** Client API only, no daemon wire change: `ContentEntry` gains
+`parent_tool_use_id` (the run the entry belongs to) and a tool result its call's `tool_use_id`.
+The client derives the tree from the entries it already holds: agent tool calls are the nodes,
+nested by their parent; the transcript header lists them as an indented tree (type, description,
+running or done); a subagent's entries leave the main flow and show under their run, folded until
+opened, as the desktop's threads did. The hook rows (`AgentRow`) keep their flat list, so
+`AgentRow` gains no parent id (the task's earlier wording assumed a key the hooks do not have).
+
 ## Risks
 
 - **R3 unknown** (shell-primary create): T001 resolves it first (M1a); both outcomes keep the client

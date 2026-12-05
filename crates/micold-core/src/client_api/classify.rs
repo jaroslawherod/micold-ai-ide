@@ -63,6 +63,7 @@ pub const KINDS: &[&str] = &[
     "list_tickets",
     "get_settings",
     "get_plan_usage",
+    "render_prompt_template",
     "get_startup",
     "get_startup_script",
     "set_startup_script",
@@ -104,6 +105,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetPlanUsage { .. }
+        | RequestBody::RenderPromptTemplate { .. }
         | RequestBody::GetStartup { .. }
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
@@ -210,6 +212,7 @@ mod tests {
             "get_jira_token" => r#","daemon":"d","project":"p""#,
             "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
             "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
+            "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
             "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
             "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
             "close_terminal" | "close_transcript" => r#","session":"s""#,
@@ -277,6 +280,7 @@ mod tests {
             "get_project_setup",
             "get_settings",
             "get_plan_usage",
+            "render_prompt_template",
             "get_startup",
             "get_jira_token",
             "get_label_mapping",

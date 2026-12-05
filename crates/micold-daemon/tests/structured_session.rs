@@ -417,6 +417,7 @@ fn create(req: u64, project: &Path, provider: AiCli, kind: Option<SessionKind>) 
         allow_additional_session: true,
         kind: kind.unwrap_or_default(),
         permission_mode: Default::default(),
+        first_prompt: None,
     }
 }
 

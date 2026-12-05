@@ -77,6 +77,11 @@ pub enum RequestBody {
         /// Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         structured: bool,
+        /// The session's first input, typed once its CLI is ready (a structured session's first
+        /// user message); absent or blank types nothing, and a plain terminal takes none (#2061
+        /// M6c3, contracts/prompt-prefill-ws.md).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
@@ -366,6 +371,19 @@ pub enum RequestBody {
     GetPlanUsage {
         /// The daemon's id.
         daemon: String,
+    },
+    /// The daemon's default prompt template rendered for a worktree; answered `rendered_prompt`
+    /// (#2061 M6c3, contracts/prompt-prefill-ws.md).
+    RenderPromptTemplate {
+        /// The daemon's id.
+        daemon: String,
+        /// The project's id.
+        project: String,
+        /// The worktree's location id.
+        location: String,
+        /// The title of the issue or ticket the worktree was made from, when the client holds it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        issue_title: Option<String>,
     },
     /// Change the named settings of a daemon, leaving the absent ones; answered `settings` with
     /// the daemon's settings after the change (#2061 M5c).
@@ -1247,6 +1265,7 @@ impl RequestBody {
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::GetPlanUsage { daemon }
+            | Self::RenderPromptTemplate { daemon, .. }
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
             | Self::SetStartupScript { daemon, .. }
@@ -1620,6 +1639,13 @@ pub enum ServerBody {
     Settings {
         /// The daemon's settings.
         settings: Settings,
+    },
+    /// The answer to `render_prompt_template` (#2061 M6c3).
+    RenderedPrompt {
+        /// The rendered prompt; absent when the daemon has no template, it does not parse, or it
+        /// renders blank.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     /// The answer to `get_plan_usage` (#2061 M6c2).
     PlanUsage {
@@ -2407,6 +2433,7 @@ mod tests {
                 location: "l1".into(),
                 kind: NewSessionKind::Provider("codex".into()),
                 structured: false,
+                prompt: None,
             }
         );
     }
@@ -2681,6 +2708,23 @@ mod tests {
             {"key":"five_hour","name":"5-hour","used_tenths":420,"resets_at":1_800_000_000},
             {"key":"seven_day","name":"Weekly","used_tenths":835}],
             "headline":1,"warn_percent":80,"obtained_at":1_799_990_000}}));
+    }
+
+    /// #2061 T260: each JSON example of contracts/prompt-prefill-ws.md parses and serializes
+    /// exactly.
+    #[test]
+    fn the_prompt_prefill_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"render_prompt_template","daemon":"d1","project":"p1","location":"p1#fix-42_crash","issue_title":"Crash"}),
+            json!({"id":2,"type":"render_prompt_template","daemon":"d1","project":"p1","location":"p1#spike"}),
+            json!({"id":3,"type":"create_session","daemon":"d1","project":"p1","location":"p1#spike","kind":{"provider":"claude_code"},"prompt":"Fix #42"}),
+        ] {
+            let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"));
+        }
+        round_trips_server(json!({"id":1,"type":"rendered_prompt","text":"Fix #42 Crash"}));
+        round_trips_server(json!({"id":2,"type":"rendered_prompt"}));
     }
 
     /// #2061 T093: each JSON example of contracts/settings-ws.md parses and serializes exactly.

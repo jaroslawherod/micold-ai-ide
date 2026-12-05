@@ -893,6 +893,12 @@ pub enum ClientMsg {
         /// `ModeRefusal` sentence and writes no record (FR-018).
         #[serde(default)]
         permission_mode: PermissionMode,
+        /// The session's first input, typed once its CLI is ready, as a new worktree's session
+        /// definition types it (feature 776; #2061 M6c3). Absent or blank types nothing. The
+        /// answer does not wait for it, and it is never logged. Always written: postcard is not
+        /// self-describing, so a peer's frame must carry it (JSON without it reads as `None`).
+        #[serde(default)]
+        first_prompt: Option<String>,
     },
     /// A user message for a structured session (feature 938, FR-008; feature 941): written to its
     /// CLI as one stream-json user message, or queued while a turn is open. Answered

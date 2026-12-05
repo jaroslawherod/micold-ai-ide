@@ -579,6 +579,13 @@
               "description": "The project's id.",
               "type": "string"
             },
+            "prompt": {
+              "description": "The session's first input, typed once its CLI is ready (a structured session's first\nuser message); absent or blank types nothing, and a plain terminal takes none (#2061\nM6c3, contracts/prompt-prefill-ws.md).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "structured": {
               "description": "Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).",
               "type": "boolean"
@@ -1432,6 +1439,41 @@
           "required": [
             "type",
             "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The daemon's default prompt template rendered for a worktree; answered `rendered_prompt`\n(#2061 M6c3, contracts/prompt-prefill-ws.md).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "issue_title": {
+              "description": "The title of the issue or ticket the worktree was made from, when the client holds it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "description": "The worktree's location id.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "render_prompt_template",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "project",
+            "location"
           ],
           "type": "object"
         },
@@ -5303,6 +5345,26 @@
           "required": [
             "type",
             "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `render_prompt_template` (#2061 M6c3).",
+          "properties": {
+            "text": {
+              "description": "The rendered prompt; absent when the daemon has no template, it does not parse, or it\nrenders blank.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "rendered_prompt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
