@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-sguqmg
 - **Started**: 2026-12-04
-- **Phase**: review (M3)
+- **Phase**: merge (M3)
 - **Next step**: Review A and B round 2 (sonnet, fix diff 72b8ddb..96f0e52, prompt /tmp/scratch-1729-m3/review-r2-prompt.txt, dispatched by the coordinator), then the PR (`PR: to-open`)
 - **Gate (M3)**: fmt, clippy core+workspace, `cargo test --workspace --no-fail-fast` (nextest stand-in), api-types check, client lint/typecheck/jest (1001) and the mock Playwright suite (65, Chromium) and the stack enrollment e2e (Chromium) all green; red only for the environment: `session_extras` needs `ssh-keygen`, `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail the same on origin/main here (no `rm` on their PATH, no docker). After the review fixes (96f0e52) the re-run was red only for `session_extras` plus the `orchestrator_route` `link_drop` load flake (passes alone and in its full binary); the fix diff touches no client, API-type or script file. The six root-only tests were skipped by the gate and are left to CI. Firefox and WebKit specs run only in CI.
 
@@ -28,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
 | M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | merged eed9787a7 |
-| M3 | T033–T039 | full | Owner client API and web token UI, e2e | | in review |
+| M3 | T033–T039 | full | Owner client API and web token UI, e2e | | PR open |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
 ## Decisions
@@ -59,8 +59,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review M2 | 2 | origin/main...HEAD |  |  | CHANGES: 2 MINOR fixed (a refusal before any challenge is `Handshake::Refused`, not an error; renewal backoff advances once per failed attempt and is jittered) |
 | Review A M3 | 1 | origin/main...HEAD |  | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | CHANGES (opus, via coordinator): F1 MAJOR enroll_url dropped the enrollment listener's port and followed --public-url; F2 MINOR doc claimed a "no enrollment address" reply that is unreachable; F3 MINOR revoke race surfaced as internal. All fixed in 96f0e52 (F1 and F3 test-first, F2 doc) |
 | Review B M3 | 1 | origin/main...HEAD |  | e5fe74a4d6a2c0e7b1faae4656c1700c6d4f57af:ff67d91e98ba47c2bc05802ceb9d27b1172cd74a | CLEAN (sonnet, via coordinator): Verify passed (client_enroll_api 5/5, mock enrollment.spec 4/4), no plan drift; F1 MINOR no tdd cycle-log declined (see below) |
-| Review A M3 | 2 | M3 | 96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | f70c445268ec3f96e92a483b7af1d2d57f9e0def:96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | pending (sonnet re-review of the fix diff, via coordinator) |
-| Review B M3 | 2 | M3 | 96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | f70c445268ec3f96e92a483b7af1d2d57f9e0def:96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | pending (same sonnet re-review; B had no BLOCKER or MAJOR, so not a counted round) |
+| Review A M3 | 2 | M3 | 96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | f70c445268ec3f96e92a483b7af1d2d57f9e0def:96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | CLEAN (sonnet re-review of the fix diff, via coordinator) |
+| Review B M3 | 2 | M3 | 96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | f70c445268ec3f96e92a483b7af1d2d57f9e0def:96f0e52f6cf88014f7404bf10b4ecb2b639b3539 | CLEAN (same sonnet re-review) |
 
 ## Declined review findings
 
