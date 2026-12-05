@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1730
 - **Worktree branch**: claude/project-thread-yfsyat
 - **Started**: 2026-12-04
-- **Phase**: M2 pr
-- **Next step**: CI on the M2 PR (main merged in: #1729 M2, PR #2159), then merge; review B M2 not dispatched (no Agent tool in the unit)
+- **Phase**: M3
+- **Next step**: dispatch milestone M3 (fresh thread, `/speckit-autopilot resume`). M2 merged as #2162 (e5537478). jaro approved merging #1730 PRs on green (2026-12-05 card).
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Merge of main (#1729 M2)**: kept #1729's RevocationSource/NoRevocations/RevocationWatch and RefuseReason::{Revoked,BadCertificate}; #1730's cert-identity reasons stay beside them. Shared::revocations() now falls back to the EnrollmentService (#1729's revocation store) when no link listener sets a source. Both carriers present the enrolled LinkCert and renew over the link; over TLS an orchestrator without enrollment may accept unchallenged (`dial::attempt_on`, the TLS handshake already proved the cert). orchestrator_tls 13/13, orchestrator* suites, fmt and clippy green.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | merged |
-| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | PR open |
+| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | merged e5537478 |
 | M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
 ## Decisions
