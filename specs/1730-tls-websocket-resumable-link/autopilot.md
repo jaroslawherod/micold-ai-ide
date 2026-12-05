@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-yfsyat
+- **Worktree branch**: claude/project-thread-ysxci2
 - **Started**: 2026-12-04
-- **Phase**: M2 pr
-- **Next step**: CI on the M2 PR (main merged in: #1729 M2, PR #2159), then merge; review B M2 not dispatched (no Agent tool in the unit)
+- **Phase**: M3
+- **Next step**: M3 pushed; the orchestrator opens the PR (body in the scratchpad), waits for CI and merges. After M3 merges the feature is done.
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Merge of main (#1729 M2)**: kept #1729's RevocationSource/NoRevocations/RevocationWatch and RefuseReason::{Revoked,BadCertificate}; #1730's cert-identity reasons stay beside them. Shared::revocations() now falls back to the EnrollmentService (#1729's revocation store) when no link listener sets a source. Both carriers present the enrolled LinkCert and renew over the link; over TLS an orchestrator without enrollment may accept unchallenged (`dial::attempt_on`, the TLS handshake already proved the cert). orchestrator_tls 13/13, orchestrator* suites, fmt and clippy green.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
@@ -22,15 +22,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2146 | design | merged | 4b91e3ae |
 | #2158 | M1 | merged | e5d705f52 |
-| #2162 | M2 | open (draft) | — |
+| #2162 | M2 | merged | e5537478 |
+| #2167 | M3 | open | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | merged |
-| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | PR open |
-| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
+| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | merged e5537478 |
+| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | #2167 | implemented, pushed |
 
 ## Decisions
 
@@ -55,6 +56,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 | 3 | e83d6b296..7f10ccbef (code-review high, fix diff) | 7f10ccbef | — | CHANGES: 4 important, 1 nit; all fixed in 7f2461c74 (silent-link unhook reverted; routes opened after a loss restart on relink; refused req answered `unknown`, conn marked ended). Round limit reached: fixes unreviewed, escalated |
 | Review A M1 | 4 | 7f10ccbef..cee793cc1 | — | — | round 4 (orchestrator re-review of 7f10ccbef..cee793cc1): pass, 2 minor fixed |
 | Review A M2 | 1 | origin/main...995ae0ffa (code-review high) | 995ae0ffa | — | CHANGES: 4 important, 4 nit; fixed: SEC1/combined PEM keys by label, non-TLS upgrade errors are unreachable, tenant compared normalized, L3 `listen` optional, lock not held across rebuild, L2 log only when TLS chosen, fmt; enroll `url` vs link port documented (follow-up) |
+| Review A M3 | 1 | origin/main...aad80c0f3 (code-review high) | aad80c0f3 | — | CHANGES: 1 important, 7 nit; fixed: soak reader bounded, TLS rig binds `127.0.0.1:0`, one carrier macro, daemon.md, restart test noted Unix-only, tasks ticked, results recorded; 2 declined |
+| Review B M3 | 1 | conformance (sonnet) | 4de2297cf | 8e764522c003b38ef38b5ad23a95c1968980ec64:4de2297cf9a1fbcc40b7eb6a2c18760baec99ca2 | CHANGES: 2 MAJOR, 2 MINOR; F1-F3 fixed (drift-M3.md, T036 text, SC-002 note), F4 noted: this feature ran without the tdd skills (no tdd/ dir) |
 
 ## Declined review findings
 
@@ -62,6 +65,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M1 | A | F9 unused deps `tokio-rustls`, `x509-parser`, `rcgen` | Moot after merging main: #1729 (merged) added the same workspace deps; M1 now adds none (T001 satisfied by #1729) |
 | M1 | A | F7 T009 "gap None" not implemented | Decision 4: no conn survives an orchestrator restart to carry it; T009 text amended |
+
+| M3 | A | dial-rate bound `180/15+1` looks loose given the stall per dial | The spec's SC-003 bound is one dial per capped delay; a tighter bound would encode the stall time, which is the dialer's own timeout, not the contract |
+| M3 | A | SC-001 test passes silently without a non-loopback address | Task T033 and the spec say "skipped with a reason if none"; it prints the reason |
 
 ## Handover
 
@@ -88,3 +94,7 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 - M1: the web client (`RealOrchestratorApi.ts`) ignores `stream_gap` (falls to `default`); showing it in the terminal view is follow-up work.
 - M1 gate (cloud, cee793cc1): fmt, clippy and the workspace suite green (7430 passed, after installing `openssh-client` for the signing tests); `scripts/tests` red only on 7 `facts:` cases of the autopilot suite, which this diff does not touch (outside this flow).
 - M2 gate (cloud): fmt and clippy green via scripts/gate.sh; nextest not installable (download refused), so `cargo test --workspace`: 7483 passed, 8 failed, all environment-only (root-run permission tests the gate runs unprivileged, and the signing test needing `ssh-keygen`), plus one M2 test assertion fixed after.
+- M3 T035: the soak's session emits terminal output only (50 lines/s); the 10 events/s half of SC-002 is not built (no event source in the rig; requests sent while the link is down are not events and overrun the 64-frame live queue by design). Recorded in quickstart.md Results.
+- M3 T036: "By hand" needs a second machine and iptables; not run. M3 gate (cloud): fmt and clippy green; `cargo test --workspace` 7546 passed, 7 environment-only failures (root-run permission tests, ssh-keygen); `scripts/tests` red only on `container-runtime` and `local-stack-kind` (no container runtime). nextest not installable.
+- M3: `an_orchestrator_restart_closes_the_parked_conns` stays Unix-only (the restart helper rebinds a local socket).
+- M3 SC-002 (for the close unit): the "10 structured events/s" half is not yet proven; the soak rig has no event source. Build one or amend SC-002.

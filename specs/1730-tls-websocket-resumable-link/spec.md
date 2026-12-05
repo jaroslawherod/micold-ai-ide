@@ -222,6 +222,7 @@ running; on return the daemon links again and its sessions and subscriptions are
   zero missing and zero duplicate items at the client, on both carriers, in repeated runs
   (orchestrator SC-005), in 20 consecutive runs per carrier with the session emitting at least 50
   output lines and 10 structured events per second.
+  *Note: the "10 structured events/s" half is not yet proven (the test rig has no event source; see T035 and quickstart.md Results).*
 - **SC-003**: Over a 5-minute outage every session on the daemon is still running afterwards and the
   dial attempts never exceed one per capped delay once the backoff has grown.
 - **SC-004**: Each of: no certificate, wrong CA, expired, revoked serial, mismatched announced id,

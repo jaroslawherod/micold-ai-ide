@@ -66,6 +66,43 @@ impl Setup {
     }
 }
 
+// ---- SC-001 ----
+
+/// The address this host reaches the network from, never loopback: a connected UDP socket sends
+/// nothing, it only makes the kernel pick the route's source address.
+fn non_loopback_address() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+}
+
+/// SC-001: an orchestrator listening on a host address (nothing on loopback) is linked over mTLS
+/// by a daemon dialling that address, and lists it `online` under its certificate's id.
+#[tokio::test(flavor = "multi_thread")]
+async fn sc001_a_daemon_links_over_a_non_loopback_address() {
+    let Some(ip) = non_loopback_address() else {
+        eprintln!("skipped: this host has no non-loopback address with a route");
+        return;
+    };
+    let pki = Pki::new();
+    let server = pki.server_at("server", &ip.to_string(), unix_now());
+    let (orchestrator, addr) = tls_orchestrator(
+        std::net::SocketAddr::new(ip, 0),
+        &server,
+        &pki.ca_file,
+        Arc::new(Revoked::default()),
+    )
+    .await;
+    assert_eq!(addr.ip(), ip, "the listener is on the host address");
+    let pair = pki.daemon("alpha", "alpha");
+    let config = daemon_config_at("alpha", &ip.to_string(), addr.port(), &pki.ca_file, &pair);
+    let daemon = TlsDaemon::start(&config);
+    daemon.linked().await;
+    let record = record_when(&orchestrator, "alpha", |r| r["health"] == "online").await;
+    assert_eq!(record["id"], "alpha");
+}
+
 // ---- US1 ----
 
 #[tokio::test(flavor = "multi_thread")]
