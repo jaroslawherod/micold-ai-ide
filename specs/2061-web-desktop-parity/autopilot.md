@@ -108,7 +108,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
 | M6a1 | T200–T204 | full | env-include settings | #2147 | merged 0c2b7d7 |
 | M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
-| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | — | in progress (D17 answered: build all three) |
+| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | (PR) | PR open, CI pending (D17 answered: build all three) |
 | M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
 | M6a3b | T226 | full | edit the start script (daemon write message, protocol bump, authz) | — | provisional |
 | M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
@@ -215,6 +215,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | M5g3a | 65cc6b3e387b8492aeeebfa8bd64501419198169 | c10ddf861c95dd245908bd90d3affc250e09b664:0d729ecdd5330c023c57452c967570194faaa034 | CHANGES: 3 MINOR (mock parity, reconnect no-op test, reset_link bool), all fixed |
 | B | 1 | M5g3a | 65cc6b3e387b8492aeeebfa8bd64501419198169 | c10ddf861c95dd245908bd90d3affc250e09b664:0d729ecdd5330c023c57452c967570194faaa034 | CHANGES: F1 MAJOR milestone entry, F2 MAJOR cycle-log, F3 MINOR ledger, all fixed |
 | B | 2 | M5g3a | 65cc6b3e387b8492aeeebfa8bd64501419198169 | diff 0d729ecdd:65cc6b3e3 | CLEAN (scoped, A minors confirmed fixed) |
+| A | 3 | M6a2b | ec911040ce87a0956d78e7ef05c6f409414bf281 | e5eee66d0f6af7d99dbbf6a0999d55cbb4b30787:4c962f8c5eef85d0d121dd6f646826e82d4dd721 | CHANGES fixed after the last counted round, not re-reviewed (round limit) |
+| B | 2 | M6a2b | ec911040ce87a0956d78e7ef05c6f409414bf281 | deb4440e00408305dde8eb86f6046a703a4336ec:ecbe8de96608c93f104bb5baa65b4970c77c9a8b | MINOR-ONLY (both fixed) |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
