@@ -16,6 +16,27 @@ more space and make it look like real material design" — User Story 11.
 The issue's item IDs (Q1–Q14, B1–B6) are kept beside each requirement so every review item can be
 traced to it; requirements from the Material Design 3 layout scope carry the tag (MD3).
 
+## Clarifications
+
+### Session 2026-12-05
+
+- Q: Should the sidebar nest each worktree under the worktree it was created from (a small protocol
+  change), or list worktrees flat under their project? → A: Nest under the parent: the client API's
+  location carries its parent worktree's location id, filled by the orchestrator from the link the
+  daemon already keeps; worktrees with no recorded parent sit under the project's `default` row,
+  which is the root. _(decided by user)_
+- Q: Which key opens New session, given browsers do not let a page take Ctrl+N? → A: Alt+N (Option+N
+  on macOS), matched on the physical N key. _(decided by user)_
+- Q: Does Alt+N also fire with other modifiers held, such as AltGr, which Windows reports as
+  Ctrl+Alt and which types "ń" on a Polish layout? → A: No: Alt+N fires only with Alt alone (no
+  Ctrl, Meta or Shift), as the client's Alt+Up/Down already require. _(agent-resolved:
+  apps/client/src/features/navigation/keys.ts#isSessionStepKey)_
+- Q: Where does a worktree go when its parent link is missing from the wire (an older orchestrator)
+  or names a location the client does not list? → A: Under the project's `default` row, as a
+  worktree with no recorded parent; the field is optional on the wire so older peers still parse.
+  _(agent-resolved: crates/micold-core/src/protocol/messages.rs#WorktreeSnapshot, optional fields
+  carry `#[serde(default)]`)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The Overview tells me what needs me and takes me there (Priority: P1)
@@ -211,13 +232,10 @@ sidebar.
 7. **Given** the sidebar in light and dark themes, **When** it renders, **Then** it is a standard
    navigation drawer on the theme's surface-container-low tone, distinct from the main pane's
    surface tone, with a divider between them, and its actions carry icons. (Q13, MD3)
-8. **Given** worktrees of a project, **When** the tree renders, **Then** each is nested under its
-   parent and a worktree without one is nested under the project's `default` row. (B2)
-   [NEEDS CLARIFICATION: What is a worktree's "parent"? The daemon keeps each worktree's parent
-   link (spec 1857), but the client API's locations do not carry it, so the client has none. Recommended: drop parent nesting from this spec (all worktrees list directly under
-   their project, `default` first) and file it as a follow-up that needs the daemon to record the
-   worktree a worktree was created from. Alternative: the daemon records it now, which takes this
-   feature outside `apps/client`.]
+8. **Given** worktrees of a project, **When** the tree renders, **Then** each is nested under the
+   worktree it was created from (its parent, as the daemon records it), the project's `default`
+   row is the root, and a worktree with no recorded parent, or whose parent no longer exists, is
+   nested under `default`. (B2)
 
 ---
 
@@ -306,8 +324,8 @@ shortcut opens New session.
 **Why this priority**: Shortcuts exist (Ctrl+K, Alt+Up/Down) but nothing tells the user.
 
 **Independent Test**: Press "?" outside a text field: a sheet lists every shortcut; hover the
-Settings and Go to controls: their tooltips name their shortcuts; press the New session shortcut:
-the dialog opens.
+Settings and Go to controls: their tooltips name their shortcuts; press Alt+N: the New session
+dialog opens.
 
 **Acceptance Scenarios**:
 
@@ -316,10 +334,7 @@ the dialog opens.
 2. **Given** a control that has a shortcut, **When** the user hovers or focuses it, **Then** its
    tooltip names the shortcut. (B6)
 3. **Given** focus is not in a text field and no dialog is open, **When** the user presses the New
-   session shortcut, **Then** the New session dialog opens. (B6) [NEEDS CLARIFICATION: Ctrl+N is
-   reserved by Chromium and Firefox (new window) and a page cannot take it. Recommended: Alt+N on
-   all three browsers, shown in the "?" sheet; Ctrl+N only where the browser delivers it (installed
-   app window). Alternative: a single-key "n" outside text fields.]
+   session shortcut, Alt+N (Option+N on macOS), **Then** the New session dialog opens. (B6)
 
 ---
 
@@ -394,6 +409,10 @@ collapsing the drawer to the rail widens the content pane by the difference.
   others: match the typed character, not the key code), Ctrl+K, Ctrl+Enter and the resize drag
   behave the same on Chromium, Firefox and Safari; on macOS, Cmd stands in for Ctrl and the hints
   say so. Safari's Escape-exits-fullscreen does not also close a dialog twice.
+- **Missing parent link**: an older orchestrator that sends no parent, or a parent id naming a
+  location not listed in that project, puts the worktree under `default`; when a parent worktree is
+  removed, its children move under `default` live, keeping focus on the focused row. AltGr+N
+  (Ctrl+Alt+N on Windows, "ń" on a Polish layout) does not open New session.
 - **Long names**: project, worktree and session names longer than the sidebar wrap or truncate with
   the full name in a tooltip at every sidebar width from 240 to 480 px.
 - **Right-to-left**: the back arrow, breadcrumb separators, the sidebar side and the resize
@@ -471,8 +490,9 @@ collapsing the drawer to the rail widens the content pane by the difference.
 
 **Sidebar (B2, B5, Q5, Q6, Q13)**
 
-- **FR-018**: The sidebar MUST be a tree daemon › project › worktree › session whose daemon,
-  project and worktree rows expand and collapse. (B2)
+- **FR-018**: The sidebar MUST be a tree daemon › project › worktree › session, with worktrees
+  nested under their parent worktree (FR-022), whose daemon, project and worktree rows expand and
+  collapse. (B2)
 - **FR-019**: The tree MUST be a single Tab stop and support Up, Down, Left, Right, Home, End and
   Enter as in User Story 6, scenario 2. (B2)
 - **FR-020**: A filter box MUST narrow the tree to matching rows and their ancestors, and clearing it
@@ -482,8 +502,13 @@ collapsing the drawer to the rail widens the content pane by the difference.
   FAB, the Overview destination and the filter box MUST stay visible while the tree scrolls.
   Settings MUST NOT be in the drawer or the rail; it is reached from the top app bar only. (B2,
   MD3)
-- **FR-022**: Worktrees MUST nest under their parent worktree, and worktrees without one under the
-  project's `default` row. (B2) [See the clarification in User Story 6, scenario 8.]
+- **FR-022**: Worktrees MUST nest under the worktree they were created from; the project's
+  `default` row is the root, and a worktree with no recorded parent, or whose parent no longer
+  exists, MUST nest under `default`. To make this possible, the client API's location MUST carry
+  its parent worktree's location id as an optional field (absent when there is none), filled by
+  the orchestrator from the worktree-parent link the daemon already keeps (specs 1857, 1945). A
+  parent id that is absent, or names a location the client does not list in that project, MUST be
+  treated as no recorded parent. (B2)
 - **FR-023**: A project row MUST offer New worktree as an icon button and Setup and Forget in an
   overflow menu, and MUST show the full project name by wrapping or a tooltip. (Q5)
 - **FR-024**: A worktree with changes MUST show that on its own row as a badge or icon that opens
@@ -516,8 +541,10 @@ collapsing the drawer to the rail widens the content pane by the difference.
 - **FR-031**: "?" outside a text field MUST open a sheet listing every shortcut; it closes on
   Escape. (B6)
 - **FR-032**: Tooltips of controls that have a shortcut MUST name it. (B6)
-- **FR-033**: A keyboard shortcut MUST open the New session dialog outside text fields. (B6) [See
-  the clarification in User Story 10, scenario 3.]
+- **FR-033**: Alt+N (Option+N on macOS), with no Ctrl, Meta or Shift held, MUST open the New
+  session dialog outside text fields when no dialog is open, matched on the physical N key (`KeyboardEvent.code` `KeyN`, since Option+N is a
+  dead key on macOS); the "?" sheet and the New session FAB's tooltip MUST name it. Ctrl+N is not
+  used: browsers reserve it and do not deliver it to the page. (B6)
 
 **Material Design 3 layout (MD3; reconciles Q4, Q5, Q7, Q13, B1, B5)**
 
@@ -610,8 +637,9 @@ FR-026; the requirements below add only what those do not cover.
 
 - **A1 (Q2)**: "Count both" is chosen over renaming the state: a session needs you when it is
   waiting or attention-flagged. The state label "Waiting for you" stays.
-- **A2**: All changes are in `apps/client` plus `docs/`; no daemon or orchestrator API change, unless
-  the worktree-parent clarification decides otherwise. The daemon's default session kind is already
+- **A2**: All changes are in `apps/client` plus `docs/`, except the one protocol change FR-022 needs:
+  the client API's location gains the parent worktree's location id, which the orchestrator fills
+  from the daemon's existing worktree-parent link. The daemon's default session kind is already
   available to the client (Settings shows it).
 - **A3**: Before sign-in, the client uses the language saved in this browser, else the browser's
   preferred language when the catalog has it, else English.
@@ -632,8 +660,8 @@ FR-026; the requirements below add only what those do not cover.
 
 ## Out of Scope
 
-- Changes to the daemon, orchestrator or protocol (beyond what the worktree-parent clarification
-  may add).
+- Changes to the daemon, orchestrator or protocol beyond carrying a worktree's parent link to the
+  client (FR-022); recording parents for worktrees the daemon has no link for.
 - New themes or colour tokens beyond light and dark; a high-contrast theme.
 - Native mobile apps; the phone layout is the web client in a phone browser.
 - Syncing preferences across browsers or devices.
