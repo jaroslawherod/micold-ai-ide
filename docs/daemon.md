@@ -831,6 +831,37 @@ dial links: `online` within 16 seconds (the capped delay plus the handshake), th
 the same record. The `ssh_real_link` suite measures both bounds against a real `sshd`, after a
 `SIGTERM` and after a `SIGKILL` with an immediate reopen.
 
+### The TLS WebSocket carrier (#1730)
+
+A daemon whose `[orchestrator]` table holds `cert_file` and `key_file` links over a TLS WebSocket
+instead of the local socket: TCP to the `url`'s host and port (443 by default), TLS 1.2 or 1.3 on
+rustls with the `ring` provider, trusting only `ca_file` and presenting its certificate, then
+`GET /link` with `Sec-WebSocket-Protocol: micold-link` (any other path is a 404, a missing
+subprotocol a 400). Binary messages carry the link's byte stream, so the length-delimited link
+protocol above runs over it unchanged: preamble, verdict, `Hello`/`Welcome`, resume, pings, acks and
+routed frames. A Text message or a Close ends the carrier as a lost link.
+
+The orchestrator's `[link_listener]` requires a client certificate chaining to `client_ca_file`.
+It reads the identity from the certificate (#1729 issues to this profile):
+
+- daemon id: exactly one subject-alternative-name URI `urn:micold:daemon:<id>`;
+- tenant: at most one URI `urn:micold:tenant:<id>`;
+- serial: the certificate serial, lower-case hex without leading zeros.
+
+Between the preamble and `Accepted` it refuses, in order: a certificate naming no identity
+(`certificate_identity`), an announced id or tenant other than the certificate's
+(`identity_mismatch`, `tenant_mismatch`), and a serial its revocation source reports
+(`revoked`); then the version and `AlreadyLinked` checks run as before. Each refusal is logged with
+the daemon id and serial. The record's id and tenant are the certificate's. The revocation source is
+an interface with an empty default until the CA's store is wired to it.
+
+The daemon's `remote status` tells a certificate failure apart from an unreachable orchestrator:
+`state` `tls-failed` with `reason` `expired`, `unknown-ca`, `hostname-mismatch`, `revoked`,
+`bad-credentials` or `other`, and `carrier` `tls-websocket`. A TLS failure waits the refusal delay
+(15 s, jittered) before the next dial; an unreachable orchestrator the connect backoff (1, 2, 4, 8,
+15 s). Certificate, key and CA files are read at every dial and, on the orchestrator, again whenever
+one changes on disk.
+
 ## Finding the logs and recent errors
 
 When something misbehaves, the overflow menu's **"Session service diagnostics"** asks the service two

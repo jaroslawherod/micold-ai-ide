@@ -8,11 +8,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-djhdh2
+- **Worktree branch**: claude/project-thread-yfsyat
 - **Started**: 2026-12-04
-- **Phase**: M1 pr
-- **Next step**: answer the M1 review-limit escalation (PR #2158); review B M1 (not dispatched: no Agent tool in the unit); CI
+- **Phase**: M2 pr
+- **Next step**: CI on the M2 PR (main merged in: #1729 M2, PR #2159), then merge; review B M2 not dispatched (no Agent tool in the unit)
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
+- **Merge of main (#1729 M2)**: kept #1729's RevocationSource/NoRevocations/RevocationWatch and RefuseReason::{Revoked,BadCertificate}; #1730's cert-identity reasons stay beside them. Shared::revocations() now falls back to the EnrollmentService (#1729's revocation store) when no link listener sets a source. Both carriers present the enrolled LinkCert and renew over the link; over TLS an orchestrator without enrollment may accept unchallenged (`dial::attempt_on`, the TLS handshake already proved the cert). orchestrator_tls 13/13, orchestrator* suites, fmt and clippy green.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
 
 ## Pull requests
@@ -20,14 +21,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2146 | design | merged | 4b91e3ae |
-| #2158 | M1 | open (draft) | — |
+| #2158 | M1 | merged | e5d705f52 |
+| #2162 | M2 | open (draft) | — |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | PR open |
-| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | — | planned |
+| M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | merged |
+| M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | PR open |
 | M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | — | planned |
 
 ## Decisions
@@ -52,6 +54,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 | 2 | 2258c47e1..e83d6b296 (code-review high, fix diff) | e83d6b296 | — | CHANGES: 4 important, 2 nit; all fixed (End resent on every attach and source drained; non-offline refusal ends a held route via the hub; silent link unhooked while parked; register_link a plain insert; stale position counted from the ack); plus a `waiting` counter race found while re-running the suite |
 | Review A M1 | 3 | e83d6b296..7f10ccbef (code-review high, fix diff) | 7f10ccbef | — | CHANGES: 4 important, 1 nit; all fixed in 7f2461c74 (silent-link unhook reverted; routes opened after a loss restart on relink; refused req answered `unknown`, conn marked ended). Round limit reached: fixes unreviewed, escalated |
 | Review A M1 | 4 | 7f10ccbef..cee793cc1 | — | — | round 4 (orchestrator re-review of 7f10ccbef..cee793cc1): pass, 2 minor fixed |
+| Review A M2 | 1 | origin/main...995ae0ffa (code-review high) | 995ae0ffa | — | CHANGES: 4 important, 4 nit; fixed: SEC1/combined PEM keys by label, non-TLS upgrade errors are unreachable, tenant compared normalized, L3 `listen` optional, lock not held across rebuild, L2 log only when TLS chosen, fmt; enroll `url` vs link port documented (follow-up) |
 
 ## Declined review findings
 
@@ -72,6 +75,11 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 
 ## Follow-ups not done
 
+- M2: the TLS test rig module is `tests/orchestrator_tls/tls_support.rs` (`support` is the shared `../orchestrator/support.rs`); the revocation source rides `Shared` via `LinkListener::with_revocations` (default `NoRevocations`); #1729's store is not wired to it yet.
+- M2: another CA with the same subject name fails as `BadSignature`, classified `UnknownCa` (contract table amended).
+- M2 review A F1: `micold-daemon enroll` prints the enrollment endpoint's origin as `[orchestrator] url`; the link listener may be on another port, so the user edits the port (documented in orchestrator-mode.md). Proper fix: the enrollment reply names the link URL (#1729 follow-up).
+- M2: `[link_listener]` lives in the orchestrator's `--config` file (core `DaemonConfig`), rule L3 checks its keys.
+
 - M1 T001: `tokio-tungstenite` keeps `handshake` only; the `rustls` feature is not needed for the R2 byte-pipe adapter over `tokio-rustls` — M2 adds it if the dialer uses tungstenite's TLS.
 - M1 T007: the rig lives in `tests/orchestrator_resume/rig.rs` (`support` is the shared `../orchestrator/support.rs`).
 - M1 T008: the stream under test is a PTY session's terminal output at 50 lines/s; structured events ride the same conn and are not exercised separately.
@@ -79,3 +87,4 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 - M1: the orchestrator acknowledges each second (its check tick), not also every 256 frames; the daemon does both.
 - M1: the web client (`RealOrchestratorApi.ts`) ignores `stream_gap` (falls to `default`); showing it in the terminal view is follow-up work.
 - M1 gate (cloud, cee793cc1): fmt, clippy and the workspace suite green (7430 passed, after installing `openssh-client` for the signing tests); `scripts/tests` red only on 7 `facts:` cases of the autopilot suite, which this diff does not touch (outside this flow).
+- M2 gate (cloud): fmt and clippy green via scripts/gate.sh; nextest not installable (download refused), so `cargo test --workspace`: 7483 passed, 8 failed, all environment-only (root-run permission tests the gate runs unprivileged, and the signing test needing `ssh-keygen`), plus one M2 test assertion fixed after.

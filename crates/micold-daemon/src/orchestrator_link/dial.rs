@@ -82,6 +82,21 @@ pub async fn attempt_with<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
+    attempt_on(stream, announcement, cert, false).await
+}
+
+/// [`attempt_with`]; over TLS (`tls`, #1730) the certificate was already proven to an
+/// orchestrator of the pinned CA in the TLS handshake, so an orchestrator without enrollment may
+/// accept it unchallenged.
+pub async fn attempt_on<S>(
+    stream: S,
+    announcement: &LinkAnnouncement,
+    cert: Option<&LinkCert>,
+    tls: bool,
+) -> io::Result<Handshake<S>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
     let mut framed = Framed::new(stream, preamble_codec());
     let body = Bytes::from(encode_announcement(announcement));
     timeout(LIVENESS_DEADLINE, framed.send(body))
@@ -108,7 +123,7 @@ where
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
     }
     match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
-        LinkVerdict::Accepted { .. } if challenged || cert.is_none() => {}
+        LinkVerdict::Accepted { .. } if challenged || tls || cert.is_none() => {}
         // An orchestrator of the pinned CA always challenges a certificate (FR-017).
         LinkVerdict::Accepted { .. } => {
             return Err(invalid(
