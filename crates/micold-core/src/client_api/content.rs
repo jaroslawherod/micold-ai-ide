@@ -43,13 +43,17 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                 }
             }
             StructuredEvent::Assistant {
-                blocks, raw: line, ..
+                blocks,
+                error,
+                raw: line,
+                ..
             } => {
+                let before = out.len();
                 for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     push(&mut out, Role::Assistant, kind, text);
                 }
-                // A message without blocks (one carrying only an `error`) is shown as its line.
-                if raw && blocks.is_empty() {
+                // A message without blocks, or with an `error` and nothing else shown, is its line.
+                if raw && (blocks.is_empty() || (error.is_some() && out.len() == before)) {
                     push(
                         &mut out,
                         Role::Assistant,
@@ -367,7 +371,20 @@ mod tests {
                     "SIGNATURE ONLY",
                 ),
             ),
-            at(11, assistant(vec![], "ERROR ONLY")),
+            at(11, assistant(vec![], "NO BLOCKS")),
+            at(
+                13,
+                StructuredEvent::Assistant {
+                    message_id: None,
+                    blocks: vec![ContentBlock::Thinking {
+                        thinking: String::new(),
+                    }],
+                    parent_tool_use_id: None,
+                    model: None,
+                    error: Some("max_output_tokens".into()),
+                    raw: "ERROR".into(),
+                },
+            ),
             at(
                 12,
                 StructuredEvent::User {
@@ -410,10 +427,11 @@ mod tests {
                 line(7, "COMPACT"),
                 line(8, "RESET"),
                 line(9, "CONTROL"),
-                (10, Role::Assistant, EntryKind::Raw, "ERROR ONLY".to_owned()),
-                line(11, "EMPTY USER"),
+                (10, Role::Assistant, EntryKind::Raw, "NO BLOCKS".to_owned()),
+                (11, Role::Assistant, EntryKind::Raw, "ERROR".to_owned()),
+                line(12, "EMPTY USER"),
             ],
-            "deltas repeat the message that follows them, daemon notes have no CLI line, empty thinking shows nothing, and a message without blocks is its line"
+            "deltas repeat the message that follows them, daemon notes have no CLI line, empty thinking shows nothing, and a message without blocks or with only an error is its line"
         );
     }
 }

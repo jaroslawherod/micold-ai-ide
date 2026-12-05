@@ -53,8 +53,8 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   the `transcript_opened` answering its current open, holds the `raw` that answer says (absent:
   `false`, an orchestrator that ignored the option), and takes only pushes and resets whose `raw`
   matches: what an earlier relay still had in flight is numbered otherwise.
-- With `raw`, an assistant or user message without blocks (one carrying only an `error`) is its
-  line; empty thinking (a signature only) shows nothing.
+- With `raw`, a user or assistant message without blocks is its line, as is an assistant message
+  with an `error` and nothing else shown; empty thinking (a signature only) shows nothing.
 - No daemon wire change: the daemon already sends every event with its CLI line.
 
 ## Permission prompts and effort (#2061 M3c)
