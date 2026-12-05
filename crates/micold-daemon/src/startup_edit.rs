@@ -93,7 +93,7 @@ pub fn inline_path(config_path: &Path) -> PathBuf {
 pub fn form_of(startup: Option<&Startup>, inline: &Path) -> Option<StartupScriptForm> {
     let startup = startup?;
     // An inline script that cannot be read shows as its path, not as empty text.
-    let source = match (startup.script_file == inline)
+    let source = match same_file(&startup.script_file, inline)
         .then(|| std::fs::read(inline))
         .transpose()
     {
@@ -253,7 +253,7 @@ pub fn write(
         Ok(now) => now.startup,
         Err(_) => config.startup.clone(),
     }
-    .is_some_and(|s| s.script_file == inline);
+    .is_some_and(|s| same_file(&s.script_file, &inline));
     let new_inline = match form.map(|f| &f.source) {
         Some(StartupScriptSource::Inline(text)) => Some(text.as_bytes()),
         _ => None,
@@ -516,6 +516,28 @@ mod tests {
         let same = form(StartupScriptSource::File(inline.display().to_string()));
         write(&path, &config, Some(&same)).unwrap();
         assert_eq!(std::fs::read_to_string(&inline).unwrap(), "echo hi\n");
+    }
+
+    #[test]
+    fn the_inline_file_spelled_through_dot_dot_is_read_and_removed_as_inline() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let path = dir.path().join("daemon.toml");
+        let inline = inline_path(&path);
+        std::fs::write(&inline, "echo hi\n").unwrap();
+        let spelled = dir.path().join("sub/../web-startup.sh");
+        let text = format!("{BASE}[startup]\nscript_file = \"{}\"\n", spelled.display());
+        std::fs::write(&path, &text).unwrap();
+        let config = parse(&text);
+        assert_eq!(
+            form_of(config.startup.as_ref(), &inline).map(|f| f.source),
+            Some(StartupScriptSource::Inline("echo hi\n".into()))
+        );
+        let elsewhere = dir.path().join("mine.sh");
+        std::fs::write(&elsewhere, "true").unwrap();
+        let by_path = form(StartupScriptSource::File(elsewhere.display().to_string()));
+        write(&path, &config, Some(&by_path)).unwrap();
+        assert!(!inline.exists(), "moving off an inline script removes it");
     }
 
     #[test]
