@@ -672,6 +672,9 @@ fn find_session<'c>(
     })
 }
 
+/// One project's setup lock (#2061 M6a2b).
+type SetupLock = Arc<tokio::sync::Mutex<()>>;
+
 /// A session's shared input serial, held while a relay of it is open.
 type InputLane = std::sync::Weak<std::sync::Mutex<u64>>;
 
@@ -692,7 +695,7 @@ pub struct InProcess {
     setup_commands: Mutex<std::collections::HashMap<(String, String), String>>,
     /// One lock per daemon and project, held while its setup command is changed, sent to the
     /// daemon or forgotten with the project, so those never interleave.
-    setup_locks: Mutex<std::collections::HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>,
+    setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
 }
 
 impl InProcess {
@@ -2230,7 +2233,7 @@ impl InProcess {
     }
 
     /// The lock of `project`'s setup command on `daemon`.
-    fn setup_lock(&self, daemon: &str, project: &str) -> Arc<tokio::sync::Mutex<()>> {
+    fn setup_lock(&self, daemon: &str, project: &str) -> SetupLock {
         Arc::clone(
             self.setup_locks
                 .lock()
