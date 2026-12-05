@@ -19,18 +19,19 @@ mod tls_support;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use micold_core::orchestrator::BacklogBound;
+use micold_core::orchestrator::{BacklogBound, RESUME_WINDOW};
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::protocol::routing::StreamEndReason;
 use micold_core::session::SessionId;
 
 use rig::{read_until, Carrier, Client, Output, Rig};
 
-/// Every line `1..=n`, once each, in order.
+/// Every number `1..=n`, once each, in order.
 fn all_once(lines: &[u32], n: u32) {
     assert_eq!(
         lines,
         (1..=n).collect::<Vec<_>>(),
-        "every line once, in order"
+        "every item once, in order"
     );
 }
 
@@ -76,6 +77,28 @@ async fn a_cut_loses_and_repeats_nothing(carrier: Carrier) {
     all_once(&output.lines, 1000);
     assert!(output.gaps.is_empty(), "{:?}", output.gaps);
 }
+
+/// SC-002's second half: structured events broadcast while the link is down reach the client
+/// once each and in order, beside the terminal output.
+async fn structured_events_survive_a_cut_once_and_in_order(carrier: Carrier) {
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
+    let session = rig.emitter(300, 60);
+    let (mut client, mut output) = subscribed(&rig, session).await;
+    let events = rig.events(session, 100);
+    rig.cut().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    rig.restore().await;
+    read_until(&mut client, 1, &mut output, |o| {
+        o.last() >= 300 && o.last_event() >= 100
+    })
+    .await;
+    events.await.unwrap();
+    all_once(&output.lines, 300);
+    all_once(&output.events, 100);
+    assert!(output.gaps.is_empty(), "{:?}", output.gaps);
+}
+
+on_both_carriers!(structured_events_survive_a_cut_once_and_in_order: tokio::test(flavor = "multi_thread"));
 
 /// US3.2: output past a tiny backlog while the link is down: exactly one gap notice with counts,
 /// then the stream goes on live.
@@ -262,11 +285,46 @@ async fn a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap(c
 
 on_both_carriers!(a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap: tokio::test(start_paused = true), ignore = "SC-003: 5-minute outage; run with --include-ignored");
 
+/// T037, FR-008: a cut that outlasts `RESUME_WINDOW` ends the parked route: the client is told the
+/// daemon is offline; a relink inside the window resumes it (`a_cut_loses_and_repeats_nothing` and the soak). The
+/// clock is paused after the cut, so the 15 minutes cost nothing.
+async fn a_parked_route_ends_when_the_resume_window_is_over(carrier: Carrier) {
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
+    let mut client = Client::connect(&rig.orchestrator).await;
+    client.open(1).await;
+    rig.cut().await;
+    // Paused only now: TLS work before the cut needs real time to pass.
+    tokio::time::pause();
+    // The window starts when the orchestrator parks the route, which a real task does; step the
+    // paused clock so that task runs between the steps.
+    let step = Duration::from_secs(30);
+    let mut waited = Duration::ZERO;
+    let reason = loop {
+        assert!(
+            waited <= RESUME_WINDOW + Duration::from_secs(120),
+            "the route was still held after the resume window"
+        );
+        if let Ok((1, DaemonMsg::StreamEnded { reason })) =
+            tokio::time::timeout(step, client.next()).await
+        {
+            break reason;
+        }
+        waited += step;
+    };
+    assert!(
+        waited + 2 * step >= RESUME_WINDOW,
+        "the route ended after {waited:?}, before the resume window"
+    );
+    assert_eq!(reason, StreamEndReason::DaemonOffline);
+}
+
+on_both_carriers!(a_parked_route_ends_when_the_resume_window_is_over: tokio::test);
+
 /// SC-002 (T035): 20 consecutive 60 s cuts on `carrier` with a session emitting 50 lines/s, each
 /// read by a client that never resubscribes: every line once, in order, no gap notice. The 60 s are
-/// real: the proxy stalls the link for that long. The stream under test is the terminal output;
-/// structured events share its conn and are not emitted at 10/s here (the rig has no event source,
-/// and requests a client sends while the link is down are not events).
+/// real: the proxy stalls the link for that long. Beside the output, the daemon broadcasts 10
+/// structured events/s, which arrive once each and in order too (requests a client sends while the
+/// link is down are not events).
 async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
     const UP: u8 = 0;
     const DOWN: u8 = 1;
@@ -277,11 +335,13 @@ async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
     const HEAL: Duration = Duration::from_secs(120);
     // 50 lines/s for each run's cut, plus the time to heal, with room.
     const LINES: u32 = 50 * 110;
+    const EVENTS: u32 = 10 * 110;
 
     let rig = Rig::start_on(carrier, BacklogBound::default()).await;
     for run in 1..=RUNS {
         let session = rig.emitter(LINES, 5);
         let (mut client, mut output) = subscribed(&rig, session).await;
+        let events = rig.events(session, EVENTS);
         // The cut and the restore run beside a client that reads all the while: a client that
         // stops reading is dropped by the orchestrator.
         let phase = AtomicU8::new(UP);
@@ -294,11 +354,15 @@ async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
         };
         let reader = async {
             let deadline = std::time::Instant::now() + 2 * HEAL;
-            while phase.load(Ordering::SeqCst) != HEALED || output.last() < LINES {
+            while phase.load(Ordering::SeqCst) != HEALED
+                || output.last() < LINES
+                || output.last_event() < EVENTS
+            {
                 assert!(
                     output.ended == 0 && std::time::Instant::now() < deadline,
-                    "run {run}: the stream stopped at line {}",
-                    output.last()
+                    "run {run}: the stream stopped at line {}, event {}",
+                    output.last(),
+                    output.last_event()
                 );
                 let read = tokio::time::timeout(Duration::from_millis(50), client.next()).await;
                 if let Ok((1, msg)) = read {
@@ -307,7 +371,9 @@ async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
             }
         };
         tokio::join!(driver, reader);
+        events.await.unwrap();
         all_once(&output.lines, LINES);
+        all_once(&output.events, EVENTS);
         assert!(output.gaps.is_empty(), "run {run}: {:?}", output.gaps);
     }
 }
