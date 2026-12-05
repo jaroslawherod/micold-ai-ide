@@ -45,6 +45,7 @@ import {
   type TicketListing,
   type TicketRow,
   type SessionRef,
+  type TranscriptOptions,
   type TerminalEvent,
   type TerminalHandle,
   type TerminalPosition,
@@ -205,9 +206,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return () => this.snapshotListeners.delete(cb);
   }
 
-  async readSession(ref: SessionRef): Promise<Wire.ContentEntry[]> {
+  async readSession(ref: SessionRef, options?: TranscriptOptions): Promise<Wire.ContentEntry[]> {
     this.start();
-    const reply = await this.request({ type: "read_session", daemon: ref.daemon, project: ref.project, session: ref.session });
+    const reply = await this.request({ type: "read_session", daemon: ref.daemon, project: ref.project, session: ref.session, ...rawOption(options) });
     if (reply.type !== "session_content") throw new ApiError("internal");
     return reply.entries;
   }
@@ -273,7 +274,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     };
   }
 
-  openTranscript(ref: SessionRef): TranscriptHandle {
+  openTranscript(ref: SessionRef, options?: TranscriptOptions): TranscriptHandle {
     this.start();
     const stream: TranscriptStream = { session: ref.session, daemon: ref.daemon, listeners: new Set() };
     if (this.state.kind === "connected") {
@@ -284,7 +285,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
         this.dropTranscript(replaced);
         emitTo(replaced.listeners, { type: "disconnected" });
       }
-      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session }), stream);
+      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session, ...rawOption(options) }), stream);
     } else {
       queueMicrotask(() => emitTo(stream.listeners, { type: "disconnected" }));
     }
@@ -1009,6 +1010,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.state = next;
     for (const cb of this.stateListeners) cb(next);
   }
+}
+
+/** `raw: true` when asked; nothing otherwise, as an older orchestrator expects (#2061 T266). */
+function rawOption(options: TranscriptOptions | undefined): { raw?: true } {
+  return options?.raw ? { raw: true } : {};
 }
 
 function emitTo<E>(listeners: Set<(e: E) => void>, event: E): void {

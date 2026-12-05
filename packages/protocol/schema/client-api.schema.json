@@ -497,6 +497,10 @@
               "description": "The project's id, as a snapshot names it.",
               "type": "string"
             },
+            "raw": {
+              "description": "Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).",
+              "type": "boolean"
+            },
             "session": {
               "description": "The session's id.",
               "type": "string"
@@ -783,6 +787,10 @@
             "project": {
               "description": "The project's id.",
               "type": "string"
+            },
+            "raw": {
+              "description": "Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).",
+              "type": "boolean"
             },
             "session": {
               "description": "The session's id.",
@@ -2687,6 +2695,16 @@
         {
           "const": "status",
           "description": "A turn's outcome or a notice.",
+          "type": "string"
+        },
+        {
+          "const": "thinking",
+          "description": "The model's thinking; only with `raw` (#2061 T266).",
+          "type": "string"
+        },
+        {
+          "const": "raw",
+          "description": "A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).",
           "type": "string"
         }
       ]

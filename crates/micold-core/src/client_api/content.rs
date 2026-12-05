@@ -1,12 +1,14 @@
 //! A structured session's history as [`ContentEntry`] rows for `read_session` (FR-002): prose,
-//! tool calls and results, and turn outcomes. Thinking, deltas and control traffic are left out;
-//! nothing here carries terminal bytes (FR-006).
+//! tool calls and results, and turn outcomes. Thinking and the CLI's other lines are left out
+//! unless `raw` asks for them (#2061 T266); deltas never; nothing here carries terminal bytes
+//! (FR-006).
 
 use super::messages::{ContentEntry, EntryKind, Role, TurnUsage};
 use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent, Usage};
 
-/// The entries of `events`, numbered from 1.
-pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
+/// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
+/// by default: thinking, and each CLI line no entry shows, as that line (#2061 T266).
+pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
     let mut out: Vec<ContentEntry> = Vec::new();
     fn push(
         out: &mut Vec<ContentEntry>,
@@ -26,7 +28,7 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                 push(&mut out, Role::User, EntryKind::Text, (text.clone(), None))
             }
             StructuredEvent::User { blocks, .. } => {
-                for (kind, text) in blocks.iter().filter_map(block) {
+                for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     let role = if kind == EntryKind::Text {
                         Role::User
                     } else {
@@ -36,7 +38,7 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                 }
             }
             StructuredEvent::Assistant { blocks, .. } => {
-                for (kind, text) in blocks.iter().filter_map(block) {
+                for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     push(&mut out, Role::Assistant, kind, text);
                 }
             }
@@ -63,6 +65,16 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                 EntryKind::Status,
                 (text.clone(), None),
             ),
+            StructuredEvent::Init { raw: line, .. }
+            | StructuredEvent::Status { raw: line, .. }
+            | StructuredEvent::ControlResponse { raw: line, .. }
+            | StructuredEvent::CompactBoundary { raw: line, .. }
+            | StructuredEvent::ConversationReset { raw: line, .. }
+            | StructuredEvent::Unrecognised { raw: line }
+                if raw =>
+            {
+                push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None))
+            }
             _ => {}
         }
     }
@@ -90,8 +102,9 @@ fn turn_usage(usage: Option<&Usage>, cost_usd: Option<f64>) -> Option<TurnUsage>
     })
 }
 
-/// The entry kind, text and tool call id of a content block worth showing.
-fn block(block: &ContentBlock) -> Option<(EntryKind, (String, Option<String>))> {
+/// The entry kind, text and tool call id of a content block worth showing; thinking and unknown
+/// blocks only with `raw`.
+fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<String>))> {
     match block {
         ContentBlock::Text { text } => Some((EntryKind::Text, (text.clone(), None))),
         ContentBlock::ToolUse { id, name, input } => Some((
@@ -101,6 +114,10 @@ fn block(block: &ContentBlock) -> Option<(EntryKind, (String, Option<String>))> 
         ContentBlock::ToolResult { content, .. } => {
             Some((EntryKind::ToolResult, (content.clone(), None)))
         }
+        ContentBlock::Thinking { thinking } if raw => {
+            Some((EntryKind::Thinking, (thinking.clone(), None)))
+        }
+        ContentBlock::Other { raw: line } if raw => Some((EntryKind::Raw, (line.clone(), None))),
         ContentBlock::Thinking { .. } | ContentBlock::Other { .. } => None,
     }
 }
@@ -154,7 +171,7 @@ mod tests {
                 },
             ),
         ];
-        let got: Vec<_> = entries(&events)
+        let got: Vec<_> = entries(&events, false)
             .into_iter()
             .map(|e| (e.seq, e.role, e.kind, e.text))
             .collect();
@@ -194,7 +211,7 @@ mod tests {
                 raw: String::new(),
             },
         )];
-        let ids: Vec<_> = entries(&events)
+        let ids: Vec<_> = entries(&events, false)
             .into_iter()
             .map(|e| e.tool_use_id)
             .collect();
@@ -222,7 +239,7 @@ mod tests {
                 raw: String::new(),
             },
         )];
-        let usage = entries(&events).remove(0).usage;
+        let usage = entries(&events, false).remove(0).usage;
         assert_eq!(
             usage,
             Some(TurnUsage {
@@ -230,6 +247,135 @@ mod tests {
                 output_tokens: Some(5),
                 cost_usd: Some(0.25),
             })
+        );
+    }
+
+    fn assistant(blocks: Vec<ContentBlock>, raw: &str) -> StructuredEvent {
+        StructuredEvent::Assistant {
+            message_id: None,
+            blocks,
+            parent_tool_use_id: None,
+            model: None,
+            error: None,
+            raw: raw.into(),
+        }
+    }
+
+    /// The events `entries` leaves out by default, and one it shows.
+    fn quiet_events() -> Vec<SequencedEvent> {
+        vec![
+            at(
+                1,
+                StructuredEvent::Init {
+                    session_id: "s".into(),
+                    model: None,
+                    cwd: None,
+                    tools: vec![],
+                    permission_mode: None,
+                    slash_commands: vec![],
+                    skills: vec![],
+                    terminal_slash_commands: vec![],
+                    raw: "INIT".into(),
+                },
+            ),
+            at(
+                2,
+                assistant(
+                    vec![
+                        ContentBlock::Thinking {
+                            thinking: "hm".into(),
+                        },
+                        ContentBlock::Other {
+                            raw: "BLOCK".into(),
+                        },
+                        ContentBlock::Text { text: "ok".into() },
+                    ],
+                    "ASSISTANT",
+                ),
+            ),
+            at(
+                3,
+                StructuredEvent::Status {
+                    permission_mode: None,
+                    raw: "STATUS".into(),
+                },
+            ),
+            at(
+                4,
+                StructuredEvent::StreamDelta {
+                    event_type: "content_block_delta".into(),
+                    index: None,
+                    delta: None,
+                    parent_tool_use_id: None,
+                    raw: "DELTA".into(),
+                },
+            ),
+            at(
+                5,
+                StructuredEvent::Unrecognised {
+                    raw: "UNKNOWN".into(),
+                },
+            ),
+            at(
+                6,
+                StructuredEvent::CompactBoundary {
+                    trigger: None,
+                    pre_tokens: None,
+                    post_tokens: None,
+                    raw: "COMPACT".into(),
+                },
+            ),
+            at(
+                7,
+                StructuredEvent::ConversationReset {
+                    trigger: None,
+                    raw: "RESET".into(),
+                },
+            ),
+            at(
+                8,
+                StructuredEvent::ControlResponse {
+                    request_id: "r".into(),
+                    outcome: crate::structured::ControlOutcome::Success("null".into()),
+                    raw: "CONTROL".into(),
+                },
+            ),
+            at(9, StructuredEvent::InterruptAsked),
+        ]
+    }
+
+    fn shown(raw: bool) -> Vec<(u64, Role, EntryKind, String)> {
+        entries(&quiet_events(), raw)
+            .into_iter()
+            .map(|e| (e.seq, e.role, e.kind, e.text))
+            .collect()
+    }
+
+    #[test]
+    fn without_raw_only_the_prose_is_shown() {
+        assert_eq!(
+            shown(false),
+            [(1, Role::Assistant, EntryKind::Text, "ok".to_owned())]
+        );
+    }
+
+    #[test]
+    fn with_raw_thinking_and_every_unshown_cli_line_are_entries_in_order() {
+        let line = |seq, text: &str| (seq, Role::System, EntryKind::Raw, text.to_owned());
+        assert_eq!(
+            shown(true),
+            [
+                line(1, "INIT"),
+                (2, Role::Assistant, EntryKind::Thinking, "hm".to_owned()),
+                (3, Role::Assistant, EntryKind::Raw, "BLOCK".to_owned()),
+                (4, Role::Assistant, EntryKind::Text, "ok".to_owned()),
+                line(5, "STATUS"),
+                line(6, "UNKNOWN"),
+                line(7, "COMPACT"),
+                line(8, "RESET"),
+                line(9, "CONTROL"),
+            ],
+            "deltas repeat the message that follows them, and daemon notes have no CLI line"
         );
     }
 }

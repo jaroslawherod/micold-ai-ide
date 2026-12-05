@@ -100,6 +100,7 @@ impl LinkDirectory for Broken {
         _: &'a str,
         _: &'a str,
         _: &'a str,
+        _: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
         async { panic!("the directory failed") }.boxed()
     }

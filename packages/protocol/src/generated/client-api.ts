@@ -50,6 +50,10 @@ export type ClientRequest1 =
        */
       project: string;
       /**
+       * Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).
+       */
+      raw?: boolean;
+      /**
        * The session's id.
        */
       session: string;
@@ -185,6 +189,10 @@ export type ClientRequest1 =
        * The project's id.
        */
       project: string;
+      /**
+       * Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).
+       */
+      raw?: boolean;
       /**
        * The session's id.
        */
@@ -1631,7 +1639,7 @@ export type SessionState = "working" | "waiting" | "idle" | "error" | "stopped";
 /**
  * What a [`ContentEntry`] holds.
  */
-export type EntryKind = "text" | "tool_call" | "tool_result" | "status";
+export type EntryKind = "text" | "tool_call" | "tool_result" | "status" | "thinking" | "raw";
 /**
  * Who wrote a [`ContentEntry`].
  */

@@ -127,12 +127,14 @@ pub struct GithubTokensState {
 pub trait LinkDirectory: Send + Sync {
     /// Every daemon, project, location and session, in the stable order (epoch and seq 0).
     fn list(&self) -> BoxFuture<'_, Snapshot>;
-    /// One structured session's content.
+    /// One structured session's content; with `raw`, also the entries left out by default
+    /// (#2061 T266).
     fn read_session<'a>(
         &'a self,
         daemon: &'a str,
         project: &'a str,
         session: &'a str,
+        raw: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>>;
     /// The orchestrator's GitHub token store (#2126); `None` where there is none (a test double,
     /// a JSON-store orchestrator), and its requests are refused.
@@ -194,15 +196,17 @@ pub trait LinkDirectory: Send + Sync {
         async { Err(unsupported()) }.boxed()
     }
     /// Follow a structured session's transcript; its later entries go to `sink` until the handle
-    /// drops (#2061 M3a, contracts/structured-ws.md).
+    /// drops (#2061 M3a, contracts/structured-ws.md). With `raw`, also the entries left out by
+    /// default (#2061 T266).
     fn open_transcript<'a>(
         &'a self,
         daemon: &'a str,
         project: &'a str,
         session: &'a str,
+        raw: bool,
         sink: mpsc::Sender<ServerMessage>,
     ) -> BoxFuture<'a, Result<OpenedTranscript, ApiError>> {
-        let _ = (daemon, project, session, sink);
+        let _ = (daemon, project, session, raw, sink);
         async { Err(unsupported()) }.boxed()
     }
     /// Deliver a prompt to a structured session (#2061 M3a).
@@ -1122,6 +1126,7 @@ impl InProcess {
         daemon: &str,
         project: &str,
         session: &str,
+        raw: bool,
         sink: mpsc::Sender<ServerMessage>,
     ) -> Result<OpenedTranscript, ApiError> {
         let not_found = || ApiError::new(ErrorCode::NotFound, format!("no session {session}"));
@@ -1170,7 +1175,7 @@ impl InProcess {
             }),
         )
         .await??;
-        let mut cursor = transcript::Cursor::default();
+        let mut cursor = transcript::Cursor::new(raw);
         let entries = cursor.next(&history).unwrap_or_default();
         let mut prompts = transcript::Pending::default();
         for msg in &seen {
@@ -2515,6 +2520,7 @@ impl InProcess {
         daemon: &str,
         project: &str,
         session: &str,
+        raw: bool,
     ) -> Result<Vec<ContentEntry>, ApiError> {
         let not_found = || {
             ApiError::new(
@@ -2571,7 +2577,7 @@ impl InProcess {
             Ok(Err(reason)) => Err(missing(reason)),
             Ok(Ok(Err(StructuredReadRefusal::TerminalSession))) => Err(terminal()),
             Ok(Ok(Err(StructuredReadRefusal::NotFound))) => Err(not_found()),
-            Ok(Ok(Ok(events))) => Ok(entries(&events)),
+            Ok(Ok(Ok(events))) => Ok(entries(&events, raw)),
         }
     }
 }
@@ -2653,8 +2659,9 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         project: &'a str,
         session: &'a str,
+        raw: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
-        self.read(daemon, project, session).boxed()
+        self.read(daemon, project, session, raw).boxed()
     }
 
     fn changed(&self) -> BoxFuture<'_, ()> {
@@ -2713,9 +2720,10 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         project: &'a str,
         session: &'a str,
+        raw: bool,
         sink: mpsc::Sender<ServerMessage>,
     ) -> BoxFuture<'a, Result<OpenedTranscript, ApiError>> {
-        self.transcript(daemon, project, session, sink).boxed()
+        self.transcript(daemon, project, session, raw, sink).boxed()
     }
 
     fn send_prompt<'a>(
@@ -3505,6 +3513,7 @@ mod tests {
             _: &'a str,
             _: &'a str,
             _: &'a str,
+            _: bool,
         ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
             async { Ok(Vec::new()) }.boxed()
         }

@@ -52,6 +52,9 @@ pub enum RequestBody {
         project: String,
         /// The session's id.
         session: String,
+        /// Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
     },
     /// The change feed, from `since` when given (resume), else from a fresh snapshot.
     Subscribe {
@@ -142,6 +145,9 @@ pub enum RequestBody {
         project: String,
         /// The session's id.
         session: String,
+        /// Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
     },
     /// Stop following a transcript this socket opened. No reply on success.
     CloseTranscript {
@@ -2269,6 +2275,10 @@ pub enum EntryKind {
     ToolResult,
     /// A turn's outcome or a notice.
     Status,
+    /// The model's thinking; only with `raw` (#2061 T266).
+    Thinking,
+    /// A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).
+    Raw,
 }
 
 /// One entry of a structured session's content. No terminal bytes (FR-006).
@@ -2347,7 +2357,8 @@ mod tests {
             RequestBody::ReadSession {
                 daemon: "d1".into(),
                 project: "p1".into(),
-                session: "s1".into()
+                session: "s1".into(),
+                raw: false,
             }
         );
         assert_eq!(
@@ -2470,6 +2481,8 @@ mod tests {
             json!({"id":1,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
                 "kind":{"provider":"claude_code"},"structured":true}),
             json!({"id":2,"type":"open_transcript","daemon":"d1","project":"p1","session":"s9"}),
+            json!({"id":2,"type":"open_transcript","daemon":"d1","project":"p1","session":"s9",
+                "raw":true}),
             json!({"id":3,"type":"close_transcript","session":"s9"}),
             json!({"id":4,"type":"send_prompt","daemon":"d1","session":"s9",
                 "text":"fix the login test"}),
@@ -2482,6 +2495,9 @@ mod tests {
             "entries":[{"seq":1,"role":"user","kind":"text","text":"hi","truncated":false}]}));
         round_trips_server(json!({"type":"transcript_entries","session":"s9",
             "entries":[{"seq":2,"role":"assistant","kind":"text","text":"hello","truncated":false}]}));
+        round_trips_server(json!({"type":"transcript_entries","session":"s9",
+            "entries":[{"seq":3,"role":"assistant","kind":"thinking","text":"hm","truncated":false},
+                {"seq":4,"role":"system","kind":"raw","text":"{}","truncated":false}]}));
         round_trips_server(json!({"type":"transcript_reset","session":"s9"}));
         round_trips_server(json!({"type":"setup_reset","location":"d:p#x"}));
     }
