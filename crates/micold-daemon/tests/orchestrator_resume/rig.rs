@@ -33,7 +33,7 @@ use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
 use crate::linked_daemon::config;
 use crate::support::{within, Orchestrator};
-use crate::tls_support::{daemon_config, free_port, tls_orchestrator, Pki, Revoked};
+use crate::tls_support::{daemon_config, tls_orchestrator, Pki, Revoked};
 
 /// How long a cut may take to be noticed and healed: the daemon's liveness deadline, a redial and
 /// the relink, on a loaded machine.
@@ -214,7 +214,7 @@ impl Rig {
                 let pki = Pki::new();
                 let server = pki.server("server");
                 let (orchestrator, addr) = tls_orchestrator(
-                    free_port(),
+                    SocketAddr::from(([127, 0, 0, 1], 0)),
                     &server,
                     &pki.ca_file,
                     Arc::new(Revoked::default()),

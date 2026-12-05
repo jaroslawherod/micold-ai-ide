@@ -34,24 +34,24 @@ fn all_once(lines: &[u32], n: u32) {
     );
 }
 
-/// Run `$test` on both carriers (T032): the Unix local socket and the mTLS WebSocket, each behind
-/// a cut-proxy of its own kind.
+/// Run each `$test` on both carriers (T032): the Unix local socket and the mTLS WebSocket, each
+/// behind a cut-proxy of its own kind, as a test attributed with `$attr`.
 macro_rules! on_both_carriers {
-    ($($test:ident),+ $(,)?) => {$(
+    ($test:ident: $($attr:meta),+) => {
         mod $test {
             use super::*;
 
-            #[tokio::test(flavor = "multi_thread")]
+            $(#[$attr])+
             async fn unix() {
                 super::$test(Carrier::Unix).await;
             }
 
-            #[tokio::test(flavor = "multi_thread")]
+            $(#[$attr])+
             async fn tls() {
                 super::$test(Carrier::Tls).await;
             }
         }
-    )+};
+    };
 }
 
 /// A client subscribed on conn 1 that has read the first line.
@@ -173,15 +173,14 @@ async fn two_clients_each_resume(carrier: Carrier) {
     all_once(&second.lines, 1000);
 }
 
-on_both_carriers!(
-    a_cut_loses_and_repeats_nothing,
-    an_overflowed_backlog_gives_one_gap_notice_then_live_output,
-    a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once,
-    subscribe_and_unsubscribe_while_down_apply_on_resume,
-    two_clients_each_resume,
-);
+on_both_carriers!(a_cut_loses_and_repeats_nothing: tokio::test(flavor = "multi_thread"));
+on_both_carriers!(an_overflowed_backlog_gives_one_gap_notice_then_live_output: tokio::test(flavor = "multi_thread"));
+on_both_carriers!(a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once: tokio::test(flavor = "multi_thread"));
+on_both_carriers!(subscribe_and_unsubscribe_while_down_apply_on_resume: tokio::test(flavor = "multi_thread"));
+on_both_carriers!(two_clients_each_resume: tokio::test(flavor = "multi_thread"));
 
-/// Edge Cases: an orchestrator that restarted holds no conn; the relinking daemon's parked conns
+/// Edge Cases: an orchestrator that restarted holds no conn (Unix carrier only: the restart helper
+/// rebinds the local socket, not a TLS listener); the relinking daemon's parked conns
 /// close (the client is gone with the old orchestrator) and its sessions run on.
 #[tokio::test]
 async fn an_orchestrator_restart_closes_the_parked_conns() {
@@ -261,29 +260,7 @@ async fn a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap(c
     );
 }
 
-/// SC-003: both carriers, `#[ignore]`d (a 5-minute outage on a paused clock still dials, stalls and
-/// relinks for real).
-macro_rules! paused_on_both_carriers {
-    ($test:ident) => {
-        mod $test {
-            use super::*;
-
-            #[tokio::test(start_paused = true)]
-            #[ignore = "SC-003: 5-minute outage; run with --include-ignored"]
-            async fn unix() {
-                super::$test(Carrier::Unix).await;
-            }
-
-            #[tokio::test(start_paused = true)]
-            #[ignore = "SC-003: 5-minute outage; run with --include-ignored"]
-            async fn tls() {
-                super::$test(Carrier::Tls).await;
-            }
-        }
-    };
-}
-
-paused_on_both_carriers!(a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap);
+on_both_carriers!(a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap: tokio::test(start_paused = true), ignore = "SC-003: 5-minute outage; run with --include-ignored");
 
 /// SC-002 (T035): 20 consecutive 60 s cuts on `carrier` with a session emitting 50 lines/s, each
 /// read by a client that never resubscribes: every line once, in order, no gap notice. The 60 s are
@@ -296,6 +273,8 @@ async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
     const HEALED: u8 = 2;
     const RUNS: u32 = 20;
     const CUT: Duration = Duration::from_secs(60);
+    /// The heal after the restore, and the read after it, are each bounded by this.
+    const HEAL: Duration = Duration::from_secs(120);
     // 50 lines/s for each run's cut, plus the time to heal, with room.
     const LINES: u32 = 50 * 110;
 
@@ -314,7 +293,13 @@ async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
             phase.store(HEALED, Ordering::SeqCst);
         };
         let reader = async {
+            let deadline = std::time::Instant::now() + 2 * HEAL;
             while phase.load(Ordering::SeqCst) != HEALED || output.last() < LINES {
+                assert!(
+                    output.ended == 0 && std::time::Instant::now() < deadline,
+                    "run {run}: the stream stopped at line {}",
+                    output.last()
+                );
                 let read = tokio::time::timeout(Duration::from_millis(50), client.next()).await;
                 if let Ok((1, msg)) = read {
                     output.take(msg);
@@ -327,24 +312,4 @@ async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
     }
 }
 
-macro_rules! soak_on_both_carriers {
-    ($test:ident) => {
-        mod $test {
-            use super::*;
-
-            #[tokio::test(flavor = "multi_thread")]
-            #[ignore = "SC-002 soak: 20 x 60 s per carrier; run with --include-ignored"]
-            async fn unix() {
-                super::$test(Carrier::Unix).await;
-            }
-
-            #[tokio::test(flavor = "multi_thread")]
-            #[ignore = "SC-002 soak: 20 x 60 s per carrier; run with --include-ignored"]
-            async fn tls() {
-                super::$test(Carrier::Tls).await;
-            }
-        }
-    };
-}
-
-soak_on_both_carriers!(twenty_60_s_cuts_lose_and_repeat_nothing);
+on_both_carriers!(twenty_60_s_cuts_lose_and_repeat_nothing: tokio::test(flavor = "multi_thread"), ignore = "SC-002 soak: 20 x 60 s per carrier; run with --include-ignored");

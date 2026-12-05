@@ -35,3 +35,18 @@
 | soak (ignored by default, `--ignored`) | same binary, 60 s real drop, 20 runs per carrier | SC-002 |
 | non-loopback | `tests/orchestrator_tls/` with the first non-loopback address, skipped without one | SC-001 |
 | existing suites unchanged | `scripts/gate.sh` | SC-005 |
+
+## Results (M3, cloud run)
+
+| Check | Result |
+|---|---|
+| SC-002 soak, `cargo test -p micold-daemon --test orchestrator_resume -- --ignored twenty_60` | 20 x 60 s real cuts per carrier (Unix, mTLS WebSocket), session at 50 lines/s: every line once and in order, no gap notice, in all 40 runs (2353 s, both carriers in parallel) |
+| SC-003, same binary, `--ignored five_minute` | 5-minute outage on a paused clock, both carriers: dials after the backoff grew <= one per 15 s, session alive throughout, link restored and `online` |
+| SC-001, `orchestrator_tls` `sc001_...` | mTLS link over the host's non-loopback address (listener bound there only), `online` with its certificate's id; skipped with a reason on a host with no route |
+| SC-005 | `cargo test --workspace`: 7546 passed, 7 failed, all environment-only (root-run permission tests, `ssh-keygen` signing test); fmt and clippy green via `scripts/gate.sh`; `scripts/tests`: only `container-runtime` and `local-stack-kind` red (no container runtime, outside this diff). nextest is not installable here, so the test step was raw `cargo test --workspace` |
+| "By hand" 1-5 | Not run by hand: it needs a second machine and `iptables`. Steps 1-4 are what `orchestrator_tls` runs (test CA, `[link_listener]`, `[orchestrator]`, `linked (tls-websocket)`, `online`); step 5 is the soak's cut |
+
+Not covered: the soak's session emits terminal output only (50 lines/s). The routed rig has no
+source of 10 structured events/s, and requests a client sends while the link is down are not
+events (600 queued requests answered in one burst overrun the 64-frame live queue and end the
+route `SlowConsumer`, by design).

@@ -815,7 +815,7 @@ which the orchestrator forwards to the client (`stream_gap` on `/api/ws`). A con
 is closed (daemon) or ended `daemon-offline` (orchestrator). Past the window the orchestrator ends
 the routes as it did at loss before: `OutcomeUnknown` for each pending request, then
 `StreamEnded(DaemonOffline)`. The contract is `specs/1730-tls-websocket-resumable-link/contracts/resume.md`;
-the `orchestrator_resume` suite cuts a Unix link with a proxy that stalls without closing.
+the `orchestrator_resume` suite cuts the link, on the Unix socket and on the mTLS WebSocket, with a proxy that stalls without closing; its ignored tests (`--include-ignored`) run a 5-minute outage and the 20 x 60 s soak.
 
 A daemon behind a forward is reachable only while the connection that holds it is open. When the
 app's `ssh` ends (closed, killed, or the network gone), the orchestrator's end of the link closes and
