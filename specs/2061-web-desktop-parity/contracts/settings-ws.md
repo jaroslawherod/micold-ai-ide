@@ -149,12 +149,14 @@ Each example round-trips in `client_api::messages` tests.
 - The daemon writes the `[startup]` table of the configuration file it started with, every other
   key and comment kept, and `env_file` kept as the file has it (the web neither reads nor sets it).
   `source.inline` is kept as `web-startup.sh` beside the file, owner-only (the file keeps its mode); `source.file` must be an
-  absolute path of an existing file. `script: null` removes the table, refused `invalid_startup` while `env_file` is
+  absolute path of an existing file. `script: null` removes the table, refused `env_file_set` while `env_file` is
   set. `timeout_secs: null` is the daemon's default, 300 s. The reply is the table as written.
 - Nothing runs on save: `startup` is restart-only, and `get_startup` answers `restart_needed: true`
   right after a write.
 - `editable` is false, and a set `refused` `not_editable`, for a daemon started without a
   configuration file and for a container or pod daemon (its provisioning builds its file).
   `invalid_startup`: blank or over 64 KiB inline text, a relative path or shell, a missing script
-  file, a timeout outside 1-3600, or anything else the daemon would not load. `io_failed`: the write
-  failed.
+  file, a timeout outside 1-3600, or another `startup` key the daemon would not load;
+  `config_invalid`: the file would not load for a key outside `startup` (a file it names is missing);
+  `io_failed`: the write failed. `get_startup_script` answers the table the file names now, not the
+  one the daemon last applied. The file keeps its mode and owner; no directory's mode changes.

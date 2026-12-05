@@ -2104,8 +2104,8 @@ impl DaemonState {
         self.config.get().map(|runtime| runtime.current())
     }
 
-    /// This daemon's start script as its configuration file has it, and whether it may change it
-    /// (#2061 M6a3b). **Blocking**: an inline script is read.
+    /// This daemon's start script as its configuration file names it now (not as the watcher last
+    /// applied it), and whether it may change it (#2061 M6a3b). **Blocking**: the file is read.
     pub fn startup_script(
         &self,
     ) -> (
@@ -2115,13 +2115,8 @@ impl DaemonState {
         let Some(runtime) = self.config.get() else {
             return (false, None);
         };
-        let config = runtime.current();
         let file = crate::startup_edit::config_file(runtime.path());
-        let inline = crate::startup_edit::inline_path(&file);
-        (
-            crate::startup_edit::editable(&config),
-            crate::startup_edit::form_of(config.startup.as_ref(), &inline),
-        )
+        crate::startup_edit::read(&file, &runtime.current())
     }
 
     /// Replace this daemon's start script, or remove it for `None` (#2061 M6a3b), then look at the

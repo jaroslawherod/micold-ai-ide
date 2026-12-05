@@ -78,6 +78,8 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // The start script (#2061 M6a3b, contracts/settings-ws.md).
   not_editable: "refusal.notEditable",
   invalid_startup: "refusal.invalidStartup",
+  env_file_set: "refusal.envFileSet",
+  config_invalid: "refusal.configInvalid",
   // Reviewed marks and pull request files (#2061 M5e3, M5e5, contracts/review-ws.md).
   not_changed: "refusal.notChanged",
   not_listed: "refusal.notListed",

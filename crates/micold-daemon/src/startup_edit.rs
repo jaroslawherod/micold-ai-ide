@@ -25,7 +25,7 @@ pub const MAX_INLINE_BYTES: usize = 64 * 1024;
 /// Why a read or write was refused: `code` is the wire's `detail`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
-    /// `not_editable`, `invalid_startup` or `io_failed`.
+    /// `not_editable`, `invalid_startup`, `env_file_set`, `config_invalid` or `io_failed`.
     pub code: &'static str,
     /// For the person.
     pub message: String,
@@ -143,9 +143,12 @@ pub fn render(
         .and_then(Item::as_value)
         .cloned();
     if form.is_none() && env_file.is_some() {
-        return Err(invalid(
-            "the start script has a secrets file (env_file) set on the daemon's machine: remove it there",
-        ));
+        return Err(Refusal {
+            code: "env_file_set",
+            message: "the start script has a secrets file (env_file) set on the daemon's machine: \
+                      remove it there"
+                .to_owned(),
+        });
     }
     doc.remove("startup");
     if let Some(form) = form {
@@ -186,6 +189,30 @@ pub fn render(
     Ok(out)
 }
 
+/// The `[startup]` table the file at `config_path` names now, or the applied one when the file does
+/// not load: the watcher may hold a newer file back (a secret it names is missing).
+fn on_disk(config_path: &Path, applied: &DaemonConfig) -> Option<Startup> {
+    std::fs::read_to_string(config_path)
+        .ok()
+        .and_then(|text| {
+            micold_core::daemon_config::parse(&text, &config_path.display().to_string()).ok()
+        })
+        .map_or_else(|| applied.startup.clone(), |now| now.startup)
+}
+
+/// Whether the daemon may change its start script, and the script as the file at `config_path`
+/// (absolute) names it. **Blocking.**
+pub fn read(config_path: &Path, applied: &DaemonConfig) -> (bool, Option<StartupScriptForm>) {
+    let inline = inline_path(config_path);
+    (
+        editable(applied),
+        form_of(on_disk(config_path, applied).as_ref(), &inline),
+    )
+}
+
+/// An old inline script, kept to put back: its bytes and what the file was.
+type Kept = Option<(Vec<u8>, Option<std::fs::Metadata>)>;
+
 /// Write `form` into the configuration file at `config_path` (absolute), which `config` was loaded
 /// from, and answer the start script as the written file has it. The inline script goes first, so
 /// the file is checked as the daemon loads it (its files included) before it is replaced; a refusal
@@ -204,51 +231,46 @@ pub fn write(
     let text =
         std::fs::read_to_string(config_path).map_err(|e| io_failed("configuration file", &e))?;
     let rendered = render(&text, &origin, form, &inline)?;
-    // What the file names now, not what was last applied: the watcher may hold an older one.
-    let was_inline = micold_core::daemon_config::parse(&text, &origin)
-        .ok()
-        .and_then(|now| now.startup)
-        .or_else(|| config.startup.clone())
-        .is_some_and(|s| s.script_file == inline);
+    // What the file names now, not what was last applied; the applied one only if it does not load.
+    let was_inline = match micold_core::daemon_config::parse(&text, &origin) {
+        Ok(now) => now.startup,
+        Err(_) => config.startup.clone(),
+    }
+    .is_some_and(|s| s.script_file == inline);
     let new_inline = match form.map(|f| &f.source) {
         Some(StartupScriptSource::Inline(text)) => Some(text.as_bytes()),
         _ => None,
     };
-    let old_script = new_inline.and_then(|_| std::fs::read(&inline).ok());
-    let restore = || match &old_script {
-        Some(bytes) => {
-            let _ = replace_file(&inline, bytes, Some(OWNER_ONLY));
-        }
-        None => {
-            let _ = std::fs::remove_file(&inline);
-        }
+    let kept: Kept = match new_inline.map(|_| std::fs::read(&inline)) {
+        None => None,
+        Some(Ok(bytes)) => Some((bytes, std::fs::metadata(&inline).ok())),
+        Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Some(Err(e)) => return Err(io_failed("start script", &e)),
     };
     if let Some(bytes) = new_inline {
-        replace_file(&inline, bytes, Some(OWNER_ONLY))
-            .map_err(|e| io_failed("start script", &e))?;
+        replace_file(&inline, bytes, None).map_err(|e| io_failed("start script", &e))?;
     }
     let written = match crate::config_load::validate_text(&rendered, &origin) {
-        Err(errors) => Err(invalid(
-            errors
-                .iter()
-                .find(|e| e.severity == micold_core::daemon_config::Severity::Error)
-                .map(|e| format!("{}: {}", e.key, e.message))
-                .unwrap_or_else(|| "the configuration would not load".to_owned()),
-        )),
+        Err(errors) => Err(refused_load(&errors)),
         Ok((written, _)) => {
-            // Through a symlink, keeping the file's mode.
+            // Through a symlink, keeping the file's mode and owner.
             let target = std::fs::canonicalize(config_path).unwrap_or_else(|_| config_path.into());
-            replace_file(&target, rendered.as_bytes(), mode_of(&target))
+            let like = std::fs::metadata(&target).ok();
+            replace_file(&target, rendered.as_bytes(), like.as_ref())
                 .map(|()| written)
                 .map_err(|e| io_failed("configuration file", &e))
         }
     };
     let written = written.inspect_err(|_| {
         if new_inline.is_some() {
-            restore();
+            put_back(&inline, &kept);
         }
     })?;
-    if was_inline && new_inline.is_none() {
+    let names_inline = written
+        .startup
+        .as_ref()
+        .is_some_and(|s| s.script_file == inline);
+    if was_inline && !names_inline {
         if let Err(e) = std::fs::remove_file(&inline) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 tracing::warn!(err = %e, "the old inline start script could not be removed");
@@ -258,61 +280,68 @@ pub fn write(
     Ok(form_of(written.startup.as_ref(), &inline))
 }
 
-/// The inline script's mode.
-const OWNER_ONLY: u32 = 0o600;
-
-/// The permission bits of `path`, `None` where there are none to keep.
-fn mode_of(path: &Path) -> Option<u32> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path)
-            .ok()
-            .map(|m| m.permissions().mode() & 0o7777)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
+/// The refusal for a file the daemon would not load: `invalid_startup` for a `startup` key,
+/// `config_invalid` for any other (the start script is not what is wrong).
+fn refused_load(errors: &[micold_core::daemon_config::ConfigError]) -> Refusal {
+    let first = errors
+        .iter()
+        .find(|e| e.severity == micold_core::daemon_config::Severity::Error);
+    let message = first.map_or_else(
+        || "the configuration would not load".to_owned(),
+        |e| format!("{}: {}", e.key, e.message),
+    );
+    match first {
+        Some(e) if !e.key.starts_with("startup") => Refusal {
+            code: "config_invalid",
+            message,
+        },
+        _ => invalid(message),
     }
 }
 
-/// Replace `target` whole: a temporary file beside it with `mode` (Unix) before any content, synced,
-/// then renamed over it. The directory is left as it is.
-fn replace_file(target: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+/// Put the inline script back as `kept` holds it, or remove it when there was none.
+fn put_back(inline: &Path, kept: &Kept) {
+    let result = match kept {
+        Some((bytes, like)) => replace_file(inline, bytes, like.as_ref()),
+        None => match std::fs::remove_file(inline) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        },
+    };
+    if let Err(err) = result {
+        tracing::error!(%err, "the start script could not be put back after a refused write");
+    }
+}
+
+/// Replace `target` whole (`owner_only::replace_with`: a temporary file beside it, synced, renamed,
+/// the directory synced and its mode left alone). The new file takes the mode and owner of `like`,
+/// the file it replaces; owner-only without one.
+fn replace_file(
+    target: &Path,
+    bytes: &[u8],
+    like: Option<&std::fs::Metadata>,
+) -> std::io::Result<()> {
     use std::io::Write;
     let dir = target.parent().unwrap_or(Path::new("/"));
     let name = target
         .file_name()
         .ok_or(std::io::ErrorKind::InvalidInput)?
-        .to_string_lossy();
-    let tmp = dir.join(format!(".{name}.tmp"));
-    let _ = std::fs::remove_file(&tmp);
-    let result = (|| {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
+        .to_string_lossy()
+        .into_owned();
+    micold_core::owner_only::replace_with(dir, &name, |out| {
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(OWNER_ONLY);
-        }
-        let mut out = options.open(&tmp)?;
-        #[cfg(unix)]
-        if let Some(mode) = mode {
-            use std::os::unix::fs::PermissionsExt;
-            out.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        if let Some(like) = like {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            // The owner first (a change of owner may clear set-id bits), then the mode. A daemon
+            // that may not give the file away keeps it its own.
+            let _ = std::os::unix::fs::fchown(&*out, Some(like.uid()), Some(like.gid()));
+            out.set_permissions(std::fs::Permissions::from_mode(like.mode() & 0o7777))?;
         }
         #[cfg(not(unix))]
-        let _ = mode;
-        out.write_all(bytes)?;
-        out.sync_all()?;
-        drop(out);
-        std::fs::rename(&tmp, target)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+        let _ = like;
+        out.write_all(bytes)
+    })
+    .map(|_| ())
 }
 
 /// The refusal for a daemon that may not change its start script.
@@ -444,10 +473,28 @@ mod tests {
     }
 
     #[test]
+    fn naming_the_inline_file_as_a_path_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("daemon.toml");
+        std::fs::write(&path, BASE).unwrap();
+        write(
+            &path,
+            &parse(BASE),
+            Some(&form(StartupScriptSource::Inline("echo hi\n".into()))),
+        )
+        .unwrap();
+        let config = parse(&std::fs::read_to_string(&path).unwrap());
+        let inline = inline_path(&path);
+        let same = form(StartupScriptSource::File(inline.display().to_string()));
+        write(&path, &config, Some(&same)).unwrap();
+        assert_eq!(std::fs::read_to_string(&inline).unwrap(), "echo hi\n");
+    }
+
+    #[test]
     fn a_removal_is_refused_while_the_owner_set_a_secrets_file() {
         let text = format!("{BASE}[startup]\nscript_file = \"/old.sh\"\nenv_file = \"/e\"\n");
         let refusal = render(&text, "t", None, Path::new("/cfg/web-startup.sh")).unwrap_err();
-        assert_eq!(refusal.code, "invalid_startup");
+        assert_eq!(refusal.code, "env_file_set");
     }
 
     #[test]
@@ -472,7 +519,7 @@ mod tests {
         std::fs::remove_file(&token).unwrap();
         let second = form(StartupScriptSource::Inline("echo two\n".into()));
         let refusal = write(&path, &parse(&text), Some(&second)).unwrap_err();
-        assert_eq!(refusal.code, "invalid_startup", "{refusal:?}");
+        assert_eq!(refusal.code, "config_invalid", "{refusal:?}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         assert_eq!(
             std::fs::read_to_string(inline_path(&path)).unwrap(),

@@ -756,7 +756,8 @@ pub enum ClientMsg {
     /// other key and comment kept, or remove it for `None` (#2061 M6a3b). An inline script goes to
     /// `web-startup.sh` beside the file. Never runs the script: `startup` is restart-only. Answered
     /// [`OperationResult::StartupScript`] read back, or refused `not_editable` (no file, or a
-    /// container or pod daemon), `invalid_startup` or `io_failed`.
+    /// container or pod daemon), `invalid_startup`, `env_file_set` (a removal while the owner set
+    /// `env_file`), `config_invalid` (a key outside `startup` would not load) or `io_failed`.
     StartupScriptSet {
         /// Correlation id.
         req: u64,

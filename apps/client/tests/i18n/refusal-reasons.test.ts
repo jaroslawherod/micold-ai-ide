@@ -56,6 +56,8 @@ const REASONS = [
   // The start script (#2061 M6a3b).
   "not_editable",
   "invalid_startup",
+  "env_file_set",
+  "config_invalid",
   // Reviewed marks and pull request files (#2061 M5e3, M5e5).
   "not_changed",
   "not_listed",

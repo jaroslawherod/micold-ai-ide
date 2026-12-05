@@ -460,12 +460,14 @@ between the head and diff reads) and `diff_too_large`.
 `[startup]` table of the configuration file the daemon started with, answered
 `OperationResult::StartupScript { editable, script }`. A write keeps every other key, comment and
 `startup.env_file`; an inline script is written owner-only to `web-startup.sh` beside the file; the file keeps its
-mode (written through a symlink, no directory mode changed); `script: None` removes the table (refused while `env_file` is set). The new file is checked as the
+mode (written through a symlink, no directory mode changed); `script: None` removes the table (refused `env_file_set` while `env_file` is set). The new file is checked as the
 daemon loads it, its files included, before it replaces the old one (a refusal puts the inline script
 back), and the daemon looks at it at once so `restart_needed` shows; the
 script never runs on save. Refused `not_editable` (no configuration file, or a container or pod
 daemon, whose file its provisioning builds), `invalid_startup` (blank or over 64 KiB inline text, a
-relative path or shell, a missing script file, or a file that would not load) or `io_failed`.
+relative path or shell, a missing script file, or a `startup` key that would not load),
+`config_invalid` (a key outside `startup` would not load) or `io_failed`. The file keeps its mode
+and owner.
 
 ## Daemon id, qualified refs and the routed envelope (#1723)
 

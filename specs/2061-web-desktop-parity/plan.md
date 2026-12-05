@@ -923,7 +923,9 @@ own file.
   the file no longer names it. The new text is checked as the daemon loads it (`validate_text`, its
   files included) after the inline script is written and before the file is replaced
   (`invalid_startup` with the first error; a refusal puts the inline script back); a removal is
-  refused while `env_file` is set (the table cannot hold `env_file` alone); a blank inline script, one over
+  refused `env_file_set` while `env_file` is set (the table cannot hold `env_file` alone); a key
+  outside `startup` that would not load is `config_invalid`; the file keeps its owner too, and a read
+  answers the table the file names now, not the one the watcher last applied; a blank inline script, one over
   64 KiB, or a relative script path is `invalid_startup` too. Then the daemon looks at its file at
   once (`ConfigRuntime::check`), so `get_startup` answers `restart_needed: true` right away:
   `startup` is restart-only, the script runs at the next start, never on save (FR-009 of #1533).

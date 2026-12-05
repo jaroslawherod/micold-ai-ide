@@ -82,7 +82,7 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
       ) : null}
       {settings ? <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={setSettings} /> : null}
       {settings ? <EnvIncludeSettings daemon={daemon.id} settings={settings} onSaved={setSettings} /> : null}
-      <StartupScript daemon={daemon.id} />
+      <StartupScript key={daemon.id} daemon={daemon.id} />
       <GithubTokens daemon={daemon.id} />
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}
