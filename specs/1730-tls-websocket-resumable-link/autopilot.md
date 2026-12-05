@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1730
 - **Worktree branch**: claude/project-thread-ysxci2
 - **Started**: 2026-12-04
-- **Phase**: M3
-- **Next step**: M3 pushed; the orchestrator opens the PR (body in the scratchpad), waits for CI and merges. After M3 merges the feature is done.
+- **Phase**: close
+- **Next step**: dispatch the close unit (fresh thread, `/speckit-autopilot resume`). M3 merged as #2167 (37c0fc6f). jaro approved merging #1730 PRs on green.
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Merge of main (#1729 M2)**: kept #1729's RevocationSource/NoRevocations/RevocationWatch and RefuseReason::{Revoked,BadCertificate}; #1730's cert-identity reasons stay beside them. Shared::revocations() now falls back to the EnrollmentService (#1729's revocation store) when no link listener sets a source. Both carriers present the enrolled LinkCert and renew over the link; over TLS an orchestrator without enrollment may accept unchallenged (`dial::attempt_on`, the TLS handshake already proved the cert). orchestrator_tls 13/13, orchestrator* suites, fmt and clippy green.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2146 | design | merged | 4b91e3ae |
 | #2158 | M1 | merged | e5d705f52 |
 | #2162 | M2 | merged | e5537478 |
-| #2167 | M3 | open | — |
+| #2167 | M3 | merged | 37c0fc6f |
 
 ## Milestones
 
@@ -31,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | merged |
 | M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | merged e5537478 |
-| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | #2167 | implemented, pushed |
+| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | #2167 | merged 37c0fc6f |
 
 ## Decisions
 
@@ -71,7 +71,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+All milestones (M1-M3) merged. Next: the close unit (close, review, review-rounds, gate, pr) from branch claude/project-thread-ysxci2. Close must decide the SC-002 "10 structured events/s" gap (Follow-ups) and run speckit-tdd-verify (no tdd/ dir: this feature ran without the tdd skills).
 
 ## Open escalation
 
