@@ -13,7 +13,8 @@ pub const MAX_JITTER: f64 = 0.2;
 /// Where a daemon stands with its orchestrator link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkStatus {
-    /// No link: the start, a lost link or an endpoint nothing listens on.
+    /// No link: the start, a lost link or an endpoint nothing listens on (or, over TLS, an
+    /// unreachable orchestrator).
     NotLinked,
     /// The endpoint accepted and the handshake is under way.
     Linking,
@@ -23,6 +24,48 @@ pub enum LinkStatus {
     Refused(RefuseReason),
     /// The orchestrator accepted the announcement and then refused `Hello`; the detail says why.
     HelloRefused(String),
+    /// The TLS WebSocket carrier failed on a certificate (#1730, FR-011): told apart from an
+    /// unreachable orchestrator.
+    TlsFailed(TlsFailure),
+}
+
+/// Why a TLS link failed on a certificate (#1730, FR-011, contracts/link-carrier.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TlsFailure {
+    /// A certificate (the server's, or ours as the server reports) has expired.
+    Expired,
+    /// A certificate does not chain to the trusted CA.
+    UnknownCa,
+    /// The server certificate does not name the URL's host.
+    HostnameMismatch,
+    /// The orchestrator refused our certificate as revoked.
+    Revoked,
+    /// A credential file is missing or unparsable; the detail names it.
+    BadCredentials(String),
+    /// Any other TLS failure; the detail says what.
+    Other(String),
+}
+
+impl TlsFailure {
+    /// The reason's word.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Expired => "expired",
+            Self::UnknownCa => "unknown-ca",
+            Self::HostnameMismatch => "hostname-mismatch",
+            Self::Revoked => "revoked",
+            Self::BadCredentials(_) => "bad-credentials",
+            Self::Other(_) => "other",
+        }
+    }
+
+    /// The failure's detail: the file or the error text, empty for the named reasons.
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::BadCredentials(detail) | Self::Other(detail) => detail,
+            _ => "",
+        }
+    }
 }
 
 impl LinkStatus {
@@ -34,13 +77,18 @@ impl LinkStatus {
             Self::Linked => "linked",
             Self::Refused(RefuseReason::VersionMismatch) => "refused (version mismatch)",
             Self::Refused(RefuseReason::AlreadyLinked) => "refused (already linked)",
+            Self::Refused(RefuseReason::CertificateIdentity) => "refused (certificate identity)",
+            Self::Refused(RefuseReason::IdentityMismatch) => "refused (identity mismatch)",
+            Self::Refused(RefuseReason::TenantMismatch) => "refused (tenant mismatch)",
             Self::Refused(RefuseReason::Revoked) => "refused (revoked)",
             Self::Refused(RefuseReason::BadCertificate) => "refused (certificate)",
             Self::HelloRefused(_) => "refused (hello)",
+            Self::TlsFailed(_) => "tls failed",
         }
     }
 
-    /// The state's word in `status.json` (FR-012).
+    /// The state's word in `status.json` (FR-012); a TLS failure's reason is
+    /// [`TlsFailure::word`], reported beside it.
     pub fn word(&self) -> &'static str {
         match self {
             Self::NotLinked => "not-linked",
@@ -48,9 +96,21 @@ impl LinkStatus {
             Self::Linked => "linked",
             Self::Refused(RefuseReason::VersionMismatch) => "refused-version-mismatch",
             Self::Refused(RefuseReason::AlreadyLinked) => "refused-already-linked",
+            Self::Refused(RefuseReason::CertificateIdentity) => "refused-certificate-identity",
+            Self::Refused(RefuseReason::IdentityMismatch) => "refused-identity-mismatch",
+            Self::Refused(RefuseReason::TenantMismatch) => "refused-tenant-mismatch",
             Self::Refused(RefuseReason::Revoked) => "refused-revoked",
             Self::Refused(RefuseReason::BadCertificate) => "refused-certificate",
             Self::HelloRefused(_) => "refused-hello",
+            Self::TlsFailed(_) => "tls-failed",
+        }
+    }
+
+    /// The TLS failure's reason word, for a TLS failure only.
+    pub fn reason(&self) -> Option<&'static str> {
+        match self {
+            Self::TlsFailed(failure) => Some(failure.word()),
+            _ => None,
         }
     }
 }
@@ -173,8 +233,32 @@ mod tests {
             LinkStatus::Refused(RefuseReason::VersionMismatch),
             LinkStatus::Refused(RefuseReason::AlreadyLinked),
             LinkStatus::HelloRefused("no".into()),
+            LinkStatus::Refused(RefuseReason::CertificateIdentity),
+            LinkStatus::Refused(RefuseReason::IdentityMismatch),
+            LinkStatus::Refused(RefuseReason::TenantMismatch),
+            LinkStatus::Refused(RefuseReason::Revoked),
+            LinkStatus::TlsFailed(TlsFailure::Expired),
         ];
         let names: std::collections::BTreeSet<_> = all.iter().map(LinkStatus::name).collect();
         assert_eq!(names.len(), all.len());
+    }
+
+    #[test]
+    fn a_tls_failure_reports_its_reason_beside_one_state_word() {
+        let failures = [
+            TlsFailure::Expired,
+            TlsFailure::UnknownCa,
+            TlsFailure::HostnameMismatch,
+            TlsFailure::Revoked,
+            TlsFailure::BadCredentials("/k".into()),
+            TlsFailure::Other("x".into()),
+        ];
+        let words: std::collections::BTreeSet<_> = failures.iter().map(TlsFailure::word).collect();
+        assert_eq!(words.len(), failures.len());
+        let status = LinkStatus::TlsFailed(TlsFailure::UnknownCa);
+        assert_eq!(status.word(), "tls-failed");
+        assert_eq!(status.reason(), Some("unknown-ca"));
+        assert_eq!(LinkStatus::NotLinked.reason(), None);
+        assert_eq!(TlsFailure::BadCredentials("/k".into()).detail(), "/k");
     }
 }

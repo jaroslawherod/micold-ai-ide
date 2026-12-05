@@ -126,7 +126,7 @@ Each example round-trips in `client_api::messages` tests.
 - `restart_needed` is the daemon's flag that a restart-only key changed since it started.
 - Nothing here writes a script: see *M6a3b* below.
 
-## M6a3b: edit the start script (protocol 100)
+## M6a3b: edit the start script (protocol 101)
 
 ```json
 {"id":2,"type":"get_startup_script","daemon":"d1"}
@@ -145,7 +145,8 @@ Each example round-trips in `client_api::messages` tests.
 
 - Both are **write** access (D1 `may_drive`; a daemon not seen is `refused` `not_permitted`): the
   inline text may hold what the script needs. Relayed to the daemon's `StartupScriptGet` and
-  `StartupScriptSet`; an offline daemon is `daemon_unreachable`.
+  `StartupScriptSet`; an offline daemon is `daemon_unreachable`, and a daemon that does not announce
+  `startup-edit/1` on its link (protocol 97-100 still links) is `refused` `unsupported`.
 - The daemon writes the `[startup]` table of the configuration file it started with, every other
   key and comment kept, and `env_file` kept as the file has it (the web neither reads nor sets it).
   `source.inline` is kept as `web-startup.sh` beside the file, owner-only (the file keeps its mode); `source.file` must be an

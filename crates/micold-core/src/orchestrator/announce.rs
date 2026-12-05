@@ -44,6 +44,10 @@ pub struct LinkAnnouncement {
     /// The conns the daemon kept from its lost link, to resume (#1730 FR-007).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<crate::orchestrator::resume::ConnPosition>,
+    /// A fresh id per daemon process (#2126): a changed value tells the orchestrator the daemon
+    /// restarted and holds nothing of its earlier tasks. Absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_id: Option<String>,
 }
 
 /// Why the orchestrator refused a link.
@@ -54,10 +58,31 @@ pub enum RefuseReason {
     VersionMismatch,
     /// Another link for the same id is live or reserved.
     AlreadyLinked,
-    /// The daemon, or the certificate it presented, is revoked (#1729 FR-014).
+    /// The client certificate names no usable identity (#1730, FR-003).
+    CertificateIdentity,
+    /// The announced daemon id is not the certificate's (#1730, FR-003).
+    IdentityMismatch,
+    /// The announced tenant is not the certificate's (#1730, FR-003).
+    TenantMismatch,
+    /// The daemon, or the certificate it presented, is revoked (#1729 FR-014, #1730 FR-009).
     Revoked,
     /// The certificate, or its proof, was refused; or an enrolled id came without one (FR-016).
     BadCertificate,
+}
+
+impl RefuseReason {
+    /// The reason's word, as `status.json` and the log show it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::VersionMismatch => "version-mismatch",
+            Self::AlreadyLinked => "already-linked",
+            Self::CertificateIdentity => "certificate-identity",
+            Self::IdentityMismatch => "identity-mismatch",
+            Self::TenantMismatch => "tenant-mismatch",
+            Self::Revoked => "revoked",
+            Self::BadCertificate => "certificate",
+        }
+    }
 }
 
 /// The sentence a refusal carries: a version mismatch names both numbers.
@@ -69,6 +94,10 @@ pub fn refusal_message(
 ) -> String {
     match reason {
         RefuseReason::AlreadyLinked => format!("a link for daemon {id} is already open"),
+        // The certificate refusals carry their own sentence (`cert_identity::CertificateRefusal`).
+        RefuseReason::CertificateIdentity
+        | RefuseReason::IdentityMismatch
+        | RefuseReason::TenantMismatch => format!("daemon {id}'s certificate was refused"),
         RefuseReason::Revoked => {
             format!("daemon {id} is revoked; enroll it again with a new token")
         }
@@ -86,8 +115,13 @@ pub fn refusal_message(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verdict", rename_all = "snake_case")]
 pub enum LinkVerdict {
-    /// Go on with `Hello`.
-    Accepted,
+    /// Go on with `Hello`. `capabilities` names what this orchestrator takes (#2126, research D7:
+    /// `migration/1`); an older orchestrator's `{"verdict":"accepted"}` decodes as none.
+    Accepted {
+        /// The orchestrator's capabilities.
+        #[serde(default)]
+        capabilities: BTreeSet<String>,
+    },
     /// Refused; the orchestrator closes after writing this.
     Refused {
         /// Why.
@@ -335,8 +369,11 @@ mod tests {
     #[test]
     fn the_verdicts_have_a_stable_encoding() {
         assert_eq!(
-            serde_json::to_string(&LinkVerdict::Accepted).unwrap(),
-            r#"{"verdict":"accepted"}"#
+            serde_json::to_string(&LinkVerdict::Accepted {
+                capabilities: BTreeSet::new()
+            })
+            .unwrap(),
+            r#"{"verdict":"accepted","capabilities":[]}"#
         );
         let refused = LinkVerdict::Refused {
             reason: RefuseReason::VersionMismatch,
@@ -352,6 +389,35 @@ mod tests {
             serde_json::from_str::<LinkVerdict>(&serde_json::to_string(&refused).unwrap()).unwrap(),
             refused
         );
+    }
+
+    #[test]
+    fn an_old_accepted_frame_decodes_with_no_capabilities() {
+        assert_eq!(
+            serde_json::from_str::<LinkVerdict>(r#"{"verdict":"accepted"}"#).unwrap(),
+            LinkVerdict::Accepted {
+                capabilities: BTreeSet::new()
+            }
+        );
+    }
+
+    #[test]
+    fn a_new_accepted_frame_decodes_on_an_old_reader() {
+        // The verdict as a daemon of #2126 M1-M4 decodes it: a unit `Accepted`.
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "verdict", rename_all = "snake_case")]
+        enum OldVerdict {
+            Accepted,
+        }
+        let new = LinkVerdict::Accepted {
+            capabilities: ["migration/1".to_owned()].into(),
+        };
+        let wire = serde_json::to_string(&new).unwrap();
+        assert_eq!(
+            serde_json::from_str::<OldVerdict>(&wire).unwrap(),
+            OldVerdict::Accepted
+        );
+        assert_eq!(serde_json::from_str::<LinkVerdict>(&wire).unwrap(), new);
     }
 
     #[test]
@@ -371,5 +437,27 @@ mod tests {
             serde_json::to_string(&RefuseReason::AlreadyLinked).unwrap(),
             serde_json::to_string(&RefuseReason::VersionMismatch).unwrap()
         );
+    }
+
+    #[test]
+    fn the_certificate_refusals_round_trip_with_distinct_words() {
+        let all = [
+            RefuseReason::VersionMismatch,
+            RefuseReason::AlreadyLinked,
+            RefuseReason::CertificateIdentity,
+            RefuseReason::IdentityMismatch,
+            RefuseReason::TenantMismatch,
+            RefuseReason::Revoked,
+        ];
+        for reason in all {
+            let text = serde_json::to_string(&reason).unwrap();
+            assert_eq!(serde_json::from_str::<RefuseReason>(&text).unwrap(), reason);
+        }
+        assert_eq!(
+            serde_json::to_string(&RefuseReason::Revoked).unwrap(),
+            "\"revoked\""
+        );
+        let words: std::collections::BTreeSet<_> = all.iter().map(|r| r.word()).collect();
+        assert_eq!(words.len(), all.len());
     }
 }

@@ -127,6 +127,29 @@ No session starts on a mismatched daemon: trying to start one is refused with th
 sessions already running on the host are left alone. Your local daemon and your other remote daemons
 are not affected.
 
+## Work orders from an orchestrator
+
+When daemons connect to an orchestrator (see [orchestrator-mode.md](orchestrator-mode.md)), the
+orchestrator keeps the project registry: each project's repository, git author and GitHub token
+mapping. A daemon of this version announces that it takes **work orders**. Creating a worktree on
+it, from the web client or for an issue, sends the daemon one order that names the project, the
+branch and the issue; the daemon does only the git work and starts the session if the order asks
+for one.
+
+The orchestrator builds the order from the registry with the token the project would use: its
+mapping, or the one token whose owner is the repository's owner. When two or more tokens could
+serve a project and none is mapped, the worktree is refused with `github_token_ambiguous`: map a
+token to the project under **Settings**, then try again. No token value travels with an order yet;
+handing the project's token to the daemon for the task comes in a later release.
+
+### A daemon one version behind
+
+An orchestrator of this version still accepts a daemon one protocol version older. Such a daemon
+announces no work orders, so it is driven the old way: the orchestrator sends it the plain worktree
+create it always got, makes no token choice for it, and the daemon keeps using its own GitHub token.
+An orchestrator one version older than its daemons refuses them as a version mismatch: update the
+orchestrator first.
+
 ## Managing a remote daemon
 
 From its row you can **Start**, **Stop**, **Reconnect**, **Edit** and **Remove** a remote daemon, and

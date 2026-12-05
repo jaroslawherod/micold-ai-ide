@@ -904,7 +904,9 @@ The desktop edited a `StartupSettings` (script: a picked file or inline text; sh
 the machine it spawned the daemon on. The web orchestrator spawns nothing, so the daemon writes its
 own file.
 
-- **Daemon wire (protocol 99 -> 100, or the next free number when this merges).**
+- **Daemon wire (protocol 100 -> 101: #2126 took 100 first).** The variants are appended last
+  (postcard numbers them by position) and sent only to a daemon announcing `startup-edit/1`, since
+  `MIN_COMPATIBLE_PROTOCOL_VERSION` is 97; another daemon is `unsupported`.
   `ClientMsg::StartupScriptGet {req}` and `ClientMsg::StartupScriptSet {req, script:
   Option<StartupScriptForm>}`, both answered `OperationResult::StartupScript {editable, script}`, or
   `OperationError` `Refused` with `detail` `not_editable`, `invalid_startup` or `io_failed`.

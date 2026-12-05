@@ -35,11 +35,12 @@ mode is the trust, as #1724).
 | rustls error | `TlsFailure` |
 |---|---|
 | `InvalidCertificate(Expired)` | `Expired` |
-| `InvalidCertificate(UnknownIssuer)` | `UnknownCa` |
+| `InvalidCertificate(UnknownIssuer)`, `InvalidCertificate(BadSignature)` (another CA of the same name) | `UnknownCa` |
 | `InvalidCertificate(NotValidForName…)` | `HostnameMismatch` |
 | alert `CertificateExpired` / `BadCertificate` / `UnknownCa` received (our client cert refused) | `Expired` / `Other` / `UnknownCa` |
 | credential file missing/unparsable | `BadCredentials(path)` |
 | `Refused(Revoked)` verdict | `Revoked` |
-| TCP connect refused / timeout / DNS | `NotLinked` (unreachable), not a TLS failure |
+| TCP connect refused / timeout / DNS, or an I/O error carrying no rustls error | `NotLinked` (unreachable), not a TLS failure |
+| any other rustls error | `Other` |
 
 All TLS failures retry on the refusal delay (`RetryPolicy::after_refusal`, #1725 FR-007).

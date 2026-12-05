@@ -45,6 +45,7 @@ use crate::setup::{RunId, SetupCommand, SetupRunSummary};
 use crate::structured::permission::RequestKind;
 use crate::structured::SequencedEvent;
 use crate::theme::ColorScheme;
+use crate::work_order::WorkOrder;
 use crate::worktree::{BranchCandidate, BranchSituation, CreateMode, CreateStage};
 
 // ---------------------------------------------------------------------------------------------
@@ -600,6 +601,19 @@ pub enum ClientMsg {
         #[serde(default)]
         session: Option<SessionDefinition>,
     },
+    /// Do one project's git work for the orchestrator (#2126, FR-019, contracts/work-order.md):
+    /// sent only to a daemon that announced `work-order/1`. The daemon runs it as the
+    /// [`ClientMsg::WorktreeCreate`] of [`WorkOrder::worktree_create`] on `project`, and answers
+    /// it as that: [`OperationResult::WorktreeCreated`] or an operation error. It carries the
+    /// project, never a token (the hand-over is M5b).
+    WorkOrder {
+        /// Correlation id.
+        req: u64,
+        /// The project's path on this daemon (its placement).
+        project: PathBuf,
+        /// The order.
+        order: WorkOrder,
+    },
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -745,24 +759,6 @@ pub enum ClientMsg {
         req: u64,
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
-    },
-    /// This daemon's start script as its configuration file has it, and whether this daemon may
-    /// change it (#2061 M6a3b). Answered [`OperationResult::StartupScript`].
-    StartupScriptGet {
-        /// Correlation id.
-        req: u64,
-    },
-    /// Replace the `[startup]` table of the configuration file this daemon started with, every
-    /// other key and comment kept, or remove it for `None` (#2061 M6a3b). An inline script goes to
-    /// `web-startup.sh` beside the file. Never runs the script: `startup` is restart-only. Answered
-    /// [`OperationResult::StartupScript`] read back, or refused `not_editable` (no file, or a
-    /// container or pod daemon), `invalid_startup`, `env_file_set` (a removal while the owner set
-    /// `env_file`), `config_invalid` (a key outside `startup` would not load) or `io_failed`.
-    StartupScriptSet {
-        /// Correlation id.
-        req: u64,
-        /// The new start script; `None` removes it.
-        script: Option<StartupScriptForm>,
     },
     /// The SSH host aliases that the user's machine resolves to github.com or ssh.github.com with
     /// `ssh -G` (#1475), lower-cased. A container daemon has no `~/.ssh/config` to resolve them
@@ -1461,6 +1457,24 @@ pub enum ClientMsg {
         project: PathBuf,
         /// The worktree directory name; `""` is the Default entry (the project root).
         worktree_dir: String,
+    },
+    /// This daemon's start script as its configuration file has it, and whether this daemon may
+    /// change it (#2061 M6a3b). Answered [`OperationResult::StartupScript`].
+    StartupScriptGet {
+        /// Correlation id.
+        req: u64,
+    },
+    /// Replace the `[startup]` table of the configuration file this daemon started with, every
+    /// other key and comment kept, or remove it for `None` (#2061 M6a3b). An inline script goes to
+    /// `web-startup.sh` beside the file. Never runs the script: `startup` is restart-only. Answered
+    /// [`OperationResult::StartupScript`] read back, or refused `not_editable` (no file, or a
+    /// container or pod daemon), `invalid_startup`, `env_file_set` (a removal while the owner set
+    /// `env_file`), `config_invalid` (a key outside `startup` would not load) or `io_failed`.
+    StartupScriptSet {
+        /// Correlation id.
+        req: u64,
+        /// The new start script; `None` removes it.
+        script: Option<StartupScriptForm>,
     },
 }
 
@@ -3074,15 +3088,6 @@ pub enum OperationResult {
         /// The mapping, in order.
         entries: Vec<crate::issue_types::LabelTypeEntry>,
     },
-    /// The answer to [`ClientMsg::StartupScriptGet`] and [`ClientMsg::StartupScriptSet`] (#2061
-    /// M6a3b).
-    StartupScript {
-        /// This daemon may change its start script: it started with a configuration file and is
-        /// not a container or pod daemon.
-        editable: bool,
-        /// The start script, `None` when the file has no `[startup]` table.
-        script: Option<StartupScriptForm>,
-    },
     /// A queued message moved back into the asking window's composer (feature 941,
     /// [`ClientMsg::QueueTake`]): its text and pictures, to that window only.
     Taken {
@@ -3153,6 +3158,15 @@ pub enum OperationResult {
         sending: bool,
         /// Every reviewed mark of the entry.
         marks: Vec<ReviewMark>,
+    },
+    /// The answer to [`ClientMsg::StartupScriptGet`] and [`ClientMsg::StartupScriptSet`] (#2061
+    /// M6a3b).
+    StartupScript {
+        /// This daemon may change its start script: it started with a configuration file and is
+        /// not a container or pod daemon.
+        editable: bool,
+        /// The start script, `None` when the file has no `[startup]` table.
+        script: Option<StartupScriptForm>,
     },
 }
 

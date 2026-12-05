@@ -83,10 +83,10 @@ async fn hello_then_stall(
         .await
         .expect("a verdict")
         .expect("a readable verdict");
-    assert_eq!(
+    assert!(matches!(
         serde_json::from_slice::<LinkVerdict>(&verdict).expect("a verdict"),
-        LinkVerdict::Accepted
-    );
+        LinkVerdict::Accepted { .. }
+    ));
     let mut framed = framed.map_codec(|_| ClientCodec::new());
     let mut hello = hello_message("stalled-dialer", &Credentials::default());
     let ClientMsg::Hello {
@@ -112,10 +112,10 @@ async fn id_is_free(orchestrator: &Detached) {
         .await
         .expect("a verdict")
         .expect("a readable verdict");
-    assert_eq!(
+    assert!(matches!(
         serde_json::from_slice::<LinkVerdict>(&verdict).expect("a verdict"),
-        LinkVerdict::Accepted
-    );
+        LinkVerdict::Accepted { .. }
+    ));
 }
 
 #[tokio::test(start_paused = true)]

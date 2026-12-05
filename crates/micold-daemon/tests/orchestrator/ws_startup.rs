@@ -223,3 +223,20 @@ async fn a_daemon_without_a_configuration_file_cannot_take_a_start_script() {
         .await;
     assert_eq!(refused["reason"], "not_editable", "{refused}");
 }
+
+/// A daemon that does not announce `startup-edit/1` (protocol 97-100 still links) is not sent the
+/// request it could not decode: `unsupported`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_daemon_is_not_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.older_daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    for request in [
+        json!({"id":1,"type":"get_startup_script","daemon":"d1"}),
+        json!({"id":2,"type":"set_startup_script","daemon":"d1","script":null}),
+    ] {
+        let reply = ws.ask(request.clone()).await;
+        assert_eq!(reply["reason"], "unsupported", "{request} -> {reply}");
+    }
+}

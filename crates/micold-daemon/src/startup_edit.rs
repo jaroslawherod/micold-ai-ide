@@ -19,6 +19,10 @@ use micold_core::protocol::messages::{
 /// script the owner wrote by hand beside the file is never taken for it (nor removed).
 pub const INLINE_SCRIPT: &str = "web-startup.sh";
 
+/// What a daemon that answers `StartupScriptGet` and `StartupScriptSet` announces on its link: an
+/// orchestrator sends them to no other daemon (a daemon of protocol 97-100 still links).
+pub const CAPABILITY: &str = "startup-edit/1";
+
 /// The largest inline script a client may write.
 pub const MAX_INLINE_BYTES: usize = 64 * 1024;
 

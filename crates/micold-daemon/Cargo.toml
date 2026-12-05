@@ -160,6 +160,11 @@ path = "tests/orchestrator_route/main.rs"
 name = "orchestrator_resume"
 path = "tests/orchestrator_resume/main.rs"
 
+# #1730: the TLS WebSocket carrier with mTLS.
+[[test]]
+name = "orchestrator_tls"
+path = "tests/orchestrator_tls/main.rs"
+
 [[test]]
 name = "orchestrator_dial"
 path = "tests/orchestrator_dial/main.rs"

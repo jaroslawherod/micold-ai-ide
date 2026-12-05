@@ -10,6 +10,7 @@
 pub mod activity;
 pub mod ai_key;
 pub mod attention;
+pub mod carrier;
 pub mod catalog;
 pub mod change_reads;
 pub mod config_check;
