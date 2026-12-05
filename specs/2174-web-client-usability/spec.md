@@ -213,8 +213,8 @@ sidebar.
    surface tone, with a divider between them, and its actions carry icons. (Q13, MD3)
 8. **Given** worktrees of a project, **When** the tree renders, **Then** each is nested under its
    parent and a worktree without one is nested under the project's `default` row. (B2)
-   [NEEDS CLARIFICATION: What is a worktree's "parent"? The client's data has no parent for a
-   worktree. Recommended: drop parent nesting from this spec (all worktrees list directly under
+   [NEEDS CLARIFICATION: What is a worktree's "parent"? The daemon keeps each worktree's parent
+   link (spec 1857), but the client API's locations do not carry it, so the client has none. Recommended: drop parent nesting from this spec (all worktrees list directly under
    their project, `default` first) and file it as a follow-up that needs the daemon to record the
    worktree a worktree was created from. Alternative: the daemon records it now, which takes this
    feature outside `apps/client`.]
@@ -365,7 +365,9 @@ collapsing the drawer to the rail widens the content pane by the difference.
    the content pane is at least 1340 px wide. (MD3)
 7. **Given** the keyboard, **When** the user tabs through the layout, **Then** the order is top app
    bar, drawer or rail (FAB first), then content pane, and every icon button and FAB shows a
-   visible focus indicator. (MD3)
+   visible focus indicator; below 600 px, opening the modal drawer moves focus to its Overview
+   destination and keeps it inside the drawer, and closing it returns focus to the navigation
+   icon. (MD3)
 
 ### Edge Cases
 
@@ -429,7 +431,7 @@ collapsing the drawer to the rail widens the content pane by the difference.
   returning to the list at its previous scroll position. Below 600 px the top app bar's navigation
   icon MUST open an MD3 modal navigation drawer over a scrim holding, in order, the Overview
   destination, the filter box, the tree and Add project (New session stays the list level's FAB of
-  FR-038); choosing the Overview destination, a session or a Changes badge MUST close it and show
+  FR-038, covered and inert under the scrim while the drawer is open); choosing the Overview destination, a session or a Changes badge MUST close it and show
   that view, and Escape, a tap on the scrim or browser Back MUST close it without navigating. From
   600 px up the client MUST show the sidebar beside the detail, and an open modal drawer MUST give
   way to it. (B1, MD3)
@@ -524,9 +526,10 @@ FR-026; the requirements below add only what those do not cover.
 
 - **FR-038**: New session MUST be an MD3 FAB: extended ("New session" with an icon) at the top of
   the drawer, icon-only at the top of the rail, and at the bottom end corner of the list level
-  below 600 px, never covering the last list row; exactly one New session FAB MUST be visible at a
-  time, and none on the phone's detail level. It MUST be disabled with an explanatory tooltip when
-  no daemon is online. (MD3)
+  below 600 px, never covering the last list row. Exactly one New session FAB MUST be visible and
+  operable at a time, except none on the phone's detail level and none while the phone's modal
+  drawer is open, whose scrim covers the list level's FAB and makes it inert. It MUST be disabled
+  with an explanatory tooltip when no daemon is online. (MD3)
 - **FR-039**: Pane headers (session, Changes, Overview, Settings sections) and Overview cards MUST
   present their actions as icon buttons with tooltips and accessible names, with at most one text
   button each; actions beyond four, and rarely used or destructive ones, MUST sit in an overflow
@@ -541,9 +544,11 @@ FR-026; the requirements below add only what those do not cover.
 - **FR-042**: With the drawer at its default width in a 1440 × 900 window, the content pane MUST be
   at least 1100 px wide and the chrome above an open session's content at most 112 px tall; with
   the drawer collapsed to the rail the content pane MUST be at least 1340 px wide. (MD3)
-- **FR-043**: Keyboard focus order MUST run top app bar, drawer or rail (FAB first), content pane,
-  and every icon button, FAB, menu item and rail destination MUST show a visible focus indicator.
-  (MD3)
+- **FR-043**: With the standard drawer or the rail, keyboard focus order MUST run top app bar,
+  drawer or rail (FAB first), content pane. Below 600 px, opening the modal drawer (FR-005) MUST
+  move focus to its Overview destination and trap it in the drawer until it closes, and closing it
+  MUST return focus to the navigation icon. Every icon button, FAB, menu item and rail destination
+  MUST show a visible focus indicator. (MD3)
 
 **Cross-cutting**
 
