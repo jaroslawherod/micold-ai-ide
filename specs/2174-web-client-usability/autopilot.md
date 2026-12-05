@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-6amwf3
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M1b implemented (T022–T034 ticked); next: gate, Review A and Review B of M1b, then push and the PR
+- **Next step**: M1b implemented (T022–T034 ticked) at 4b1a2fc88; waiting on Review A and Review B (prompts in /tmp/scratch-2174/review-A-M1b.md, review-B-M1b.md); then fixes, PR title/body files and push
 
 ## Pull requests
 
@@ -69,6 +69,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1a (code-review high) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped; no findings) |
 | Review B M1a (conformance, sonnet) | 2 | M1a | d0018f0ebae0708218d493aaa5841f192c7eb989 | 9ac1da59c9f45341756ed1689e1801886372fa40:d0018f0ebae0708218d493aaa5841f192c7eb989 | CLEAN (sonnet, scoped, Verify re-run; 1 MINOR F1 declined, see Declined) |
 | Review A M1a (code-review high) | 3 | M1a red-CI fix | c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | 5a5ab7754ee82b40d4a9930fc24bd82e6719616e:c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | CLEAN (sonnet, scoped; no findings) |
+| Review A M1b (code-review high) | 1 | M1b | 4b1a2fc88291e11538d3c92edc5253461ad6f89b | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | pending (prompt /tmp/scratch-2174/review-A-M1b.md) |
+| Review B M1b (conformance, sonnet) | 1 | M1b | 4b1a2fc88291e11538d3c92edc5253461ad6f89b | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | pending (prompt /tmp/scratch-2174/review-B-M1b.md) |
 
 ## Declined review findings
 
@@ -88,6 +90,8 @@ None.
 
 - M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1). Not folded into M1b: no M1b task touches attention.ts or its tests (M1b is composer, terminal, Changes); fits M4a (sidebar tree) or a chore.
 - M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
+- M1b unit: `scripts/gate.sh` at 4b1a2fc88: fmt, clippy (core, workspace) and doctests passed; GATE_EXIT=101 at `cargo nextest` (not installed), as in M1a, so `scripts/tests/*.test.sh` did not run. The diff is client-only: client lint, typecheck, jest (969) and the Chromium e2e suite (60, incl. composer, terminal, changes, pseudo) passed. Firefox/WebKit left to CI.
+- M1b unit: below 600 px the composer is not pinned (the home route is one scrolling page until M3b's phone levels); recorded in drift-M1b.md and the user guide.
 - M1a unit (2026-12-05): `Choice` (radio/checkbox) renders no `aria-checked` on the web (react-native-web ignores `accessibilityState.checked`), so screen readers and Playwright cannot read a kind or location pick. Pre-existing; not in M1a's tasks.
 - M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.
 - Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
