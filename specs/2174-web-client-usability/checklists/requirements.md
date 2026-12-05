@@ -35,4 +35,10 @@
   "parent" (US6 scenario 8, FR-022) and the New session shortcut, since browsers reserve Ctrl+N
   (US10 scenario 3, FR-033).
 - The spec names the user guide file and the i18n catalog because the issue and the constitution
-  (Principle VII) require them; no other implementation detail is named.
+  (Principle VII) require them. Assumption A8 names the component library (React Native Paper 5)
+  and the theme directory because the user's added scope (2026-12-05) asks for "real material
+  design" in the library the client already uses; requirements name MD3 components (top app bar,
+  navigation drawer and rail, FAB, icon button, overflow menu, surface tones), which are the
+  design language asked for, not an implementation.
+- User Story 11 (MD3 layout) folds into FR-007, FR-021, FR-025 and FR-026 rather than duplicating
+  them, and adds FR-038 to FR-043 and SC-011 to SC-014.

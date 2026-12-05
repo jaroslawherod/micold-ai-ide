@@ -10,10 +10,11 @@
 review of 2026-12-05 (main at 2b79c52, mock API, 1440 and 390 px, light and dark). Quick wins
 Q1–Q14 and bigger changes B1–B6; all changes in `apps/client` unless noted; strings through the
 i18n catalog (en + pl). Additional instruction (jaro, 2026-12-05): move language selection to
-Settings."
+Settings." Added scope (jaro, 2026-12-05): "I would also like to rebuild the layout abit to make
+more space and make it look like real material design" — User Story 11.
 
 The issue's item IDs (Q1–Q14, B1–B6) are kept beside each requirement so every review item can be
-traced to it.
+traced to it; requirements from the Material Design 3 layout scope carry the tag (MD3).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -142,21 +143,24 @@ sign-in page show no language picker.
 
 ### User Story 5 - A slim top bar and a tidy sign-in page (Priority: P2)
 
-The top bar is about 48 px tall and holds the app name, "Go to… Ctrl+K", Settings, and an account
-menu with Sign out. Sign-in is a centred card.
+The top bar is a Material Design 3 top app bar about 48 px tall. It holds, on wide screens, the
+navigation icon that expands and collapses the sidebar, then the app name, "Go to… Ctrl+K", a
+Settings icon button, and an account icon button whose menu offers Sign out. Sign-in is a centred
+card.
 
 **Why this priority**: The header today takes vertical room from every page and carries controls
 that belong in Settings.
 
-**Independent Test**: At 1440 px, the top bar measures at most 48 px and holds exactly those four
-items; opening the account menu offers Sign out; the sign-in page shows a centred card at most
-400 px wide.
+**Independent Test**: At 1440 px, the top bar measures at most 48 px and holds exactly those five
+items (four below 600 px, where the navigation icon is absent); opening the account menu offers
+Sign out; the sign-in page shows a centred card at most 400 px wide.
 
 **Acceptance Scenarios**:
 
 1. **Given** a signed-in user, **When** any page renders, **Then** the top bar is at most 48 px tall
-   and shows the app name, a "Go to… Ctrl+K" control that opens the quick switcher, a Settings
-   control, and an account menu. (Q7)
+   and shows the sidebar's navigation icon (600 px and up only), the app name, a "Go to… Ctrl+K"
+   control that opens the quick switcher, a Settings icon button, and an account icon button that
+   opens the account menu. (Q7, MD3)
 2. **Given** the account menu, **When** the user opens it and chooses Sign out, **Then** they are
    signed out and land on the sign-in page. (Q7)
 3. **Given** the sign-in page at any width from 390 px up, **When** it renders, **Then** its content
@@ -190,15 +194,16 @@ sidebar.
 3. **Given** the filter box, **When** the user types text, **Then** only rows whose name matches,
    plus their ancestors, are shown; clearing the box restores the previous expansion. (B2)
 4. **Given** a long sidebar, **When** the user scrolls it, **Then** the filter box and the sidebar's
-   actions (New session, Add project) stay visible. (B2)
+   actions (the New session extended FAB and the Add project icon button) stay visible. (B2, MD3)
 5. **Given** a project row, **When** it renders, **Then** New worktree is an icon button with a
    tooltip, Setup and Forget are in an overflow menu, and the full project name is readable (it
    wraps or shows in a tooltip, never cut to a fixed short prefix). (Q5)
 6. **Given** a worktree with uncommitted changes, **When** its row renders, **Then** a badge or icon
    on that row shows it and pressing it opens the worktree's Changes; no separate "Changes" text
    line appears. (Q6)
-7. **Given** the sidebar in light and dark themes, **When** it renders, **Then** it has a surface tone
-   distinct from the main pane and a divider between them, and its actions carry icons. (Q13)
+7. **Given** the sidebar in light and dark themes, **When** it renders, **Then** it is a standard
+   navigation drawer on the theme's surface-container-low tone, distinct from the main pane's
+   surface tone, with a divider between them, and its actions carry icons. (Q13, MD3)
 8. **Given** worktrees of a project, **When** the tree renders, **Then** each is nested under its
    parent and a worktree without one is nested under the project's `default` row. (B2)
    [NEEDS CLARIFICATION: What is a worktree's "parent"? The client's data has no parent for a
@@ -212,12 +217,12 @@ sidebar.
 ### User Story 7 - A sidebar I can size and hide (Priority: P2)
 
 On wide screens the user drags the sidebar's edge to resize it between 240 and 480 px, or
-collapses it; the browser remembers both.
+collapses it to a navigation rail; the browser remembers both.
 
 **Why this priority**: Long project and branch names need room on some screens and none on others.
 
-**Independent Test**: Drag the sidebar edge to 400 px, collapse it, reload: it is still collapsed;
-expand it: it is 400 px wide.
+**Independent Test**: Drag the sidebar edge to 400 px, collapse it, reload: it is still collapsed
+to the rail; expand it: it is 400 px wide.
 
 **Acceptance Scenarios**:
 
@@ -225,8 +230,10 @@ expand it: it is 400 px wide.
    clamped to 240–480 px. (B5)
 2. **Given** the resize handle has keyboard focus, **When** the user presses Left or Right, **Then**
    the width changes in steps within the same bounds. (B5)
-3. **Given** the sidebar, **When** the user presses its collapse control, **Then** it hides and the
-   main pane takes the space; a visible control brings it back. (B5)
+3. **Given** the sidebar, **When** the user presses the top app bar's navigation icon, **Then** the
+   drawer collapses to a navigation rail at most 80 px wide, the main pane takes the freed space,
+   and the rail keeps the New session FAB and the Overview and Settings destinations; pressing
+   the navigation icon again expands the drawer. (B5, MD3)
 4. **Given** a width and a collapsed state set in this browser, **When** the page reloads, **Then**
    both are restored. (B5)
 
@@ -305,6 +312,52 @@ the dialog opens.
    all three browsers, shown in the "?" sheet; Ctrl+N only where the browser delivers it (installed
    app window). Alternative: a single-key "n" outside text fields.]
 
+---
+
+### User Story 11 - A Material Design 3 layout with more room for content (Priority: P2)
+
+The client looks and behaves like a Material Design 3 app built from the component library it
+already uses: a top app bar, a navigation drawer that collapses to a rail, a floating action
+button for New session, icon buttons and overflow menus instead of rows of text and outlined
+buttons, and surface tones and elevation that separate the regions. The content pane gets the
+space the chrome gives back.
+
+**Why this priority**: The user asked for it (2026-12-05). It shares the top bar, sidebar and
+dialog work of User Stories 3, 5, 6 and 7, so it ships with them rather than after them; the
+stories it does not touch keep their own priority.
+
+**Independent Test**: At 1440 × 900 px in light and dark, open a session: the top app bar, the
+drawer and the content pane each sit on their own surface tone; New session is a FAB; every pane
+header and card shows its actions as icon buttons with tooltips plus at most one text button;
+collapsing the drawer to the rail widens the content pane by the difference.
+
+**Acceptance Scenarios**:
+
+1. **Given** a wide window, **When** any signed-in page renders, **Then** New session is an
+   extended FAB ("New session" with an icon) at the top of the drawer, or an icon-only FAB at the
+   top of the rail when the drawer is collapsed, and pressing it opens the New session dialog.
+   (MD3)
+2. **Given** a window narrower than 600 px showing the list level, **When** it renders, **Then**
+   New session is a FAB at the bottom end corner of the screen that does not cover the last list
+   row when the list is scrolled to its end; the detail level shows no FAB. (MD3, B1)
+3. **Given** a pane header (session, Changes, Overview, Settings section) or an Overview card,
+   **When** it renders, **Then** its actions are icon buttons, each with a tooltip and an
+   accessible name, at most one of them is a text button, and actions beyond four, or rarely used
+   or destructive ones (End session, Forget project, Rename), sit in an overflow menu. (MD3, Q5)
+4. **Given** light and dark themes, **When** the main layout renders, **Then** the drawer or rail,
+   the content pane, the cards in it and any open menu or dialog are each on a different MD3
+   surface tone or elevation level, and the top app bar takes the scrolled-under tone when the
+   content beneath it scrolls. (MD3, Q13)
+5. **Given** any view, **When** it renders, **Then** it shows at most one filled button, which is
+   its main action. (MD3, Q4)
+6. **Given** a 1440 × 900 window with the drawer at its default width, **When** a session is open,
+   **Then** the content pane is at least 1100 px wide and the chrome above the session's content
+   (top app bar and session header) is at most 112 px tall; with the drawer collapsed to the rail
+   the content pane is at least 1340 px wide. (MD3)
+7. **Given** the keyboard, **When** the user tabs through the layout, **Then** the order is top app
+   bar, drawer or rail (FAB first), then content pane, and every icon button and FAB shows a
+   visible focus indicator. (MD3)
+
 ### Edge Cases
 
 - **Empty**: no daemon online, no projects, or no sessions: the Overview shows an empty state with
@@ -333,7 +386,14 @@ the dialog opens.
 - **Long names**: project, worktree and session names longer than the sidebar wrap or truncate with
   the full name in a tooltip at every sidebar width from 240 to 480 px.
 - **Right-to-left**: the back arrow, breadcrumb separators, the sidebar side and the resize
-  direction mirror under a right-to-left locale (layout uses start/end only).
+  direction mirror under a right-to-left locale (layout uses start/end only), and so do the rail
+  and the phone FAB's corner.
+- **FAB with nowhere to start**: when no daemon is online the New session FAB stays visible but
+  disabled, with a tooltip saying why; while a dialog is open the FAB is not reachable behind it.
+- **Overflow menus**: a menu opened near a screen edge stays fully on screen; Escape or a press
+  outside closes it and returns focus to its icon button.
+- **Icon buttons without text**: every icon-only control has a tooltip on hover and focus and an
+  accessible name; on touch, a long press shows the tooltip.
 
 ## Requirements *(mandatory)*
 
@@ -360,8 +420,9 @@ the dialog opens.
   MUST show the sidebar beside the detail. (B1)
 - **FR-006**: The session header MUST show a back arrow in place of the "Overview" text button and a
   breadcrumb whose project and worktree parts are links. (Q8)
-- **FR-007**: The top bar MUST be at most 48 px tall and contain exactly the app name, a "Go to…
-  Ctrl+K" control, a Settings control and an account menu offering Sign out. (Q7)
+- **FR-007**: The top bar MUST be an MD3 top app bar at most 48 px tall containing exactly the
+  sidebar's navigation icon (from 600 px up only), the app name, a "Go to… Ctrl+K" control, a
+  Settings icon button and an account icon button whose menu offers Sign out. (Q7, MD3)
 - **FR-008**: The sign-in page MUST show its content in one card centred horizontally, at most
   400 px wide, with no language picker. (Q7, Q12)
 
@@ -398,17 +459,21 @@ the dialog opens.
   Enter as in User Story 6, scenario 2. (B2)
 - **FR-020**: A filter box MUST narrow the tree to matching rows and their ancestors, and clearing it
   MUST restore the prior expansion. (B2)
-- **FR-021**: The filter box and the sidebar's actions MUST stay visible while the tree scrolls. (B2)
+- **FR-021**: The filter box and the sidebar's actions (the New session FAB of FR-038 and an Add
+  project icon button) MUST stay visible while the tree scrolls. (B2, MD3)
 - **FR-022**: Worktrees MUST nest under their parent worktree, and worktrees without one under the
   project's `default` row. (B2) [See the clarification in User Story 6, scenario 8.]
 - **FR-023**: A project row MUST offer New worktree as an icon button and Setup and Forget in an
   overflow menu, and MUST show the full project name by wrapping or a tooltip. (Q5)
 - **FR-024**: A worktree with changes MUST show that on its own row as a badge or icon that opens
   its Changes view; the separate "Changes" line MUST go. (Q6)
-- **FR-025**: The sidebar MUST have a surface tone distinct from the main pane and a divider, in
-  light and dark, and its actions MUST carry icons with accessible labels. (Q13)
-- **FR-026**: On wide screens the sidebar MUST be resizable by pointer and keyboard between 240 and
-  480 px and collapsible; width and collapsed state MUST persist per browser. (B5)
+- **FR-025**: The sidebar MUST be an MD3 standard navigation drawer on the surface-container-low
+  tone, distinct from the main pane's surface tone, with a divider between them, in light and
+  dark, and its actions MUST carry icons with accessible labels. (Q13, MD3)
+- **FR-026**: On wide screens the drawer MUST be resizable by pointer and keyboard between 240 and
+  480 px (default 300 px) and collapsible, from the top app bar's navigation icon, to an MD3
+  navigation rail at most 80 px wide that keeps the New session FAB and the Overview and Settings
+  destinations; width and collapsed state MUST persist per browser. (B5, MD3)
 
 **Session pane and Changes (Q9, Q10, Q11)**
 
@@ -430,6 +495,34 @@ the dialog opens.
 - **FR-033**: A keyboard shortcut MUST open the New session dialog outside text fields. (B6) [See
   the clarification in User Story 10, scenario 3.]
 
+**Material Design 3 layout (MD3; reconciles Q4, Q5, Q7, Q13, B1, B5)**
+
+The top app bar is FR-007, the drawer's tone FR-025, and the drawer's size, collapse and rail
+FR-026; the requirements below add only what those do not cover.
+
+- **FR-038**: New session MUST be an MD3 FAB: extended ("New session" with an icon) at the top of
+  the drawer, icon-only at the top of the rail, and at the bottom end corner of the list level
+  below 600 px, never covering the last list row; exactly one New session FAB MUST be visible at a
+  time, and none on the phone's detail level. It MUST be disabled with an explanatory tooltip when
+  no daemon is online. (MD3)
+- **FR-039**: Pane headers (session, Changes, Overview, Settings sections) and Overview cards MUST
+  present their actions as icon buttons with tooltips and accessible names, with at most one text
+  button each; actions beyond four, and rarely used or destructive ones, MUST sit in an overflow
+  menu. This generalises FR-023's project-row rule. (MD3, Q5)
+- **FR-040**: Each view MUST show at most one filled button, its main action; other buttons MUST
+  use a lower-emphasis MD3 style (tonal, outlined or text). This generalises FR-012. (MD3, Q4)
+- **FR-041**: The layout's regions MUST be separated by MD3 surface tones and elevation from the
+  theme, in light and dark: the drawer or rail, the content pane, cards in the content pane, and
+  menus and dialogs each on a distinct tone or elevation level; the top app bar MUST take the
+  scrolled-under tone while content scrolls beneath it. No component MAY use a colour that does not
+  come from the theme. (MD3, Q13)
+- **FR-042**: With the drawer at its default width in a 1440 × 900 window, the content pane MUST be
+  at least 1100 px wide and the chrome above an open session's content at most 112 px tall; with
+  the drawer collapsed to the rail the content pane MUST be at least 1340 px wide. (MD3)
+- **FR-043**: Keyboard focus order MUST run top app bar, drawer or rail (FAB first), content pane,
+  and every icon button, FAB, menu item and rail destination MUST show a visible focus indicator.
+  (MD3)
+
 **Cross-cutting**
 
 - **FR-034**: Every new or changed user-visible string MUST come from the i18n catalog with English
@@ -437,11 +530,11 @@ the dialog opens.
 - **FR-035**: Every new control MUST be reachable and operable by keyboard, carry an accessible
   name, and show a visible focus indicator, in light and dark themes.
 - **FR-036**: New interactive elements (icon button with tooltip, overflow menu, tree, resizable
-  panel, chip, shortcut sheet) MUST come from the client's shared component library, created there
-  when missing (Principle VIII).
+  panel, chip, shortcut sheet, top app bar, navigation drawer and rail, FAB) MUST come from the
+  client's shared component library, created there when missing (Principle VIII).
 - **FR-037**: The user guide (`docs/user-guide/web-client.md`) MUST describe the new Overview,
-  phone layout, sidebar, Settings page (with Language and Theme), and shortcuts in the same change
-  that ships each (Principle VII).
+  phone layout, sidebar (drawer and rail), New session FAB, Settings page (with Language and
+  Theme), and shortcuts in the same change that ships each (Principle VII).
 
 ### Key Entities
 
@@ -474,6 +567,16 @@ the dialog opens.
   trials in each of the three browsers.
 - **SC-009**: The i18n catalog check reports 0 missing English or Polish entries.
 - **SC-010**: The "?" sheet lists 100% of the client's keyboard shortcuts.
+- **SC-011**: At 1440 × 900 with an open session, the content pane is at least 1100 px wide (at
+  least 1340 px with the drawer collapsed) and the chrome above the session's content is at most
+  112 px tall.
+- **SC-012**: Across every view at 1440 and 390 px, 0 views show more than one filled button and 0
+  pane headers or cards show more than one text button.
+- **SC-013**: In light and dark, the drawer, content pane and cards are each on a distinct surface
+  tone (pairwise different colours), and all text and icons on them meet WCAG 2.1 AA contrast
+  (4.5:1 for text, 3:1 for icons).
+- **SC-014**: A colour-literal audit of the client's components finds 0 colours that do not come
+  from the theme.
 
 ## Assumptions
 
@@ -491,6 +594,13 @@ the dialog opens.
 - **A6**: "Errors" are sessions in the error state; stopped sessions join idle.
 - **A7**: The work is too large for one pull request; the plan splits it into milestones by user
   story, each shippable alone in priority order (constitution, Task-size gate).
+- **A8 (MD3)**: "Real Material Design" means Material Design 3 as the client's component library
+  (React Native Paper 5, already in use) and its theme (`apps/client/src/theme`, which already
+  carries the MD3 surface-container roles) implement it; sizes follow the MD3 guidelines (rail at
+  most 80 px, FAB 56 px, 48 px touch targets) except the top app bar, kept at 48 px instead of
+  MD3's 64 px because Q7 asks for a slim bar and the user asked for more space.
+- **A9 (MD3)**: The MD3 scope is the app shell and the controls named in User Story 11; it does not
+  restyle the content the panes render (transcript, terminal output, diffs) beyond FR-027–FR-030.
 
 ## Out of Scope
 
@@ -500,3 +610,6 @@ the dialog opens.
 - Native mobile apps; the phone layout is the web client in a phone browser.
 - Syncing preferences across browsers or devices.
 - Rebinding keyboard shortcuts.
+- Material You dynamic colour (a palette from a wallpaper or a user-chosen seed), a bottom
+  navigation bar on phones, and custom motion beyond the component library's defaults.
+- Replacing the component library or its icon set.
