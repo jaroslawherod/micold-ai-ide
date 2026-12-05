@@ -45,10 +45,10 @@ levels need the M3 app shell (plan D12).
 
 **Purpose**: the one Escape mechanism every dialog, menu and drawer of this feature registers in (R4).
 
-- [ ] T001 [P] Write failing jest tests for the overlay stack in `tests/platform/dialogStack.test.ts`: an entry is `{ onDismiss, busy }`; one `keydown` Escape on `window` calls only the topmost entry's `onDismiss` and `preventDefault`s; a `busy` topmost entry is not dismissed and nothing beneath it is; an event whose `defaultPrevented` is already set is ignored (Safari fullscreen, Edge Cases); a menu entry pushed over a dialog entry closes alone; `isEmpty()` reports whether any overlay is open; entries unregister on close.
-- [ ] T002 [P] Write failing Testing Library tests in `tests/components/AppDialog.test.tsx` for the `AppDialog` props contract of contracts/client-ui.md (`visible`, `onDismiss()`, `busy?`, `title?`, `children`, `actions?`, `testID?`): Escape calls `onDismiss` when open and not busy, not when busy, not when another overlay is above it; it registers only while `visible`.
-- [ ] T003 Implement `src/platform/dialogStack.ts` (module-level overlay stack, one `window` `keydown` listener, `push`/`remove`/`isEmpty`) to pass T001.
-- [ ] T004 Implement `src/components/AppDialog.tsx` on Paper `Portal` + `Dialog`, registering in `dialogStack` while visible, to pass T002.
+- [X] T001 [P] Write failing jest tests for the overlay stack in `tests/platform/dialogStack.test.ts`: an entry is `{ onDismiss, busy }`; one `keydown` Escape on `window` calls only the topmost entry's `onDismiss` and `preventDefault`s; a `busy` topmost entry is not dismissed and nothing beneath it is; an event whose `defaultPrevented` is already set is ignored (Safari fullscreen, Edge Cases); a menu entry pushed over a dialog entry closes alone; `isEmpty()` reports whether any overlay is open; entries unregister on close.
+- [X] T002 [P] Write failing Testing Library tests in `tests/components/AppDialog.test.tsx` for the `AppDialog` props contract of contracts/client-ui.md (`visible`, `onDismiss()`, `busy?`, `title?`, `children`, `actions?`, `testID?`): Escape calls `onDismiss` when open and not busy, not when busy, not when another overlay is above it; it registers only while `visible`.
+- [X] T003 Implement `src/platform/dialogStack.ts` (module-level overlay stack, one `window` `keydown` listener, `push`/`remove`/`isEmpty`) to pass T001.
+- [X] T004 Implement `src/components/AppDialog.tsx` on Paper `Portal` + `Dialog`, registering in `dialogStack` while visible, to pass T002.
 
 **Checkpoint**: one Escape mechanism exists; no dialog uses it yet.
 

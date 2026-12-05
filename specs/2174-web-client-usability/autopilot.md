@@ -8,21 +8,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-zdmqzt
+- **Worktree branch**: claude/project-thread-p6imvl
 - **Started**: 2026-12-05
-- **Phase**: pr
-- **Next step**: orchestrator opens the design PR from /tmp/scratch-2174/pr-title.txt and pr-body.md; record its number; then milestone M1a. Checklists closed (requirements.md 16/16 ticked); specs-only gate green
+- **Phase**: implement
+- **Next step**: milestone M1a (T001–T021): implement, gate, reviews A and B, push; orchestrator opens the PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | — | planned |
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | — | in progress |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |

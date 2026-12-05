@@ -1,0 +1,16 @@
+# TDD cycle log — 2174 web-client-usability
+
+No `tdd/test-list.md` exists for this feature and `.specify/memory/tdd-profile.md` covers only the Rust
+stack, so the `speckit.tdd.run` hook could not run as written. The milestone units follow tasks.md's
+own test-first order instead (each test task before its implementation task) and record the red here.
+Red and green commands run from `apps/client`.
+
+## M1a
+
+### C1 — overlay stack and AppDialog (T001–T004)
+- Tests: `tests/platform/dialogStack.test.ts` (7), `tests/components/AppDialog.test.tsx` (4)
+- Red: `pnpm test --testPathPatterns "dialogStack|AppDialog"` against stubs (no-op `push`, `AppDialog` rendering null):
+  `Expected number of calls: 1 / Received number of calls: 0` … `Tests: 8 failed, 3 passed, 11 total`
+- Green: `src/platform/dialogStack.ts`, `src/components/AppDialog.tsx`; `Tests: 11 passed, 11 total`
+- Notes: the native test renderer has no `window` events, so component tests press Escape through
+  `handleKeyDown` (`tests/support/escape.ts`); a sync `act` there stalled later rerenders, so it is async.
