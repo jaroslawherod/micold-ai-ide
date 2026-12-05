@@ -279,10 +279,14 @@ pub fn task_env(
 ) -> Vec<(String, String)> {
     let word = shell_quote(&daemon.to_string_lossy());
     let mut env: Vec<(String, String)> =
-        micold_core::scoped_credential::git_env::git_env_with_helper(base, &word)
+        micold_core::scoped_credential::git_env::git_env_with_helper_rewriting(base, &word, false)
             .into_iter()
             .collect();
     env.push((crate::task_tokens::TASK_ID_ENV.to_owned(), task.id.clone()));
+    env.push((
+        crate::task_tokens::TASK_HOST_ENV.to_owned(),
+        bare_host(base),
+    ));
     env.push((
         crate::task_tokens::TASK_SOCK_ENV.to_owned(),
         task.sock.to_string_lossy().into_owned(),
@@ -317,13 +321,30 @@ pub fn task_git_child(
 /// The `-c` pairs that make a GitHub submodule named by an SSH URL (`git@github.com:owner/repo`,
 /// `ssh://git@github.com/owner/repo`) fetch over HTTPS from `base`, where a task's token applies
 /// (#2126 M5b, FR-011). For one worktree create's git commands, and only with a token in hand: no
-/// git config file is written, and without a token nothing is rewritten.
-pub fn ssh_rewrites(base: &str) -> Vec<String> {
+/// git config file is written, and without a token, or with `[git] ssh_to_https` off
+/// (`ssh_to_https` false), nothing is rewritten.
+pub fn ssh_rewrites(base: &str, ssh_to_https: bool) -> Vec<String> {
+    if !ssh_to_https {
+        return Vec::new();
+    }
     let base = base.trim_end_matches('/');
     ["git@github.com:", "ssh://git@github.com/"]
         .iter()
         .map(|ssh| format!("url.{base}/.insteadOf={ssh}"))
         .collect()
+}
+
+/// The host of a forge's web base, without scheme, port or path: `https://ghe.example:8443/` is
+/// `ghe.example`. What a task's `gh` checks a repository's `origin` against.
+pub fn bare_host(base: &str) -> String {
+    let rest = base.split_once("://").map_or(base, |(_, rest)| rest);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    authority
+        .split(':')
+        .next()
+        .unwrap_or(authority)
+        .to_ascii_lowercase()
 }
 
 /// `text` as one shell word.
@@ -347,6 +368,32 @@ mod tests {
             "gh auth git-credential get"
         );
         assert_eq!(helper_command("/opt/h"), "'/opt/h' get");
+    }
+
+    /// F2 (review A): a task's environment rewrites no SSH URL; that is a worktree create's own
+    /// pairs, and only with a token ([`ssh_rewrites`]).
+    #[test]
+    fn a_task_environment_rewrites_no_ssh_url() {
+        let task = crate::task_tokens::TaskEnv {
+            id: "t".to_owned(),
+            sock: "/run/t/sock".into(),
+        };
+        let env = task_env("https://github.com", Path::new("/bin/d"), &task);
+        let rewriting: Vec<_> = env
+            .iter()
+            .filter(|(k, v)| {
+                k.contains("insteadOf") || v.contains("insteadOf") || v.contains("git@")
+            })
+            .collect();
+        assert!(rewriting.is_empty(), "{rewriting:?}");
+    }
+
+    #[test]
+    fn ssh_rewrites_follow_the_setting_and_the_host_is_bare() {
+        assert_eq!(ssh_rewrites("https://github.com/", true).len(), 2);
+        assert!(ssh_rewrites("https://github.com", false).is_empty());
+        assert_eq!(bare_host("https://GHE.example:8443/x"), "ghe.example");
+        assert_eq!(bare_host("http://127.0.0.1:4000"), "127.0.0.1");
     }
 
     #[test]

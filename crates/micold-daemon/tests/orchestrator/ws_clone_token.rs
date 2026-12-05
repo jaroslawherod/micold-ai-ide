@@ -193,3 +193,47 @@ async fn an_older_daemon_keeps_the_old_request_and_gets_no_token() {
         "the orchestrator's token never went to a daemon that cannot hold it"
     );
 }
+
+/// FR-008 (review B): a token is told only to the daemon that was handed it. Daemon `d1` clones
+/// with the org's token; `d2`, which has no work, hears of neither its replacement nor its removal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_token_is_told_to_the_daemon_with_its_work_and_to_no_other() {
+    use std::time::Duration;
+    let s = stand();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d1 = daemon(&api, &s, false).await;
+    let other_home = tempfile::tempdir().unwrap();
+    init_repo(other_home.path());
+    let d2 = api.daemon("d2", catalog(other_home.path(), vec![])).await;
+    let mut ws = api.client().await;
+    ws.ask(json!({"id":1,"type":"subscribe"})).await;
+    let id = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let added = ws.ask(add_url(2)).await;
+    assert_eq!(added["type"], "project_added", "{added}");
+
+    let replaced = ws
+        .ask(json!({"id":3,"type":"replace_github_token","token":id,
+            "value":"fake-good-replacement-for-the-org","owner":"max-speed"}))
+        .await;
+    assert!(replaced["tokens"].is_array(), "{replaced}");
+    let told = |d: &crate::linked_daemon::Daemon| d.state.task_tokens().messages();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while told(&d1) < 1 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the daemon with the work is told of the replacement");
+    let removed = ws
+        .ask(json!({"id":4,"type":"remove_github_token","token":id,"confirm":true}))
+        .await;
+    assert!(removed["tokens"].is_array(), "{removed}");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while told(&d1) < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("and of the removal");
+    assert_eq!(told(&d2), 0, "a daemon with no work is told nothing");
+}

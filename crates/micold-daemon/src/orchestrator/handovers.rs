@@ -1,7 +1,9 @@
 //! Which tokens this orchestrator handed to which daemon for which task (#2126 M5b, FR-010): the
 //! record that lets a replaced or removed token reach the work that holds it. It holds names and
-//! ids, never a value, and forgets a hand-over after [`KEEP`]: the daemon drops a task's token when
-//! the task ends, and an old note only costs a message to a daemon that no longer holds it.
+//! ids, never a value. A hand-over lives until the task ends ([`Handovers::forget_task`], which
+//! the caller runs when the order it made is over): a fixed lifetime would let a token replaced
+//! or removed late miss a daemon still holding it. Only a clone, whose end the orchestrator is not
+//! told of, is forgotten after [`KEEP`] ([`Handovers::record_until_clone_ends`]).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -9,13 +11,20 @@ use std::time::{Duration, Instant};
 
 use micold_core::work_order::TaskId;
 
-/// How long a hand-over is remembered.
+/// How long the hand-over of a clone is remembered.
 pub const KEEP: Duration = Duration::from_secs(30 * 60);
 
 struct Note {
     token_id: String,
     token_name: String,
-    at: Instant,
+    /// When the note is forgotten without its task ending; `None` for work whose end is told.
+    until: Option<Instant>,
+}
+
+impl Note {
+    fn live(&self) -> bool {
+        self.until.is_none_or(|until| Instant::now() < until)
+    }
 }
 
 /// The hand-overs in force, by daemon and task.
@@ -31,16 +40,44 @@ impl Handovers {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Note that token `token_id` (`token_name`) went to `daemon` for `task`.
+    /// Note that token `token_id` (`token_name`) went to `daemon` for `task`, until the task ends.
     pub fn record(&self, daemon: &str, task: TaskId, token_id: &str, token_name: &str) {
+        self.note(daemon, task, token_id, token_name, None);
+    }
+
+    /// [`Self::record`] for a clone, whose end the daemon does not report: forgotten after [`KEEP`].
+    pub fn record_until_clone_ends(
+        &self,
+        daemon: &str,
+        task: TaskId,
+        token_id: &str,
+        token_name: &str,
+    ) {
+        self.note(
+            daemon,
+            task,
+            token_id,
+            token_name,
+            Some(Instant::now() + KEEP),
+        );
+    }
+
+    fn note(
+        &self,
+        daemon: &str,
+        task: TaskId,
+        token_id: &str,
+        token_name: &str,
+        until: Option<Instant>,
+    ) {
         let mut notes = self.locked();
-        notes.retain(|_, n| n.at.elapsed() < KEEP);
+        notes.retain(|_, n| n.live());
         notes.insert(
             (daemon.to_owned(), task),
             Note {
                 token_id: token_id.to_owned(),
                 token_name: token_name.to_owned(),
-                at: Instant::now(),
+                until,
             },
         );
     }
@@ -53,7 +90,7 @@ impl Handovers {
     /// The daemons holding token `token_id`: each with the token's name and its tasks there.
     pub fn holders(&self, token_id: &str) -> Vec<(String, String, Vec<TaskId>)> {
         let mut notes = self.locked();
-        notes.retain(|_, n| n.at.elapsed() < KEEP);
+        notes.retain(|_, n| n.live());
         let mut by_daemon: HashMap<String, (String, Vec<TaskId>)> = HashMap::new();
         for ((daemon, task), note) in notes.iter().filter(|(_, n)| n.token_id == token_id) {
             let entry = by_daemon
@@ -78,6 +115,22 @@ impl Handovers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F3 (review A): a hand-over lasts until its task ends, a clone's until it is presumed over.
+    #[test]
+    fn a_hand_over_lasts_until_its_task_ends() {
+        let book = Handovers::default();
+        book.record("d1", TaskId::new("t1"), "tok-a", "a");
+        book.note("d1", TaskId::new("t2"), "tok-a", "a", Some(Instant::now()));
+        let holders = book.holders("tok-a");
+        assert_eq!(
+            holders[0].2,
+            [TaskId::new("t1")],
+            "the expired clone note is gone"
+        );
+        book.forget_task("d1", &TaskId::new("t1"));
+        assert!(book.holders("tok-a").is_empty());
+    }
 
     #[test]
     fn holders_are_grouped_by_daemon_and_forgotten_with_their_token() {

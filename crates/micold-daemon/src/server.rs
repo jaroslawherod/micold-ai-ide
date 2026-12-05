@@ -961,16 +961,18 @@ where
         };
         // #2126 M5a/M5b (FR-008, FR-019): a work order is checked, then run as the worktree create
         // it describes, or as the add-by-URL it asks for; its token is held only for that work.
-        let msg = match msg {
+        // The guard ends the order's task on every way out of this iteration, the spawned create
+        // included, unless a session keeps it (review A F3).
+        let (msg, mut task_end) = match msg {
             ClientMsg::WorkOrder {
                 req,
                 project,
                 order,
             } => match crate::work_orders::accept(state, id, req, &project, order).await {
-                Some(create) => create,
+                Some(accepted) => accepted,
                 None => continue,
             },
-            other => other,
+            other => (other, crate::work_orders::TaskEnd::default()),
         };
 
         match msg {
@@ -2254,6 +2256,11 @@ where
                         .await
                         .map(|(session, _prompt, _setup)| Some(session)),
                     };
+                    // A session now runs in the worktree: the task lives until `EndTask`.
+                    if matches!(created, Ok(Some(_))) {
+                        task_end.keep();
+                    }
+                    drop(task_end);
                     let reply = match created {
                         Ok(session) => DaemonMsg::OperationOk {
                             req,

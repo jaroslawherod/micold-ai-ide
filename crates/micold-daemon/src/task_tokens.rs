@@ -4,7 +4,7 @@
 //! A holding is **in memory only**: a project's token arrives with a work order, is served over a
 //! per-task Unix socket to the git credential helper and the `gh` shim of that task alone, and is
 //! dropped when the task ends. Nothing is written to disk, so there is nothing to sweep but the
-//! socket directories ([`sweep`], run on start).
+//! socket directories ([`sweep`], run on start: only those of processes no longer running).
 //!
 //! A holding lives for a lease ([`HandedToken::lease_secs`], 60 s) that every message from the
 //! orchestrator renews ([`TaskTokens::renew`]). With the link down past it, the socket answers
@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,9 @@ use micold_core::work_order::{HandedToken, TaskId};
 
 /// The environment variable naming a task (not secret).
 pub const TASK_ID_ENV: &str = "MICOLD_TASK_ID";
+/// The environment variable naming the host of the forge a task's token is for (not secret): the
+/// `gh` shim gives the token for a repository on that host only.
+pub const TASK_HOST_ENV: &str = "MICOLD_TASK_HOST";
 /// The environment variable naming a task's socket (not secret).
 pub const TASK_SOCK_ENV: &str = "MICOLD_TASK_SOCK";
 
@@ -95,10 +99,19 @@ fn locked(holdings: &Holdings) -> MutexGuard<'_, HashMap<TaskId, Holding>> {
     holdings.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The longest path a Unix socket can be bound to (`sun_path` is 108 bytes with its NUL).
+#[cfg(unix)]
+const MAX_SOCKET_PATH: usize = 107;
+
 /// The holdings of one daemon.
 pub struct TaskTokens {
     dir: PathBuf,
     holdings: Holdings,
+    /// How many `TokenUpdate`/`TokenRevoke` messages this daemon took: what a test reads to see
+    /// that a daemon without work is told nothing (FR-008).
+    messages: AtomicU64,
+    /// The next socket directory's number: names are short, and no two tasks ever share one.
+    next: AtomicU64,
 }
 
 impl TaskTokens {
@@ -107,7 +120,28 @@ impl TaskTokens {
         Self {
             dir,
             holdings: Holdings::default(),
+            messages: AtomicU64::new(0),
+            next: AtomicU64::new(0),
         }
+    }
+
+    /// This daemon's own socket directory: one directory per task while it lives, none after.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// How many token replacements and revocations this daemon was told of.
+    pub fn messages(&self) -> u64 {
+        self.messages.load(Ordering::SeqCst)
+    }
+
+    /// Holdings in a directory of their own under `base` ([`Self::base_dir`]): `<pid>-<n>`, so a
+    /// start can tell a dead process's directory from a live one's ([`sweep`]) and the whole
+    /// socket path stays short (a Unix socket's is limited to 107 bytes).
+    pub fn in_base(base: &Path) -> Self {
+        static PROCESS_DIRS: AtomicU64 = AtomicU64::new(0);
+        let n = PROCESS_DIRS.fetch_add(1, Ordering::SeqCst);
+        Self::new(base.join(format!("{}-{n}", std::process::id())))
     }
 
     /// Where a daemon's per-process socket directories go: `<runtime or temp>/micold-tasks-<uid>`.
@@ -129,8 +163,23 @@ impl TaskTokens {
         token: Option<&HandedToken>,
     ) -> io::Result<TaskEnv> {
         self.end(task);
-        let task_dir = self.dir.join(safe_name(task.as_str()));
+        // A number, not a name made of the id: two ids never share a socket, and the path is short.
+        let task_dir = self
+            .dir
+            .join(format!("t{}", self.next.fetch_add(1, Ordering::SeqCst)));
         let sock = task_dir.join("sock");
+        #[cfg(unix)]
+        if sock.as_os_str().len() > MAX_SOCKET_PATH {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "the task socket path {} is {} bytes, over the {MAX_SOCKET_PATH} a Unix socket \
+                     can have; point XDG_RUNTIME_DIR at a shorter directory",
+                    sock.display(),
+                    sock.as_os_str().len()
+                ),
+            ));
+        }
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         serve(&task_dir, &sock, task, &self.holdings, &stop)?;
         let lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
@@ -171,6 +220,7 @@ impl TaskTokens {
     /// Replace the value of token `name` for each of `tasks` that holds it (FR-010): the next
     /// answer uses it. A task that holds another token is left alone.
     pub fn update(&self, name: &str, value: &SecretToken, tasks: &[TaskId]) {
+        self.messages.fetch_add(1, Ordering::SeqCst);
         let mut held = locked(&self.holdings);
         for task in tasks {
             if let Some(h) = held
@@ -185,6 +235,7 @@ impl TaskTokens {
 
     /// Drop the value of token `name` for each of `tasks`: the socket then answers naming it.
     pub fn revoke(&self, name: &str, tasks: &[TaskId]) {
+        self.messages.fetch_add(1, Ordering::SeqCst);
         let mut held = locked(&self.holdings);
         for task in tasks {
             if let Some(h) = held
@@ -251,8 +302,10 @@ fn answer(holdings: &Holdings, task: &TaskId, now: Instant) -> Answer {
     )
 }
 
-/// Remove every socket directory under `base` (research D5): the sweep a daemon runs on start,
-/// before it serves any task. Returns how many entries it removed.
+/// Remove the socket directories under `base` that a process no longer running left (research
+/// D5): the sweep a daemon runs on start, before it serves any task. A directory is `<pid>-<n>`;
+/// another daemon of the same user that is alive keeps its own, and anything not named so is
+/// leftover of an older layout. Returns how many entries it removed.
 pub fn sweep(base: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(base) else {
         return 0;
@@ -260,6 +313,13 @@ pub fn sweep(base: &Path) -> usize {
     let mut removed = 0;
     for entry in entries.flatten() {
         let path = entry.path();
+        let owner = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.split('-').next()?.parse::<u32>().ok());
+        if owner.is_some_and(process_is_alive) {
+            continue;
+        }
         let gone = if path.is_dir() {
             std::fs::remove_dir_all(&path)
         } else {
@@ -270,17 +330,21 @@ pub fn sweep(base: &Path) -> usize {
     removed
 }
 
-/// A directory name for `id`: its characters that are safe in a path.
-fn safe_name(id: &str) -> String {
-    id.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+/// Whether process `pid` exists (a process of another user does, too: `EPERM`).
+#[cfg(unix)]
+fn process_is_alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 only checks that the process exists; it sends nothing.
+    unsafe {
+        libc::kill(pid, 0) == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+}
+
+#[cfg(not(unix))]
+fn process_is_alive(_pid: u32) -> bool {
+    false
 }
 
 #[cfg(unix)]
@@ -522,6 +586,70 @@ mod tests {
         assert_eq!(sweep(&base), 1);
         assert!(std::fs::read_dir(&base).unwrap().next().is_none());
         assert_eq!(sweep(&dir.path().join("missing")), 0);
+    }
+
+    /// A directory under `root` so that it is as long as `len` bytes (or `root` itself, if longer).
+    fn padded(root: &Path, len: usize) -> PathBuf {
+        let have = root.as_os_str().len();
+        if have + 2 >= len {
+            return root.to_path_buf();
+        }
+        let dir = root.join("x".repeat(len - have - 1));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// F1 (review A): `/run/user/1000` is 13 bytes, and a socket path may be 107.
+    #[test]
+    fn real_task_ids_under_a_run_user_sized_root_fit_a_socket_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = padded(tmp.path(), "/run/user/1000/micold-tasks-1000".len());
+        let tokens = TaskTokens::in_base(&base);
+        for _ in 0..2 {
+            let task = TaskId::generate();
+            let env = tokens
+                .hold(&task, "p", Some(&handed("a", SECRET_A)))
+                .expect("the socket path fits");
+            assert!(env.sock.as_os_str().len() <= 107, "{:?}", env.sock);
+            assert_eq!(served(&env).as_deref(), Ok(SECRET_A));
+        }
+    }
+
+    /// F8 (review A): ids differing only in a character a path name cannot carry stay apart.
+    #[test]
+    fn ids_that_differ_only_by_an_unsafe_character_get_sockets_of_their_own() {
+        let (_dir, tokens) = tokens();
+        let one = tokens
+            .hold(&TaskId::new("a.b"), "p1", Some(&handed("a", SECRET_A)))
+            .unwrap();
+        let two = tokens
+            .hold(&TaskId::new("a_b"), "p2", Some(&handed("b", SECRET_B)))
+            .unwrap();
+        assert_ne!(one.sock, two.sock);
+        assert_eq!(served(&one).as_deref(), Ok(SECRET_A));
+        assert_eq!(served(&two).as_deref(), Ok(SECRET_B));
+    }
+
+    /// F5 (review A): a start removes what a dead process left, never a live daemon's sockets.
+    #[test]
+    fn the_sweep_spares_a_live_process_and_removes_a_dead_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("tasks");
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        let live = format!("{}-0", std::process::id());
+        for name in [live.clone(), format!("{dead}-0"), "stray".to_owned()] {
+            std::fs::create_dir_all(base.join(&name)).unwrap();
+            std::fs::write(base.join(&name).join("sock"), b"").unwrap();
+        }
+        assert_eq!(sweep(&base), 2);
+        assert!(
+            base.join(&live).join("sock").exists(),
+            "a live daemon's dir"
+        );
+        assert!(!base.join(format!("{dead}-0")).exists());
+        assert!(!base.join("stray").exists());
     }
 
     #[test]

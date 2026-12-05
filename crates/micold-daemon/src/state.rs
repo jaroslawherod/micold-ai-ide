@@ -1355,8 +1355,8 @@ impl DaemonState {
                 plan_usage_reported: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
-            task_tokens: crate::task_tokens::TaskTokens::new(
-                crate::task_tokens::TaskTokens::base_dir().join(uuid::Uuid::new_v4().to_string()),
+            task_tokens: crate::task_tokens::TaskTokens::in_base(
+                &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
@@ -2639,18 +2639,13 @@ impl DaemonState {
         }
     }
 
-    /// The task whose worktree create in `cwd` is over and whose work has no session: drop its
-    /// holding (FR-009). A directory no work order started is left alone.
-    pub fn end_task_at(&self, cwd: &Path) {
-        let task = self
-            .task_session_env
+    /// The task a work order started in `cwd`, while it lives.
+    pub fn task_at(&self, cwd: &Path) -> Option<micold_core::work_order::TaskId> {
+        self.task_session_env
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(cwd)
-            .map(|(task, _, _)| task.clone());
-        if let Some(task) = task {
-            self.end_task(&task);
-        }
+            .map(|(task, _, _)| task.clone())
     }
 
     /// Hold `token` for `task`, whose session will run in `cwd` (FR-008, FR-011): its git
@@ -2662,20 +2657,33 @@ impl DaemonState {
         token: Option<&micold_core::work_order::HandedToken>,
         cwd: &Path,
     ) -> std::io::Result<()> {
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A live task in `cwd` keeps it: a second order must neither take over its environment
+        // nor, failing, end it.
+        if sessions.get(cwd).is_some_and(|(live, _, _)| live != task) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("a task is already running in {}", cwd.display()),
+            ));
+        }
         let held = self.task_tokens.hold(task, project, token)?;
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
         let env = crate::credential_config::task_env(&base, &helper, &held);
-        // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it.
+        // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
+        // (unless `[git] ssh_to_https` is off); without one nothing is rewritten.
+        let ssh_to_https = self
+            .config_current()
+            .is_none_or(|c| c.git.ssh_to_https.unwrap_or(true));
         let rewrites = if token.is_some() {
-            crate::credential_config::ssh_rewrites(&base)
+            crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
             Vec::new()
         };
-        self.task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
+        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
         Ok(())
     }
 

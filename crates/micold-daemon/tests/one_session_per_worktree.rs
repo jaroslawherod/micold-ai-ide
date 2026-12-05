@@ -912,6 +912,135 @@ async fn worktree_create_with_a_missing_cli_creates_nothing() {
     assert_eq!(worktree_dirs(project.path()), before, "no worktree");
 }
 
+/// A session work order for `branch` of the project `acme/app` carrying a token `name`.
+#[cfg(unix)]
+fn session_order_with_token(
+    task: &str,
+    branch: &str,
+    name: &str,
+) -> micold_core::work_order::WorkOrder {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{build_work_order, HandedToken, OrderRequest, TaskId};
+    let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    build_work_order(
+        &entry,
+        &ProjectTokenChoice::None,
+        OrderRequest {
+            task_id: TaskId::new(task),
+            branch: branch.to_owned(),
+            mode: micold_core::worktree::CreateMode::NewBranch,
+            issue: None,
+            session: Some(SessionDefinition::new(AiCli::ClaudeCode, None)),
+        },
+    )
+    .unwrap()
+    .order
+    .with_token(HandedToken::new(
+        name,
+        SecretToken::new(format!("ghp_{name}_secret")),
+    ))
+}
+
+#[cfg(unix)]
+fn repo_with_origin() -> (tempfile::TempDir, tempfile::TempDir) {
+    let (project, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    init_repo(project.path());
+    std::process::Command::new("git")
+        .args(["remote", "add", "origin", "https://github.com/acme/app.git"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    (project, store)
+}
+
+#[cfg(unix)]
+async fn send_order(
+    client: &mut Client,
+    req: u64,
+    project: &Path,
+    order: micold_core::work_order::WorkOrder,
+) -> DaemonMsg {
+    client
+        .send(Frame::Control(ClientMsg::WorkOrder {
+            req,
+            project: project.to_path_buf(),
+            order,
+        }))
+        .await
+        .unwrap();
+    answer(client, req).await
+}
+
+/// F3 (review A): a session order whose CLI is missing is refused, and the token it carried is
+/// not left served.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_order_that_is_refused_leaves_no_token_held() {
+    use micold_core::work_order::TaskId;
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    let _path = PathGuard::set(bin.path());
+    let (project, store) = repo_with_origin();
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let order = session_order_with_token("t-missing-cli", "fix-a", "one");
+    assert!(matches!(
+        send_order(&mut client, 1, project.path(), order).await,
+        DaemonMsg::OperationError { .. }
+    ));
+    assert!(!state.task_tokens().holds(&TaskId::new("t-missing-cli")));
+}
+
+/// F4 (review A): a second order for a directory a live task is in is refused by name, and it
+/// ends only its own holding, never the first task's.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_order_for_a_directory_a_live_task_is_in_cannot_end_that_task() {
+    use micold_core::work_order::TaskId;
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    stand_in_claude(bin.path());
+    let _path = PathGuard::set(bin.path());
+    let (project, store) = repo_with_origin();
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let first = session_order_with_token("t-first", "same", "one");
+    assert!(matches!(
+        send_order(&mut client, 1, project.path(), first).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    let second = session_order_with_token("t-second", "same", "two");
+    let DaemonMsg::OperationError { message, .. } =
+        send_order(&mut client, 2, project.path(), second).await
+    else {
+        panic!("the second order is refused");
+    };
+    assert!(message.contains("task is already"), "{message}");
+    let cwd = project.path().join(".claude/worktrees/same");
+    let (first, second) = (TaskId::new("t-first"), TaskId::new("t-second"));
+    assert!(
+        state.task_tokens().holds(&first),
+        "the live task keeps its holding"
+    );
+    assert!(
+        !state.task_tokens().holds(&second),
+        "the refused order holds nothing"
+    );
+    assert_eq!(
+        state.task_at(&cwd),
+        Some(first.clone()),
+        "its environment is intact"
+    );
+    let env = state.task_tokens().env_of(&first).unwrap();
+    assert_eq!(
+        micold_daemon::task_tokens::ask(&env.sock).unwrap().expose(),
+        "ghp_one_secret"
+    );
+    kill_all(&state, project.path());
+}
+
 // --- US7: the main session (FR-020 to FR-022, SC-008) ---------------------------------------------
 
 /// The `main` marker of each of `project`'s sessions, in list order, with their ids.

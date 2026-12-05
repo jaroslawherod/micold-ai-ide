@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
-use micold_core::work_order::{WorkOrder, WorkOrderKind};
+use micold_core::work_order::{TaskId, WorkOrder, WorkOrderKind};
 
 use crate::state::{ClientId, DaemonState};
 
@@ -29,16 +29,41 @@ fn refuse(state: &DaemonState, id: ClientId, req: u64, message: String) {
     );
 }
 
+/// The end of a task this daemon holds a token for: dropped, the task's holding, socket and session
+/// environment go (FR-009). Every way out of the work an order started (an early return, a failure,
+/// a panic) ends the task unless [`TaskEnd::keep`] says a session lives on.
+#[derive(Default)]
+pub struct TaskEnd(Option<(Arc<DaemonState>, TaskId)>);
+
+impl TaskEnd {
+    fn of(state: &Arc<DaemonState>, task: &TaskId) -> Self {
+        Self(Some((Arc::clone(state), task.clone())))
+    }
+
+    /// A session now keeps the task: it ends with the orchestrator's `EndTask`.
+    pub fn keep(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TaskEnd {
+    fn drop(&mut self) {
+        if let Some((state, task)) = self.0.take() {
+            state.end_task(&task);
+        }
+    }
+}
+
 /// Check `order` for `project` and start it. A worktree or session order returns the
-/// `WorktreeCreate` the caller runs next; a clone order is run here and answered as an add by URL,
-/// and so is a refusal: both return `None`.
+/// `WorktreeCreate` the caller runs next, with the guard that ends its task; a clone order is run
+/// here and answered as an add by URL, and so is a refusal: both return `None`.
 pub async fn accept(
     state: &Arc<DaemonState>,
     id: ClientId,
     req: u64,
     project: &Path,
     order: WorkOrder,
-) -> Option<ClientMsg> {
+) -> Option<(ClientMsg, TaskEnd)> {
     if order.kind == WorkOrderKind::Clone {
         clone(state, id, req, order).await;
         return None;
@@ -60,7 +85,7 @@ pub async fn accept(
     // changes nothing: the daemon's own credentials apply, as before M5b.
     if order.kind == WorkOrderKind::Session || order.token.is_some() {
         let Some((repo, true)) = state.project_repo(project) else {
-            return Some(create);
+            return Some((create, TaskEnd::default()));
         };
         let cwd = repo.join(".claude/worktrees").join(&order.dir_name);
         if let Err(e) = state.begin_session_task(
@@ -77,8 +102,9 @@ pub async fn accept(
             );
             return None;
         }
+        return Some((create, TaskEnd::of(state, &order.task_id)));
     }
-    Some(create)
+    Some((create, TaskEnd::default()))
 }
 
 /// The order's project must be the one this daemon derives for `project` (FR-023): the token a

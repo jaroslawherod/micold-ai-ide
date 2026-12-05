@@ -115,6 +115,9 @@ async fn a_worktree_with_a_private_ssh_submodule_is_created_with_the_orchestrato
         "the submodule was fetched from the fake"
     );
     assert!(d.state.task_tokens().held().is_empty());
+    // The create is over: the orchestrator ended the task and no socket directory is left.
+    let left = std::fs::read_dir(d.state.task_tokens().dir()).map_or(0, Iterator::count);
+    assert_eq!(left, 0, "no task socket directory is left");
 }
 
 /// With no token for the owner the order carries none, nothing is rewritten and the private

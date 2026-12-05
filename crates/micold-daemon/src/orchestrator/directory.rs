@@ -1469,7 +1469,8 @@ impl InProcess {
         let Some((id, name)) = handed.token else {
             return Ok(None);
         };
-        self.handovers.record(daemon, task, id.as_str(), &name);
+        self.handovers
+            .record_until_clone_ends(daemon, task, id.as_str(), &name);
         Ok(Some(handed.order))
     }
 
@@ -2414,8 +2415,12 @@ impl InProcess {
             }
         };
         let created = Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await;
-        // The daemon drops the task's token when the create ends (FR-009): the note goes with it.
+        // The order is over: tell the daemon so, whatever came of it, in case it kept the task
+        // (a lost answer, a failure it did not end), and forget the hand-over (FR-009).
         if let Some(task) = &task {
+            let _ = conversation.send(&ClientMsg::EndTask {
+                task_id: task.clone(),
+            });
             self.handovers.forget_task(daemon, task);
         }
         let OperationResult::WorktreeCreated { dir_name, .. } = created? else {

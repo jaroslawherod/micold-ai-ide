@@ -197,15 +197,7 @@ pub async fn create_unparented_worktree(
     progress: Option<ProgressSink>,
 ) -> Result<SetupStart, CreateFailure> {
     let dir_name = names.dir_name.clone();
-    let cwd = state
-        .project_repo(&project)
-        .map(|(repo, _)| repo.join(".claude/worktrees").join(&dir_name));
-    let created = create_worktree(state, project.clone(), names, mode, progress).await;
-    // A work order for a worktree alone holds its token for the create only (FR-009).
-    if let Some(cwd) = cwd {
-        state.end_task_at(&cwd);
-    }
-    let setup = created?;
+    let setup = create_worktree(state, project.clone(), names, mode, progress).await?;
     state.record_worktree_parent(&project, &dir_name, None);
     Ok(setup)
 }
@@ -1010,11 +1002,7 @@ pub async fn create_worktree_with_session(
     let dir_name = names.dir_name.clone();
     let setup = match create_worktree(state, project.clone(), names, mode, progress).await {
         Ok(setup) => setup,
-        Err(e) => {
-            // No session will keep the task: its holding ends with the failed create (FR-009).
-            state.end_task_at(&cwd);
-            return Err(WorktreeStartFailure::Create(e));
-        }
+        Err(e) => return Err(WorktreeStartFailure::Create(e)),
     };
     // Before the session starts, so the agent never runs in a worktree without its link. Recorded
     // with no parent too, which retires the id and link a reused directory name still held and

@@ -14,8 +14,8 @@ What M5b built differs from plan.md and contracts/work-order.md here; later mile
   path; the socket protocol is one line (`get\n`) answered `token <value>\n` or `error <message>\n`:
   add a request word per kind.
 - **The session git environment is `credential_config::task_env(base, daemon_exe, &TaskEnv)`**, the
-  one named place. It returns `GIT_CONFIG_*` (reset helpers, helper for `base`), `GIT_TERMINAL_PROMPT`,
-  `MICOLD_TASK_ID`, `MICOLD_TASK_SOCK`. M15 must list exactly these names as daemon-set (not
+  one named place. It returns `GIT_CONFIG_*` (reset helpers, helper for `base`; no SSH rewrite), `GIT_TERMINAL_PROMPT`,
+  `MICOLD_TASK_ID`, `MICOLD_TASK_SOCK`, `MICOLD_TASK_HOST` (the token's forge host, which the `gh` shim checks). M15 must list exactly these names as daemon-set (not
   user-allowlistable); `DaemonState::ai_cli_env_for` and the launch path in `state.rs` append the
   entries of the task whose worktree is the session's `cwd` (`task_session_env`). Shells started in
   such a worktree do not get them yet: M15's `session_env` should take the task env for both.
@@ -56,7 +56,7 @@ What M5b built differs from plan.md and contracts/work-order.md here; later mile
 - **Lease.** `LEASE_SECS = 60`, renewed by any frame from the orchestrator; there is no separate
   keepalive message.
 - **Update and revoke.** The orchestrator records hand-overs (`orchestrator/handovers.rs`, names and
-  ids only, kept 30 minutes) and, on a token replace or remove in `ws.rs`, sends `TokenUpdate` or
+  ids only; kept until the task ends, a clone's 30 minutes) and, on a token replace or remove in `ws.rs`, sends `TokenUpdate` or
   `TokenRevoke` to the daemons holding it. A mapping change of a project does not reach running work.
 - **Audit.** `token.handed` (`projects::HANDED`): token name, project identity, never the value.
   Request and removal rows are M1's (`token.added/replaced/removed/mapped`).
@@ -92,3 +92,53 @@ What M5b built differs from plan.md and contracts/work-order.md here; later mile
   token (not a per-daemon one) cloned.
 - **Leftover MINOR tests from drift-M5a.md** (two projects/removed/unparseable for `TokenService`,
   golden JSON of orders, non-repo, existing worktree, capability race) are still not done.
+
+## Review fixes (round 1)
+
+- Socket path: `<runtime dir>/micold-tasks-<uid>/<pid>-<n>/t<k>/sock`, about 55 bytes under
+  `/run/user/1000`; a longer root is refused with a message, never bound. `sweep` removes only
+  directories of dead pids (and strays), so a start never kills another daemon's sockets.
+- The worktree-create SSH rewrites (`-c url.<base>/.insteadOf=git@github.com:`) are for a task with a
+  token and `[git] ssh_to_https` on; the session environment has none.
+- A task ends through `work_orders::TaskEnd` (a drop guard) on every way out, by its own id; a second
+  order for a directory a live task is in is refused (`a task is already running in ...`). The
+  orchestrator also sends `EndTask` after every worktree order. A session order's task still lives
+  until `EndTask`: no orchestrator path sends session orders yet (M6), which must send it when the
+  session ends.
+
+## Files beyond the task lines
+
+One reason per path (`plan-drift.sh` reads this list):
+
+- `Cargo.lock`: the daemon's new dev-dependency on `micold-e2e` (fake GitHub as a library).
+- `crates/micold-core/src/git.rs`: `GitCli::with_extras`, the per-command `-c` pairs and environment of a worktree create (T048g).
+- `crates/micold-core/src/protocol/messages.rs`: `ClientMsg::{TokenUpdate, TokenRevoke, EndTask}` (T048b).
+- `crates/micold-core/src/protocol/version.rs`: `PROTOCOL_VERSION` 103 for those messages.
+- `crates/micold-core/src/work_order.rs`: the order's token, the `clone` kind, `CAP_TASK_TOKEN`.
+- `crates/micold-core/tests/attach_discovery.rs`: pins the protocol version number.
+- `crates/micold-core/tests/documentation_is_not_read.rs`: pins the protocol version number.
+- `crates/micold-core/tests/protocol_roundtrip.rs`: round-trips the new messages.
+- `crates/micold-core/tests/schema_hash.rs`: the wire schema hash and version pin after the bump.
+- `crates/micold-daemon/Cargo.toml`: dev-dependency `micold-e2e`.
+- `crates/micold-daemon/src/lib.rs`: declares `task_tokens` and `work_orders` wiring.
+- `crates/micold-daemon/src/ops.rs`: the create no longer ends tasks itself (the guard does).
+- `crates/micold-daemon/src/orchestrator/directory.rs`: orders carry the token, `EndTask` after an order, update/revoke fan-out.
+- `crates/micold-daemon/src/orchestrator/handovers.rs`: the record of which daemon holds which token.
+- `crates/micold-daemon/src/orchestrator/mod.rs`: declares `handovers`.
+- `crates/micold-daemon/src/orchestrator/tokens.rs`: `work_order_handed` and `clone_order` choose the token.
+- `crates/micold-daemon/src/orchestrator/ws.rs`: a replace or remove reaches the holders.
+- `crates/micold-daemon/src/orchestrator_link/dial.rs`: every orchestrator frame renews the leases.
+- `crates/micold-daemon/src/orchestrator_link/mod.rs`: announces `task-token/1` (Unix only).
+- `crates/micold-daemon/src/project_clone.rs`: a clone runs with its task's credential.
+- `crates/micold-daemon/src/repo_clone.rs`: `CloneAuth::Task` for the clone's git child.
+- `crates/micold-daemon/src/server.rs`: handles the new messages; the guard of an order's task; the start sweep.
+- `crates/micold-daemon/src/state.rs`: `task_tokens`, the session environment by directory, `begin_session_task`, `end_task`.
+- `crates/micold-daemon/src/work_orders.rs`: holds the token for an order, `TaskEnd`.
+- `crates/micold-daemon/tests/one_session_per_worktree.rs`: T048 and the refused-order tests at the wire.
+- `crates/micold-daemon/tests/orchestrator/main.rs`: wires the new test modules.
+- `crates/micold-daemon/tests/orchestrator/task_tokens_git.rs`: T042-T044 with real git.
+- `crates/micold-daemon/tests/orchestrator/ws_support.rs`: an older daemon announces no `task-token/1`.
+- `crates/micold-daemon/tests/orchestrator/ws_worktree_token.rs`: T048f-T048h over `/api/ws`.
+- `crates/micold-e2e/src/bin/micold-fake-github.rs`: `--private-git` flag.
+- `crates/micold-e2e/src/fake_github.rs`: the fake GitHub as a library with a private mode.
+- `crates/micold-e2e/src/lib.rs`: exports `fake_github`.

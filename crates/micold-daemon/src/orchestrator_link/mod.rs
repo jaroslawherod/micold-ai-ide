@@ -39,6 +39,8 @@ use dial::Handshake;
 const CAPABILITIES: &[&str] = &[
     "sessions",
     micold_core::work_order::CAP_WORK_ORDER,
+    // Task sockets are Unix sockets: a daemon without them takes no token (review A F7).
+    #[cfg(unix)]
     micold_core::work_order::CAP_TASK_TOKEN,
     crate::startup_edit::CAPABILITY,
 ];
