@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2174
 - **Worktree branch**: claude/project-thread-zdmqzt
 - **Started**: 2026-12-05
-- **Phase**: tasks
-- **Next step**: tasks review round 2 (Sonnet, scoped; prompt /tmp/scratch-2174/tasks-review2-prompt.txt), then close checklists, specs-only gate, design PR
+- **Phase**: pr
+- **Next step**: orchestrator opens the design PR from /tmp/scratch-2174/pr-title.txt and pr-body.md; record its number; then milestone M1a. Checklists closed (requirements.md 16/16 ticked); specs-only gate green
 
 ## Pull requests
 
@@ -61,7 +61,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review | 1 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | CHANGES (opus; 2 MAJOR, 3 MINOR); all fixed in d875ab8664aeb5bcb89828e23e24056d52f626b4 |
 | Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
 | Tasks review | 1 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F3, F5, F6 fixed in 2368d4249; F4 kept whole, reason in D15 |
-| Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 17091eb88bfc5edac5cdd8880ffd79eefdd9233c:2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | pending: orchestrator dispatches (sonnet, scoped; prompt /tmp/scratch-2174/tasks-review2-prompt.txt) |
+| Tasks review | 2 | design | 2368d4249d4ff8e2b40b95e7f7457ea1ac2e9fef | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 (the diff the reviewer was given) | CLEAN (sonnet, scoped; 1 MINOR: snapshot range recorded here, corrected) |
 
 ## Declined review findings
 
