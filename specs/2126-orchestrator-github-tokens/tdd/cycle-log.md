@@ -170,3 +170,12 @@ Review fixes (round 1, A and B), red first:
   with the counter `TaskTokens::messages` (coverage of behaviour that already held, so no red);
   `ws_worktree_token` now asserts no socket directory is left after the order and its `EndTask`.
 - B F1, F2, F4: documentation (this section, drift-M5b.md, T048's wording).
+
+## M6 — migration, per-daemon retirement, session orders (T049–T057c)
+
+- T057a red: `ws_session_token::sessions_in_two_projects_hold_their_own_tokens_until_the_last_one_ends`
+  failed with `hold_location` short-circuited (`left: []`, no task held); green with the location
+  order. The core `a_location_order_*` tests and `holding_a_task_again_keeps_its_socket_*` were
+  written with their code (compile-time red: the kind and `refresh` did not exist).
+- T057b: `a_shell_in_a_tasks_location_gets_its_git_environment_and_ssh_rewrite` (compile-time red:
+  `shell_env_for` did not exist).

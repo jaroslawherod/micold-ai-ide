@@ -99,6 +99,9 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 - [ ] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
 - [ ] T056 [US4] User guide migration note and `daemon-configuration.md` update
 - [ ] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept
+- [x] T057a [US2] Session orders from the orchestrator (M5b follow-up): a session created in an existing location is preceded by a `location` work order (`WorkOrderKind::Location`, task id `location:<location id>`, one task per location, a second session re-holds it keeping its socket); the orchestrator sends `EndTask` when the last session of the location ends or a lone create fails (`ws_session_token.rs`: two projects with two tokens over `/api/ws`, an older daemon gets none)
+- [x] T057b [US2] Session shells get the task's git environment and, with a token and `[git] ssh_to_https`, the SSH-to-HTTPS rewrite (drift-M5b.md gap; `state.rs` `shell_env_for` unit test)
+- [x] T057c [US2] Worktree orders keep working with a private GitHub submodule fetched by `git submodule update --init --recursive` with the handed-over token (`ws_worktree_token.rs`, kept green)
 
 ### M7 e2e of B on kind (US7, FR-015, FR-025, SC-012)
 

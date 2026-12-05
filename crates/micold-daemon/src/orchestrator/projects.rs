@@ -13,7 +13,7 @@ use micold_core::project_registry::{
 };
 
 use micold_core::work_order::{
-    build_clone_order, build_work_order, BuiltOrder, HandedToken, OrderRefusal, OrderRequest,
+    build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken, OrderRefusal, OrderRequest,
     TaskId, WorkOrder,
 };
 
@@ -101,6 +101,22 @@ impl TokenService {
     ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
         let (entry, choice) = self.entry_and_choice(identity)?;
         match build_clone_order(&entry, &choice, task, url) {
+            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
+    /// The order that holds project `identity`'s token for the sessions in its location
+    /// `dir_name` (#2126 M6, FR-008): built like [`Self::clone_order`], the hand-over audited.
+    pub fn location_order(
+        &self,
+        actor: &str,
+        identity: &ProjectIdentity,
+        task: TaskId,
+        dir_name: &str,
+    ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
+        let (entry, choice) = self.entry_and_choice(identity)?;
+        match build_location_order(&entry, &choice, task, dir_name) {
             Ok(built) => self.hand_over(actor, built).map(Ok),
             Err(refusal) => Ok(Err(refusal)),
         }

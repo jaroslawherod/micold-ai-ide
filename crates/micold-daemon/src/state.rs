@@ -2607,6 +2607,15 @@ impl DaemonState {
         env
     }
 
+    /// A shell's environment in `cwd`: the included variables and, as for the session's AI CLI,
+    /// the git environment of the task a work order started there (#2126 M6), so a terminal's git
+    /// asks the task's socket too.
+    fn shell_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+        let mut env = self.env_include_vars_for(cwd);
+        env.extend(self.task_env_for(cwd));
+        env
+    }
+
     /// The tokens held for the work orders in hand (#2126 M5b).
     pub fn task_tokens(&self) -> &crate::task_tokens::TaskTokens {
         &self.task_tokens
@@ -2669,15 +2678,26 @@ impl DaemonState {
                 format!("a task is already running in {}", cwd.display()),
             ));
         }
-        let held = self.task_tokens.hold(task, project, token)?;
+        // The same task again (a second session in a location) keeps its socket, which the
+        // sessions already there were given.
+        let held = match self.task_tokens.refresh(task, project, token) {
+            Some(held) => held,
+            None => self.task_tokens.hold(task, project, token)?,
+        };
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
-        let env = crate::credential_config::task_env(&base, &helper, &held);
         // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
-        // (unless `[git] ssh_to_https` is off); without one nothing is rewritten.
+        // (unless `[git] ssh_to_https` is off), in the create and in the session's own git and
+        // shells (#2126 M6); without one nothing is rewritten.
         let ssh_to_https = self
             .config_current()
             .is_none_or(|c| c.git.ssh_to_https.unwrap_or(true));
+        let env = crate::credential_config::task_env(
+            &base,
+            &helper,
+            &held,
+            token.is_some() && ssh_to_https,
+        );
         let rewrites = if token.is_some() {
             crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
@@ -9241,7 +9261,7 @@ impl DaemonState {
             TerminalMode::Regular => PtySession::spawn_shell(
                 id,
                 &cwd,
-                &self.env_include_vars_for(&cwd),
+                &self.shell_env_for(&cwd),
                 scrollback,
                 size,
                 &self.terminal_colors,
@@ -10030,7 +10050,7 @@ impl DaemonState {
                 "no such session in the catalog",
             ));
         };
-        let env = self.env_include_vars_for(&cwd);
+        let env = self.shell_env_for(&cwd);
         // A second terminal for a session is displayed in the same pane as the first, so it starts
         // at the same size (FR-020a, `006` SC-011).
         let size = self.desired_size(session);
@@ -10467,6 +10487,45 @@ mod offered_tests {
 
     /// 1289 A2 (a), contract P2: the offered bin, then the home's `.local/bin`, then mise's shims,
     /// then the resolved `PATH`, for terminals and AI CLI launches alike (FR-001, FR-005, FR-006).
+    /// #2126 M6 (drift-M5b.md): a shell in a location whose task holds a token asks the task's
+    /// socket, and a GitHub submodule named by an SSH URL is fetched over HTTPS with it; a task
+    /// with no token rewrites nothing, and a shell elsewhere gets neither.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_in_a_tasks_location_gets_its_git_environment_and_ssh_rewrite() {
+        use micold_core::scoped_credential::SecretToken;
+        use micold_core::work_order::{HandedToken, TaskId};
+        let store = tempfile::tempdir().unwrap();
+        let (state, _) = daemon(store.path());
+        let (with, without, elsewhere) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let token = HandedToken::new("org", SecretToken::new("ghp_shell_test"));
+        state
+            .begin_session_task(&TaskId::new("a"), "p", Some(&token), with.path())
+            .unwrap();
+        state
+            .begin_session_task(&TaskId::new("b"), "q", None, without.path())
+            .unwrap();
+        let has = |env: &[(String, String)], name: &str| env.iter().any(|(k, _)| k == name);
+        let rewrites = |env: &[(String, String)]| {
+            env.iter()
+                .any(|(k, v)| k.starts_with("GIT_CONFIG_VALUE_") && v == "git@github.com:")
+        };
+        let shell = state.shell_env_for(with.path());
+        assert!(has(&shell, crate::task_tokens::TASK_SOCK_ENV), "{shell:?}");
+        assert!(rewrites(&shell), "{shell:?}");
+        assert!(!shell.iter().any(|(_, v)| v.contains("ghp_shell_test")));
+        let plain = state.shell_env_for(without.path());
+        assert!(has(&plain, crate::task_tokens::TASK_SOCK_ENV) && !rewrites(&plain));
+        let other = state.shell_env_for(elsewhere.path());
+        assert!(!has(&other, crate::task_tokens::TASK_SOCK_ENV) && !rewrites(&other));
+        state.end_task(&TaskId::new("a"));
+        state.end_task(&TaskId::new("b"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_sandbox_spawn_path_puts_the_home_folders_after_the_offered_bins() {

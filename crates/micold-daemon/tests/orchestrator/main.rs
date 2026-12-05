@@ -61,6 +61,7 @@ mod ws_resume;
 mod ws_review;
 mod ws_review_pr;
 mod ws_session_control;
+mod ws_session_token;
 mod ws_settings;
 mod ws_setup;
 mod ws_startup;

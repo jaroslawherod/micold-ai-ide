@@ -68,6 +68,13 @@ impl TaskId {
         Self(id.into())
     }
 
+    /// The task of the sessions in the location the client API names `location` (#2126 M6): the
+    /// same id for every session there and after an orchestrator restart, so a second session
+    /// joins the task in hand and the last one to end can end it by name.
+    pub fn for_location(location: &str) -> Self {
+        Self(format!("location:{location}"))
+    }
+
     /// The text.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -91,6 +98,10 @@ pub enum WorkOrderKind {
     /// Clone `repository_url` into the daemon's clone root (add by URL, #2126 M5b): the only kind
     /// that carries no branch, and the one whose token is used for the clone's git child alone.
     Clone,
+    /// Hold the project's token for the sessions of a location that exists (#2126 M6): `dir_name`
+    /// names its worktree, empty for the project's checkout; no branch and no git work. The task
+    /// lives until `EndTask`, which the orchestrator sends when the last session there ends.
+    Location,
 }
 
 /// A project's token for one task (FR-008): its name (never secret), the value and how long the
@@ -175,6 +186,21 @@ impl WorkOrder {
         match (self.kind, self.repository_url.as_deref()) {
             (WorkOrderKind::Clone, Some(url)) if !url.trim().is_empty() => Ok(url),
             _ => Err("work order refused: a clone order names its repository URL".to_owned()),
+        }
+    }
+
+    /// The worktree directory of a [`WorkOrderKind::Location`] order (empty for the project's
+    /// checkout), or why the order is refused: one plain directory name, never a path out of the
+    /// worktree root.
+    pub fn location_dir(&self) -> Result<&str, String> {
+        let dir = self.dir_name.as_str();
+        let plain = !dir.contains(['/', '\\', '\0']) && dir != "." && dir != "..";
+        if self.kind == WorkOrderKind::Location && plain && self.session.is_none() {
+            Ok(dir)
+        } else {
+            Err(format!(
+                "work order refused: {dir:?} is not a location's directory name"
+            ))
         }
     }
 
@@ -289,13 +315,7 @@ pub fn build_work_order(
     choice: &ProjectTokenChoice,
     request: OrderRequest,
 ) -> Result<BuiltOrder, OrderRefusal> {
-    let token = match choice {
-        ProjectTokenChoice::Mapped(id) | ProjectTokenChoice::ByOwner(id) => Some(id.clone()),
-        ProjectTokenChoice::None => None,
-        ProjectTokenChoice::Ambiguous(ids) => {
-            return Err(OrderRefusal::TokenAmbiguous(ids.clone()));
-        }
-    };
+    let token = chosen(choice)?;
     let branch = request.branch.trim();
     let dir_name = crate::naming::dir_name_from_branch(branch);
     if branch.is_empty() || dir_name.is_empty() {
@@ -332,29 +352,51 @@ pub fn build_clone_order(
     task_id: TaskId,
     url: &str,
 ) -> Result<BuiltOrder, OrderRefusal> {
-    let token = match choice {
-        ProjectTokenChoice::Mapped(id) | ProjectTokenChoice::ByOwner(id) => Some(id.clone()),
-        ProjectTokenChoice::None => None,
-        ProjectTokenChoice::Ambiguous(ids) => {
-            return Err(OrderRefusal::TokenAmbiguous(ids.clone()));
-        }
-    };
-    Ok(BuiltOrder {
-        order: WorkOrder {
-            task_id,
-            kind: WorkOrderKind::Clone,
-            project_identity: entry.key().to_owned(),
-            repository_url: Some(url.to_owned()),
-            branch: String::new(),
-            dir_name: String::new(),
-            mode: CreateMode::default(),
-            issue: None,
-            git_identity: entry.git_identity.clone(),
-            session: None,
-            token: None,
-        },
-        token,
-    })
+    let token = chosen(choice)?;
+    let mut order = bare_order(entry, task_id, WorkOrderKind::Clone);
+    order.repository_url = Some(url.to_owned());
+    Ok(BuiltOrder { order, token })
+}
+
+/// The order that holds project `entry`'s token for the sessions in its location `dir_name`
+/// (empty for the checkout), with the token `choice` names (#2126 M6, FR-008): like
+/// [`build_work_order`], an ambiguous choice builds none, and the value is the caller's to add.
+pub fn build_location_order(
+    entry: &ProjectEntry,
+    choice: &ProjectTokenChoice,
+    task_id: TaskId,
+    dir_name: &str,
+) -> Result<BuiltOrder, OrderRefusal> {
+    let token = chosen(choice)?;
+    let mut order = bare_order(entry, task_id, WorkOrderKind::Location);
+    order.dir_name = dir_name.to_owned();
+    Ok(BuiltOrder { order, token })
+}
+
+/// The token a choice names: only `Mapped` and `ByOwner` name one, `Ambiguous` builds no order.
+fn chosen(choice: &ProjectTokenChoice) -> Result<Option<TokenId>, OrderRefusal> {
+    match choice {
+        ProjectTokenChoice::Mapped(id) | ProjectTokenChoice::ByOwner(id) => Ok(Some(id.clone())),
+        ProjectTokenChoice::None => Ok(None),
+        ProjectTokenChoice::Ambiguous(ids) => Err(OrderRefusal::TokenAmbiguous(ids.clone())),
+    }
+}
+
+/// An order of `kind` for `entry` with no branch, directory, session or token.
+fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> WorkOrder {
+    WorkOrder {
+        task_id,
+        kind,
+        project_identity: entry.key().to_owned(),
+        repository_url: entry.repository_url.clone(),
+        branch: String::new(),
+        dir_name: String::new(),
+        mode: CreateMode::default(),
+        issue: None,
+        git_identity: entry.git_identity.clone(),
+        session: None,
+        token: None,
+    }
 }
 
 #[cfg(test)]
@@ -362,6 +404,51 @@ mod tests {
     use super::*;
     use crate::project_identity::ProjectIdentity;
     use crate::session::AiCli;
+
+    /// #2126 M6: a session in a location that exists holds the project's token by a `location`
+    /// order whose task id is the location's, the same for every session there.
+    #[test]
+    fn a_location_order_names_the_location_and_its_token() {
+        let id = TokenId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let task = TaskId::for_location("d1:remote:github.com/acme/app#fix-1");
+        assert_eq!(task, TaskId::for_location("d1:remote:github.com/acme/app#fix-1"));
+        let built = build_location_order(
+            &entry(),
+            &ProjectTokenChoice::Mapped(id.clone()),
+            task.clone(),
+            "fix-1",
+        )
+        .unwrap();
+        assert_eq!(built.token, Some(id));
+        assert_eq!(built.order.kind, WorkOrderKind::Location);
+        assert_eq!(built.order.task_id, task);
+        assert_eq!(built.order.location_dir(), Ok("fix-1"));
+        assert!(built.order.worktree_create(1, PathBuf::from("/p")).is_err());
+        let checkout =
+            build_location_order(&entry(), &ProjectTokenChoice::None, task, "").unwrap();
+        assert_eq!((checkout.token, checkout.order.location_dir()), (None, Ok("")));
+    }
+
+    #[test]
+    fn a_location_order_is_refused_for_an_ambiguous_token_or_a_path() {
+        let ids = vec![TokenId::generate(), TokenId::generate()];
+        let task = TaskId::new("t");
+        assert!(matches!(
+            build_location_order(&entry(), &ProjectTokenChoice::Ambiguous(ids), task.clone(), ""),
+            Err(OrderRefusal::TokenAmbiguous(_))
+        ));
+        for dir in ["../x", "a/b", "..", ".", "a\\b"] {
+            let order = build_location_order(&entry(), &ProjectTokenChoice::None, task.clone(), dir)
+                .unwrap()
+                .order;
+            assert!(order.location_dir().is_err(), "{dir}");
+        }
+        let mut worktree = build_location_order(&entry(), &ProjectTokenChoice::None, task, "w")
+            .unwrap()
+            .order;
+        worktree.kind = WorkOrderKind::Worktree;
+        assert!(worktree.location_dir().is_err());
+    }
 
     fn entry() -> ProjectEntry {
         let mut e = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());

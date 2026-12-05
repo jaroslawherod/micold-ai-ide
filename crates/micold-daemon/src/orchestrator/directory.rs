@@ -967,6 +967,16 @@ impl InProcess {
         }
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (found, dir, _) = find_location(&catalog, project, location)?;
+        // #2126 M6 (FR-008, FR-011): the session's git asks its location's task for the project's
+        // token; the task ends with the last session there (`end`), or now if this create fails
+        // and no session was there before it.
+        let task = self
+            .hold_location(&mut conversation, daemon, project, found, dir)
+            .await?;
+        let alone = !found
+            .sessions
+            .iter()
+            .any(|s| s.worktree_dir.as_deref().unwrap_or("") == dir);
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -993,10 +1003,14 @@ impl InProcess {
             // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
             first_prompt,
         };
-        let OperationResult::SessionCreated { session: created } =
-            Self::operation(&mut conversation, &request, CREATE_DEADLINE).await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no session created"));
+        let created = Self::operation(&mut conversation, &request, CREATE_DEADLINE).await;
+        let Ok(OperationResult::SessionCreated { session: created }) = created else {
+            if let Some(task) = task.filter(|_| alone) {
+                self.end_task(&mut conversation, daemon, task);
+            }
+            return Err(created
+                .err()
+                .unwrap_or_else(|| ApiError::new(ErrorCode::Internal, "no session created")));
         };
         if *kind == NewSessionKind::Terminal {
             // Research R3: no message creates a shell-primary session, so the provider's CLI the
@@ -1038,14 +1052,23 @@ impl InProcess {
             return Ok(());
         };
         let session = SessionId(uuid);
-        let (mut conversation, _) = self.welcome(daemon).await?;
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
         for msg in [
             ClientMsg::SessionKill { session },
             ClientMsg::SessionDelete { req: REQ, session },
         ] {
             conversation.send(&msg).map_err(missing)?;
         }
-        within(
+        // #2126 M6 (FR-009): the last session of a location ends the location's task, which the
+        // daemon's lease alone never would (every frame renews it).
+        let last = find_session(&catalog, &session.to_string()).and_then(|(p, s)| {
+            let dir = s.worktree_dir.as_deref().unwrap_or("");
+            let others = p.sessions.iter().any(|o| {
+                o.id != s.id && o.worktree_dir.as_deref().unwrap_or("") == dir
+            });
+            (!others).then(|| TaskId::for_location(&location_id(&project_id(p), Some(dir))))
+        });
+        let ended = within(
             LIST_DEADLINE,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::OperationOk { req: REQ, .. }
@@ -1063,7 +1086,59 @@ impl InProcess {
                 _ => None,
             }),
         )
-        .await?
+        .await?;
+        if let Some(task) = last.filter(|_| ended.is_ok() && self.takes_task_tokens(daemon)) {
+            self.end_task(&mut conversation, daemon, task);
+        }
+        ended
+    }
+
+    /// Hand project `found`'s token to the sessions of its location `dir` (#2126 M6, FR-008): a
+    /// daemon that takes task tokens holds it for the location's task, the same for every session
+    /// there; the hand-over is noted so a change of the token reaches it (FR-010). `None` for an
+    /// older daemon or an orchestrator with no token store: its own credentials apply.
+    async fn hold_location(
+        &self,
+        conversation: &mut Conversation,
+        daemon: &str,
+        project: &str,
+        found: &ProjectSnapshot,
+        dir: &str,
+    ) -> Result<Option<TaskId>, ApiError> {
+        let Some(tokens) = self
+            .tokens
+            .clone()
+            .filter(|_| self.takes_task_tokens(daemon))
+        else {
+            return Ok(None);
+        };
+        let task = TaskId::for_location(&location_id(project, Some(dir)));
+        let (identity, asked, dir_name) = (found.identity.clone(), task.clone(), dir.to_owned());
+        let handed = tokio::task::spawn_blocking(move || {
+            tokens.location_order("orchestrator", &identity, asked, &dir_name)
+        })
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
+        if let Some((id, name)) = &handed.token {
+            self.handovers.record(daemon, task.clone(), id.as_str(), name);
+        }
+        let order = ClientMsg::WorkOrder {
+            req: REQ,
+            project: found.path.clone(),
+            order: handed.order,
+        };
+        Self::operation(conversation, &order, LIST_DEADLINE).await?;
+        Ok(Some(task))
+    }
+
+    /// Tell `daemon` that `task` is over and forget its hand-over (FR-009).
+    fn end_task(&self, conversation: &mut Conversation, daemon: &str, task: TaskId) {
+        let _ = conversation.send(&ClientMsg::EndTask {
+            task_id: task.clone(),
+        });
+        self.handovers.forget_task(daemon, &task);
     }
 
     /// Research R7: a session's name is its location's display name, set with `WorktreeRename`;

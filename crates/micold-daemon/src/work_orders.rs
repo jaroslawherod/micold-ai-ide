@@ -9,7 +9,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
+use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
+use micold_core::session::SessionLocation;
 use micold_core::work_order::{TaskId, WorkOrder, WorkOrderKind};
 
 use crate::state::{ClientId, DaemonState};
@@ -72,6 +73,10 @@ pub async fn accept(
         refuse(state, id, req, message);
         return None;
     }
+    if order.kind == WorkOrderKind::Location {
+        hold_location(state, id, req, project, &order);
+        return None;
+    }
     let create = match order.worktree_create(req, project.to_path_buf()) {
         Ok(create) => create,
         Err(message) => {
@@ -105,6 +110,64 @@ pub async fn accept(
         return Some((create, TaskEnd::of(state, &order.task_id)));
     }
     Some((create, TaskEnd::default()))
+}
+
+/// Hold a location order's token for the sessions there (#2126 M6, FR-008, FR-011): their AI CLI
+/// and shells get the task's git environment, and the task lives until the orchestrator's
+/// `EndTask`. A location this daemon does not have is refused, holding nothing.
+fn hold_location(
+    state: &Arc<DaemonState>,
+    id: ClientId,
+    req: u64,
+    project: &Path,
+    order: &WorkOrder,
+) {
+    let dir = match order.location_dir() {
+        Ok(dir) => dir,
+        Err(message) => return refuse(state, id, req, message),
+    };
+    if !matches!(state.project_repo(project), Some((_, true))) {
+        return refuse(
+            state,
+            id,
+            req,
+            format!("work order refused: no project at {}", project.display()),
+        );
+    }
+    let location = if dir.is_empty() {
+        SessionLocation::Default
+    } else {
+        SessionLocation::Worktree(dir.to_owned())
+    };
+    let cwd = location.cwd(project);
+    if !cwd.is_dir() {
+        return refuse(
+            state,
+            id,
+            req,
+            format!("work order refused: no location {}", cwd.display()),
+        );
+    }
+    if let Err(e) = state.begin_session_task(
+        &order.task_id,
+        &order.project_identity,
+        order.token.as_ref(),
+        &cwd,
+    ) {
+        return refuse(
+            state,
+            id,
+            req,
+            format!("could not hold the task's token: {e}"),
+        );
+    }
+    state.send(
+        id,
+        DaemonMsg::OperationOk {
+            req,
+            result: OperationResult::Ack,
+        },
+    );
 }
 
 /// The order's project must be the one this daemon derives for `project` (FR-023): the token a

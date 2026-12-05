@@ -276,10 +276,15 @@ pub fn task_env(
     base: &str,
     daemon: &Path,
     task: &crate::task_tokens::TaskEnv,
+    rewrite_ssh: bool,
 ) -> Vec<(String, String)> {
     let word = shell_quote(&daemon.to_string_lossy());
     let mut env: Vec<(String, String)> =
-        micold_core::scoped_credential::git_env::git_env_with_helper_rewriting(base, &word, false)
+        micold_core::scoped_credential::git_env::git_env_with_helper_rewriting(
+            base,
+            &word,
+            rewrite_ssh,
+        )
             .into_iter()
             .collect();
     env.push((crate::task_tokens::TASK_ID_ENV.to_owned(), task.id.clone()));
@@ -311,7 +316,7 @@ pub fn task_git_child(
         base.trim_end_matches('/'),
         shell_quote(&daemon.to_string_lossy())
     ));
-    let env = task_env(base, daemon, task)
+    let env = task_env(base, daemon, task, false)
         .into_iter()
         .filter(|(k, _)| k.starts_with("MICOLD_TASK_"))
         .collect();
@@ -378,7 +383,7 @@ mod tests {
             id: "t".to_owned(),
             sock: "/run/t/sock".into(),
         };
-        let env = task_env("https://github.com", Path::new("/bin/d"), &task);
+        let env = task_env("https://github.com", Path::new("/bin/d"), &task, false);
         let rewriting: Vec<_> = env
             .iter()
             .filter(|(k, v)| {

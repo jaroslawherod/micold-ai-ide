@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-c0dg9l
+- **Worktree branch**: claude/project-thread-61txfj
 - **Started**: 2026-12-04
-- **Phase**: implement (M5b round 1 review fixes done; awaiting scoped re-review of A and CI)
-- **Next step**: M5b scoped re-review of the fix diff (A), CI, merge; then M6 (session orders from the orchestrator must send `EndTask` when a session ends)
+- **Phase**: implement (M6 in progress)
+- **Next step**: M6 implement T049–T057 plus session orders with `EndTask` (T057a–), gate, reviews, draft PR
 
 ## Pull requests
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2139 | M3 | merged | 4a4ed19e8 |
 | #2144 | M4 | merged | 1545dc5b1 |
 | #2161 | M5a | merged | f4c645c49 |
-| #2180 | M5b | draft | |
+| #2180 | M5b | merged | 0791789 |
 
 ## Milestones
 
@@ -37,8 +37,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
-| M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 (draft) | built, review round 1 fixed, gate green (cloud, raw commands), re-review pending |
-| M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
+| M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
+| M6 | T049–T057 | full | migration, per-daemon retirement | | in progress |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
