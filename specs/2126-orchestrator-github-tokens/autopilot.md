@@ -37,7 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
-| M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 (draft) | built, gate running, reviews A/B pending |
+| M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 (draft) | built, gate green (cloud, raw commands) at 8b4cc2189, reviews A/B pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
