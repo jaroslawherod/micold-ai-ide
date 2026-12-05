@@ -307,11 +307,13 @@ async fn forgetting_a_project_forgets_its_setup_command() {
     let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
     let mut ws = api.client().await;
     let (project, _) = project_and_root(&mut ws).await;
-    ws.ask(
-        json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
-        "command":"echo kept"}),
-    )
-    .await;
+    let set = ws
+        .ask(
+            json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+            "command":"echo kept"}),
+        )
+        .await;
+    assert_eq!(set["command"], "echo kept", "{set}");
     let forgotten = ws
         .ask(json!({"id":2,"type":"forget_project","daemon":"d1","project":project}))
         .await;
@@ -336,11 +338,13 @@ async fn forgetting_a_daemon_forgets_its_setup_commands() {
     let daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
     let mut ws = api.client().await;
     let (project, _) = project_and_root(&mut ws).await;
-    ws.ask(
-        json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
-        "command":"echo kept"}),
-    )
-    .await;
+    let set = ws
+        .ask(
+            json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+            "command":"echo kept"}),
+        )
+        .await;
+    assert_eq!(set["command"], "echo kept", "{set}");
     daemon.drop_link();
     api.orchestrator
         .clock

@@ -19,12 +19,12 @@ The daemon side is feature 1289's contract C1 and C2 (`ProjectSetupSet`, `SetupR
   `refused` `not_permitted`, nothing changes). `close_setup` names no daemon: it closes a follow
   this socket opened, else `not_found`; no reply on success.
 - `set_project_setup`: the command is trimmed; absent or blank clears it. The orchestrator keeps
-  the text it was given, then sends `ProjectSetupSet` (a timeout leaves it kept, sent again by the
-  next run); `forget_project` and `forget_daemon` drop what is kept for them. It keeps it in its store (table `project_setup`, migration
-  0005, keyed by daemon and project id; in memory when it runs without a store), so it outlives an
-  orchestrator and a daemon restart (#2061 M6a2b T219). A run or a `create_worktree` sends it again
-  first only when it keeps one (never a clear): the daemon's own command stands otherwise. Answered
-  `project_setup` (the command the orchestrator keeps).
+  the text it was given in its store (table `project_setup`, migration 0005, keyed by daemon and
+  project id; in memory when it runs without a store), then sends `ProjectSetupSet`; a timeout
+  leaves it kept, sent again by the next run. It outlives an orchestrator and a daemon restart
+  (#2061 M6a2b T219); `forget_project` and `forget_daemon` drop what is kept for them. A run or a
+  `create_worktree` sends it again first only when it keeps one (never a clear): the daemon's own
+  command stands otherwise. Answered `project_setup` (the command the orchestrator keeps).
 - `run_setup` without a command is `refused` `invalid_input`; while a run is in progress at the
   location `busy`; an unknown project or location `not_found`. `stop_setup` with nothing running is
   `not_found`. A location id is the project's id, `#`, the worktree's directory (empty for the
