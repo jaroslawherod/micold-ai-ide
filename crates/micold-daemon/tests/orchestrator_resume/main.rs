@@ -13,13 +13,17 @@ mod linked_daemon;
 
 mod rig;
 
+#[path = "../orchestrator_tls/tls_support.rs"]
+mod tls_support;
+
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use micold_core::orchestrator::BacklogBound;
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::session::SessionId;
 
-use rig::{read_until, Client, Output, Rig};
+use rig::{read_until, Carrier, Client, Output, Rig};
 
 /// Every line `1..=n`, once each, in order.
 fn all_once(lines: &[u32], n: u32) {
@@ -28,6 +32,26 @@ fn all_once(lines: &[u32], n: u32) {
         (1..=n).collect::<Vec<_>>(),
         "every line once, in order"
     );
+}
+
+/// Run `$test` on both carriers (T032): the Unix local socket and the mTLS WebSocket, each behind
+/// a cut-proxy of its own kind.
+macro_rules! on_both_carriers {
+    ($($test:ident),+ $(,)?) => {$(
+        mod $test {
+            use super::*;
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn unix() {
+                super::$test(Carrier::Unix).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn tls() {
+                super::$test(Carrier::Tls).await;
+            }
+        }
+    )+};
 }
 
 /// A client subscribed on conn 1 that has read the first line.
@@ -42,9 +66,8 @@ async fn subscribed(rig: &Rig, session: SessionId) -> (Client, Output) {
 
 /// US3.1, US4.2: a cut while the session prints; the client, never resubscribing, reads every
 /// line printed before, during and after it exactly once, in order, with no gap notice.
-#[tokio::test]
-async fn a_cut_loses_and_repeats_nothing() {
-    let rig = Rig::start(BacklogBound::default()).await;
+async fn a_cut_loses_and_repeats_nothing(carrier: Carrier) {
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
     let session = rig.emitter(1000, 60);
     let (mut client, mut output) = subscribed(&rig, session).await;
     rig.cut().await;
@@ -56,12 +79,14 @@ async fn a_cut_loses_and_repeats_nothing() {
 
 /// US3.2: output past a tiny backlog while the link is down: exactly one gap notice with counts,
 /// then the stream goes on live.
-#[tokio::test]
-async fn an_overflowed_backlog_gives_one_gap_notice_then_live_output() {
-    let rig = Rig::start(BacklogBound {
-        frames: 4,
-        bytes: usize::MAX,
-    })
+async fn an_overflowed_backlog_gives_one_gap_notice_then_live_output(carrier: Carrier) {
+    let rig = Rig::start_on(
+        carrier,
+        BacklogBound {
+            frames: 4,
+            bytes: usize::MAX,
+        },
+    )
     .await;
     let session = rig.emitter(1000, 60);
     let (mut client, mut output) = subscribed(&rig, session).await;
@@ -80,9 +105,8 @@ async fn an_overflowed_backlog_gives_one_gap_notice_then_live_output() {
 }
 
 /// US3.3: a stream that ended during the drop gives its remaining lines, then its end, once.
-#[tokio::test]
-async fn a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once() {
-    let rig = Rig::start(BacklogBound::default()).await;
+async fn a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once(carrier: Carrier) {
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
     // About 6 s of output: over before the daemon even notices the cut.
     let session = rig.emitter(300, 0);
     let (mut client, mut output) = subscribed(&rig, session).await;
@@ -95,9 +119,8 @@ async fn a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once() 
 }
 
 /// Edge Cases: a subscribe and an unsubscribe sent while the link is down apply on resume.
-#[tokio::test]
-async fn subscribe_and_unsubscribe_while_down_apply_on_resume() {
-    let rig = Rig::start(BacklogBound::default()).await;
+async fn subscribe_and_unsubscribe_while_down_apply_on_resume(carrier: Carrier) {
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
     let session = rig.emitter(1000, 60);
     let (mut leaving, _) = subscribed(&rig, session).await;
     let mut joining = Client::connect(&rig.orchestrator).await;
@@ -135,9 +158,8 @@ async fn subscribe_and_unsubscribe_while_down_apply_on_resume() {
 }
 
 /// Edge Cases: two clients on the same session each resume from their own position.
-#[tokio::test]
-async fn two_clients_each_resume() {
-    let rig = Rig::start(BacklogBound::default()).await;
+async fn two_clients_each_resume(carrier: Carrier) {
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
     let session = rig.emitter(1000, 60);
     let (mut one, mut first) = subscribed(&rig, session).await;
     let (mut two, mut second) = subscribed(&rig, session).await;
@@ -150,6 +172,14 @@ async fn two_clients_each_resume() {
     all_once(&first.lines, 1000);
     all_once(&second.lines, 1000);
 }
+
+on_both_carriers!(
+    a_cut_loses_and_repeats_nothing,
+    an_overflowed_backlog_gives_one_gap_notice_then_live_output,
+    a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once,
+    subscribe_and_unsubscribe_while_down_apply_on_resume,
+    two_clients_each_resume,
+);
 
 /// Edge Cases: an orchestrator that restarted holds no conn; the relinking daemon's parked conns
 /// close (the client is gone with the old orchestrator) and its sessions run on.
@@ -164,6 +194,7 @@ async fn an_orchestrator_restart_closes_the_parked_conns() {
         proxy,
         state,
         link,
+        pki,
     } = rig;
     let orchestrator = orchestrator.restart().await;
     let rig = Rig {
@@ -171,6 +202,7 @@ async fn an_orchestrator_restart_closes_the_parked_conns() {
         proxy,
         state,
         link,
+        pki,
     };
     rig::healed("the parked conn closes after the relink", async {
         while rig.state.client_count() != 0 {
@@ -191,3 +223,128 @@ async fn an_orchestrator_restart_closes_the_parked_conns() {
         }
     }
 }
+
+/// SC-003 (T034): a 5-minute outage on `carrier`. The clock is paused, so it costs nothing; the
+/// dials that reach the proxy are counted against the capped delay once the backoff has grown, every
+/// session runs on and the link is restored.
+async fn a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap(carrier: Carrier) {
+    /// The backoff's cap (#1725 FR-006); the delay is never shorter.
+    const CAP: Duration = Duration::from_secs(15);
+    /// Long enough for 1, 2, 4, 8, 15 s to have run, with a stalled dial or two between.
+    const GROWN: Duration = Duration::from_secs(120);
+    const OUTAGE: Duration = Duration::from_secs(5 * 60);
+
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
+    let session = rig.emitter(10, 3600);
+    rig.cut().await;
+    tokio::time::sleep(GROWN).await;
+    let before = rig.proxy.attempts();
+    tokio::time::sleep(OUTAGE - GROWN).await;
+    let dials = rig.proxy.attempts() - before;
+    let most = ((OUTAGE - GROWN).as_secs() / CAP.as_secs()) as usize + 1;
+    assert!(dials >= 1, "the daemon kept dialling through the outage");
+    assert!(
+        dials <= most,
+        "{dials} dials in {:?}: more than one per {CAP:?}",
+        OUTAGE - GROWN
+    );
+    assert!(
+        rig.state.live_session(session).is_some(),
+        "the session ran through the outage"
+    );
+    rig.proxy.restore();
+    rig.linked_within(Duration::from_secs(180)).await;
+    support::record_when(&rig.orchestrator, "alpha", |r| r["health"] == "online").await;
+    assert!(
+        rig.state.live_session(session).is_some(),
+        "the session runs on after the relink"
+    );
+}
+
+/// SC-003: both carriers, `#[ignore]`d (a 5-minute outage on a paused clock still dials, stalls and
+/// relinks for real).
+macro_rules! paused_on_both_carriers {
+    ($test:ident) => {
+        mod $test {
+            use super::*;
+
+            #[tokio::test(start_paused = true)]
+            #[ignore = "SC-003: 5-minute outage; run with --include-ignored"]
+            async fn unix() {
+                super::$test(Carrier::Unix).await;
+            }
+
+            #[tokio::test(start_paused = true)]
+            #[ignore = "SC-003: 5-minute outage; run with --include-ignored"]
+            async fn tls() {
+                super::$test(Carrier::Tls).await;
+            }
+        }
+    };
+}
+
+paused_on_both_carriers!(a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap);
+
+/// SC-002 (T035): 20 consecutive 60 s cuts on `carrier` with a session emitting 50 lines/s, each
+/// read by a client that never resubscribes: every line once, in order, no gap notice. The 60 s are
+/// real: the proxy stalls the link for that long. The stream under test is the terminal output;
+/// structured events share its conn and are not emitted at 10/s here (the rig has no event source,
+/// and requests a client sends while the link is down are not events).
+async fn twenty_60_s_cuts_lose_and_repeat_nothing(carrier: Carrier) {
+    const UP: u8 = 0;
+    const DOWN: u8 = 1;
+    const HEALED: u8 = 2;
+    const RUNS: u32 = 20;
+    const CUT: Duration = Duration::from_secs(60);
+    // 50 lines/s for each run's cut, plus the time to heal, with room.
+    const LINES: u32 = 50 * 110;
+
+    let rig = Rig::start_on(carrier, BacklogBound::default()).await;
+    for run in 1..=RUNS {
+        let session = rig.emitter(LINES, 5);
+        let (mut client, mut output) = subscribed(&rig, session).await;
+        // The cut and the restore run beside a client that reads all the while: a client that
+        // stops reading is dropped by the orchestrator.
+        let phase = AtomicU8::new(UP);
+        let driver = async {
+            rig.cut().await;
+            phase.store(DOWN, Ordering::SeqCst);
+            tokio::time::sleep(CUT).await;
+            rig.restore().await;
+            phase.store(HEALED, Ordering::SeqCst);
+        };
+        let reader = async {
+            while phase.load(Ordering::SeqCst) != HEALED || output.last() < LINES {
+                let read = tokio::time::timeout(Duration::from_millis(50), client.next()).await;
+                if let Ok((1, msg)) = read {
+                    output.take(msg);
+                }
+            }
+        };
+        tokio::join!(driver, reader);
+        all_once(&output.lines, LINES);
+        assert!(output.gaps.is_empty(), "run {run}: {:?}", output.gaps);
+    }
+}
+
+macro_rules! soak_on_both_carriers {
+    ($test:ident) => {
+        mod $test {
+            use super::*;
+
+            #[tokio::test(flavor = "multi_thread")]
+            #[ignore = "SC-002 soak: 20 x 60 s per carrier; run with --include-ignored"]
+            async fn unix() {
+                super::$test(Carrier::Unix).await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            #[ignore = "SC-002 soak: 20 x 60 s per carrier; run with --include-ignored"]
+            async fn tls() {
+                super::$test(Carrier::Tls).await;
+            }
+        }
+    };
+}
+
+soak_on_both_carriers!(twenty_60_s_cuts_lose_and_repeat_nothing);
