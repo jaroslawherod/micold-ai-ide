@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1730
-- **Worktree branch**: claude/project-thread-yfsyat
+- **Worktree branch**: claude/project-thread-ysxci2 (taken over 2026-12-05 from claude/project-thread-yfsyat)
 - **Started**: 2026-12-04
 - **Phase**: M3
-- **Next step**: dispatch milestone M3 (fresh thread, `/speckit-autopilot resume`). M2 merged as #2162 (e5537478). jaro approved merging #1730 PRs on green (2026-12-05 card).
+- **Next step**: milestone M3 (T032–T036) dispatched 2026-12-05 in thread branch claude/project-thread-ysxci2.
 - **Environment note**: fell back from no-mise cloud (preflight failed: no mise, gh porcelain refused); proceed under cloud overrides: scripts/gate.sh instead of mise, only `gh api` REST works, merge main in never rebase/force-push, wipe target/ if disk is short.
 - **Merge of main (#1729 M2)**: kept #1729's RevocationSource/NoRevocations/RevocationWatch and RefuseReason::{Revoked,BadCertificate}; #1730's cert-identity reasons stay beside them. Shared::revocations() now falls back to the EnrollmentService (#1729's revocation store) when no link listener sets a source. Both carriers present the enrolled LinkCert and renew over the link; over TLS an orchestrator without enrollment may accept unchallenged (`dial::attempt_on`, the TLS handshake already proved the cert). orchestrator_tls 13/13, orchestrator* suites, fmt and clippy green.
 - **Coordination**: #1729 (CA, enrollment) is built in a parallel thread; no 1729 spec on origin/main or any remote branch at 2026-12-04. This spec consumes only files (`[orchestrator]` of #1728, listener cert/key/client-CA) and a revocation trait; align names when 1729's spec lands. Aim for 3-4 milestones.
@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2146 | design | merged | 4b91e3ae |
 | #2158 | M1 | merged | e5d705f52 |
-| #2162 | M2 | open (draft) | — |
+| #2162 | M2 | merged | e5537478 |
 
 ## Milestones
 
