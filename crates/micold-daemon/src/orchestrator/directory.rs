@@ -685,6 +685,8 @@ pub struct InProcess {
     /// store to keep it in (`tokens` is `None`): the daemon holds it in memory only, so it is sent
     /// again before a run or a worktree's creation.
     setup_commands: Mutex<std::collections::HashMap<(String, String), String>>,
+    /// Held while a setup command is changed or sent to a daemon, so the two never interleave.
+    setup_lock: tokio::sync::Mutex<()>,
 }
 
 impl InProcess {
@@ -697,6 +699,7 @@ impl InProcess {
             tokens: None,
             github_api: super::github_api::base_url(),
             setup_commands: Mutex::default(),
+            setup_lock: tokio::sync::Mutex::default(),
         }
     }
 
@@ -1294,12 +1297,11 @@ impl InProcess {
 
     async fn forget(&self, daemon: &str, project: &str) -> Result<(), ApiError> {
         let (mut conversation, path) = self.project(daemon, project).await?;
+        // Its setup command goes first: adding it again never runs one nobody saved for it, and a
+        // store that cannot forget it refuses the whole forget, which the user can try again.
+        self.keep_setup(daemon, project, None).await?;
         let remove = ClientMsg::ProjectRemove { req: REQ, path };
         Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
-        // Its setup command goes with it: adding it again never runs one nobody saved for it.
-        if let Err(e) = self.keep_setup(daemon, project, None).await {
-            tracing::warn!(daemon, project, error = %e.message, "a forgotten project's setup command was not forgotten");
-        }
         Ok(())
     }
 
@@ -2178,6 +2180,7 @@ impl InProcess {
         project: &str,
         path: &std::path::Path,
     ) -> Result<(), ApiError> {
+        let _one_at_a_time = self.setup_lock.lock().await;
         // An unreadable store sends nothing: the daemon's own command stands, and a worktree is
         // still created.
         let held = self.held_setup(daemon, project).await.unwrap_or_else(|e| {
@@ -2211,14 +2214,28 @@ impl InProcess {
                 project: path,
                 command: command.clone(),
             };
-            // Kept first, so the daemon never holds a command the store does not; a refusal from
-            // the daemon puts the kept one back.
-            let before = self.held_setup(daemon, project).await?;
+            // One change or send at a time, so a send never reads a command being changed. Kept
+            // first, so the daemon never holds a command the store does not. The daemon refusing it
+            // puts the kept one back; a timeout or a lost link keeps the new one, which the daemon
+            // may have taken, and the next run or worktree sends it again.
+            let _one_at_a_time = self.setup_lock.lock().await;
+            let before = self.held_setup(daemon, project).await;
             self.keep_setup(daemon, project, command.as_ref().map(|c| c.as_str()))
                 .await?;
             if let Err(e) = Self::operation(&mut conversation, &set, LIST_DEADLINE).await {
-                if let Err(undo) = self.keep_setup(daemon, project, before.as_deref()).await {
-                    tracing::warn!(daemon, project, error = %undo.message, "the kept setup command was not put back");
+                if e.code == ErrorCode::Refused {
+                    match before {
+                        Ok(before) => {
+                            if let Err(undo) =
+                                self.keep_setup(daemon, project, before.as_deref()).await
+                            {
+                                tracing::warn!(daemon, project, error = %undo.message, "the kept setup command was not put back");
+                            }
+                        }
+                        Err(read) => {
+                            tracing::warn!(daemon, project, error = %read.message, "the kept setup command was not read, so it is not put back");
+                        }
+                    }
                 }
                 return Err(e);
             }

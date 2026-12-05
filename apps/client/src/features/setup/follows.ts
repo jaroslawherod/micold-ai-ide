@@ -2,7 +2,7 @@
 // tag and the Setup dialog read the same follow, since the orchestrator keeps one follow per location
 // per socket. The follow opens with its first reader, opens again after a drop or a refusal when the
 // connection returns or another reader joins, and closes with its last reader.
-import type { LocationRef, OrchestratorApi } from "@micold/protocol";
+import type { ApiErrorCode, LocationRef, OrchestratorApi } from "@micold/protocol";
 import { initialSetup, onSetupEvent, type SetupView } from "./run";
 
 type Reader = (view: SetupView) => void;
@@ -11,9 +11,12 @@ interface Follow {
   view: SetupView;
   readers: Set<Reader>;
   stop: () => void;
-  /** Opens the follow again, as when the connection returns. */
-  retry: () => void;
+  /** Opens the follow again: `joined` when a reader joins, else as when the connection returns. */
+  retry: (joined: boolean) => void;
 }
+
+/** Refusals a joining reader tries again; the others (an unknown location, no permission) stand until the connection returns. */
+const PASSING: ReadonlySet<ApiErrorCode> = new Set<ApiErrorCode>(["timeout", "unavailable", "internal"]);
 
 const follows = new WeakMap<OrchestratorApi, Map<string, Follow>>();
 
@@ -39,16 +42,18 @@ function start(orchestrator: OrchestratorApi, where: LocationRef, follow: Follow
         });
     });
   };
-  // A follow refused or lost while connected opens again when the connection returns or a reader joins.
-  const retry = () => {
+  // A follow refused or lost while connected opens again when the connection returns, or when a reader
+  // joins after a loss or a passing refusal.
+  const retry = (joined: boolean) => {
     const view = follow.view;
     if (orchestrator.connection.get().kind !== "connected" || (view.connection !== "disconnected" && view.connection !== "refused")) return;
+    if (joined && view.connection === "refused" && !(view.refused && PASSING.has(view.refused.code))) return;
     apply({ ...view, connection: "opening", refused: null });
     open();
   };
   open();
   const offConnection = orchestrator.connection.subscribe((c) => {
-    if (c.kind === "connected") retry();
+    if (c.kind === "connected") retry(false);
   });
   return {
     retry,
@@ -71,9 +76,9 @@ export function followSetup(orchestrator: OrchestratorApi, where: LocationRef, r
   const key = `${where.daemon}\n${where.project}\n${where.location}`;
   let follow = byLocation.get(key);
   if (follow) {
+    follow.retry(true);
     follow.readers.add(read);
     read(follow.view);
-    follow.retry();
   } else {
     follow = { view: initialSetup(), readers: new Set([read]), stop: () => {}, retry: () => {} };
     byLocation.set(key, follow);
