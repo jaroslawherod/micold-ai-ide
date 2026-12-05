@@ -314,6 +314,18 @@ pub fn task_git_child(
     (config, env)
 }
 
+/// The `-c` pairs that make a GitHub submodule named by an SSH URL (`git@github.com:owner/repo`,
+/// `ssh://git@github.com/owner/repo`) fetch over HTTPS from `base`, where a task's token applies
+/// (#2126 M5b, FR-011). For one worktree create's git commands, and only with a token in hand: no
+/// git config file is written, and without a token nothing is rewritten.
+pub fn ssh_rewrites(base: &str) -> Vec<String> {
+    let base = base.trim_end_matches('/');
+    ["git@github.com:", "ssh://git@github.com/"]
+        .iter()
+        .map(|ssh| format!("url.{base}/.insteadOf={ssh}"))
+        .collect()
+}
+
 /// `text` as one shell word.
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))

@@ -45,6 +45,11 @@ impl Handovers {
         );
     }
 
+    /// Forget the hand-over for `task` on `daemon`: the work it was for is over.
+    pub fn forget_task(&self, daemon: &str, task: &TaskId) {
+        self.locked().remove(&(daemon.to_owned(), task.clone()));
+    }
+
     /// The daemons holding token `token_id`: each with the token's name and its tasks there.
     pub fn holders(&self, token_id: &str) -> Vec<(String, String, Vec<TaskId>)> {
         let mut notes = self.locked();

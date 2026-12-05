@@ -60,9 +60,29 @@ What M5b built differs from plan.md and contracts/work-order.md here; later mile
   `TokenRevoke` to the daemons holding it. A mapping change of a project does not reach running work.
 - **Audit.** `token.handed` (`projects::HANDED`): token name, project identity, never the value.
   Request and removal rows are M1's (`token.added/replaced/removed/mapped`).
-- **Worktree orders and session orders from the orchestrator.** The orchestrator still sends no
-  session order (`create_worktree` has none): sessions with a token are covered at the daemon's wire
-  (T048). The orchestrator hands tokens only for clones until a path starts sessions from orders.
+- **Worktree orders and session orders from the orchestrator (part 2, T048f-T048i).** The
+  orchestrator's `create_worktree` now hands the project's token in the work order to a daemon with
+  `task-token/1` (`TokenService::work_order_handed`, same audit row and `handovers` note as a clone,
+  the note forgotten when the create returns). The daemon holds it per task, keyed by the worktree's
+  directory (`begin_session_task`): a session order keeps it for the session; a worktree order
+  holds it only when it carries a token (without one nothing changes: the daemon's own credentials
+  apply) and `ops::create_unparented_worktree` ends it when the create returns; a failed create with
+  a session also ends it. The orchestrator still sends no session order itself.
+- **The worktree create's git.** The commands that reach a remote (`worktree add` in its five forms
+  and `submodule update --init --recursive`) run through `micold_core::git::GitCli::with_extras`:
+  leading `-c` pairs and extra environment on those commands only. Core takes strings, not a token
+  type, and writes no config file. The environment is `credential_config::task_env` (the helper
+  reads the task's socket); `git submodule`'s child clones inherit both, so the private submodule is
+  fetched with the task's token. The create runs no `git fetch` of its own: a remote branch is
+  tracked from the refs already there.
+- **SSH submodule URLs.** With a token, the create also gets `-c url.<base>/.insteadOf=git@github.com:`
+  and `...=ssh://git@github.com/` (`credential_config::ssh_rewrites`; `<base>` is
+  `https://github.com` unless the daemon is pointed elsewhere, as the tests do). Without a token
+  nothing is rewritten. This rewrite is not applied to the session's own shell: its environment
+  carries the credential helper only, so a session's `git submodule update` of an SSH URL still
+  needs the user's own rewrite (`[git] ssh_to_https` covers the per-daemon token).
+- **A refused operation before the create** (not ready, not a repository) leaves a held worktree
+  order's token until the 60 s lease lapses; nothing is served from it and nothing is written.
 
 ## Left for M7 (T058) and M6
 

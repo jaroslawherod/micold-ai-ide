@@ -808,26 +808,47 @@ impl InProcess {
     /// orchestrator) from the identity alone, with no token.
     async fn work_order(
         &self,
+        daemon: &str,
         identity: &ProjectIdentity,
         request: OrderRequest,
     ) -> Result<WorkOrder, ApiError> {
-        let built = match self.tokens.clone() {
-            None => build_work_order(
-                &ProjectEntry::new(identity.clone()),
+        let internal =
+            |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
+        let refused =
+            |r: micold_core::work_order::OrderRefusal| ApiError::refused(r.code(), r.to_string());
+        let identity = identity.clone();
+        let Some(tokens) = self.tokens.clone() else {
+            return build_work_order(
+                &ProjectEntry::new(identity),
                 &ProjectTokenChoice::None,
                 request,
-            ),
-            Some(tokens) => {
-                let identity = identity.clone();
-                tokio::task::spawn_blocking(move || tokens.work_order(&identity, request))
-                    .await
-                    .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-                    .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            }
-        };
-        built
+            )
             .map(|built| built.order)
-            .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))
+            .map_err(refused);
+        };
+        // #2126 M5b (FR-008, FR-011): a daemon that takes task tokens gets the project's token in
+        // the order, for the worktree's git (its submodules too); an older one gets none and its
+        // own credentials apply until M6 retires them.
+        if self.takes_task_tokens(daemon) {
+            let task = request.task_id.clone();
+            let handed = tokio::task::spawn_blocking(move || {
+                tokens.work_order_handed("orchestrator", &identity, request)
+            })
+            .await
+            .map_err(|e| internal(&e))?
+            .map_err(|e| internal(&e))?
+            .map_err(refused)?;
+            if let Some((id, name)) = &handed.token {
+                self.handovers.record(daemon, task, id.as_str(), name);
+            }
+            return Ok(handed.order);
+        }
+        tokio::task::spawn_blocking(move || tokens.work_order(&identity, request))
+            .await
+            .map_err(|e| internal(&e))?
+            .map_err(|e| internal(&e))?
+            .map(|built| built.order)
+            .map_err(refused)
     }
 
     /// The id of `daemon` when the registry lists it.
@@ -2366,6 +2387,7 @@ impl InProcess {
         };
         // #2126 M5a (FR-019, FR-025): a daemon that takes work orders gets one built from the
         // registry; an older daemon is driven the old way.
+        let mut task = None;
         let create = if self.takes_work_orders(daemon) {
             let request = OrderRequest {
                 task_id: TaskId::generate(),
@@ -2374,10 +2396,12 @@ impl InProcess {
                 issue: None,
                 session: None,
             };
+            let order = self.work_order(daemon, &found.identity, request).await?;
+            task = Some(order.task_id.clone());
             ClientMsg::WorkOrder {
                 req: REQ,
                 project: found.path.clone(),
-                order: self.work_order(&found.identity, request).await?,
+                order,
             }
         } else {
             ClientMsg::WorktreeCreate {
@@ -2389,9 +2413,12 @@ impl InProcess {
                 session: None,
             }
         };
-        let OperationResult::WorktreeCreated { dir_name, .. } =
-            Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await?
-        else {
+        let created = Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await;
+        // The daemon drops the task's token when the create ends (FR-009): the note goes with it.
+        if let Some(task) = &task {
+            self.handovers.forget_task(daemon, task);
+        }
+        let OperationResult::WorktreeCreated { dir_name, .. } = created? else {
             return Err(ApiError::new(ErrorCode::Internal, "no worktree created"));
         };
         Ok(location_id(project, Some(&dir_name)))

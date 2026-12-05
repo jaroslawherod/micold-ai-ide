@@ -70,6 +70,23 @@ impl TokenService {
         Ok(build_work_order(&entry, &choice, request))
     }
 
+    /// [`Self::work_order`] for a daemon that takes task tokens (#2126 M5b, FR-008, FR-011): the
+    /// order carries the project's token, its value read now, and the hand-over is audited like a
+    /// clone's (FR-016). A project no token serves, or a chosen token with no saved value, gets
+    /// an order with none.
+    pub fn work_order_handed(
+        &self,
+        actor: &str,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
+        let (entry, choice) = self.entry_and_choice(identity)?;
+        match build_work_order(&entry, &choice, request) {
+            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
     /// The order that clones `url` for project `identity` (#2126 M5b, FR-011): built like
     /// [`Self::work_order`], with the token the project's owner and mapping choose, its value
     /// read now and handed over in the order (FR-008) and the hand-over audited (FR-016). A

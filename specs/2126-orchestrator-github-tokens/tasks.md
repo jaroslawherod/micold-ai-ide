@@ -81,6 +81,10 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 - [x] T048c [US2] Daemon: a `clone` order holds its token for the clone's task, runs `project_clone` with the per-task helper on that one git child (no file, no global config), ends the holding when the clone ends; the helper command is `credential_config::task_clone_config`, the one named place of the task git environment
 - [x] T048d [US2] Orchestrator: `add_project_url` builds a `clone` order (token by the URL's owner/repo identity, M1/M4 mapping) for a daemon with `work-order/1`, audits the hand-over; ambiguous mapping refused `github_token_ambiguous`; no token: the order carries none
 - [x] T048e [US2] Kind e2e for clone-with-token: not writable in the cloud (kind runs in CI); recorded for M7 T058 (drift-M5b.md, *Left for M7*)
+- [x] T048f [US2] Red (jaro's failure, a worktree create on a kube daemon: `git submodule update --init --recursive failed: Cloning into ...`, a private submodule): integration over `/api/ws` `create_worktree` against `micold-fake-github --private-git`, the home repo's submodule named by an SSH URL; with the org token the create succeeds and the fake's log shows only that token on the submodule fetch; without a token it fails and leaves nothing; an older daemon gets no token (`crates/micold-daemon/tests/orchestrator/ws_worktree_token.rs`)
+- [x] T048g [US2] Core: `GitCli::with_extras(config, env)` runs the worktree add and the submodule update with leading `-c` pairs and extra environment, per command, never a config file; core stays token-agnostic; unit test that both reach the submodule command (`git.rs`, `extras_tests`)
+- [x] T048h [US2] Daemon: a worktree or session order holds its token (a worktree order only when it has one), `ops::create_worktree` runs git through `DaemonState::git_for_create` (the task's credential env, plus `credential_config::ssh_rewrites`: `url.<base>/.insteadOf=git@github.com:` and `ssh://git@github.com/` only with a token), the holding ends with a worktree-only or failed create
+- [x] T048i [US2] Orchestrator: `Directory::work_order` hands the project's token to a daemon with `task-token/1` (`TokenService::work_order_handed`, audit `token.handed`, `handovers` note, forgotten when the create ends); an older daemon keeps the order without a token
 
 ### M6 migration and retirement of the per-daemon token (US4, US5, FR-012, FR-013, FR-017, FR-024)
 
@@ -269,7 +273,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M5b — Per-task token hand-over
 
-- **Tasks**: T042–T048 (with T048a–T048e)
+- **Tasks**: T042–T048 (with T048a–T048i)
 - **Deliverable**: a session runs with its project's token, delivered per task over a socket and swept after, no value on disk or in `environ`.
 - **Satisfies**: US2; FR-008–FR-011, FR-016, SC-002–SC-004
 - **Verify**: the T043 two-project integration test; T044 environ scan

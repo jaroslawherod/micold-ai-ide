@@ -54,9 +54,11 @@ pub async fn accept(
             return None;
         }
     };
-    if order.kind == WorkOrderKind::Session {
-        // The session's git asks this task's socket (FR-011). A project with no token holds none,
-        // so git names the missing token instead of reaching for another.
+    // The create's git, and a session's after it, ask this task's socket (FR-011); a worktree order
+    // holds the token for the create alone (FR-009). A project with no token holds none, so git
+    // names the missing token instead of reaching for another. A worktree order with no token
+    // changes nothing: the daemon's own credentials apply, as before M5b.
+    if order.kind == WorkOrderKind::Session || order.token.is_some() {
         let Some((repo, true)) = state.project_repo(project) else {
             return Some(create);
         };

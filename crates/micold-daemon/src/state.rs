@@ -93,7 +93,12 @@ type GithubSourceFactory =
 type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
 
 /// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
-type TaskSessionEnv = (micold_core::work_order::TaskId, Vec<(String, String)>);
+/// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
+type TaskSessionEnv = (
+    micold_core::work_order::TaskId,
+    Vec<(String, String)>,
+    Vec<String>,
+);
 
 /// At most this many SSH aliases of github.com are held (#1475).
 const MAX_SSH_GITHUB_ALIASES: usize = 256;
@@ -2614,8 +2619,38 @@ impl DaemonState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(cwd)
-            .map(|(_, env)| env.clone())
+            .map(|(_, env, _)| env.clone())
             .unwrap_or_default()
+    }
+
+    /// The git boundary of a worktree create in `cwd`: with the credential of the task a work order
+    /// started there (#2126 M5b, FR-011) for the commands that reach a remote, else a plain one.
+    /// Nothing is written to a git config file: the pairs and variables live on those commands.
+    pub fn git_for_create(&self, cwd: &Path) -> micold_core::git::GitCli {
+        let held = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .map(|(_, env, config)| (config.clone(), env.clone()));
+        match held {
+            Some((config, env)) => micold_core::git::GitCli::with_extras(config, env),
+            None => GitCli::new(),
+        }
+    }
+
+    /// The task whose worktree create in `cwd` is over and whose work has no session: drop its
+    /// holding (FR-009). A directory no work order started is left alone.
+    pub fn end_task_at(&self, cwd: &Path) {
+        let task = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .map(|(task, _, _)| task.clone());
+        if let Some(task) = task {
+            self.end_task(&task);
+        }
     }
 
     /// Hold `token` for `task`, whose session will run in `cwd` (FR-008, FR-011): its git
@@ -2631,10 +2666,16 @@ impl DaemonState {
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
         let env = crate::credential_config::task_env(&base, &helper, &held);
+        // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it.
+        let rewrites = if token.is_some() {
+            crate::credential_config::ssh_rewrites(&base)
+        } else {
+            Vec::new()
+        };
         self.task_session_env
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(cwd.to_path_buf(), (task.clone(), env));
+            .insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
         Ok(())
     }
 
@@ -2644,7 +2685,7 @@ impl DaemonState {
         self.task_session_env
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, (id, _)| id != task);
+            .retain(|_, (id, _, _)| id != task);
     }
 
     /// `env` with `which`'s configured `[[ai.cli]]` overlay added (`with_configured_env`), or

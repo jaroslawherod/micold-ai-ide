@@ -134,6 +134,9 @@ pub async fn create_worktree(
     let included = state.included_worktrees(&project);
     let gate = state.worktree_gate(&project);
     let _serialized = gate.lock().await;
+    // A work order's task credential, for the commands of this create that reach a remote: the
+    // worktree add and the submodule fetch (#2126 M5b, FR-011). Plain git for any other create.
+    let git = state.git_for_create(&repo.join(".claude/worktrees").join(&names.dir_name));
     let result = tokio::task::spawn_blocking(move || {
         let root = repo.join(".claude/worktrees");
         let target = root.join(&names.dir_name);
@@ -149,7 +152,7 @@ pub async fn create_worktree(
             }
         };
         let r = git_create_worktree(
-            &GitCli::new(),
+            &git,
             &repo,
             &target,
             &names,
@@ -194,7 +197,15 @@ pub async fn create_unparented_worktree(
     progress: Option<ProgressSink>,
 ) -> Result<SetupStart, CreateFailure> {
     let dir_name = names.dir_name.clone();
-    let setup = create_worktree(state, project.clone(), names, mode, progress).await?;
+    let cwd = state
+        .project_repo(&project)
+        .map(|(repo, _)| repo.join(".claude/worktrees").join(&dir_name));
+    let created = create_worktree(state, project.clone(), names, mode, progress).await;
+    // A work order for a worktree alone holds its token for the create only (FR-009).
+    if let Some(cwd) = cwd {
+        state.end_task_at(&cwd);
+    }
+    let setup = created?;
     state.record_worktree_parent(&project, &dir_name, None);
     Ok(setup)
 }
@@ -997,9 +1008,14 @@ pub async fn create_worktree_with_session(
         return Err(WorktreeStartFailure::CliUnavailable(why));
     }
     let dir_name = names.dir_name.clone();
-    let setup = create_worktree(state, project.clone(), names, mode, progress)
-        .await
-        .map_err(WorktreeStartFailure::Create)?;
+    let setup = match create_worktree(state, project.clone(), names, mode, progress).await {
+        Ok(setup) => setup,
+        Err(e) => {
+            // No session will keep the task: its holding ends with the failed create (FR-009).
+            state.end_task_at(&cwd);
+            return Err(WorktreeStartFailure::Create(e));
+        }
+    };
     // Before the session starts, so the agent never runs in a worktree without its link. Recorded
     // with no parent too, which retires the id and link a reused directory name still held and
     // mints the worktree its own id (spec 1857, FR-001); only a link the caller asked for must

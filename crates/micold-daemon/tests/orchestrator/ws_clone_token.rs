@@ -17,17 +17,17 @@ use crate::mcp::init_repo;
 use crate::ws_session_control::change_where;
 use crate::ws_support::{fast, Api, Ws};
 
-const ORG_TOKEN: &str = "fake-good-org-token-for-max-speed";
+pub(crate) const ORG_TOKEN: &str = "fake-good-org-token-for-max-speed";
 const URL: &str = "https://github.com/max-speed/max-speed";
 
-struct Stand {
-    _dir: tempfile::TempDir,
-    forge: Running,
-    home: tempfile::TempDir,
-    root: tempfile::TempDir,
+pub(crate) struct Stand {
+    pub(crate) _dir: tempfile::TempDir,
+    pub(crate) forge: Running,
+    pub(crate) home: tempfile::TempDir,
+    pub(crate) root: tempfile::TempDir,
 }
 
-fn stand() -> Stand {
+pub(crate) fn stand() -> Stand {
     let dir = tempfile::tempdir().unwrap();
     let repos = dir.path().join("repos");
     seed_repo(&repos, "max-speed/max-speed");
@@ -43,7 +43,7 @@ fn stand() -> Stand {
 
 /// A daemon `d1` whose clones go under the stand's root, from its fake GitHub, with the built
 /// `micold-daemon` as the credential helper of a task's git.
-async fn daemon(api: &Api, s: &Stand, older: bool) -> crate::linked_daemon::Daemon {
+pub(crate) async fn daemon(api: &Api, s: &Stand, older: bool) -> crate::linked_daemon::Daemon {
     let (root, base): (&Path, String) = (s.root.path(), s.forge.base.clone());
     let setup = move |state: &micold_daemon::state::DaemonState| {
         state.recover_clones(None, Some(root));
@@ -60,7 +60,7 @@ async fn daemon(api: &Api, s: &Stand, older: bool) -> crate::linked_daemon::Daem
     }
 }
 
-async fn add_org_token(ws: &mut Ws, name: &str, value: &str) -> String {
+pub(crate) async fn add_org_token(ws: &mut Ws, name: &str, value: &str) -> String {
     let reply = ws
         .ask(json!({"id":50,"type":"add_github_token","name":name,"value":value,"owner":"max-speed"}))
         .await;
@@ -82,7 +82,7 @@ fn add_url(id: u64) -> Value {
     json!({"id":id,"type":"add_project","daemon":"d1","url":URL})
 }
 
-fn git_tokens(forge: &Running) -> Vec<String> {
+pub(crate) fn git_tokens(forge: &Running) -> Vec<String> {
     use base64::Engine;
     forge
         .requests()

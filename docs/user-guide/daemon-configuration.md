@@ -165,7 +165,7 @@ specific tokens are not an error; the first in the file wins.
 ### Tokens a daemon is handed
 
 With an orchestrator, GitHub tokens belong to the orchestrator, not to the daemon. For each piece of
-work (a clone by URL, or a session started from a work order) the orchestrator chooses the token of
+work (a clone by URL, a new worktree, or a session started from a work order) the orchestrator chooses the token of
 that project and hands it to the daemon, and to no daemon that has no work for the project.
 
 - **What the daemon holds.** The token lives in the daemon's memory only, for that work, and nothing
@@ -180,6 +180,12 @@ that project and hands it to the daemon, and to no daemon that has no work for t
 - **Changing a token.** Replace a token in the orchestrator's settings and the next git command of
   work in progress uses the new value. Remove it and that git command fails with a message naming the
   token, never its value.
+- **New worktrees.** Creating a worktree (from an issue or a branch) hands the project's token to the
+  daemon for that create, so the git steps that reach GitHub use it, including `git submodule
+  update --init --recursive` for private submodules of the same account or organization. A
+  submodule named by an SSH URL (`git@github.com:owner/repo` or `ssh://git@github.com/owner/repo`) is
+  fetched over HTTPS with the token for that create; nothing is rewritten when the project has no
+  token. The token is dropped when the create ends, or when the session started in the worktree ends.
 - **A project with no token** is handed none: git on a private repository fails and the message names
   the project that has no token.
 - **Older daemons** that do not announce `task-token/1` are driven the old way and are handed no
