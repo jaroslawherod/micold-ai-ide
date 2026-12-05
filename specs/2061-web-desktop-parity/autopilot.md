@@ -59,6 +59,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2156 | M6a3 (read side) | merged | aa14595 |
 | #2155 | M6c2 | merged | c48c35a |
 | #2152 | M6a2 | merged | 03679d5 |
+| #2165 | M6a2b | open | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -108,7 +109,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
 | M6a1 | T200–T204 | full | env-include settings | #2147 | merged 0c2b7d7 |
 | M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
-| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | (PR) | PR open, CI pending (D17 answered: build all three) |
+| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | #2165 | PR open, CI pending (D17 answered: build all three) |
 | M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
 | M6a3b | T226 | full | edit the start script (daemon write message, protocol bump, authz) | — | provisional |
 | M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
