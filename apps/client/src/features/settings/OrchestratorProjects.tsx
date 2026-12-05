@@ -11,6 +11,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../session/errors";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
+import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 
 type Props = {
   tokens: GithubTokenEntry[];
@@ -91,6 +92,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
                 {t("settings.orchestratorProjects.none")}
               </Button>
             </View>
+            <EnvAllowlistEditor project={p.name} names={p.envAllowlist} busy={busy} onSave={(names, after) => update(p.identity, { envAllowlist: names }, after)} />
             {p.placements.map((pl) => (
               <View key={`${pl.daemon}\u0000${pl.path}`} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                 <Text variant="bodySmall" style={{ flex: 1 }}>

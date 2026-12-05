@@ -2740,7 +2740,11 @@ impl LinkDirectory for InProcess {
                 .registry()
                 .list()
                 .iter()
-                .map(detail_of)
+                .map(|record| {
+                    let mut detail = detail_of(record);
+                    detail.env_notice = self.shared.env_notice_of(&detail.id);
+                    detail
+                })
                 .collect())
         }
         .boxed()
@@ -3381,6 +3385,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         protocol_version: record.protocol_version,
         last_seen: record.last_seen,
         capabilities: record.capabilities.iter().cloned().collect(),
+        env_notice: Vec::new(),
     }
 }
 
@@ -3483,6 +3488,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             reachable: true,
             attention: session.unread,
             agents: agent_rows(&session.agents),
+            env_received: session.env_received.clone(),
         });
     }
 }

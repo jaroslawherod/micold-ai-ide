@@ -166,6 +166,8 @@ export interface RegistryProjectEntry {
   token: string | null;
   /** Which token it would use: its mapping, the one token of its repository's owner, several (none chosen) or none. */
   tokenChoice: "mapped" | "by_owner" | "ambiguous" | "none";
+  /** The names of the daemon variables its sessions and setup scripts also get (#2175); names only. */
+  envAllowlist: string[];
   placements: RegistryPlacement[];
 }
 
@@ -176,6 +178,8 @@ export interface RegistryPatch {
   defaultBranch?: string;
   gitIdentity?: { name: string; email: string } | null;
   placements?: RegistryPlacement[];
+  /** Replaces the allowlist; a reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, and nothing is saved. */
+  envAllowlist?: string[];
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
@@ -472,6 +476,8 @@ export interface DaemonDetail {
   protocolVersion: number;
   lastSeen?: number;
   capabilities: string[];
+  /** The names of the variables it no longer passes on to sessions (#2175, FR-046): its one-time upgrade notice; absent when none. */
+  envNotice?: string[];
 }
 
 /** One branch of a project (#2061 M4b): `remote` absent for a local one; `blocked` when checked out somewhere. */

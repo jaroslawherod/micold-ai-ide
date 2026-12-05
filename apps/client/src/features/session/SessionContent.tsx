@@ -139,6 +139,11 @@ export function SessionContent({
         {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
         <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
       </View>
+      {session?.envReceived?.length ? (
+        <Text testID="session-env-received" variant="labelSmall">
+          {t("session.envReceived", { names: session.envReceived.join(", ") })}
+        </Text>
+      ) : null}
       <TerminalPanes
         kept={kept}
         active={terminal ? sessionId : undefined}

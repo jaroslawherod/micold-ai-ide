@@ -323,6 +323,19 @@ fn child_entry() {
         "STARTUP_TEST_DUMP".to_string(),
         dir.join("session.env").to_string_lossy().into_owned(),
     )];
+    // The allowlist (#2175): only these of the daemon's own variables reach the session.
+    let inherited: Vec<(String, String)> = std::env::vars().collect();
+    let allow: Vec<String> = var("MICOLD_STARTUP_TEST_ALLOW")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .collect();
+    pairs.extend(
+        micold_core::session_env::build(&inherited, &[], &allow)
+            .into_iter()
+            .filter(|(k, _)| allow.contains(k)),
+    );
     for pair in var("MICOLD_STARTUP_TEST_PAIRS")
         .unwrap_or_default()
         .split(';')
@@ -368,12 +381,14 @@ struct Environments {
 }
 
 /// Runs `script` (with `env_file`'s text beside it) in a child process and returns the environment
-/// the daemon is left with and the one a session gets, `pairs` being what the daemon passes a session.
+/// the daemon is left with and the one a session gets, `pairs` being what the daemon passes a session
+/// and `allow` the allowlisted names (#2175; the script's exports reach a session only through it).
 fn environments(
     script: &str,
     env_file: Option<&str>,
     export_env: bool,
     pairs: &str,
+    allow: &str,
 ) -> Environments {
     let dir = tempfile::tempdir().unwrap();
     let stand_in = dir.path().join("shell");
@@ -396,6 +411,7 @@ fn environments(
             if export_env { "1" } else { "0" },
         )
         .env("MICOLD_STARTUP_TEST_PAIRS", pairs)
+        .env("MICOLD_STARTUP_TEST_ALLOW", allow)
         .env("SHELL", &stand_in)
         .env("HOME", dir.path());
     if let Some(text) = env_file {
@@ -420,7 +436,15 @@ fn environments(
 #[test]
 fn sessions_see_the_exports_unless_export_env_is_off() {
     let script = "export STARTUP_TEST_FOO=bar\nexport PATH=/startup-test-bin:$PATH\nexport MICOLD_STARTUP_TEST_OWN=1\n";
-    let env = environments(script, None, true, "").session;
+    // The script's exports are the daemon's environment; a session sees them only when allowlisted
+    // (#2175, FR-044), apart from `PATH`, a basic, which carries the script's addition (US2.4).
+    let env = environments(script, None, true, "", "").session;
+    assert_eq!(
+        env.get("STARTUP_TEST_FOO"),
+        None,
+        "an export is not passed on unless allowlisted"
+    );
+    let env = environments(script, None, true, "", "STARTUP_TEST_FOO").session;
     assert_eq!(env.get("STARTUP_TEST_FOO").map(String::as_str), Some("bar"));
     assert!(
         env["PATH"].starts_with("/startup-test-bin:"),
@@ -432,7 +456,7 @@ fn sessions_see_the_exports_unless_export_env_is_off() {
         None,
         "the daemon's own namespace is not settable by the script"
     );
-    let env = environments(script, None, false, "").session;
+    let env = environments(script, None, false, "", "STARTUP_TEST_FOO").session;
     assert_eq!(
         env.get("STARTUP_TEST_FOO"),
         None,
@@ -445,7 +469,7 @@ fn sessions_see_the_exports_unless_export_env_is_off() {
 fn an_env_file_secret_is_visible_to_the_script_and_reaches_nobody_unless_exported() {
     let secret = "TOKEN=hunter2\n";
     let reads = "echo \"$TOKEN\" > seen\n";
-    let e = environments(reads, Some(secret), true, "");
+    let e = environments(reads, Some(secret), true, "", "");
     assert_eq!(
         std::fs::read_to_string(e.dir.path().join("data/seen"))
             .unwrap()
@@ -461,12 +485,18 @@ fn an_env_file_secret_is_visible_to_the_script_and_reaches_nobody_unless_exporte
         .chain(e.daemon.values())
         .any(|v| v.contains("hunter2"));
     assert!(!leaked);
-    let e = environments("export TOKEN\n", Some(secret), true, "");
+    let e = environments("export TOKEN\n", Some(secret), true, "", "");
     assert_eq!(
         e.daemon.get("TOKEN").map(String::as_str),
         Some("hunter2"),
         "US2.2"
     );
+    assert_eq!(
+        e.session.get("TOKEN"),
+        None,
+        "an exported secret is the daemon's, and no session sees it unless allowlisted (#2175)"
+    );
+    let e = environments("export TOKEN\n", Some(secret), true, "", "TOKEN");
     assert_eq!(
         e.session.get("TOKEN").map(String::as_str),
         Some("hunter2"),
@@ -486,6 +516,7 @@ fn the_variable_order_is_fixed_and_the_daemons_own_per_session_values_win() {
         None,
         true,
         "FROM_INCLUDE=include;MICOLD_SESSION_X=daemon;TERM=xterm-256color",
+        "FROM_SCRIPT,FROM_INCLUDE",
     );
     assert_eq!(
         e.session.get("FROM_SCRIPT").map(String::as_str),

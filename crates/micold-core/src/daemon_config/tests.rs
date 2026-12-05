@@ -736,6 +736,26 @@ fn v16_reserved_variable_names_are_refused_in_all_three_tables() {
     ok(&host("[session.env]\nRUST_LOG = \"info\"\n"));
 }
 
+/// #2175 T104a (FR-045): the daemon-wide allowlist refuses what a project's does.
+#[test]
+fn v16_a_reserved_or_malformed_name_is_refused_in_the_session_allowlist() {
+    let text = host(
+        "[session]\nenv_allowlist = [\"RUST_LOG\", \"GH_TOKEN\", \"GIT_ASKPASS\", \"1BAD\"]\n",
+    );
+    let all = errors(&text);
+    for (index, name) in [(1, "GH_TOKEN"), (2, "GIT_ASKPASS"), (3, "1BAD")] {
+        let key = format!("session.env_allowlist[{index}]");
+        assert!(
+            all.iter()
+                .any(|e| e.rule == "V16" && e.key == key && e.message.contains(name)),
+            "no V16 for {key} in {all:#?}"
+        );
+    }
+    assert!(!all.iter().any(|e| e.key == "session.env_allowlist[0]"));
+    let config = ok(&host("[session]\nenv_allowlist = [\"RUST_LOG\"]\n"));
+    assert_eq!(config.session.env_allowlist, vec!["RUST_LOG".to_owned()]);
+}
+
 #[test]
 fn v16_a_cli_key_variable_is_reserved_when_the_cli_has_a_key_file() {
     let body = "[[ai.cli]]\nid = \"claude_code\"\napi_key_file = \"/s/k\"\nenv = { ANTHROPIC_API_KEY = \"x\" }\n";

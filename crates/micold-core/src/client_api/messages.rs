@@ -1825,6 +1825,10 @@ pub enum ErrorCode {
     InvalidOwner,
     /// A GitHub token value is blank or has whitespace inside (#2126).
     InvalidToken,
+    /// An allowlist name is set by the daemon or carries a credential (#2175, FR-045).
+    EnvReserved,
+    /// An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).
+    EnvNameInvalid,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -1863,6 +1867,9 @@ pub struct RegistryProject {
     /// The id of the token it is mapped to (FR-005).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_allowlist: Vec<String>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -1896,6 +1903,10 @@ pub struct ProjectPatch {
     /// Every placement, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placements: Option<Vec<crate::project_registry::Placement>>,
+    /// The environment allowlist, replacing the old one; a reserved or malformed name is refused
+    /// `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_allowlist: Option<Vec<String>>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
@@ -1953,6 +1964,10 @@ pub struct DaemonDetail {
     pub last_seen: u64,
     /// What it says it can do, sorted.
     pub capabilities: Vec<String>,
+    /// The names of the variables it no longer passes on to sessions, from its one-time upgrade
+    /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_notice: Vec<String>,
 }
 
 /// A daemon's link state.
@@ -2117,6 +2132,9 @@ pub struct Session {
     /// The subagent runs it started (#2061 M3d).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentRow>,
+    /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_received: Vec<String>,
 }
 
 /// One subagent run of a session (#2061 M3d).

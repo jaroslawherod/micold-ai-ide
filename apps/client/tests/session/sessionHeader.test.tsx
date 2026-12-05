@@ -59,3 +59,30 @@ describe("session header", () => {
     await act(async () => off());
   });
 });
+
+// #2175 T107a (US13, FR-047): the session view lists the names of the allowlisted variables it
+// received, never values, and nothing when it received none.
+describe("received environment names", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("lists the names the session received", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "terminal")!;
+    mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, envReceived: ["SECRET_PROBE", "OTHER"] } } });
+    mock.api.orchestrator.readSession = async () => [];
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    expect(screen.getByTestId("session-env-received")).toHaveTextContent("Environment received: SECRET_PROBE, OTHER");
+  });
+
+  it("shows nothing for a session that received none", async () => {
+    await open("terminal");
+    expect(screen.queryByTestId("session-env-received")).toBeNull();
+  });
+});

@@ -2415,6 +2415,13 @@
           },
           "type": "array"
         },
+        "env_notice": {
+          "description": "The names of the variables it no longer passes on to sessions, from its one-time upgrade\nnotice (#2175, FR-046): names only; absent when it sent none or none is pending.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "id": {
           "description": "Its id.",
           "type": "string"
@@ -2791,6 +2798,16 @@
         {
           "const": "invalid_token",
           "description": "A GitHub token value is blank or has whitespace inside (#2126).",
+          "type": "string"
+        },
+        {
+          "const": "env_reserved",
+          "description": "An allowlist name is set by the daemon or carries a credential (#2175, FR-045).",
+          "type": "string"
+        },
+        {
+          "const": "env_name_invalid",
+          "description": "An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).",
           "type": "string"
         }
       ]
@@ -3668,6 +3685,16 @@
             "null"
           ]
         },
+        "env_allowlist": {
+          "description": "The environment allowlist, replacing the old one; a reserved or malformed name is refused\n`env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "git_identity": {
           "anyOf": [
             {
@@ -3942,6 +3969,13 @@
             "string",
             "null"
           ]
+        },
+        "env_allowlist": {
+          "description": "The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "git_identity": {
           "anyOf": [
@@ -5867,6 +5901,13 @@
             "string",
             "null"
           ]
+        },
+        "env_received": {
+          "description": "The names of the allowlisted daemon variables it received (#2175, FR-047): names only.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "exit_status": {
           "description": "How its process ended, once it has (#2061, FR-007).",

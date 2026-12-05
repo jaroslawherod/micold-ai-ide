@@ -150,6 +150,7 @@ impl TokenService {
             entry.git_identity = row
                 .git_author
                 .map(|(name, email)| GitIdentity { name, email });
+            entry.env_allowlist = row.env_allowlist;
             mapped = row.token.as_deref().and_then(TokenId::parse);
         }
         let choice =
@@ -206,8 +207,16 @@ impl TokenService {
             Some(branch) => Some(default_branch(branch)?),
             None => None,
         };
+        let env_allowlist = match &patch.env_allowlist {
+            Some(names) => Some(
+                micold_core::session_env::normalize_allowlist(names)
+                    .map_err(TokenFailure::EnvName)?,
+            ),
+            None => None,
+        };
         let mut fields = Vec::new();
         for (field, set) in [
+            ("env_allowlist", env_allowlist.is_some()),
             ("repository_url", repository_url.is_some()),
             ("default_branch", default_branch.is_some()),
             ("git_identity", git_author.is_some()),
@@ -225,6 +234,7 @@ impl TokenService {
                 .as_ref()
                 .map(|t| t.as_ref().map(|(id, _)| id.as_str().to_owned())),
             placements,
+            env_allowlist,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
         if let Some(token) = token {
@@ -351,6 +361,7 @@ fn to_wire(row: ProjectRow, tokens: &[TokenCandidate<'_>]) -> Option<RegistryPro
             .git_author
             .map(|(name, email)| GitIdentity { name, email }),
         token: row.token,
+        env_allowlist: row.env_allowlist,
         token_choice: choice.to_owned(),
         placements: row
             .placements

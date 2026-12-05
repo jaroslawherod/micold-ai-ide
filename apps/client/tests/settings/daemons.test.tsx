@@ -81,3 +81,23 @@ describe("daemon connections (#2061 M5g3a)", () => {
     expect(within(row("d1")).getByRole("button", { name: "Połącz ponownie" })).toBeTruthy();
   });
 });
+
+describe("upgrade notice of the explicit session environment (#2175, FR-046)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("lists the dropped names, names only, on the daemon that reported them", async () => {
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK"]);
+    await openSettings(mock);
+    expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/: AWS_SECRET_ACCESS_KEY, SSH_AUTH_SOCK\./);
+    expect(screen.queryByTestId("daemon-env-notice-d2")).toBeNull();
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["TOKEN_X"]);
+    await openSettings(mock);
+    expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/^Sesje nie dziedziczą już tych zmiennych/);
+  });
+});

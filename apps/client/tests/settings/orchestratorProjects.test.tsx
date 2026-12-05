@@ -73,3 +73,43 @@ describe("orchestrator project registry (#2126 M4)", () => {
     expect(screen.getByRole("button", { name: "Użyj tokenu a dla app" })).toBeTruthy();
   });
 });
+
+// #2175 T107a (US13, FR-044, FR-045, FR-047, FR-048): a project's environment allowlist, the
+// received-names view and the upgrade notice, in en and pl.
+describe("environment allowlist (#2175)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("adds a name, trims it and removes it again", async () => {
+    const mock = await openSettings();
+    const update = jest.spyOn(mock.api.orchestrator, "updateProject");
+    await type("Variable name for app", "  SECRET_PROBE ");
+    await press(screen.getByRole("button", { name: "Add variable to app" }));
+    expect(update).toHaveBeenLastCalledWith(APP, { envAllowlist: ["SECRET_PROBE"] });
+    const row = screen.getByTestId(`env-allowlist-app`);
+    expect(within(row).getByText("SECRET_PROBE")).toBeTruthy();
+    expect(screen.getByLabelText("Variable name for app").props.value).toBe("");
+    await press(screen.getByRole("button", { name: "Remove SECRET_PROBE from app" }));
+    expect(update).toHaveBeenLastCalledWith(APP, { envAllowlist: [] });
+    expect(within(screen.getByTestId(`env-allowlist-app`)).queryByText("SECRET_PROBE")).toBeNull();
+  });
+
+  it("shows the refusal of a reserved or malformed name in its own words and keeps the field", async () => {
+    await openSettings();
+    await type("Variable name for app", "GH_TOKEN");
+    await press(screen.getByRole("button", { name: "Add variable to app" }));
+    expect(screen.getByText(/set by the daemon or carries a credential/)).toBeTruthy();
+    expect(screen.getByLabelText("Variable name for app").props.value).toBe("GH_TOKEN");
+    await type("Variable name for app", "1BAD");
+    await press(screen.getByRole("button", { name: "Add variable to app" }));
+    expect(screen.getByText(/letters, digits and underscores/)).toBeTruthy();
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await openSettings();
+    expect(screen.getByRole("button", { name: "Dodaj zmienną do app" })).toBeTruthy();
+    await type("Nazwa zmiennej dla app", "GH_TOKEN");
+    await press(screen.getByRole("button", { name: "Dodaj zmienną do app" }));
+    expect(screen.getByText(/niesie poświadczenie/)).toBeTruthy();
+  });
+});

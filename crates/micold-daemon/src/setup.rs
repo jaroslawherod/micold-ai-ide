@@ -1081,6 +1081,7 @@ fn run_blocking(
     let platform = ShellPlatform::Unix;
     let (program, args) = shell_line(platform, bash_on_path(&path), command);
     let mut cmd = Command::new(program);
+    crate::supervisor::apply_session_base(&mut cmd);
     cmd.args(args).current_dir(dir).envs(vars);
     micold_core::process::no_window(&mut cmd);
     let child = match StreamingChild::spawn(cmd) {

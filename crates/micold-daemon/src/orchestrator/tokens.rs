@@ -51,6 +51,8 @@ pub enum TokenFailure {
     ConfirmRequired(Vec<String>),
     /// The store or the value directory failed; the text names no value.
     Store(String),
+    /// An environment allowlist name is malformed or reserved (#2175, FR-045).
+    EnvName(micold_core::session_env::NameRefusal),
 }
 
 impl fmt::Display for TokenFailure {
@@ -63,6 +65,7 @@ impl fmt::Display for TokenFailure {
             Self::Invalid(what) => f.write_str(what),
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
+            Self::EnvName(refusal) => refusal.fmt(f),
         }
     }
 }
@@ -78,6 +81,10 @@ impl TokenFailure {
             Self::UnknownToken | Self::UnknownProject => ErrorCode::NotFound,
             Self::ConfirmRequired(_) | Self::Invalid(_) => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
+            Self::EnvName(refusal) => match refusal {
+                micold_core::session_env::NameRefusal::Reserved(_) => ErrorCode::EnvReserved,
+                micold_core::session_env::NameRefusal::Invalid(_) => ErrorCode::EnvNameInvalid,
+            },
         };
         ServerMessage::error(Some(id), code, self.to_string())
     }

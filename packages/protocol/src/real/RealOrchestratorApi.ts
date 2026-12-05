@@ -398,6 +398,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       protocolVersion: r.protocol_version,
       ...(r.last_seen > 0 ? { lastSeen: r.last_seen } : {}),
       capabilities: r.capabilities,
+      ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
     }));
   }
 
@@ -678,6 +679,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.defaultBranch !== undefined) wire.default_branch = patch.defaultBranch;
     if (patch.gitIdentity !== undefined) wire.git_identity = patch.gitIdentity;
     if (patch.placements !== undefined) wire.placements = patch.placements.map((p) => ({ daemon: p.daemon, path: p.path }));
+    if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1090,6 +1092,7 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     gitIdentity: row.git_identity ? { name: row.git_identity.name, email: row.git_identity.email } : null,
     token: row.token ?? null,
     tokenChoice: row.token_choice as RegistryProjectEntry["tokenChoice"],
+    envAllowlist: [...(row.env_allowlist ?? [])],
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }

@@ -640,6 +640,9 @@ pub enum ClientMsg {
         /// The task.
         task_id: crate::work_order::TaskId,
     },
+    /// The person has been told what [`DaemonMsg::EnvNotice`] says (#2175, FR-046): the daemon
+    /// stops sending it, once.
+    EnvNoticeAck,
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -1646,6 +1649,13 @@ pub enum DaemonMsg {
         /// The session that ended.
         session: SessionId,
     },
+    /// The names of the daemon variables sessions and setup scripts no longer inherit (#2175,
+    /// FR-046): names only, never values. Sent to a client that connects while the notice is
+    /// pending, and again on every connect until it answers [`ClientMsg::EnvNoticeAck`].
+    EnvNotice {
+        /// The names, sorted.
+        names: Vec<String>,
+    },
     /// Handshake or attach refused.
     Refused {
         /// Why.
@@ -2590,6 +2600,11 @@ pub struct SessionSummary {
     /// [`EffortChoice::Default`](crate::structured::effort::EffortChoice::Default).
     #[serde(default)]
     pub effort: crate::structured::effort::EffortChoice,
+    /// The names of the allowlisted daemon variables this session received (#2175, FR-047): names
+    /// only, never values, and not a name the daemon lacks. Live only. Absent on an older frame
+    /// means none.
+    #[serde(default)]
+    pub env_received: Vec<String>,
 }
 
 /// One agent run on a [`SessionSummary`] — the stored form, unchanged (feature 552).
@@ -3758,6 +3773,7 @@ mod attention_wire_tests {
             permission_mode: Default::default(),
             model: Default::default(),
             effort: Default::default(),
+            env_received: Vec::new(),
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -3790,6 +3806,7 @@ mod attention_wire_tests {
             permission_mode: Default::default(),
             model: Default::default(),
             effort: Default::default(),
+            env_received: Vec::new(),
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,

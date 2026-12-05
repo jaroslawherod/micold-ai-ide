@@ -677,6 +677,7 @@ fn sample_summary() -> SessionSummary {
         effort: micold_core::structured::effort::EffortChoice::Level(
             micold_core::structured::effort::EffortLevel::parse("high").unwrap(),
         ),
+        env_received: Vec::new(),
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1500,7 +1501,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 103);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 104);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -2944,6 +2945,7 @@ fn the_main_marker_and_set_main_round_trip() {
         permission_mode: Default::default(),
         model: Default::default(),
         effort: Default::default(),
+        env_received: Vec::new(),
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

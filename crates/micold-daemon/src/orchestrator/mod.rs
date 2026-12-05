@@ -105,6 +105,9 @@ pub struct Shared {
     revocations: std::sync::OnceLock<Arc<dyn RevocationSource>>,
     /// Certificates at connect, renewal and revocation (#1729 M2); none without a CA.
     enrollment: std::sync::OnceLock<Arc<EnrollmentService>>,
+    /// The names each daemon reported it no longer passes to sessions (#2175, FR-046), by daemon
+    /// id: one item per daemon, replaced by a later notice, never holding a value.
+    env_notices: Mutex<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 impl Shared {
@@ -117,7 +120,26 @@ impl Shared {
             changed: tokio::sync::Notify::new(),
             revocations: std::sync::OnceLock::new(),
             enrollment: std::sync::OnceLock::new(),
+            env_notices: Mutex::default(),
         }
+    }
+
+    /// Note the names `daemon` reported (FR-046).
+    pub(crate) fn note_env_notice(&self, daemon: &str, names: Vec<String>) {
+        self.env_notices
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(daemon.to_owned(), names);
+    }
+
+    /// The names `daemon` reported, or none.
+    pub(crate) fn env_notice_of(&self, daemon: &str) -> Vec<String> {
+        self.env_notices
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(daemon)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The revocation source TLS links are checked against: the one a link listener set, else

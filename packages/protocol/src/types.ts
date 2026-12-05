@@ -65,6 +65,8 @@ export interface Session {
   attention?: boolean;
   /** Its subagent runs (#2061 M3d); absent when none. */
   agents?: AgentRow[];
+  /** The names of the allowlisted daemon variables it received (#2175, FR-047); never values; absent when none. */
+  envReceived?: string[];
 }
 /** One subagent run of a session (#2061 M3d). */
 export interface AgentRow {

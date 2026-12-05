@@ -2512,6 +2512,7 @@ fn session_summary(
         permission_mode: session.permission_mode,
         model: session.model.clone(),
         effort: session.effort.clone(),
+        env_received: Vec::new(),
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,
         input_serial: 0,

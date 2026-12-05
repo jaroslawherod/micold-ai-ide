@@ -83,6 +83,11 @@ function DaemonRow({ daemon, detail }: { daemon: Daemon; detail: DaemonDetail | 
           {t("settings.daemons.details", { kind: detail.kind, version: detail.protocolVersion })} · {lastSeen}
         </Text>
       ) : null}
+      {detail?.envNotice?.length ? (
+        <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">
+          {t("settings.daemons.envNotice", { names: detail.envNotice.join(", ") })}
+        </Text>
+      ) : null}
       {confirming ? (
         <View testID={`daemon-forget-confirm-${daemon.id}`} style={{ gap: spacing.xs }}>
           <Text variant="bodyMedium">{t("settings.daemons.forgetBody", { name: daemon.name })}</Text>

@@ -31,6 +31,11 @@ pub const CAP_WORK_ORDER: &str = "work-order/1";
 /// [`CAP_WORK_ORDER`] gets orders with no token and no clone order.
 pub const CAP_TASK_TOKEN: &str = "task-token/1";
 
+/// The daemon's capability: it starts a session and a setup script with an explicit environment
+/// and applies the allowlist of an order (#2175). Without it the client says the allowlist is not
+/// applied.
+pub const CAP_SESSION_ENV: &str = "session-env/1";
+
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
 
@@ -160,6 +165,10 @@ pub struct WorkOrder {
     /// and has work for the project (FR-008).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<HandedToken>,
+    /// The names of the daemon's variables this project's session and setup script also get
+    /// (#2175, FR-044): names only, never values, so an order cannot inject a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_allowlist: Vec<String>,
 }
 
 impl WorkOrder {
@@ -319,6 +328,7 @@ pub fn build_work_order(
             git_identity: entry.git_identity.clone(),
             session: request.session,
             token: None,
+            env_allowlist: entry.env_allowlist.clone(),
         },
         token,
     })
@@ -352,6 +362,7 @@ pub fn build_clone_order(
             git_identity: entry.git_identity.clone(),
             session: None,
             token: None,
+            env_allowlist: Vec::new(),
         },
         token,
     })

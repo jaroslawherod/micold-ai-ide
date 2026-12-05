@@ -142,6 +142,8 @@ pub struct ProjectEntry {
     pub git_identity: Option<GitIdentity>,
     /// Its explicit token mapping (FR-005).
     pub token: Option<TokenId>,
+    /// The names of the daemon variables its sessions and setup scripts also get (#2175).
+    pub env_allowlist: Vec<String>,
     /// The daemons that may run it, in daemon order.
     pub placements: Vec<Placement>,
 }
@@ -184,6 +186,7 @@ impl ProjectEntry {
             default_branch: None,
             git_identity: None,
             token: None,
+            env_allowlist: Vec::new(),
             placements: Vec::new(),
         }
     }

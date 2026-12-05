@@ -59,6 +59,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         reachable: true,
         attention: false,
         agents: Vec::new(),
+        env_received: Vec::new(),
     }
 }
 

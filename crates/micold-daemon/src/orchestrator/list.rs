@@ -195,6 +195,13 @@ impl Conversation {
                 DaemonMsg::StreamEnded { reason } => {
                     Err(MissingReason::Error(format!("ended: {reason:?}")))
                 }
+                // The daemon's one-time upgrade notice (#2175, FR-046): keep the names for the
+                // owner, once per daemon, and tell the daemon so it stops sending them.
+                DaemonMsg::EnvNotice { names } => {
+                    self.shared.note_env_notice(self.key.daemon.as_str(), names);
+                    self.send(&ClientMsg::EnvNoticeAck)?;
+                    continue;
+                }
                 other => Ok(other),
             };
         }
