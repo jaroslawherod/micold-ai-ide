@@ -166,6 +166,11 @@ daemon-side execution beside the code it replaces, client through generated type
 | FR-019 | `WorkOrder` carries branch and issue; `project_clone.rs` / worktree path of the daemon |
 | FR-020, 021, 022 | M3, M7, M10: smoke test, e2e, *Why existing tests missed it* below |
 | FR-023, 026 | registry service, `ProjectEntry`; client project page (M8); daemon stateless (M9) |
+| FR-037, 039 | `upstream_credentials.rs` (core), `orchestrator/upstreams.rs`, `WorkOrder.upstreams`; D19, D20, D21 (sub-epic E) |
+| FR-038, 040, 041 | `mcp_relay.rs` (daemon), `binding::plan` relay entries; D19, D20 |
+| FR-042, 043 | `UpstreamUpdate`/`UpstreamRevoke`, `mcp-relay/1`, audit `upstream.*`; D21 |
+| FR-044, 046, 047 | `micold_core::session_env`, `supervisor.rs` and `setup.rs` spawns, upgrade notice; D22, D24 |
+| FR-045, 048 | `session_env::is_reserved_env_name`, registry `env_allowlist`, work order, client; D23 |
 
 ### Token choice (FR-006)
 
@@ -310,6 +315,9 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 | M12 | daemon picker, `session_limits.rs`, registry defaults, work-order `limits`, `session-limits/1`, refusals, limits form | `resolve` takes session over project over daemon; unenforceable limit refused before dispatch |
 | M13 | `session_cgroup.rs`, storage ticker and freeze, `SessionUsage`/`LimitHit`, session view and attention item | a child of the session is in `s-<task_id>` and `memory.max` matches |
 | M14 | kind plus remote daemon container e2e | done when green |
+| M15 | `session_env.rs` (pure builder, reserved names), explicit environment at every session and setup spawn, `env_allowlist` in registry, work order and daemon config, client control, upgrade notice (needs #2126 M4 registry, M5a work order) | a session started with `SECRET_PROBE` in the daemon's environment does not see it; allowlisted, it does |
+| M16 | `upstream_credentials.rs`, store and mapping, work-order `upstreams`, `mcp_relay.rs`, relay entries in the binding, `mcp-relay/1`, update and revoke, audit (needs M5a, M5b `task_tokens.rs` holdings and lease) | a token of session S1 presented for S2's upstream gets `403` and the fake upstream sees 0 requests |
+| M17 | kind e2e with a fake upstream MCP server and a probe variable (SC-018 to SC-020) | done when green |
 
 ## Test strategy
 
@@ -338,3 +346,102 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 | `gh` gets the token as `GH_TOKEN` in its own process environment, for one call (D14) | `gh` has no credential-helper mode; the only other carriers are a config file holding the token or `gh auth login`, both leave a copy on disk (SC-004) | per-task `hosts.yml`: a readable copy until removed |
 | 60 s lease (D6) | with the link down, a revoked token may be served for at most the lease; online revocation is immediate | no lease: stale value served indefinitely |
 | Ten milestones in three sub-epics | Q5 (user) | none, user's decision |
+
+## Sub-epic E: credential relay for MCP tools and environment allowlist (US12, US13, D19 to D24)
+
+Builds on #2126 M4 (registry), M5a (work order, capability, `PROTOCOL_VERSION` bump) and M5b
+(`task_tokens.rs` holdings, lease, sweep). It is designed against their spec and contracts, not against
+unmerged code. Independent of sub-epic D. The clarify answers below are provisional (the user has not
+answered yet; the spec's `[NEEDS CLARIFICATION]` markers stay): FR-038 static header or API key first,
+OAuth refresh later; FR-040 HTTP and streamable-HTTP upstreams only; FR-045 per-project allowlist in the
+registry plus a daemon-wide default. Each is a seam: the auth kind is an enum, the relay is one module,
+the allowlist scope is a field of the work order, so a different answer changes one place.
+
+- **No new crate (D19)**: the relay is a second loopback listener in `micold-daemon/src/mcp_relay.rs`
+  (new) built on `http.rs`, the bounded parser the hook receiver and the tool server already share, so a
+  hostile request is bounded the same way. The upstream call uses `ureq` 3 (already a dependency, rustls)
+  inside `spawn_blocking`, copying the upstream body to the client as it arrives so streamable-HTTP event
+  streams work. Redirects are off (`max_redirects(0)`): a `3xx` is returned as an error naming the
+  credential, never followed (FR-041). The upstream host is pinned to the credential's URL. `hyper` and
+  `reqwest` are not in the tree and are not added. A separate listener from the tool server keeps a tool
+  server token from being valid on the relay.
+- **Credential model (D20)**: `micold-core/src/upstream_credentials.rs` (new): `UpstreamName` (validated
+  like `TokenName`), `UpstreamAuth::Header { name, scheme }` (FR-038 provisional: a static header or API
+  key; `Bearer` is the scheme `Authorization: Bearer`; the enum is `non_exhaustive` so an OAuth kind
+  with refresh by the orchestrator is a later addition), `UpstreamCredential { name, url, auth }`, the
+  value a `SecretToken` (reused). Storage copies the GitHub token pattern: metadata and the project
+  mapping in SQL (next numbered migration file at M16), values as owner-only files
+  `<data_dir>/upstream-credentials/<id>` through `micold_core::owner_only` (FR-003 parity; D1). The URL
+  must be `https` (or `http` only for loopback and the cluster-local fake in tests); a value never
+  appears in a reply, log, error or argument. Client requests mirror the token ones
+  (contracts/client-api.md); writes need `may_write_settings` (D11).
+- **Hand-over and lifetime (D21)**: `WorkOrder.upstreams: Vec<UpstreamGrant>` (`serde(default)`; name,
+  url, auth, `SecretToken` value), sent only to a daemon that announced `mcp-relay/1`, only for the
+  work's project (FR-039). The daemon keeps each grant in the task's `task_tokens.rs` holding (memory
+  only, same lease D6, same sweep on start and on `EndTask`). `UpstreamUpdate` and `UpstreamRevoke`
+  reuse the `TokenUpdate`/`TokenRevoke` path with an `upstream_name`; a call after revoke fails naming
+  the credential (FR-042). Audit rows `upstream.handed`, `upstream.used` (count, not each call),
+  `upstream.revoked` name credential and project, never the value (FR-016, FR-043).
+- **Relay and binding (D19, FR-040, FR-041)**: per task and per upstream the daemon mints a 256-bit
+  random relay token (memory only, held beside the grant) and the URL `http://127.0.0.1:<port>/u/<name>`.
+  `binding::plan` is called as today for the daemon's own server; a sibling `plan_relay` (core, pure) adds
+  one `mcpServers` entry per upstream with that URL and `Authorization: Bearer <relay token>`, in the
+  same per-session binding file (owner-only, removed with the session by `revoke`). On a call the relay
+  looks the token up (unknown, wrong session or ended: bare `403`, nothing forwarded, SC-019), drops the
+  agent's `Authorization`, adds the real header, forwards method, path suffix and body to the
+  credential's URL only, and returns status, headers and body unchanged except hop-by-hop headers. An
+  upstream `401` returns with the credential's name in an added `X-Micold-Credential` header and a log
+  line naming it (never the value). A taken port makes the daemon bind another (`:0`); a failed bind
+  skips the entry with a visible reason like `SkipReason::ServerUnavailable`, never silently. Unreachable
+  or timed-out upstream: `502` with a body naming the credential. The call in flight at replace time
+  finishes with the value it started with (one `Arc` read per call). stdio upstreams are out of scope
+  (FR-040 provisional); the policy of not policing a person's own CLI settings stands.
+- **Capability (FR-043)**: `mcp-relay/1` announced by the daemon; an older daemon gets no `upstreams`
+  and the client shows that per-project upstream credentials need a newer daemon; an upgraded daemon with
+  an older orchestrator has an empty `upstreams` and adds no relay entry. `session-env/1` is announced
+  too (D22) so the client can say an older daemon does not apply the allowlist.
+- **Explicit environment (D22)**: `micold-core/src/session_env.rs` (new, pure): `build(inherited,
+  basics, daemon_set, allowlist) -> Vec<(String, String)>`. Basics per platform: Unix `PATH`, `HOME`,
+  `LANG`, `LC_*`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `TZ`; Windows adds the variables a
+  process cannot start without (`SystemRoot`, `ComSpec`, `PATHEXT`, `USERPROFILE`, `TEMP`, `TMP`).
+  `daemon_set` is what the daemon computes for the session today (task socket, hook URL and token,
+  terminal settings, gh shim and git credential wiring, the `session.env` include script's output of
+  #1533, `PATH` with the shim and sandbox directories). The spawns in `supervisor.rs` (lines of
+  `apply_env_hygiene` at the three session spawns), `structured.rs` and `setup.rs` (`setup_env_for`,
+  `run_blocking`) call `env_clear()` then apply this list; `apply_env_hygiene` keeps its job for what the
+  daemon sets, and its terminal-identity strip becomes a safety net. One function serves the terminal,
+  structured and setup paths so they cannot drift; a unit test per spawn site asserts the probe is
+  absent. Local mode uses the same builder from the daemon's own configuration (FR-046).
+- **Allowlist scope and reserved names (D23)**: provisional per-project: `projects.env_allowlist` (JSON
+  names) in the registry, edited on the project page, sent as `WorkOrder.env_allowlist: Vec<String>`
+  (`serde(default)`, names only); plus a daemon-wide default `session.env_allowlist` in the daemon
+  configuration. The effective list is the union. `micold_core::session_env::is_reserved_env_name` is the
+  one list: it calls `daemon_config::validate::is_reserved` (made `pub`, not copied) and adds `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`. The orchestrator refuses on save (`env_reserved
+  {name}`), the daemon refuses again when applying a work order (`WorkOrderAck {code: env_reserved}`);
+  names are trimmed and validated against `[A-Za-z_][A-Za-z0-9_]*` the same on every browser (the check
+  is in core and the client calls the generated type, not its own regex). A name absent from the
+  daemon's environment is left unset (FR-047); the session view lists names received (`SessionSummary`
+  gains `env_received: Vec<String>`, `serde(default)`).
+- **Upgrade notice (D24)**: the first start of a daemon with the new rule computes the names it
+  inherited that the builder no longer passes (names only), writes a marker `<data_dir>/env-notice`
+  (owner-only) and raises one attention item (`attention.rs`) with how to allowlist them; the marker
+  makes it once. In orchestrator mode the daemon sends the names in `DaemonMsg::EnvNotice` and the
+  orchestrator shows the same item to the owner once per daemon. No marker is written before the
+  notice is raised, so a crash repeats it rather than loses it.
+
+Test strategy additions: `session_env` unit (basics, allowlist, reserved list parity with
+`is_reserved`, absent name unset); daemon unit per spawn site; `mcp_relay` unit and integration (header
+added, other host and redirect refused, `403` cases, replace and revoke, in-flight call, stream passes);
+integration with a loopback fake upstream; log, argv, environ and transcript scan helper of SC-003
+extended to upstream values (SC-018); kind e2e (M17).
+
+## Complexity Tracking (sub-epic E)
+
+| Deviation | Why | Rejected simpler option |
+|---|---|---|
+| Second loopback listener for the relay | a tool-server token must never open an upstream, and the relay streams | one listener with path routing: shares a credential namespace |
+| `ureq` in `spawn_blocking` for streaming | no new dependency; `ureq` already handles rustls and proxies | add `hyper`/`reqwest`: new crate, TLS stack duplicate |
+| Per-(task, upstream) relay token | a stolen token reaches one upstream of one session only (SC-019) | one token per session: reaches every mapped upstream |
+| Upstream values in files, not SQL | FR-003 parity: a dump must not carry secrets | encrypt in DB: needs a crypto dependency and a key file |
+

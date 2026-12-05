@@ -49,3 +49,19 @@ through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/m
    limit and daemon, no process started (SC-016).
 5. Scan `remote-daemon`'s disk and every process environment for the token values and the
    orchestrator password with SC-003's scan helper: 0 hits.
+
+
+## E. Credential relay and environment allowlist (M15 to M17)
+
+1. `scripts/e2e-kind.sh` with the fake upstream MCP server (a stage beside the fake GitHub) that returns
+   `401` without its header, and the daemon deployed with `SECRET_PROBE=probe-value` in its environment.
+2. Store an upstream credential through the client API and map it to P1; start a session of P1: its MCP
+   binding lists `127.0.0.1` and a relay token, and the agent's call succeeds (SC-018).
+3. Scan the session's environment, binding file, command lines, logs and transcript for the upstream value
+   and for `probe-value`: 0 hits; a session and a setup script that print their environment omit
+   `SECRET_PROBE` (SC-020). Allowlist `SECRET_PROBE` on P1: both show it; allowlist `GH_TOKEN`: refused
+   `env_reserved`.
+4. Present session 1's relay token for session 2's upstream, and after session 1 ended: `403`, the fake
+   upstream counts 0 requests (SC-019).
+5. Replace the credential: the next call uses the new value; remove it: the next call fails naming it.
+6. Restart the daemon: the old relay token gets `403`; the one-time upgrade notice lists names only.

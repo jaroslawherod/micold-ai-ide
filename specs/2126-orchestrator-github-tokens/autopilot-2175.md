@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-j6nphh
 - **Started**: 2026-12-05
-- **Phase**: spec
-- **Next step**: round 2 re-review (orchestrator, sonnet), then clarify unit: resolve the 3 [NEEDS CLARIFICATION] markers (FR-038, FR-040, FR-045) in specs/2126-orchestrator-github-tokens/spec.md
+- **Phase**: plan
+- **Next step**: orchestrator runs plan review round 1 (opus, plan rubric) on the snapshot in *Review rounds*, then tasks unit. Clarify still pending with the user.
 
 ## Pull requests
 
@@ -23,7 +23,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M15–M17 | sized in spec.md, tasks not yet written | | env allowlist, credential relay, e2e | | pending |
+| M15 | tasks not yet written | full | env allowlist (needs #2126 M4, M5a) | | planned |
+| M16 | tasks not yet written | full | credential relay (needs M5a, M5b) | | planned |
+| M17 | tasks not yet written | full | e2e on kind with fakes | | planned |
 
 ## Decisions
 
@@ -79,3 +81,7 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - Open markers for clarify: FR-038 (auth kinds), FR-040 (HTTP only or stdio), FR-045 (allowlist scope).
 - Current behaviour found: no `env_clear` on session or setup spawns (`supervisor.rs` `apply_env_hygiene` only edits); MCP binding file from `micold_core::mcp::binding::plan` holds only the daemon's own loopback server.
 - Review: review owed. No Agent tool in this cloud thread, and `claude -p --agent autopilot-reviewer` failed (not signed in). Snapshot to review: b61ddb7952d41a1e1679f30b956e0b7f0c2cde78:ab1cbaca8a27b0e8fc1e198850e769949e180853 (round 1, opus, spec rubric). Run it before the design PR.
+- Plan unit: appended Sub-epic E to plan.md (design, D19 to D24, requirement-map rows, M15-M17 rows, complexity), research.md (D19-D24), data-model.md, contracts/work-order.md, contracts/client-api.md, quickstart.md section E. Nothing rewritten, no new feature dir, no new crate (hyper/reqwest not in tree; ureq reused).
+- PROVISIONAL answers planned on (clarify pending with the user; spec markers left): FR-038 static header/API key first, OAuth refresh later; FR-040 HTTP and streamable-HTTP only, stdio out; FR-045 per-project allowlist in registry plus daemon-wide default (union). Each is a seam in the plan (auth enum, one relay module, work-order field).
+- Plan additions beyond the spec to check in review: capability `session-env/1`; `DaemonMsg::EnvNotice`; `env_received` in SessionSummary; error codes `env_reserved`, `upstream_unsupported`.
+- Plan review round 1 owed (orchestrator runs it; no Agent tool here). Snapshot: bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 (opus, plan rubric).

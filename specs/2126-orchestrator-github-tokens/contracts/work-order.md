@@ -46,3 +46,25 @@ Sweep: on start the daemon removes `<runtime_dir>/tasks/`.
 - `DaemonMsg::LimitHit { task_id, kind, at, detail }`; for `storage` the session is frozen.
 - `ClientMsg::ResumeTask { task_id }`: re-check storage, unfreeze or reply `storage_still_over`.
 - Pairing uses #1729's enrollment endpoint unchanged; `micold-daemon pair <link>` is the client side.
+
+
+## Sub-epic E additions
+
+- Capabilities: daemon announces `mcp-relay/1` and `session-env/1`. Without `mcp-relay/1` the order
+  carries no `upstreams`. Without `session-env/1` the client notes the allowlist is not applied.
+- `WorkOrder.upstreams: Vec<UpstreamGrant>` and `WorkOrder.env_allowlist: Vec<String>` (both
+  `serde(default)`). `UpstreamGrant` carries `SecretToken`, redacted in every format. The daemon refuses
+  with `WorkOrderAck {code: env_reserved, name}` for a reserved allowlist name, and
+  `{code: upstream_unsupported}` if it cannot bind the relay; it never starts the session with a stale or
+  partial set.
+- `ClientMsg::UpstreamUpdate { upstream_name, value, task_ids }` and `ClientMsg::UpstreamRevoke {
+  upstream_name, task_ids }`: same effect and lease as `TokenUpdate`/`TokenRevoke`.
+- `DaemonMsg::HeldTokens` rows gain `kind: github | upstream`.
+- `DaemonMsg::EnvNotice { names }`: once per daemon after upgrade (FR-046), names only.
+- Relay (daemon loopback, not a link message): `http://127.0.0.1:<port>/u/<name>` with `Authorization:
+  Bearer <relay token>`. Unknown, other-session or ended token: bare `403`. The relay drops the
+  agent's `Authorization`, adds the credential's header, forwards to the credential's URL only, follows
+  no redirect, returns the reply unchanged. Unreachable upstream: `502` naming the credential; upstream
+  `401`: returned with `X-Micold-Credential: <name>`.
+- Task environment: `MICOLD_TASK_ID`, `MICOLD_TASK_SOCK` as before; the environment of the session and
+  of a setup script is built by `session_env` (basics, daemon-set, allowlist) after `env_clear()`.

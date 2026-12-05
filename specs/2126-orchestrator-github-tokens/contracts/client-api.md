@@ -40,3 +40,23 @@ task, daemon}`, `token.revoked`, `token.mapped` (only when the mapping changes),
 `not_a_placement {daemon}`, `limit_unsupported {limit, daemon}`, `limit_exceeds_daemon {limit,
 value, daemon_value}`, `storage_still_over`. Each has `en` and `pl` texts (FR-036).
 Audit: #1729's enrollment events, plus `session.limit_hit`.
+
+
+## Sub-epic E additions
+
+| Request | Access | Reply | Notes |
+|---|---|---|---|
+| `list_upstream_credentials` | read | rows `{name, url, auth, mapped_projects}` | never the value |
+| `add_upstream_credential {name, url, auth, value}` / `replace_upstream_credential {name, value?, url?, auth?}` | write | the row | value write-only; client clears the field after saving |
+| `remove_upstream_credential {name}` | write | ok | clears mappings; revoke to running work |
+| `map_project_upstreams {project, names}` | write | `project` | explicit; zero or more |
+| `update_project {id, patch}` | write | `project` | patch adds `env_allowlist` |
+| `set_daemon_env_allowlist {daemon, names}` | write (Owner) | `daemon` | daemon-wide default |
+| `list_session_env {session}` | read | names received | names only (FR-047) |
+
+**Error codes**: `env_reserved {name}` (message "This variable is set by the daemon or carries a
+credential; use the token store or an upstream credential instead"), `env_name_invalid {name}`,
+`upstream_unsupported {daemon}` (older daemon: "per-project upstream credentials need a newer daemon"),
+`upstream_name_taken`. Each has `en` and `pl` texts (FR-048). Audit: `upstream.handed`, `upstream.used`,
+`upstream.revoked`, `upstream.added`, `upstream.removed`, none with a value (FR-016). Writes use
+`may_write_settings` (D11).
