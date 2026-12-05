@@ -1,0 +1,51 @@
+// 2174 T026 (US8 scenarios 2-3, FR-027, FR-028): in an agent session the composer stays at the bottom
+// of the pane while a long transcript scrolls above it; the effort chip sits beside Send, with the
+// send hint. The mock's first session of a location is an agent session (fixture.ts).
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+const inViewport = async (page: Page, el: Locator) => {
+  const box = await el.boundingBox();
+  const height = page.viewportSize()!.height;
+  return !!box && box.y >= 0 && box.y + box.height <= height;
+};
+
+test("the composer stays in the viewport while a long transcript scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const composer = page.getByTestId("composer");
+  await expect(composer).toBeVisible();
+  // A prompt of 120 lines makes the transcript far taller than the pane.
+  const long = Array.from({ length: 120 }, (_, i) => `line ${i + 1}`).join("\n");
+  await page.getByLabel("Prompt", { exact: true }).fill(long);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const scroll = page.getByTestId("transcript-scroll");
+  await expect(scroll).toContainText("line 120");
+  expect(await scroll.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect(await inViewport(page, composer)).toBe(true);
+
+  await scroll.evaluate((el) => (el.scrollTop = 0));
+  expect(await inViewport(page, composer)).toBe(true);
+  await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  expect(await inViewport(page, composer)).toBe(true);
+
+  // The effort chip beside Send, and the hint.
+  const actions = page.getByTestId("composer-actions");
+  await expect(actions.getByTestId("effort-chip")).toBeVisible();
+  await expect(actions.getByTestId("composer-send")).toBeVisible();
+  await expect(page.getByTestId("composer-hint")).toHaveText(/^(Ctrl|Cmd)\+Enter to send$/);
+});
+
+test("the effort chip opens its choices; Escape closes them", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const chip = page.getByTestId("effort-chip");
+  await chip.click();
+  await expect(page.getByRole("menuitem", { name: "Max" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitem", { name: "Max" })).toHaveCount(0);
+  await chip.click();
+  await page.getByRole("menuitem", { name: "Max" }).click();
+  await expect(chip).toHaveText("Effort: Max");
+});

@@ -274,12 +274,16 @@ describe("TranscriptView", () => {
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
-    await act(async () => fireEvent.press(screen.getByLabelText("Max")));
-    await settle();
-    await act(async () => fireEvent.press(screen.getByLabelText("Default")));
-    await settle();
+    // The effort chip opens the levels (2174 FR-028).
+    const pick = async (level: string) => {
+      await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
+      await act(async () => fireEvent.press(screen.getByText(level)));
+      await settle();
+    };
+    await pick("Max");
+    await pick("Default");
     expect(efforts).toEqual(["max", null]);
-    expect(screen.getByTestId("effort-current").props.children).toBe("Effort: High");
+    expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
   });
 
   it("asks for permission and continues once allowed (the mock API end to end)", async () => {
@@ -304,6 +308,6 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
-    expect(screen.getByLabelText("Domyślny")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });

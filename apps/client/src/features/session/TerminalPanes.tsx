@@ -104,7 +104,7 @@ export function TerminalPanes({ kept, active, companion, sessions, online, focus
   const split = !!active && !!companion;
   const anyShown = kept.some((v) => v.id === active);
   return (
-    <View testID="terminal-panes" accessibilityLabel={split ? t("terminal.panes.label") : undefined} style={anyShown ? { flexDirection: "row", gap: spacing.md } : { display: "none" }}>
+    <View testID="terminal-panes" accessibilityLabel={split ? t("terminal.panes.label") : undefined} style={anyShown ? { flex: 1, minHeight: 0, flexDirection: "row", gap: spacing.md } : { display: "none" }}>
       {kept.map((v) => {
         const isActive = v.id === active;
         const shown = isActive || (split && v.id === companion?.id);

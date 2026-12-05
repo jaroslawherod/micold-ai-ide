@@ -51,8 +51,10 @@ describe("The review drawer (#2061 M5f3)", () => {
     expect(screen.getAllByTestId("drawer-source").map((s) => within(s).getAllByText(/Working tree|Pull request #101/)[0]!.props.children)).toEqual(["Working tree", "Pull request #101"]);
     expect(screen.getAllByTestId("drawer-path").map((p) => p.props.children)).toEqual(["docs/guide.md", "src/app.ts", "src/app.ts"]);
     expect(screen.getAllByTestId("drawer-comment")).toHaveLength(3);
-    expect(screen.getByText(/new lines 1–3/)).toBeTruthy();
-    expect(screen.getByText("Reply: done")).toBeTruthy();
+    // The drawer's card; the open diff (docs/guide.md, the first file: 2174 FR-030) may show the comment too.
+    const card = screen.getAllByTestId("drawer-comment")[0]!;
+    expect(within(card).getByText(/new lines 1–3/)).toBeTruthy();
+    expect(within(card).getByText("Reply: done")).toBeTruthy();
   });
 
   it("opens a comment's file at its line and marks its card", async () => {
@@ -148,7 +150,8 @@ describe("The review drawer (#2061 M5f3)", () => {
       release?.();
     });
     await settle();
-    expect(screen.queryByText(/Select a file/)).toBeTruthy();
+    // The working tree opens on its own first file, not the pull request's comment file.
+    expect(screen.getByTestId("changes-diff").props.accessibilityLabel).toBe("Diff of docs/guide.md");
     expect(screen.queryByTestId("changes-pr-title")).toBeNull();
   });
 

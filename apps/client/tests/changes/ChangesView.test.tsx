@@ -83,7 +83,9 @@ describe("ChangesView (#2098)", () => {
     const pending: Record<string, (d: FileDiff) => void> = {};
     mock.api.orchestrator.fileDiff = (_d, _p, _l, file) => new Promise((r) => (pending[file.path] = r));
     await open(mock);
-    expect(screen.getByText("Select a file to see its diff.")).toBeTruthy();
+    // It opens on the first file (2174 FR-030), whose diff is being read.
+    expect(Object.keys(pending)).toEqual(["docs/guide.md"]);
+    expect(screen.getByText("Loading the diff…")).toBeTruthy();
     const rows = screen.getAllByTestId("changed-file");
     await fireEvent.press(rows[2]!); // src/app.ts
     await fireEvent.press(rows[3]!); // src/gone.ts
@@ -106,13 +108,14 @@ describe("ChangesView (#2098)", () => {
     const rows = screen.getAllByTestId("changed-file");
     await fireEvent.press(rows[1]!);
     await act(async () => {});
-    expect(calls[0]).toEqual([{ path: "lib/renamed.ts", from: "lib/old.ts" }, undefined]);
+    // calls[0] is the first file, opened with the view (2174 FR-030).
+    expect(calls[1]).toEqual([{ path: "lib/renamed.ts", from: "lib/old.ts" }, undefined]);
     await fireEvent.press(rows[5]!);
     await act(async () => {});
     expect(screen.getByTestId("diff-note")).toHaveTextContent(/^This diff is large/);
     await fireEvent.press(screen.getByTestId("diff-show-anyway"));
     await act(async () => {});
-    expect(calls[2]).toEqual([{ path: "data/big.json" }, { forceLarge: true }]);
+    expect(calls[3]).toEqual([{ path: "data/big.json" }, { forceLarge: true }]);
     expect(screen.getAllByTestId("diff-hunk")).toHaveLength(1);
   });
 

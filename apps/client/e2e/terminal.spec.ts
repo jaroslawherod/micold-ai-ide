@@ -1,5 +1,6 @@
 // Terminal extras (#2061 M5g2, T154): a URL in terminal output opens in a new tab without an opener,
 // and two terminal sessions show side by side, the open one active; clicking into the other opens it.
+// 2174 T026 (US8 scenarios 4-5): a placeholder until the first output, and Paste in the header row.
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
@@ -77,4 +78,19 @@ test("two terminal sessions side by side: the open one active, a click into the 
   await page.getByTestId("terminal-split-close").click();
   await expect(panes).toHaveCount(1);
   await expect(page.getByTestId("terminal-split-open")).toBeVisible();
+});
+
+test("a new terminal shows a placeholder until its first output, and Paste in the header row", async ({ page }) => {
+  await signIn(page);
+  await openTerminal(page);
+  // The mock opens at once with no output: the placeholder says so until something is typed.
+  const placeholder = page.locator('[data-testid="terminal-placeholder"]:visible');
+  await expect(placeholder).toHaveText("No output yet");
+  await expect(page.getByTestId("terminal-frame").first()).toBeVisible();
+  await page.locator(".xterm:visible").click();
+  await page.keyboard.type("echo hi");
+  await expect(page.locator(".xterm:visible .xterm-rows")).toContainText("echo hi");
+  await expect(placeholder).toHaveCount(0);
+
+  await expect(page.getByTestId("session-header").getByRole("button", { name: "Paste", exact: true })).toBeVisible();
 });

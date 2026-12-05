@@ -3,9 +3,10 @@
 // and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. A
 // subagent run's entries show under its call, folded until opened; the permission prompts of its
 // calls show under the fold's header (#2061 T268, spawnTree.ts). The "Show raw events" toggle opens
-// it again with thinking and the CLI's raw lines (#2061 T266).
+// it again with thinking and the CLI's raw lines (#2061 T266). The transcript scrolls in its own view
+// and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027).
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
@@ -16,7 +17,6 @@ import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
 import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
-import { EffortPicker } from "./EffortPicker";
 import { PermissionCard } from "./PermissionCard";
 import { Markdown } from "./Markdown";
 import { TranscriptHeader } from "./TranscriptHeader";
@@ -215,23 +215,24 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
       );
     });
   return (
-    <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
-      <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
-        <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
-      </View>
-      <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
-      {flow(tree.main, false)}
-      {loose.map(card)}
-      {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
-      {notice ? (
-        <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>
-          <Text>{t(notice)}</Text>
-          {state.refused ? <Text variant="bodySmall">{t(streamRefusalMessage(state.refused.code, state.refused.reason))}</Text> : null}
+    <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
+      <ScrollView testID="transcript-scroll" focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
+          <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
         </View>
-      ) : null}
-      <Composer daemon={daemon} sessionId={sessionId} enabled={connected && state.connection !== "closed"} connected={connected} />
+        <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
+        {flow(tree.main, false)}
+        {loose.map(card)}
+        {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
+        {notice ? (
+          <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>
+            <Text>{t(notice)}</Text>
+            {state.refused ? <Text variant="bodySmall">{t(streamRefusalMessage(state.refused.code, state.refused.reason))}</Text> : null}
+          </View>
+        ) : null}
+      </ScrollView>
+      <Composer daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected && state.connection !== "closed"} connected={connected} />
     </View>
   );
 }

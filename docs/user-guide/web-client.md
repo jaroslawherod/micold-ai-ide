@@ -115,7 +115,9 @@ providers that support it (today Claude Code).
   Tool calls and their results start collapsed; choose **Show details** to read one. A long entry may
   be shortened, and the client says so.
 - **Prompt**: write in the **Prompt** box under the transcript and press **Ctrl+Enter** (**Cmd+Enter**
-  on a Mac) or choose **Send**. Enter alone starts a new line. The box empties once the daemon took
+  on a Mac) or choose **Send**; the hint beside **Send** names the keys for your system. Enter alone
+  starts a new line. The box stays at the bottom of the session pane while the transcript scrolls above
+  it (in a window 600 px or wider; in a narrower window the page scrolls as a whole). The box empties once the daemon took
   the prompt; if it was refused, the text stays and the client says why.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
@@ -136,9 +138,10 @@ providers that support it (today Claude Code).
   offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
   each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
   it ended and the agent continues. A prompt the agent no longer needs says so.
-- **Effort**: the **Effort** row above the transcript sets how hard the agent reasons: **Default**
-  (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**. The choice is kept
-  with the session and every window shows it.
+- **Effort**: the **Effort** chip beside **Send** names how hard the agent reasons and opens the
+  choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
+  **Escape** closes the choices without changing anything. The choice is kept with the session and
+  every window shows it.
 - Every signed-in user may start sessions, send prompts, answer permission prompts and set effort.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
@@ -210,7 +213,9 @@ report their own session.
   online the dialog says so and cannot be sent. The new session appears in the list and opens.
 - **Dialogs and Escape**: **Escape** closes the dialog on top, as its **Cancel** or **Close** would.
   A dialog busy with a request (its **Cancel** greyed out) stays open until the request ends.
-- **Type**: a terminal session shows a live terminal. Click it and type; what you type goes to the
+- **Type**: a terminal session shows a live terminal in a framed box. Until output arrives the box
+  says **Connecting…** while the connection opens, then **No output yet**, or why the connection was
+  refused. Click it and type; what you type goes to the
   session, and its output appears as it is produced, colours and cursor movement included. When the
   window changes size, the session is told the new size, so full-screen programs redraw to fit.
 - **Scrollback**: opening a session (or reloading the page) shows the output the daemon still holds,
@@ -218,7 +223,7 @@ report their own session.
   only; the browser keeps **10 000 lines** of scrollback. Older output is dropped, and where a part was
   skipped the terminal shows a line saying how many bytes were dropped.
 - **Paste**: paste with the browser's own paste (Ctrl+V, the context menu), Ctrl+Shift+V, or
-  **Paste** in the session's header. The pasted text reaches the session as one write; programs that
+  **Paste** in the session's header row, beside its name. The pasted text reaches the session as one write; programs that
   ask for bracketed paste get it bracketed. If the browser refuses clipboard access, the client says so.
 - **Links**: a web address (`http://` or `https://`) in a terminal's output is a link: click it to
   open it in a new browser tab. The page opened gets no access back to the client.
@@ -370,7 +375,9 @@ the lines added and removed, and a mark for an untracked, binary or large file. 
 its old and new path. When more files changed than the list holds, a note says how many are not
 listed. A location with no changes says "No changes."
 
-Select a file, with the pointer or with the arrow keys and Enter, to read its diff beside the list:
+The view opens on the first file, its diff already shown; in a window 600 px or wider the list and the
+diff sit side by side. Select another file, with the pointer or with the arrow keys and Enter, to read
+its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A
 diff over the size limits is not shown until you choose **Show anyway**. The whole view is in English

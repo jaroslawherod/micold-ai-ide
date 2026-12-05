@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-6amwf3
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: milestone M1b (T022–T034); branch claude/project-thread-6amwf3 has origin/main (42c0670f7) merged in
+- **Next step**: M1b implemented (T022–T034 ticked); next: gate, Review A and Review B of M1b, then push and the PR
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
-| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | in progress (on 42c0670f7, M1a's merge) |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
@@ -78,7 +78,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.
+None. (Previous: M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.)
 
 ## Open escalation
 
@@ -86,7 +86,7 @@ None.
 
 ## Follow-ups not done
 
-- M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1); fits M1b, which touches the same area.
+- M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1). Not folded into M1b: no M1b task touches attention.ts or its tests (M1b is composer, terminal, Changes); fits M4a (sidebar tree) or a chore.
 - M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
 - M1a unit (2026-12-05): `Choice` (radio/checkbox) renders no `aria-checked` on the web (react-native-web ignores `accessibilityState.checked`), so screen readers and Playwright cannot read a kind or location pick. Pre-existing; not in M1a's tasks.
 - M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.

@@ -103,7 +103,7 @@ function Home() {
       {changesOf ? (
         <ChangesView project={changesOf.project} location={changesOf.location} onClose={() => setChangesOf(undefined)} />
       ) : open ? (
-        <View style={{ gap: spacing.md }}>
+        <View style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
           <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
             {t("overview.title")}
           </Button>
@@ -129,8 +129,14 @@ function Home() {
             {header}
             <View testID="home-body" style={{ flex: 1, flexDirection: "row" }}>
               <ScrollView style={{ width: SIDEBAR_WIDTH, flexGrow: 0 }}>{sidebar}</ScrollView>
-              {/* Focusable so the keyboard can scroll it whatever it shows (axe scrollable-region-focusable). */}
-              <ScrollView focusable accessibilityLabel={t("overview.title")} style={{ flex: 1 }}>{overview(width - SIDEBAR_WIDTH - 2 * pad)}</ScrollView>
+              {/* An open session fills the pane and scrolls inside it, its composer pinned below (2174
+                  FR-027). Anything else scrolls as a whole: focusable so the keyboard can scroll it
+                  whatever it shows (axe scrollable-region-focusable). */}
+              {open && !changesOf ? (
+                overview(width - SIDEBAR_WIDTH - 2 * pad)
+              ) : (
+                <ScrollView focusable accessibilityLabel={t("overview.title")} style={{ flex: 1 }}>{overview(width - SIDEBAR_WIDTH - 2 * pad)}</ScrollView>
+              )}
             </View>
           </>
         ) : (

@@ -3,7 +3,8 @@
 // is dropped. Refresh re-reads the list (header included) and the open diff; an offline daemon
 // (code `daemon_unreachable`, as `features/session/errors.ts` keys it) keeps the last list, marked stale.
 // With `pr` the source is that pull request (#2061 M5f2): its files from `listPrChanges` and a file's
-// diff from `prFileDiff`, with the head the diff was read at; a source change starts afresh.
+// diff from `prFileDiff`, with the head the diff was read at; a source change starts afresh. The first
+// list of a location or source selects its first file, so the view opens on a diff (2174 FR-030).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type ChangedFile, type ChangeList, type FileDiff, type Location, type PrChangeList, type PrHead, type Project } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
@@ -79,6 +80,8 @@ export function useChanges(project: Project, location: Location, pr?: number): C
   const last = useRef<Listing | undefined>(undefined);
   const selectedRef = useRef<ChangedFile | undefined>(undefined);
   selectedRef.current = selected;
+  // No list of this location or source read yet: the first one selects its first file.
+  const opening = useRef(true);
 
   const read = useCallback(
     (file: ChangedFile, forceLarge: boolean, keep = false) => {
@@ -114,8 +117,13 @@ export function useChanges(project: Project, location: Location, pr?: number): C
         last.current = value;
         setRefreshing(false);
         setList({ kind: "ready", list: value, stale: false, pr });
+        const first = opening.current ? value.files[0] : undefined;
+        opening.current = false;
         const open = selectedRef.current;
-        if (!open) return;
+        if (!open) {
+          if (first) read(first, false);
+          return;
+        }
         const still = value.files.find((f) => f.path === open.path);
         if (still) {
           read(still, forced.current === still.path, true);
@@ -140,6 +148,7 @@ export function useChanges(project: Project, location: Location, pr?: number): C
 
   useEffect(() => {
     last.current = undefined;
+    opening.current = true;
     selectedRef.current = undefined;
     forced.current = undefined;
     setList({ kind: "loading" });

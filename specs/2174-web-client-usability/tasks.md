@@ -120,18 +120,18 @@ placeholder and Paste in the header. (FR-006, the back arrow and breadcrumb, shi
 
 ### Tests for User Story 8 (part) ⚠️
 
-- [ ] T022 [P] [US8] Write failing Testing Library tests in `tests/components/ChoiceChip.test.tsx` for `ChoiceChip` (`label`, `value`, `options`, `onChange(v)`): a Paper `Chip` opening a `Menu` of options; picking one calls `onChange`; the open menu registers in `dialogStack` and Escape closes the menu only.
-- [ ] T023 [P] [US8] Write failing jest tests in `tests/platform/keyboard.test.ts`: `isMac()` from `navigator.userAgentData.platform` or `navigator.platform`, detected once; `modKeyLabel()` is "Cmd" on macOS and "Ctrl" elsewhere.
-- [ ] T024 [P] [US8] Write failing Testing Library tests in `tests/transcript/composerLayout.test.tsx`: the composer renders outside the transcript's scroll view; the effort chip (`effort-chip`) sits beside Send; the hint reads "Ctrl+Enter to send", "Cmd+Enter to send" when `isMac()` is true.
-- [ ] T025 [P] [US8] Write failing Testing Library tests in `tests/terminal/placeholder.test.tsx` (a framed surface with `terminal-placeholder` showing "Connecting…" before the connection opens, "No output yet" once open and empty, the existing connection error when it fails, and no placeholder after the first output) and create `tests/session/sessionHeader.test.tsx` (a terminal session's Paste action is in the session header row).
-- [ ] T026 [US8] Extend `e2e/terminal.spec.ts` (placeholder then output; Paste in the header) and add `e2e/composer.spec.ts` (the composer stays in the viewport while a long mock transcript scrolls), three browsers.
+- [X] T022 [P] [US8] Write failing Testing Library tests in `tests/components/ChoiceChip.test.tsx` for `ChoiceChip` (`label`, `value`, `options`, `onChange(v)`): a Paper `Chip` opening a `Menu` of options; picking one calls `onChange`; the open menu registers in `dialogStack` and Escape closes the menu only.
+- [X] T023 [P] [US8] Write failing jest tests in `tests/platform/keyboard.test.ts`: `isMac()` from `navigator.userAgentData.platform` or `navigator.platform`, detected once; `modKeyLabel()` is "Cmd" on macOS and "Ctrl" elsewhere.
+- [X] T024 [P] [US8] Write failing Testing Library tests in `tests/transcript/composerLayout.test.tsx`: the composer renders outside the transcript's scroll view; the effort chip (`effort-chip`) sits beside Send; the hint reads "Ctrl+Enter to send", "Cmd+Enter to send" when `isMac()` is true.
+- [X] T025 [P] [US8] Write failing Testing Library tests in `tests/terminal/placeholder.test.tsx` (a framed surface with `terminal-placeholder` showing "Connecting…" before the connection opens, "No output yet" once open and empty, the existing connection error when it fails, and no placeholder after the first output) and create `tests/session/sessionHeader.test.tsx` (a terminal session's Paste action is in the session header row).
+- [X] T026 [US8] Extend `e2e/terminal.spec.ts` (placeholder then output; Paste in the header) and add `e2e/composer.spec.ts` (the composer stays in the viewport while a long mock transcript scrolls), three browsers.
 
 ### Implementation for User Story 8 (part)
 
-- [ ] T027 [P] [US8] Create `src/platform/keyboard.ts` with `isMac()` and `modKeyLabel()` (T023).
-- [ ] T028 [P] [US8] Create `src/components/ChoiceChip.tsx` (T022).
-- [ ] T029 [US8] Pin the composer in `src/features/transcript/TranscriptView.tsx` and `src/features/transcript/Composer.tsx` (transcript scrolls, composer fixed at the pane bottom), replace `EffortPicker` with `ChoiceChip` beside Send and delete `src/features/transcript/EffortPicker.tsx` once unused, add the send hint (T024).
-- [ ] T030 [US8] Frame `src/features/terminal/TerminalView.web.tsx` in a surface with the placeholder states, and move Paste from it into the session header row of `src/features/session/SessionContent.tsx`; strings to `src/i18n/en.json`, `src/i18n/pl.json` (T025, T026).
+- [X] T027 [P] [US8] Create `src/platform/keyboard.ts` with `isMac()` and `modKeyLabel()` (T023).
+- [X] T028 [P] [US8] Create `src/components/ChoiceChip.tsx` (T022).
+- [X] T029 [US8] Pin the composer in `src/features/transcript/TranscriptView.tsx` and `src/features/transcript/Composer.tsx` (transcript scrolls, composer fixed at the pane bottom), replace `EffortPicker` with `ChoiceChip` beside Send and delete `src/features/transcript/EffortPicker.tsx` once unused, add the send hint (T024).
+- [X] T030 [US8] Frame `src/features/terminal/TerminalView.web.tsx` in a surface with the placeholder states, and move Paste from it into the session header row of `src/features/session/SessionContent.tsx`; strings to `src/i18n/en.json`, `src/i18n/pl.json` (T025, T026).
 
 ---
 
@@ -143,13 +143,13 @@ placeholder and Paste in the header. (FR-006, the back arrow and breadcrumb, shi
 **Independent Test**: Changes of a worktree with changes at 1440 px: the first file's diff beside
 the list; no changes: a message and nothing selected.
 
-- [ ] T031 [P] [US9] Write failing Testing Library tests in `tests/changes/initialSelection.test.tsx`: the first file is selected and its diff shown on open; a worktree with no changes shows the no-changes message and selects nothing; from 600 px the list and diff render side by side.
-- [ ] T032 [US9] Extend `e2e/changes.spec.ts` (three browsers): Changes opens on its first file's diff at 1440 px.
-- [ ] T033 [US9] Select the first file in `src/features/changes/useChanges.ts` and lay out `src/features/changes/ChangesView.tsx` as a row from 600 px (`BREAKPOINT`, `src/theme/layout.ts`) (T031, T032).
+- [X] T031 [P] [US9] Write failing Testing Library tests in `tests/changes/initialSelection.test.tsx`: the first file is selected and its diff shown on open; a worktree with no changes shows the no-changes message and selects nothing; from 600 px the list and diff render side by side.
+- [X] T032 [US9] Extend `e2e/changes.spec.ts` (three browsers): Changes opens on its first file's diff at 1440 px.
+- [X] T033 [US9] Select the first file in `src/features/changes/useChanges.ts` and lay out `src/features/changes/ChangesView.tsx` as a row from 600 px (`BREAKPOINT`, `src/theme/layout.ts`) (T031, T032).
 
 ### M1b documentation
 
-- [ ] T034 Update `docs/user-guide/web-client.md` for M1b: the pinned composer, effort chip and send hint, the terminal placeholder and Paste, Changes opening on its first file; run `e2e/pseudo.spec.ts` over a session and Changes (SC-009).
+- [X] T034 Update `docs/user-guide/web-client.md` for M1b: the pinned composer, effort chip and send hint, the terminal placeholder and Paste, Changes opening on its first file; run `e2e/pseudo.spec.ts` over a session and Changes (SC-009).
 
 ---
 

@@ -1,0 +1,80 @@
+// 2174 T024 (US8 scenarios 2-3, FR-027, FR-028): the composer sits below the transcript's scroll view,
+// not in it, so it stays at the pane's bottom; the effort chip sits beside Send; a hint names the
+// send shortcut with the platform's modifier.
+import React from "react";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { daemonId, projectId, sessionId, type TranscriptEvent } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { TranscriptView } from "../../src/features/transcript/TranscriptView";
+import { localeStore } from "../../src/i18n/localeStore";
+import { isMac } from "../../src/platform/keyboard";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("../../src/platform/keyboard", () => {
+  const mac = jest.fn(() => false);
+  return { isMac: mac, modKeyLabel: () => (mac() ? "Cmd" : "Ctrl") };
+});
+
+const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
+
+async function show(effort?: string) {
+  const mock = createMockApi();
+  const efforts: (string | null)[] = [];
+  let emit: (e: TranscriptEvent) => void = () => undefined;
+  mock.api.orchestrator.openTranscript = () => ({ close: () => undefined, onEvent: (cb) => ((emit = cb), () => undefined) });
+  mock.api.orchestrator.setEffort = async (_ref, e) => void efforts.push(e);
+  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(effort ? { effort } : {})} />, mock);
+  await view;
+  await act(async () => {});
+  await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
+  return { efforts };
+}
+
+describe("composer layout", () => {
+  afterEach(() => {
+    jest.mocked(isMac).mockReturnValue(false);
+    localeStore.getState().setLocale("en");
+  });
+
+  it("renders the composer outside the transcript's scroll view", async () => {
+    await show();
+    const scroll = screen.getByTestId("transcript-scroll");
+    expect(within(scroll).getByText("hello")).toBeTruthy();
+    expect(within(scroll).queryByTestId("composer")).toBeNull();
+    expect(screen.getByTestId("composer")).toBeTruthy();
+  });
+
+  it("puts the effort chip beside Send, naming the current level", async () => {
+    await show("high");
+    const row = screen.getByTestId("composer-actions");
+    expect(within(row).getByTestId("effort-chip")).toBeTruthy();
+    expect(within(row).getByTestId("composer-send")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
+    expect(screen.queryByTestId("effort-picker")).toBeNull();
+  });
+
+  it("changes the effort from the chip's menu", async () => {
+    const { efforts } = await show("high");
+    await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
+    await act(async () => fireEvent.press(screen.getByText("Max")));
+    expect(efforts).toEqual(["max"]);
+  });
+
+  it("shows the send hint with Ctrl", async () => {
+    await show();
+    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Ctrl+Enter to send");
+  });
+
+  it("shows the send hint with Cmd on macOS", async () => {
+    jest.mocked(isMac).mockReturnValue(true);
+    await show();
+    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Cmd+Enter to send");
+  });
+
+  it("shows the hint and the chip in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await show();
+    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Ctrl+Enter, aby wysłać");
+    expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
+  });
+});

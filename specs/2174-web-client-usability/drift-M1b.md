@@ -1,0 +1,26 @@
+# Plan drift, M1b
+
+| Path | Reason |
+|---|---|
+| `apps/client/app/(app)/index.tsx` | FR-027: in the wide layout an open session is no longer wrapped in the pane's `ScrollView`, so the transcript scrolls in its own view and the composer stays at the pane's bottom. The Overview and Changes still scroll as a whole. |
+| `apps/client/src/features/session/TerminalPanes.tsx` | The panes row takes the pane's height (`flex: 1`) now that the session is not in a scroll view, so the framed terminal fills it (T030). |
+| `apps/client/src/features/terminal/paste.tsx` | New: Paste moved to the session header (T030) while the clipboard read and the write stay in the terminal view; the view registers its paste per session, and `TerminalPasteAction` in the header calls the open session's. |
+| `apps/client/tests/support/terminal.tsx` | Test helper: the xterm fake and the terminal mount, moved out of `tests/session/TerminalView.test.tsx` so `tests/terminal/placeholder.test.tsx` shares them (no copy). The mount renders the header's Paste action beside the view, so the existing paste tests still press "Paste". |
+| `apps/client/tests/session/TerminalView.test.tsx` | Uses the support helper above; assertions unchanged. |
+| `apps/client/tests/transcript/TranscriptView.test.tsx` | The effort switch and its Polish check go through the chip's menu (T029, FR-028) instead of the removed segmented buttons; same calls and labels asserted. |
+| `apps/client/tests/changes/ChangesView.test.tsx`, `ChangesViewRefresh.test.tsx`, `PrSource.test.tsx`, `ReviewDrawer.test.tsx` | FR-030: the view opens on its first file. Tests that pressed the first row right after opening no longer do (it is already open); expectations of "Select a file" on open now expect the first file's diff; diff-call indices shift by the opening read. No assertion was dropped: each now checks the first-file selection instead. |
+| `apps/client/e2e/stack/structured.spec.ts` | The real-stack effort test picks the level from the chip's menu (FR-028). Not run here (needs the stack). |
+
+## Narrow layout
+
+FR-027's pinned composer holds from 600 px. Below it the home route is still one scrolling page
+(sidebar above the pane), so the composer follows the transcript there, as before. M3b's phone levels
+(T074–T096, FR-005) give the session its own level, where the same layout pins it. The user guide says
+so.
+
+## Test order
+
+T026 and T032 (e2e) were written before the implementation but not run red: the mock build has to be
+exported to run them. Their behaviours' red runs are the jest tests of T024, T025 and T031
+(`tdd/cycle-log.md` M1b C1–C4). They ran green in Chromium only (Firefox and WebKit cannot be
+downloaded in this container).
