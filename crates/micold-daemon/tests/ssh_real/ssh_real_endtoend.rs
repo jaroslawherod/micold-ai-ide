@@ -155,6 +155,7 @@ async fn ssh_real_repository_worktree_session_and_terminal_work_on_the_host() {
             provider: AiCli::ClaudeCode,
             kind: Default::default(),
             permission_mode: Default::default(),
+            first_prompt: None,
             allow_additional_session: true,
         },
         3,

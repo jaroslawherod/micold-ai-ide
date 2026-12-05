@@ -88,6 +88,26 @@ pub struct WorktreeFacts {
 }
 
 impl WorktreeFacts {
+    /// The facts the worktree directory `dir_name` on `branch` names itself (1161 FR-014): its
+    /// ticket as `{issue}`, its type tag and its name words. The issue's title and body are left
+    /// empty for the caller that can read them.
+    pub fn for_worktree(dir_name: &str, branch: &str) -> Self {
+        use crate::naming::{name_words, parse_tags, ticket, Tag};
+        Self {
+            issue: ticket(dir_name).unwrap_or_default(),
+            type_: parse_tags(dir_name)
+                .into_iter()
+                .find_map(|tag| match tag {
+                    Tag::Type(t) => Some(t.as_str().to_string()),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            name: name_words(dir_name),
+            branch: branch.to_string(),
+            ..Self::default()
+        }
+    }
+
     fn value(&self, p: Placeholder) -> &str {
         match p {
             Placeholder::Issue => &self.issue,

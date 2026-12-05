@@ -531,6 +531,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             provider: AiCli::ClaudeCode,
             kind: Default::default(),
             permission_mode: Default::default(),
+            first_prompt: None,
             allow_additional_session: false,
         },
         // The same message on the second provider (feature 026, T021). Both variants ride the
@@ -543,6 +544,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             provider: AiCli::Copilot,
             kind: Default::default(),
             permission_mode: Default::default(),
+            first_prompt: None,
             allow_additional_session: true,
         },
         ClientMsg::SessionDelete {
@@ -1498,7 +1500,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 101);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 102);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -1624,6 +1626,7 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
             allow_additional_session: false,
             kind: micold_core::session::SessionKind::Structured,
             permission_mode: mode,
+            first_prompt: None,
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);

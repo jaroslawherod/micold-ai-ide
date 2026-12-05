@@ -752,12 +752,29 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M6c1
 - **Tier**: full
 
-### M6c3: raw events, new-worktree prefill, spawn tree
+### M6c3: new-worktree prefill, spawn tree design
 
 - **Tasks**: T260–T265
-- **Deliverable**: the new-worktree dialog's first prompt prefilled from the default template, a raw event view in the transcript, and the spawn tree of subagent runs; each needs a daemon or client API change (the render request needs none on the daemon wire); en and pl
-- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Deliverable**: the new worktree's session step offers a first prompt prefilled from the daemon's default template (`render_prompt_template`, `SessionCreate.first_prompt`, `PROTOCOL_VERSION` 101 → 102), en and pl; plan.md *M6c3 design* with the spawn tree design; raw events and the spawn tree build cut to M6c3b and M6c3c (the 800-line split rule)
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_prompt_prefill`; `cargo test -p micold-daemon --test mcp_default_prompt a_wire_session_create`; `cargo test -p micold-core --test main prompt_template`; client jest `tests/projects/promptPrefill.test.tsx`, protocol jest `tests/real/promptPrefill.test.ts`
+- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3; 1161 FR-006, FR-007, FR-011, FR-012
 - **Depends on**: M6c2
+- **Tier**: full
+
+### M6c3b: raw events
+
+- **Tasks**: T266–T267
+- **Deliverable**: a "Show raw events" toggle in the transcript showing the entries `content::entries` leaves out, with the CLI's line; client API only (the daemon already sends `raw`); en and pl
+- **Satisfies**: FR-040; ledger D16 item 3
+- **Depends on**: M6c3
+- **Tier**: full
+
+### M6c3c: spawn tree
+
+- **Tasks**: T268–T269
+- **Deliverable**: the subagent runs of a structured session as a tree in the transcript header, each run's entries nested under it (plan.md *M6c3 design*, *Spawn tree*); client API only; en and pl
+- **Satisfies**: FR-040; ledger D16 item 3
+- **Depends on**: M6c3
 - **Tier**: full
 
 ### M6b: large editor and commands fallback
@@ -793,11 +810,21 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T258 [US3] en + pl for every M6c2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` (status bar)
 - [x] T259 [US3] Reviews A and B for M6c2, findings fixed (round 1 of both done; fixes in the "M6c2 review round 1 fixes" commit)
 
-### M6c3: what M6c2 left (T260 onward, not built)
+### M6c3: new-worktree prefill, spawn tree design (cut by plan.md *M6c3 design*)
 
-- [ ] T260 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a `render_prompt_template` client API request the orchestrator answers with `PromptTemplate::render` (`crates/micold-core/src/prompt_template.rs`) over the template its daemon's `Welcome` carries and the dialog's issue, branch, type and name facts (no daemon wire change; see plan.md *M6c2 design*); client call in the dialog; en + pl
-- [ ] T261 [US3] Raw events (T237): daemon read of a session's raw event lines (a daemon wire request: bump `PROTOCOL_VERSION`, check main first), `OrchestratorApi` request, a toggle in the transcript, en + pl
-- [ ] T262 [US3] Spawn tree design (T239): the `SubagentStart` hook carries no parent id, so the parent comes from the session transcript's parent tool call (desktop `insights.rs`); write plan.md *M6c3 design* from the transcript's shape before any code
-- [ ] T263 [US3] Spawn tree build: `AgentRow` parent id on the wire, mock, real, nested rows in the transcript header, en + pl
-- [ ] T264 [US3] User guide `docs/user-guide/web-client.md` for the three items
+- [x] T260 [US3] Red then green: the new worktree's first prompt: `render_prompt_template` → `rendered_prompt` answered by the orchestrator from the daemon's `Welcome` (`WorktreeFacts::for_worktree` in `crates/micold-core/src/prompt_template.rs`, shared with the daemon's MCP facts; `crates/micold-core/src/client_api/messages.rs`, `classify.rs`; `crates/micold-daemon/src/orchestrator/directory.rs`, `ws.rs`; `crates/micold-daemon/tests/orchestrator/ws_prompt_prefill.rs`); `create_session.prompt` → daemon `SessionCreate.first_prompt`, typed once the CLI is ready (`crates/micold-core/src/protocol/messages.rs`, `version.rs` 99 → 100, `crates/micold-daemon/src/server.rs`, `ops.rs`; `crates/micold-daemon/tests/mcp_default_prompt.rs`); `renderPromptTemplate` and `createSession({ prompt })` on the real client and the mock (`packages/protocol/tests/real/promptPrefill.test.ts`); the First prompt field in `NewSessionDialog.tsx` after `NewWorktreeDialog.tsx` (`apps/client/tests/projects/promptPrefill.test.tsx`, `crates/micold-core/tests/prompt_template.rs`, `crates/micold-daemon/tests/orchestrator/main.rs`); schema regenerated (`packages/protocol/schema/client-api.schema.json`); en + pl (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); contract `specs/2061-web-desktop-parity/contracts/prompt-prefill-ws.md`; the `SessionCreate` test literals per the milestone's drift file
+- [x] T261 [US3] Superseded, moved to T266: Raw events (no daemon wire change needed: plan.md *M6c3 design*)
+- [x] T262 [US3] Spawn tree design (T239): plan.md *M6c3 design*, *Spawn tree*: the tree comes from the structured stream's `parent_tool_use_id`, not the hook rows
+- [x] T263 [US3] Superseded, moved to T268: Spawn tree build (`AgentRow` gains no parent: the hooks share no key with the tool calls)
+- [x] T264 [US3] User guide `docs/user-guide/web-client.md` for the first prompt (raw events and the spawn tree go with T266 and T268)
 - [ ] T265 [US3] Reviews A and B for M6c3, findings fixed
+
+### M6c3b: raw events
+
+- [ ] T266 [US3] Raw events (T237): `read_session`/`open_transcript` option for the entries `client_api::content::entries` leaves out (thinking, system init and status, unreadable lines) with the CLI's raw line; a "Show raw events" toggle in the transcript (desktop `structured/transcript/visibility.rs`); mock and real; en + pl; user guide
+- [ ] T267 [US3] Reviews A and B for M6c3b, findings fixed
+
+### M6c3c: spawn tree
+
+- [ ] T268 [US3] Spawn tree build per plan.md *M6c3 design*: `ContentEntry.parent_tool_use_id` and a tool result's `tool_use_id`; the client's tree of agent tool calls in the transcript header, each run's entries folded under it; mock and real; en + pl; user guide
+- [ ] T269 [US3] Reviews A and B for M6c3c, findings fixed

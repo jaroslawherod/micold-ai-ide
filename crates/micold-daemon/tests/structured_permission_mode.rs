@@ -118,6 +118,7 @@ fn create(req: u64, project: &Path, kind: SessionKind, mode: PermissionMode) -> 
         allow_additional_session: true,
         kind,
         permission_mode: mode,
+        first_prompt: None,
     }
 }
 

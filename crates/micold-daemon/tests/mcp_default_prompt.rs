@@ -8,6 +8,8 @@
 // unix-only: the stand-in CLI is a `#!/bin/sh` script.
 #![cfg(unix)]
 
+#[path = "support/conn.rs"]
+mod conn;
 #[path = "support/mcp.rs"]
 mod mcp_support;
 #[path = "support/stand_in_cli.rs"]
@@ -354,4 +356,39 @@ async fn a_bad_template_is_no_prompt() {
     let out = s.session_in("b", json!({})).await;
     assert_eq!(out["prompt_delivered"], Value::Null, "{out}");
     assert_eq!(s.typed(), "");
+}
+
+/// A wire client's `SessionCreate` in `dir` with `first_prompt`; answered `OperationOk`.
+async fn wire_create(s: &Sandbox, dir: &str, first_prompt: Option<&str>) {
+    use futures_util::SinkExt;
+    use micold_core::protocol::codec::Frame;
+    use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+    let mut client = conn::connect(&s.state).await;
+    let create = ClientMsg::SessionCreate {
+        req: 7,
+        project: s.project.path().to_path_buf(),
+        worktree_dir: dir.into(),
+        provider: AiCli::ClaudeCode,
+        allow_additional_session: true,
+        kind: Default::default(),
+        permission_mode: Default::default(),
+        first_prompt: first_prompt.map(str::to_owned),
+    };
+    client.send(Frame::Control(create)).await.unwrap();
+    let answer = conn::answer(&mut client, 7).await;
+    assert!(
+        matches!(answer, DaemonMsg::OperationOk { .. }),
+        "{answer:?}"
+    );
+}
+
+/// #2061 T260: a client's new session with a first prompt (the web's new-worktree prefill) gets
+/// it typed once its CLI is ready, as a new worktree's session definition does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wire_session_create_types_its_first_prompt() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("fix-42_crash");
+    wire_create(&s, "fix-42_crash", Some("Fix #42 Crash")).await;
+    assert_eq!(s.settle("Fix #42 Crash\n").await, "Fix #42 Crash\n");
 }
