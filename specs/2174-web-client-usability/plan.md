@@ -112,7 +112,7 @@ No violations; Complexity Tracking lists only the one added dependency for the r
 | FR-029 | M1 | `terminal/TerminalView.web.tsx` framed surface + placeholder states; Paste (today inside `TerminalView.web.tsx`) moved into the session header row (`session/SessionContent.tsx`) |
 | FR-030 | M1 (first file, side by side) / M3 (phone file level) | `changes/useChanges.ts` initial selection; `ChangesView.tsx` row layout from 600 px; `?changes=&file=` |
 | FR-031 | M4 | `components/ShortcutSheet.tsx` over `navigation/shortcuts.ts` (new); R10 |
-| FR-032 | M3 (Go to, Settings) / M4 (all) | `IconAction` `shortcut` prop |
+| FR-032 | M4 (M4b) | `IconAction` `shortcut` prop (Go to keeps its "Ctrl+K" label from M3) |
 | FR-033 | M4 | `shortcuts.ts` Alt+N matcher; FAB tooltip |
 | FR-034 | all | `i18n/en.json`, `i18n/pl.json`; catalog parity test |
 | FR-035 | all | `eslint-plugin-react-native-a11y` (existing), Testing Library roles/names, axe in e2e |
@@ -220,6 +220,9 @@ Order: M2 does not depend on M1 and may run beside it; M4 needs M2 (parent ids) 
 M3's or M4's tasks not fit one session, it splits that milestone into two PRs at the line drawn here
 (M3a shell, top app bar, Settings and theme / M3b phone levels, modal drawer, FAB and MD3 sweep;
 M4a tree, filter and rows / M4b resize, rail, shortcuts) and records the split in the ledger.
+**Applied by the tasks unit** (ledger D15): M1 (31 tasks), M3 (50) and M4 (23) did not fit one
+session, so tasks.md ships seven PRs: M1a (Overview, dialogs) / M1b (composer, terminal, Changes),
+M2, M3a / M3b and M4a / M4b as above. "M1", "M3" and "M4" in this plan cover both halves.
 
 ## Complexity Tracking
 

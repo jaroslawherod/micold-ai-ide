@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2174
 - **Worktree branch**: claude/project-thread-zdmqzt
 - **Started**: 2026-12-05
-- **Phase**: plan
-- **Next step**: plan review round 2 (Sonnet, scoped to round-1 findings and the fix diff; prompt at /tmp/scratch-2174/plan-review2-prompt.txt), then tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review round 1 (Opus; prompt /tmp/scratch-2174/tasks-review1-prompt.txt), then close checklists, specs-only gate, design PR
 
 ## Pull requests
 
@@ -22,6 +22,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | — | planned |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | planned |
+| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
+| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
+| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
+| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
 
 ## Decisions
 
@@ -41,6 +48,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D12 | plan | How many milestones, in what order? | Four: M1 client quick wins (US1, US3, US8, US9), M2 parent link on the wire (Rust), M3 MD3 shell and Settings, M4 sidebar tree, rail, shortcuts; M3/M4 may split a/b at lines named in plan.md if tasks exceed a session | agent-resolved | project preference 3-4 milestones (memory); plan.md Milestones |
 | D13 | plan | Wire shape of the parent link | `WorktreeSnapshot.parent_dir` (live parent's dir name) -> `Location.parent_id`; protocol 102->103, MIN_COMPATIBLE stays 97 (JSON control frames, optional field) | agent-resolved | research.md R1; ParentLabel holds a display name, not an id |
 | D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
+| D15 | tasks | Plan's M1, M3, M4 exceed one session (31, 50, 23 tasks): split now or keep four? | Split at the plan's own lines into M1a/M1b, M3a/M3b, M4a/M4b: seven PRs. Departs from the 3-4 milestone preference; the constitution's task-size gate is a MUST and plan.md pre-authorised the M3/M4 split. Interim: M3a's navigation icon hides the sidebar, M3b adds the modal drawer below 600 px, M4b the rail | agent-resolved | speckit-analyze C1 (HIGH); constitution Task-size gate; plan.md Milestones |
+| D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
 
 ## Review rounds
 
@@ -50,7 +59,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 1 | design | da68fe5c932a4164ee705f36270cbe38962f3739 | 65f3af4f29c8dbddeac64e8943e61214d41fb6ad:da68fe5c932a4164ee705f36270cbe38962f3739 | CHANGES (2 MAJOR, 3 MINOR); all fixed in 499a2dfddaa583c5ddf9c642f0b703733e3239a4 |
 | Spec review | 2 | design | 499a2dfddaa583c5ddf9c642f0b703733e3239a4 | a8a69f63a34eea5df3e64240d8d3aadd1007b5ff:499a2dfddaa583c5ddf9c642f0b703733e3239a4 | CLEAN (2 MINOR: F1 modal-drawer focus order, F2 FAB under the scrim); both applied in the clarify commit (FR-005, FR-038, FR-043, US11 scenario 7) |
 | Plan review | 1 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | CHANGES (opus; 2 MAJOR, 3 MINOR); all fixed in d875ab8664aeb5bcb89828e23e24056d52f626b4 |
-| Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | pending: orchestrator dispatches (sonnet, scoped; prompt /tmp/scratch-2174/plan-review2-prompt.txt) |
+| Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
 
 ## Declined review findings
 
