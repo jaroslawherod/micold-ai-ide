@@ -96,7 +96,7 @@ export function OrchestratorGithubTokens() {
               {t("settings.orchestratorTokens.replaceAction")}
             </Button>
             <Button compact disabled={busy} onPress={() => remove(token, false)} accessibilityLabel={t("settings.orchestratorTokens.remove", { name: token.name })}>
-              {t("settings.orchestratorTokens.removeAction")}
+              {t("common.remove")}
             </Button>
           </View>
           {token.mappedProjects.length > 0 ? (

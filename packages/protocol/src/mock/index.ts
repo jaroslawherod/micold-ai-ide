@@ -5,7 +5,7 @@ import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeLis
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
-import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges } from "./fixture";
+import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
@@ -214,7 +214,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return listen(feeds, onBatch);
       },
       onSnapshot: () => () => undefined,
-      readSession: async (ref) => (snap.sessions.some((s) => s.id === ref.session) ? mockContent(ref.session) : []),
+      readSession: async (ref, options) => (snap.sessions.some((s) => s.id === ref.session) ? shownContent(transcriptOf(ref.session), options?.raw === true).map(([, e]) => e) : []),
       retry: () => setConnection({ kind: "connected" }),
       listProviders: async () => ["claude_code", "codex"],
       async createSession(where, kind) {
@@ -264,15 +264,23 @@ export function createMockApi(): { api: Api; control: MockControl } {
           onOutput: (cb) => listen(listeners, cb),
         };
       },
-      openTranscript(ref) {
+      openTranscript(ref, options) {
+        const raw = options?.raw === true;
         const listeners = new Set<(e: TranscriptEvent) => void>();
-        const follower = (e: TranscriptEvent) => {
+        const deliver = (e: TranscriptEvent) => {
           for (const cb of [...listeners]) cb(e);
+        };
+        // Live entries as this transcript numbers them; ones it does not show are dropped.
+        const follower = (e: TranscriptEvent) => {
+          if (e.type !== "entries") return deliver(e);
+          const shown = new Map(shownContent(transcriptOf(ref.session), raw));
+          const entries = e.entries.flatMap((x) => shown.get(x.seq) ?? []);
+          if (entries.length) deliver({ type: "entries", entries });
         };
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ type: "opened", entries: transcriptOf(ref.session), prompts: prompts.get(ref.session) ?? [] });
+          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [] });
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),

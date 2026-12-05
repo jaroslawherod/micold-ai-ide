@@ -426,11 +426,12 @@ impl Connection {
                 daemon,
                 project,
                 session,
+                raw,
             } => {
                 let directory = Arc::clone(&self.directory);
                 let read = tokio::spawn(async move {
                     directory
-                        .read_session(&daemon, &project, &session)
+                        .read_session(&daemon, &project, &session, raw)
                         .await
                         .map(|entries| (session, entries))
                 });
@@ -540,11 +541,12 @@ impl Connection {
                 daemon,
                 project,
                 session,
+                raw,
             } => {
                 // The one it replaces keeps running until the new one opened.
                 let (opened, handle) = self
                     .directory
-                    .open_transcript(&daemon, &project, &session, terminals.sink.clone())
+                    .open_transcript(&daemon, &project, &session, raw, terminals.sink.clone())
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 terminals.transcripts.insert(session, handle);

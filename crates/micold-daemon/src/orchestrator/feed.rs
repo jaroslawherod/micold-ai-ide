@@ -234,6 +234,7 @@ mod tests {
             _: &'a str,
             _: &'a str,
             _: &'a str,
+            _: bool,
         ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
             async { Ok(Vec::new()) }.boxed()
         }

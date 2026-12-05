@@ -168,6 +168,20 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
+    // Opened by default: the reset carries no `raw` (#2061 T266).
+    let reset = lagged_reset(false).await;
+    assert!(reset.get("raw").is_none(), "{reset}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_transcripts_reset_says_so() {
+    // The client drops a reset whose `raw` differs from its open's (#2061 T266).
+    assert_eq!(lagged_reset(true).await["raw"], true);
+}
+
+/// The `transcript_reset` pushed to a follower of a session that lagged past the live buffer,
+/// opened with `raw` or by default.
+async fn lagged_reset(raw: bool) -> Value {
     let dir = tempfile::tempdir().unwrap();
     fake_stream_cli();
     let structured = structured_session(SessionLocation::Default);
@@ -187,9 +201,12 @@ async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
 
     let mut ws = api.client().await;
     let (project, _) = project_and_root(&mut ws).await;
-    let opened = ws
-        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
-        .await;
+    let mut open =
+        json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id});
+    if raw {
+        open["raw"] = json!(true);
+    }
+    let opened = ws.ask(open).await;
     assert_eq!(opened["type"], "transcript_opened", "{opened}");
     // A burst past the live buffer makes the daemon resend its snapshot, which the relay cannot
     // splice into the entries it already sent: it resets the client instead.
@@ -213,6 +230,7 @@ async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
     .expect("a reset once the follower lagged");
     assert_eq!(reset["session"], id.as_str(), "{reset}");
     burst.abort();
+    reset
 }
 
 /// The next unsolicited message of `kind`, within 15 s.
@@ -378,4 +396,94 @@ async fn a_sessions_effort_is_set_and_carried_on_its_row() {
         cleared["entity"]["value"]["kind"], "structured",
         "{cleared}"
     );
+}
+
+/// The texts of `entries` of kind `raw`.
+fn raw_lines(entries: &Value) -> Vec<String> {
+    entries
+        .as_array()
+        .expect("entries")
+        .iter()
+        .filter(|e| e["kind"] == "raw")
+        .filter_map(|e| e["text"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn unknown_line(line: &str) -> StructuredEvent {
+    StructuredEvent::Unrecognised {
+        raw: line.to_owned(),
+    }
+}
+
+/// #2061 T266 (FR-040, D16 item 3): with `raw`, a transcript's opening history, its live entries
+/// and `read_session` carry the CLI lines no other entry shows, as written; without it, none.
+#[tokio::test(flavor = "multi_thread")]
+async fn raw_events_are_shown_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(dir.path(), "");
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+    let stream = daemon.state.event_stream(sid).expect("a stream");
+    stream.push(unknown_line(
+        r#"{"type":"system","subtype":"unknown","n":0}"#,
+    ));
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let plain = ws
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(plain["type"], "transcript_opened", "{plain}");
+    assert_eq!(
+        raw_lines(&plain["entries"]),
+        Vec::<String>::new(),
+        "{plain}"
+    );
+    let read = ws
+        .ask(json!({"id":2,"type":"read_session","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(raw_lines(&read["entries"]), Vec::<String>::new(), "{read}");
+
+    let raw = ws
+        .ask(json!({"id":3,"type":"open_transcript","daemon":"d1","project":project,"session":id,"raw":true}))
+        .await;
+    assert_eq!(raw["type"], "transcript_opened", "{raw}");
+    assert_eq!(
+        raw["raw"], true,
+        "the open says it shows raw entries: {raw}"
+    );
+    assert_eq!(
+        raw_lines(&raw["entries"]),
+        [r#"{"type":"system","subtype":"unknown","n":0}"#],
+        "{raw}"
+    );
+    stream.push(unknown_line(
+        r#"{"type":"system","subtype":"unknown","n":1}"#,
+    ));
+    let more = pushed(&mut ws).await;
+    assert_eq!(
+        raw_lines(&more["entries"]),
+        [r#"{"type":"system","subtype":"unknown","n":1}"#],
+        "{more}"
+    );
+    assert_eq!(
+        more["raw"], true,
+        "a raw relay says so on its pushes: {more}"
+    );
+    let read = ws
+        .ask(json!({"id":4,"type":"read_session","daemon":"d1","project":project,"session":id,"raw":true}))
+        .await;
+    assert_eq!(raw_lines(&read["entries"]).len(), 2, "{read}");
+    daemon.state.stop_session(sid);
 }

@@ -765,6 +765,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 - **Tasks**: T266–T267
 - **Deliverable**: a "Show raw events" toggle in the transcript showing the entries `content::entries` leaves out, with the CLI's line; client API only (the daemon already sends `raw`); en and pl
+- **Verify**: `cargo test -p micold-core --lib client_api::content`; `cargo test -p micold-daemon --test orchestrator ws_structured`; `cd packages/protocol && pnpm test -- tests/rawEvents.test.ts`; `cd apps/client && pnpm exec jest tests/transcript/rawEvents.test.tsx`
 - **Satisfies**: FR-040; ledger D16 item 3
 - **Depends on**: M6c3
 - **Tier**: full
@@ -821,8 +822,8 @@ rest is M6c2 (T250 onward), each item its own pass.
 
 ### M6c3b: raw events
 
-- [ ] T266 [US3] Raw events (T237): `read_session`/`open_transcript` option for the entries `client_api::content::entries` leaves out (thinking, system init and status, unreadable lines) with the CLI's raw line; a "Show raw events" toggle in the transcript (desktop `structured/transcript/visibility.rs`); mock and real; en + pl; user guide
-- [ ] T267 [US3] Reviews A and B for M6c3b, findings fixed
+- [x] T266 [US3] Raw events (T237): `read_session`/`open_transcript` option for the entries `client_api::content::entries` leaves out (thinking, system init and status, unreadable lines) with the CLI's raw line; a "Show raw events" toggle in the transcript (desktop `structured/transcript/visibility.rs`); mock and real; en + pl; user guide
+- [x] T267 [US3] Reviews A and B for M6c3b, findings fixed
 
 ### M6c3c: spawn tree
 

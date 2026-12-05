@@ -2,10 +2,11 @@
 // follows the transcript while shown (stream.ts merges), opens again after a reset or a reconnect,
 // and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. A
 // subagent run's entries show under its call, folded until opened; the permission prompts of its
-// calls show under the fold's header (#2061 T268, spawnTree.ts).
+// calls show under the fold's header (#2061 T268, spawnTree.ts). The "Show raw events" toggle opens
+// it again with thinking and the CLI's raw lines (#2061 T266).
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Pressable, View } from "react-native";
+import { Switch, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -39,6 +40,10 @@ function kindLabel(kind: ContentEntry["kind"]): MessageId | null {
       return "session.entry.toolResult";
     case "status":
       return "session.entry.status";
+    case "thinking":
+      return "session.entry.thinking";
+    case "raw":
+      return "session.entry.raw";
     default:
       return assertNever(kind);
   }
@@ -49,7 +54,8 @@ function Entry({ entry }: { entry: ContentEntry }) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const kind = kindLabel(entry.kind);
-  const tool = entry.kind === "tool_call" || entry.kind === "tool_result";
+  // Tool calls and results, and the CLI's raw lines, start collapsed and show as written.
+  const tool = entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "raw";
   const muted = { color: theme.colors.onSurfaceVariant };
   const truncated = entry.truncated ? (
     <Text variant="bodySmall" style={muted}>
@@ -81,6 +87,10 @@ function Entry({ entry }: { entry: ContentEntry }) {
             {entry.text}
           </Text>
         ) : null
+      ) : entry.kind === "thinking" ? (
+        <Text variant="bodySmall" selectable style={{ ...muted, fontStyle: "italic" }}>
+          {entry.text}
+        </Text>
       ) : (
         <Markdown source={entry.text} />
       )}
@@ -131,6 +141,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
+  const [showRaw, setShowRaw] = useState(false);
 
   useEffect(() => {
     let current = initialTranscript();
@@ -143,7 +154,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
     const open = () => {
       off?.();
       handle?.close();
-      const h = orchestrator.openTranscript({ daemon, project, session: sessionId });
+      const h = orchestrator.openTranscript({ daemon, project, session: sessionId }, { raw: showRaw });
       handle = h;
       off = h.onEvent((event) => {
         if (handle !== h) return;
@@ -167,7 +178,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
       handle?.close();
       handle = null;
     };
-  }, [orchestrator, daemon, project, sessionId]);
+  }, [orchestrator, daemon, project, sessionId, showRaw]);
 
   const notice = NOTICE[state.connection];
   const answerable = connected && state.connection === "live";
@@ -192,7 +203,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
     list.map((e) => {
       const id = callId(e);
       return (
-        <React.Fragment key={e.seq}>
+        <React.Fragment key={`${showRaw}:${e.seq}`}>
           <Entry entry={e} />
           {id && !nested ? promptsOf(id).map(card) : null}
           {id && tree.isRun(e) ? (
@@ -206,6 +217,10 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
   return (
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
       <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+        <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
+        <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
+      </View>
       <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
       {flow(tree.main, false)}
       {loose.map(card)}

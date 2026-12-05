@@ -221,6 +221,7 @@ impl LinkDirectory for SlowRead {
         _: &'a str,
         _: &'a str,
         _: &'a str,
+        _: bool,
     ) -> futures_util::future::BoxFuture<
         'a,
         Result<

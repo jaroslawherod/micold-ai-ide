@@ -31,8 +31,8 @@ export function ForgetProjectDialog({ project, onDismiss, onForgotten }: { proje
           <Button testID="forget-project-cancel" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
             {t("common.cancel")}
           </Button>
-          <Button onPress={confirm} disabled={busy} accessibilityLabel={t("project.forget.action")}>
-            {t("project.forget.action")}
+          <Button onPress={confirm} disabled={busy} accessibilityLabel={t("common.forget")}>
+            {t("common.forget")}
           </Button>
         </Dialog.Actions>
       </Dialog>

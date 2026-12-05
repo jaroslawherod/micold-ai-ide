@@ -34,6 +34,30 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
 - `transcript_reset`: the daemon resent its snapshot (a lagging follower) or the relay fell behind;
   the client drops what it holds and sends `open_transcript` again.
 
+## Raw events (#2061 M6c3b, T266)
+
+```json
+{"id":2,"type":"open_transcript","daemon":"d1","project":"p1","session":"s9","raw":true}
+{"type":"transcript_entries","session":"s9","entries":[{"seq":3,"role":"assistant","kind":"thinking","text":"hm","truncated":false},{"seq":4,"role":"system","kind":"raw","text":"{}","truncated":false}]}
+```
+
+- `raw` (on `open_transcript` and `read_session`) defaults to `false` and is sent only when `true`.
+  With it the entries also hold the model's thinking (`kind: "thinking"`) and each line the CLI
+  wrote that no other entry shows, as written (`kind: "raw"`): the session start (`system` `init`),
+  compaction and reset markers, unknown event types and unknown content blocks. Status changes and
+  control answers are never sent, as on the desktop: an `initialize` answer carries the signed-in
+  account. Partial-message deltas are never sent: the full message follows them. A line
+  that is not JSON is a `status` entry with or without `raw`.
+- Entries are numbered within what the request shows, so a client that turns `raw` on or off opens
+  the transcript again rather than merging the two. A raw open's `transcript_opened`, and its
+  relay's `transcript_entries` and `transcript_reset`, carry `"raw":true`. The client takes only
+  the `transcript_opened` answering its current open, holds the `raw` that answer says (absent:
+  `false`, an orchestrator that ignored the option), and takes only pushes and resets whose `raw`
+  matches: what an earlier relay still had in flight is numbered otherwise.
+- With `raw`, a user or assistant message without blocks is its line, as is an assistant message
+  with an `error` and nothing else shown; empty thinking (a signature only) shows nothing.
+- No daemon wire change: the daemon already sends every event with its CLI line.
+
 ## Permission prompts and effort (#2061 M3c)
 
 ```json

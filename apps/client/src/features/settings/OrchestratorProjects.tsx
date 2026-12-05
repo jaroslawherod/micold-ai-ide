@@ -102,7 +102,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
                   onPress={() => update(p.identity, { placements: p.placements.filter((x) => x !== pl) })}
                   accessibilityLabel={t("settings.orchestratorProjects.removePlacement", { daemon: pl.daemon, project: p.name })}
                 >
-                  {t("settings.orchestratorTokens.removeAction")}
+                  {t("common.remove")}
                 </Button>
               </View>
             ))}
@@ -158,9 +158,9 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
           compact
           disabled={busy || identity.trim() === ""}
           onPress={() => update(identity.trim(), {}, () => setIdentity(""))}
-          accessibilityLabel={t("settings.orchestratorProjects.add")}
+          accessibilityLabel={t("project.add.action")}
         >
-          {t("settings.orchestratorProjects.add")}
+          {t("project.add.action")}
         </Button>
       </View>
       {loadFailure ? (
