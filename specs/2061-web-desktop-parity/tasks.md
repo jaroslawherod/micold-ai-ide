@@ -67,7 +67,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T038 [US1] Green: implement switching in `SessionContent.tsx`
 - [x] T039 [US1] Red: tests for lost connection (terminal shows disconnected, typing refused, reconnect resumes or shows the gap marker, all translated)
 - [x] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
-- [ ] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
+- [x] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
 - [x] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
 - [x] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
 - [x] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
@@ -786,7 +786,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - [x] T233 [US3] Red then green: large editor dialog (`apps/client/src/features/transcript/LargeEditor.tsx`): Done and Ctrl/Cmd+Enter write back, Cancel and Escape drop, text only, pictures kept (`apps/client/tests/transcript/largeEditor.test.tsx`)
 - [x] T234 [US3] en + pl for every M6b string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`; palette note, rows' reasons, large editor); pseudo-locale and catalog tests stay green
 - [x] T235 [US3] User guide `docs/user-guide/web-client.md` (slash commands, large editor); plan.md *M5g4* table rows for the large editor and commands fallback updated; ledger notes in the return
-- [ ] T236 [US3] Reviews A and B, findings fixed
+- [x] T236 [US3] Reviews A and B, findings fixed
 
 ### M6c: raw events, default template, spawn tree, plan usage (cut by plan.md *M6c design*)
 
@@ -818,7 +818,7 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T262 [US3] Spawn tree design (T239): plan.md *M6c3 design*, *Spawn tree*: the tree comes from the structured stream's `parent_tool_use_id`, not the hook rows
 - [x] T263 [US3] Superseded, moved to T268: Spawn tree build (`AgentRow` gains no parent: the hooks share no key with the tool calls)
 - [x] T264 [US3] User guide `docs/user-guide/web-client.md` for the first prompt (raw events and the spawn tree go with T266 and T268)
-- [ ] T265 [US3] Reviews A and B for M6c3, findings fixed
+- [x] T265 [US3] Reviews A and B for M6c3, findings fixed
 
 ### M6c3b: raw events
 

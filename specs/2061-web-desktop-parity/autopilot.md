@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-r4lisq
+- **Worktree branch**: claude/project-thread-cs8h5u
 - **Started**: 2026-12-01
-- **Phase**: milestones
-- **Next step**: merge M6a3b #2166 (ready, reviews done; protocol 101; M6c3 #2164 takes 102); M6c3 (T260–T265: new-worktree prefill, raw events, spawn tree) and T219 (durable, readable setup command), each in a fresh unit; M6a2b (T217 row tag, T218 failure notification) waits on jaro's decision (recommended: build both); then close-out.
+- **Phase**: close
+- **Next step**: close-out PR (fmt/clippy/targeted tests local; reviews A and B and speckit-tdd-verify pending for the orchestrator: no Agent tool in this unit).
 
 ## Pull requests
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2105 | M5c2 | merged | 40fec77 |
 | #2107 | M5d | merged | e8466aa |
 | #2108 | M5d2 | merged | 27d022b |
-| #2111 | M5e | merged | a087637 |
+| #2111 | M5e | merged | a08763783 |
 | #2112 | M5e2 | merged | 5367216 |
 | #2113 | M5e3 | merged | 071ae0b |
 | #2114 | M5e4 | merged | 5b523f6 |
@@ -52,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2134 | M5g1 | merged | 20a366f |
 | #2135 | M5g2 | merged | ba9aa6c |
 | #2137 | M5g3a | merged | f6c3a99 |
-| #2140 | M5g4 | draft | — |
+| #2140 | M5g4 | merged | d60a4695c |
 | #2143 | M6b | merged | a007266 |
 | #2147 | M6a1 | merged | 0c2b7d7 |
 | #2150 | M6c1 | merged | 647c4dd |
@@ -63,6 +63,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2164 | M6c3 | merged | c2d4691bb |
 | #2166 | M6a3b | merged | 9d0c4ef |
 | #2172 | M6c3b | merged | e91e05cd6 |
+| #2171 | M6c3c | merged | 2b79c5240 |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -92,7 +93,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | merged 40fec77 |
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
-| M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
+| M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged a08763783 |
 | M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
 | M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
@@ -107,20 +108,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | merged 20a366f (review A/B r2 CLEAN) |
 | M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | #2135 | merged ba9aa6c (review A/B r2 CLEAN) |
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
-| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
+| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged f6c3a99fa |
 | M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | moved to #1729 (D15; comment issuecomment-7419949161) |
-| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
+| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | merged d60a4695c (sign-off items: see plan.md *M5g4: SC-006 sign-off*) |
 | M6a1 | T200–T204 | full | env-include settings | #2147 | merged 0c2b7d7 |
 | M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
-| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | #2165 | PR open, CI pending (D17 answered: build all three) |
+| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | #2165 | merged b21c86392 |
 | M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
-| M6a3b | T226–T229, T241–T243 | full | edit the start script (daemon write message, protocol 101 + capability `startup-edit/1`, authz D1 may_drive) | #2166 | ready; review A r4 MINOR-ONLY, B r2 CLEAN |
+| M6a3b | T226–T229, T241–T243 | full | edit the start script (daemon write message, protocol 101 + capability `startup-edit/1`, authz D1 may_drive) | #2166 | merged 9d0c4efd5 (review A r4 MINOR-ONLY, B r2 CLEAN) |
 | M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
 | M6c1 | T238, T250 | full | default prompt template setting | #2150 | merged 647c4dd |
 | M6c2 | T254–T259 | full | plan usage status bar (planUsage test made clock-independent in #2152) | #2155 | merged c48c35a |
-| M6c3 | T260–T265 | full | new-worktree first prompt prefill (`render_prompt_template`, `SessionCreate.first_prompt`, protocol 99 → 100), spawn tree design (plan.md *M6c3 design*); split by the 800-line rule | #2164 | PR open, reviews A and B clean (base 37a7f6b, after #2163) |
-| M6c3b | T266–T267 | full | raw events toggle (client API only; `raw` on `open_transcript`/`read_session` and echoed on `transcript_opened`/`_entries`/`_reset`, kinds `thinking`/`raw`, no protocol bump) | #2172 | merged e91e05cd6; review A r3 MINOR-ONLY, B r2 clean after prose fix (forked skill, not fresh subagents); local: fmt, clippy workspace, targeted tests; nextest missing, full test run left to CI |
-| M6c3c | T268–T269 | full | spawn tree build (client API only: `ContentEntry.parent_tool_use_id`, `turn_end`, a result's `tool_use_id`); the header shows the tree instead of the hook rows when the transcript holds a run, the hook rows otherwise | #2171 | PR open (draft, fresh reviews pending); T268–T269 done (base c2d4691bb, after #2164); reviews A (forked skill, 3 rounds + check) and B (forked skill) done, not fresh-subagent reviews; local: fmt, clippy core+daemon, core client_api 58 + schema 2, daemon orchestrator transcript 2, client+protocol jest 853; nextest missing, stack e2e left to CI |
+| M6c3 | T260–T265 | full | new-worktree first prompt prefill (`render_prompt_template`, `SessionCreate.first_prompt`, protocol 99 → 100), spawn tree design (plan.md *M6c3 design*); split by the 800-line rule | #2164 | merged c2d4691bb (reviews A and B clean) |
+| M6c3b | T266–T267 | full | raw events toggle (client API only; `raw` on `open_transcript`/`read_session` and echoed on `transcript_opened`/`_entries`/`_reset`, kinds `thinking`/`raw`, no protocol bump) | #2172 | merged e91e05cd6 |
+| M6c3c | T268–T269 | full | spawn tree build (client API only: `ContentEntry.parent_tool_use_id`, `turn_end`, a result's `tool_use_id`); the header shows the tree instead of the hook rows when the transcript holds a run, the hook rows otherwise | #2171 | merged 2b79c5240 |
 
 ## Decisions
 
@@ -390,7 +391,9 @@ None.
 
 ## Follow-ups not done
 
-- M6c3b A r5 MINOR: a `control_response` that fails to parse (missing `request_id`, odd subtype) stays `Unrecognised` and raw mode pushes it verbatim; an `initialize` answer always parses, so the account leak is closed in practice. Harden: skip an `Unrecognised` line whose top-level `type` is `control_response` (content.rs).
+- M6c3b A r5 MINOR (control_response that fails to parse pushed by raw mode): done in the close-out PR (content.rs, test seen red first).
+- M6c1 #2150: reviews A and B were never run (PR body: "Reviews not run in this thread"); T250 stays open. Diff range for a late review: `647c4dd^..647c4dd`.
+- plan-drift.sh cannot record `apps/client/app/(app)/index.tsx` (M1c, M5g2): its ERE leaves `(` `)` unescaped, so the note never matches; recorded in drift-M1c.md and drift-M5g2.md anyway.
 - M6c3c: a CLI crash mid-turn (`StructuredEvent::TurnEndedWithoutResult`) adds no content entry, so a subagent run it cut shows running until the transcript closes (review A r3, pre-existing).
 - M6c3c: a background subagent (`Agent` with `run_in_background`) shows finished in the spawn tree once its call's immediate result arrives, while its entries keep coming (review A r1 F2, second case).
 - M6c3: `ws_prompt_prefill::a_created_sessions_prompt_reaches_its_cli` counts the prompt right after its first copy; a later duplicate would pass (review B round 3 MINOR).

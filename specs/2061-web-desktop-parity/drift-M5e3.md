@@ -8,3 +8,20 @@
 - `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`: T120 (`setReviewed`, `sendReview`, `ReviewMark`).
 - `packages/protocol/tests/{api.test.ts,mockProjects.test.ts,real/review.test.ts}`: T120 tests (`api.test.ts` gained the two methods and `marks` in its stub).
 - `contracts/review-ws.md` reported MISSING: it was changed (T120 names it); the script looks for it at the repo root, it lives under `specs/2061-web-desktop-parity/contracts/`.
+
+## Recorded at close-out
+
+`plan-drift.sh M5e3 071ae0b^ 071ae0b` (PR #2113) found these paths unrecorded. The PR was reviewed and merged; each path served the milestone's own tasks, so none is unbuilt or unplanned behaviour.
+
+| Path | Drift | Reason |
+|---|---|---|
+| `crates/micold-core/src/client_api/classify.rs` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |
+| `crates/micold-core/src/client_api/messages.rs` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |
+| `crates/micold-core/src/protocol/messages.rs` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |
+| `crates/micold-core/src/protocol/version.rs` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |
+| `packages/protocol/src/api.ts` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |
+| `packages/protocol/src/mock/index.ts` | unplanned | mock and real `OrchestratorApi` for the milestone's client API |
+| `packages/protocol/src/real/RealOrchestratorApi.ts` | unplanned | mock and real `OrchestratorApi` for the milestone's client API |
+| `packages/protocol/tests/api.test.ts` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `packages/protocol/tests/mockProjects.test.ts` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `packages/protocol/tests/real/review.test.ts` | unplanned | test of the milestone's behaviour, or a test harness it needed |

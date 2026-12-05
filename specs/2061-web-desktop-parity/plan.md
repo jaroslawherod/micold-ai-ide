@@ -739,19 +739,19 @@ under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
 | M4 create worktree from a GitHub issue / a Jira ticket | delivered | M4c1-M4c3b #2084, #2085, #2087, #2092 |
 | M4 sidebar (state icons, groups, filter, stable order, refresh, copy name, tooltips) | delivered, per-detail trace open | M4b #2078, M5a-M5b; see *Open for jaro* 1 |
 | M4 hide agent worktrees | delivered | plan.md M4 (feature 040 FR-030 switch) |
-| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag, failure notification and durable command in M6a2b (D17); start script (M6a3) next | M6a1, M6a2 #2152; *Open for jaro* 6 |
+| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag, failure notification and durable command (M6a2b, D17) and the start script, read and edit (M6a3, M6a3b) delivered | M6a1 #2147, M6a2 #2152, M6a2b #2165, M6a3 #2156, M6a3b #2166 |
 | M4 PR / CI status, issue references, Jira status | delivered | M4c1-M4c3b |
 | M4 overview of worktrees and cards | delivered | M4b #2078, M5b #2101 (Overview entry) |
 | M3 structured transcript (rich rendering) | delivered | M3a-M3b #2067, #2068 |
 | M3 transcript selection | delivered by the browser (every entry's text is `selectable`), jaro to confirm | plan.md *M6b design* |
-| M3 raw events | not delivered | next cut M6c (T237), *Open for jaro* 3 |
+| M3 raw events | delivered | M6c3b #2172 (T266–T267) |
 | M3 prompt composer (editor, attachments / drop) | delivered | M3b #2068, M3d #2070 (pictures) |
-| M3 composer large editor | delivered | M6b (this PR) |
-| M3 composer default template | not delivered | next cut M6c (T238), *Open for jaro* 3 |
+| M3 composer large editor | delivered | M6b #2143 |
+| M3 composer default template | delivered | M6c1 #2150 (T238, T250) |
 | M3 permission prompts, effort switch | delivered | M3c #2069 |
-| M3 commands fallback | delivered (the fallback list only; the web has no session command list) | M6b (this PR) |
+| M3 commands fallback | delivered (the fallback list only; the web has no session command list) | M6b #2143 |
 | M3 usage, subagents | delivered | M3d #2070 |
-| M3 spawn tree, plan usage | not delivered | next cut M6c (T239, T240), *Open for jaro* 3 |
+| M3 spawn tree, plan usage | delivered | spawn tree M6c3c #2171 (T268–T269, design M6c3 #2164); plan usage M6c2 #2155 |
 | M3 attention, notifications, attention list | delivered | M3d #2070, M5g1 #2134 (view report) |
 | M5 diff / changes review, file tree, reviewed marks | delivered | M5e-M5f3 #2111-#2133 (file tree: Changes view list, *Open for jaro* 4) |
 | M5 PR review comments and replies, review tab, drawer | delivered | M5e5-M5f3 #2118-#2133 |
@@ -919,7 +919,7 @@ writes the file. The web orchestrator does not spawn daemons (they link to it), 
 
 Cut:
 
-- **M6a3 (this PR): read side.** `get_startup` -> `startup {configured, policy?, restart_needed, last?}`,
+- **M6a3 (#2156): read side.** `get_startup` -> `startup {configured, policy?, restart_needed, last?}`,
   relayed from `ConfigRequest` (no daemon wire change, no protocol bump). `policy` is the daemon's own
   resolved line, passed on as text (no secret: `env_file` is a separate line that is not sent);
   `last` is the report with `reason {kind, detail?}` structured so the client translates it, and
@@ -1054,7 +1054,7 @@ What is left of M6c (the table above), judged for value and size. `PROTOCOL_VERS
 
 | Item | Finding | Cut |
 |---|---|---|
-| Plan usage | The daemon's `Welcome` already carries `plan_usage` (`UsageReading`) and the settings with `plan_usage_enabled` and `plan_usage_warn_percent`. The orchestrator reads a daemon's settings this way (`Conversation::welcome_settings`), so the same read gives the usage: no daemon wire change, no `PROTOCOL_VERSION` bump. Only the web client API gains a message | **M6c2** (this PR): the most valuable slice that is one coherent PR: a read relay, the status bar label, the warning look |
+| Plan usage | The daemon's `Welcome` already carries `plan_usage` (`UsageReading`) and the settings with `plan_usage_enabled` and `plan_usage_warn_percent`. The orchestrator reads a daemon's settings this way (`Conversation::welcome_settings`), so the same read gives the usage: no daemon wire change, no `PROTOCOL_VERSION` bump. Only the web client API gains a message | **M6c2** (#2155): the most valuable slice that is one coherent PR: a read relay, the status bar label, the warning look |
 | Template prefill | `PromptTemplate::render` is in `micold-core`, which the orchestrator links. The orchestrator can answer a `render_prompt_template` request itself from the template its daemon's `Welcome` carries and the dialog's facts | M6c3 T260: a client API message, no daemon wire change |
 | Raw events | The daemon keeps no raw event lines for the web: a daemon wire request, so `PROTOCOL_VERSION` moves (check `main` first) | M6c3 T261 |
 | Spawn tree | `SubagentStart` and `SubagentStop` carry no parent id; the parent is the transcript's parent tool call. Needs its own design pass from the transcript's shape | M6c3 T262 (design), T263 (build) |
@@ -1088,7 +1088,7 @@ items left by M6c2, judged again against the code:
 
 | Item | Finding | Cut |
 |---|---|---|
-| Template prefill | The web makes a worktree, then offers a session in it (`NewSessionDialog`); the desktop's first prompt rode `WorktreeCreate.session` and was typed by the daemon once the CLI was ready (`ops::type_first_prompt`). The web's own session start (`SessionCreate`) carries no prompt, and the client cannot tell when a terminal CLI is ready, so the prompt needs one optional daemon wire field | **M6c3** (this PR): `render_prompt_template` (orchestrator only) and `SessionCreate.first_prompt` (daemon wire, 99 → 100) |
+| Template prefill | The web makes a worktree, then offers a session in it (`NewSessionDialog`); the desktop's first prompt rode `WorktreeCreate.session` and was typed by the daemon once the CLI was ready (`ops::type_first_prompt`). The web's own session start (`SessionCreate`) carries no prompt, and the client cannot tell when a terminal CLI is ready, so the prompt needs one optional daemon wire field | **M6c3** (#2164): `render_prompt_template` (orchestrator only) and `SessionCreate.first_prompt` (daemon wire, 99 → 100) |
 | Raw events | The daemon already sends every structured event with its CLI line (`StructuredEvent::*.raw`) to the orchestrator (`ReadStructuredEvents`); `client_api::content::entries` drops the low-signal ones. No daemon wire change is needed, only a client API option and a toggle | **M6c3b** (T266) |
 | Spawn tree | See *Spawn tree* below: built from the structured transcript's `parent_tool_use_id`, not from the hook rows; client API only | **M6c3c** (T268) |
 

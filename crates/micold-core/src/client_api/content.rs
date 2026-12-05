@@ -114,7 +114,9 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                 None,
             ),
             // Not `Status` or `ControlResponse`: the desktop leaves them out too, and the
-            // `initialize` answer carries the signed-in account (email, organization).
+            // `initialize` answer carries the signed-in account (email, organization). An answer
+            // that failed to parse stays out too.
+            StructuredEvent::Unrecognised { raw: line } if is_control_response(line) => {}
             StructuredEvent::Init { raw: line, .. }
             | StructuredEvent::CompactBoundary { raw: line, .. }
             | StructuredEvent::ConversationReset { raw: line, .. }
@@ -133,6 +135,12 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
         }
     }
     out
+}
+
+/// Whether a CLI line's top-level `type` is `control_response`.
+fn is_control_response(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|v| v.get("type").and_then(|t| t.as_str()) == Some("control_response"))
 }
 
 /// A turn outcome's usage, `None` when the agent reported none. Cache reads and writes count as
@@ -609,5 +617,22 @@ mod tests {
         for raw in [false, true] {
             assert!(entries(&events, raw).is_empty(), "raw {raw}");
         }
+    }
+
+    #[test]
+    fn a_control_response_that_failed_to_parse_never_reaches_the_raw_entries() {
+        // No `request_id`, so the parser keeps it as an unrecognised line.
+        let answer = r#"{"type":"control_response","response":{"subtype":"success","response":{"account":{"email":"a@b.c"}}}}"#;
+        let events = vec![
+            at(1, StructuredEvent::Unrecognised { raw: answer.into() }),
+            at(
+                2,
+                StructuredEvent::Unrecognised {
+                    raw: r#"{"type":"something_new"}"#.into(),
+                },
+            ),
+        ];
+        let shown: Vec<String> = entries(&events, true).into_iter().map(|e| e.text).collect();
+        assert_eq!(shown, vec![r#"{"type":"something_new"}"#.to_string()]);
     }
 }
