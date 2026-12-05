@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-6amwf3
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M1b reviews done (round 2 CLEAN, two prose-only MINORs fixed), branch pushed; orchestrator opens the M1b PR from /tmp/scratch-2174/pr-title and pr-body, records its number here, waits on CI and merges
+- **Next step**: milestone M2 (T035–T046), tier full; a fresh thread runs `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
 | #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
+| #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
-| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | PR pending (branch pushed) | reviews CLEAN; on 42c0670f7, M1a's merge |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
@@ -83,7 +84,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (Previous: M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.)
+M1b merged as PR #2182 (squash 2efb147395698ceff1b25a90e7341dd745ac2094) after round 2 CLEAN (A and B) and green CI. Next: M2, T035–T046, tier full (Rust: `Location.parent_id` on the wire, protocol 103). Cloud orchestration that worked: the orchestrator merges this branch's ledger in, updates **Worktree branch** to its own branch, dispatches an autopilot-unit (model opus); units have no Agent tool, so they write reviewer prompts to /tmp/scratch-2174 and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part carrying the verdicts. Units write pr-title/pr-body; the orchestrator opens the PR via REST, adds the attribution header, marks it ready with `POST .../pulls/<n>/ccr/ready_for_review` (PATCH draft=false does not work), then merges with `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>` (jaro approved all #2174 PRs on green). Green CI sends no wake: wait on the `ci complete` check run via REST in the foreground. PR titles: `#2174: Web client: usability improvements from the layout review — <milestone>`. M2 touches Rust: gate.sh stops at nextest in cloud, so CI is the full test run.
 
 ## Open escalation
 
