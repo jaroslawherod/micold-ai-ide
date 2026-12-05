@@ -14,12 +14,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 import { useRequest } from "../projects/useRequest";
-
-const STATUS: Record<DaemonDetail["status"], MessageId> = {
-  online: "settings.daemons.online",
-  offline: "settings.daemons.offline",
-  "needs-update": "settings.daemons.needsUpdate",
-};
+import { statusLabel } from "../sidebar/daemonStatus";
 
 export function DaemonConnections({ daemons }: { daemons: readonly Daemon[] }) {
   const t = useT();
@@ -74,13 +69,13 @@ function DaemonRow({ daemon, detail }: { daemon: Daemon; detail: DaemonDetail | 
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
         <Text variant="bodyLarge">{daemon.name}</Text>
         <Text variant="labelMedium" testID={`daemon-status-${daemon.id}`}>
-          {t(STATUS[daemon.status])}
+          {t(statusLabel(daemon.status))}
         </Text>
         <Button compact disabled={busy || !online} onPress={() => run(() => orchestrator.reconnectDaemon(daemon.id), () => undefined)} accessibilityLabel={t("settings.daemons.reconnect")}>
           {t("settings.daemons.reconnect")}
         </Button>
-        <Button compact disabled={busy || online} onPress={() => setConfirming(true)} accessibilityLabel={t("settings.daemons.forget")}>
-          {t("settings.daemons.forget")}
+        <Button compact disabled={busy || online} onPress={() => setConfirming(true)} accessibilityLabel={t("common.forget")}>
+          {t("common.forget")}
         </Button>
       </View>
       {detail ? (
