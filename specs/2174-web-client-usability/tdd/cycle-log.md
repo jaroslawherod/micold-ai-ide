@@ -24,3 +24,17 @@ Red and green commands run from `apps/client`.
 - Notes: FR-002 widens the attention list to waiting sessions, so two existing tests in
   `tests/attention/attention.test.tsx` changed their fixture (a working session in the pure test;
   waiting sessions idled in the sidebar mock) to keep testing the daemon-flag path. No assertion loosened.
+
+### C3 — pressable triage Overview and the Need-you jump (T007–T009, T012–T014)
+- Tests: `tests/overview/Overview.test.tsx` (8), `tests/navigation/statusBar.test.tsx` (5), `e2e/overview.spec.ts` (3)
+- Red: `pnpm test --testPathPatterns "overview/Overview.test|statusBar"` on the old Overview and StatusBar:
+  `Unable to find an element with testID: triage-counts` / `need-you-jump` … `Tests: 12 failed, 12 total`
+- Green: `OverviewCard` (card button behind the content, pressable fixed-height lines), `Overview`
+  (counts, groups and cards as keyed siblings of one grid), `StatusBar` `need-you-jump`, wiring in
+  `app/(app)/index.tsx`, strings en + pl; `Tests: 13 passed, 13 total`; whole client suite green.
+- Notes: two expectations of the new Overview test were wrong about the fixture (every mock card
+  holds a waiting, error or working session, so no idle group); corrected before green, and a separate
+  case now builds an idle card. `tests/sidebar/latency.test.tsx` scoped to the tree rows, since the
+  attention list above them now lists waiting sessions (FR-002). The e2e spec was written after the
+  components (test-after) and ran green in Chromium (Chrome for Testing 158); Firefox and WebKit
+  browsers cannot be downloaded in this container.

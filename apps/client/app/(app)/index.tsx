@@ -9,6 +9,8 @@ import { neighbourSession } from "../../src/features/navigation/matches";
 import { QuickSwitcher, useSessionStepShortcut, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
 import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { ChangesView } from "../../src/features/changes/ChangesView";
+import { AddProjectDialog } from "../../src/features/projects/AddProjectDialog";
+import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
@@ -63,11 +65,15 @@ function Home() {
   useSessionStepShortcut(step);
   const [settings, setSettings] = useState(false);
   const [switcher, setSwitcher] = useState(false);
+  // The Overview's empty state offers these two (2174 T007).
+  const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
+  const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
   const openSession = useCallback(
     (id: SessionId) => {
       setChangesOf(undefined);
+      setOverviewDialog(null);
       setOpen(id);
     },
     [setOpen],
@@ -104,7 +110,14 @@ function Home() {
           <SessionContent sessionId={open} wide={wide} focus={!history.fromHistory} onEnded={() => history.replace(undefined)} onOpenSession={openSession} />
         </View>
       ) : (
-        <Overview wide={wide} estimatedWidth={estimatedWidth} />
+        <Overview
+          wide={wide}
+          estimatedWidth={estimatedWidth}
+          onOpenSession={openSession}
+          onOpenChanges={openChanges}
+          onAddProject={() => setOverviewDialog("add-project")}
+          onNewSession={() => setOverviewDialog("session")}
+        />
       )}
     </View>
   );
@@ -116,7 +129,7 @@ function Home() {
             {header}
             <View testID="home-body" style={{ flex: 1, flexDirection: "row" }}>
               <ScrollView style={{ width: SIDEBAR_WIDTH, flexGrow: 0 }}>{sidebar}</ScrollView>
-              {/* Focusable so the keyboard can scroll it: the cards are not controls (axe scrollable-region-focusable). */}
+              {/* Focusable so the keyboard can scroll it whatever it shows (axe scrollable-region-focusable). */}
               <ScrollView focusable accessibilityLabel={t("overview.title")} style={{ flex: 1 }}>{overview(width - SIDEBAR_WIDTH - 2 * pad)}</ScrollView>
             </View>
           </>
@@ -129,9 +142,11 @@ function Home() {
             </View>
           </ScrollView>
         )}
-        <StatusBar />
+        <StatusBar open={open} onOpenSession={openSession} />
       </View>
       <SettingsDialog visible={settings} onDismiss={() => setSettings(false)} />
+      {overviewDialog === "session" ? <NewSessionDialog visible onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
+      {overviewDialog === "add-project" ? <AddProjectDialog onDismiss={closeOverviewDialog} onAdded={closeOverviewDialog} /> : null}
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
     </>
   );

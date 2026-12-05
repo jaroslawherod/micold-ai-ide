@@ -11,7 +11,8 @@ import { spacing } from "../theme/tokens.generated";
 
 const GLYPH: Record<SessionState, string> = { working: "●", waiting: "◆", idle: "○", error: "✕", stopped: "■" };
 
-function label(state: SessionState): MessageId {
+/** The message naming a state. */
+export function stateLabel(state: SessionState): MessageId {
   switch (state) {
     case "working":
       return "state.working";
@@ -53,7 +54,7 @@ export function StateIndicator({ state }: { state: SessionState }) {
         {GLYPH[state]}
       </Animated.Text>
       <Text testID="state-text" variant="labelMedium" numberOfLines={1} style={{ color }}>
-        {t(label(state))}
+        {t(stateLabel(state))}
       </Text>
     </View>
   );
