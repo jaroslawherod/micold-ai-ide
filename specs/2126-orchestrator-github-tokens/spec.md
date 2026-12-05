@@ -415,8 +415,8 @@ script that print their environment do not show it; add it to the allowlist and 
 3. **Given** `PATH`, `HOME`, `LANG` and the daemon's per-session variables (task socket, hook URL and
    token, terminal settings), **When** a session starts, **Then** they are present with no allowlist
    entry.
-4. **Given** an allowlist entry named `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_ASKPASS`, or any name starting
-   with `MICOLD_` (FR-045), **When** it is saved, **Then** it is refused with the message "This
+4. **Given** an allowlist entry that is a reserved name of FR-045 (for example `GH_TOKEN`,
+   `GIT_SSH_COMMAND`, `GIT_CONFIG_COUNT` or `MICOLD_ORCHESTRATOR_SOCKET`), **When** it is saved, **Then** it is refused with the message "This
    variable is set by the daemon or carries a credential; use the token store or an upstream credential
    instead", and nothing is saved.
 5. **Given** an existing install with no allowlist configured, **When** it upgrades (FR-046), **Then**
@@ -663,9 +663,14 @@ script that print their environment do not show it; add it to the allowlist and 
   allowlist per project (in the registry, FR-023), per role or session kind, or per session? The spec
   assumes a per-project list with a daemon-wide default, carried in the work order.] The work order
   carries allowlist names only, never values; the daemon reads each value from its own environment. The
-  daemon refuses, on save and again when applying a work order, these names: `GH_TOKEN`, `GITHUB_TOKEN`,
-  `GIT_ASKPASS`, and every name starting with `MICOLD_` (this covers `MICOLD_TOKEN_PATH` and
-  `MICOLD_ORCHESTRATOR_SOCKET` and any variable the daemon sets for the session). The message shown is
+  daemon refuses, on save and again when applying a work order, one list of reserved names: every name
+  the daemon config already reserves (`is_reserved` in `micold-core` `daemon_config/validate.rs`:
+  `RESERVED_NAMES`, including `GIT_SSH_COMMAND`, `GH_HOST`, `TERM`, `COLORTERM`, `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, `COPILOT_HOME`, `XDG_DATA_HOME`, `PATH` and `HOME`, plus every name starting with
+  `GIT_CONFIG_` or `MICOLD_`), plus `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_ASKPASS` and `GIT_TERMINAL_PROMPT`.
+  This covers every variable the daemon sets for a session (gh shim, git credential helper wiring,
+  orchestrator socket). Basics such as `PATH` and `HOME` are always passed (US13-3), so an entry naming
+  one is refused like any other reserved name rather than accepted as a no-op. The message shown is
   "This variable is set by the daemon or carries a credential; use the token store or an upstream
   credential instead".
 - **FR-046**: The new rule MUST apply identically to a session started in local mode without an
