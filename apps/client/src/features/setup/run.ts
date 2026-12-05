@@ -96,3 +96,18 @@ export function onSetupEvent(view: SetupView, event: SetupEvent): SetupView {
     }
   }
 }
+
+/** The failed runs a reader has seen; `null` until its follow first went live. */
+export type SeenFailures = ReadonlySet<number> | null;
+
+/**
+ * The failed run to notify of (#2061 T218), and what is seen after `view`: a run that had already
+ * failed when the follow first went live is not news, and each failed run is told once.
+ */
+export function newFailure(seen: SeenFailures, view: SetupView): { seen: SeenFailures; failed: SetupRun | null } {
+  if (view.connection !== "live") return { seen, failed: null };
+  const run = view.run;
+  if (seen === null) return { seen: new Set(run?.state === "failed" ? [run.id] : []), failed: null };
+  if (run?.state !== "failed" || seen.has(run.id)) return { seen, failed: null };
+  return { seen: new Set([...seen, run.id]), failed: run };
+}

@@ -739,7 +739,7 @@ under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
 | M4 create worktree from a GitHub issue / a Jira ticket | delivered | M4c1-M4c3b #2084, #2085, #2087, #2092 |
 | M4 sidebar (state icons, groups, filter, stable order, refresh, copy name, tooltips) | delivered, per-detail trace open | M4b #2078, M5a-M5b; see *Open for jaro* 1 |
 | M4 hide agent worktrees | delivered | plan.md M4 (feature 040 FR-030 switch) |
-| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag and failure notification pending jaro (*Open for jaro* 6); start script (M6a3) next | M6a1, M6a2 #2152; *Open for jaro* 6 |
+| M4 start / env-include scripts, sandbox project setup | env-include (M6a1) and the setup command with its dialog (M6a2) delivered; row tag, failure notification and durable command in M6a2b (D17); start script (M6a3) next | M6a1, M6a2 #2152; *Open for jaro* 6 |
 | M4 PR / CI status, issue references, Jira status | delivered | M4c1-M4c3b |
 | M4 overview of worktrees and cards | delivered | M4b #2078, M5b #2101 (Overview entry) |
 | M3 structured transcript (rich rendering) | delivered | M3a-M3b #2067, #2068 |
@@ -779,7 +779,8 @@ escalation*):
 5. Orchestrator config, GitHub API base, container name: left to daemon and deployment
    configuration. Drop from the web?
 6. Setup runs (M6a2): the desktop's sidebar row tag and failure notification are not built in
-   M6a2. Build both in a follow-up (recommended, M6a2b T217, T218), or drop? Pending.
+   M6a2. Answered 2026-12-05 (ledger D17): build all three in M6a2b: the row tag (T217), the
+   failure notification (T218) and the durable, readable setup command (T219).
 
 ## M6a design (2026-12-04)
 
@@ -856,13 +857,49 @@ Decisions:
   run shows an alert on its worktree's entry in the Setup dialog; its output ends with the daemon's reason line.
 - **Row tag and failure notification are desktop items, not dropped.** The desktop tagged the
   sidebar row and raised one notification on a failed run. M6a2 delivers neither; dropping them
-  needs jaro's sign-off (SC-006), asked as *Open for jaro* 6 with the recommendation to build both in
-  M6a2b (T217, T218). Pending, not decided.
+  needs jaro's sign-off (SC-006), asked as *Open for jaro* 6; jaro answered build both, and T219
+  too, in M6a2b (ledger D17).
 - **Authorization** is D1's `may_drive` for every write (`set_project_setup`, `run_setup`,
   `stop_setup`, `open_setup`, `close_setup`); `get_project_setup` is a read.
 - **Not built**: a stack e2e (the mock covers the dialog; the daemon test covers the real relay; deferred as T221 in M6a2b);
   the setup command on *New worktree*'s own form (it runs in each new worktree once saved, as on the
   desktop).
+
+## M6a2b design (2026-12-05)
+
+jaro answered *Open for jaro* 6 (ledger D17): build the row tag (T217), the failure notification
+(T218) and the durable, readable command (T219). T221 adds the stack e2e M6a2 deferred.
+
+- **T219: the orchestrator keeps the command in its store.** A new table `project_setup` (migration
+  0005, SQLite and PostgreSQL, a v0005 fixture for the upgrade chain), keyed by tenant, daemon and
+  the client API's project id, on the store the token service opened (`SqlSetupStore`, held beside
+  `SqlProjectStore`). `set_project_setup` writes a command's row first, then sends
+  `ProjectSetupSet` (the daemon always takes it; a timeout leaves the new row, which the next run
+  sends); a clear goes to the daemon, then deletes the row whether or not the daemon
+  answered (D18: a lost answer follows the user's intent, so a command the user cleared is never
+  sent again); a change, a send and a forget of one project hold that project's lock, so they never
+  interleave;
+  `get_project_setup` reads the row; a run and `create_worktree` send it first when kept, and an
+  unreadable store sends nothing rather than failing them. Forgetting a project deletes its row
+  first (a failure refuses the forget) and does not put it back when the daemon's answer is
+  lost or refused (D18); forgetting a daemon deletes its rows under each project's lock, and a
+  forgotten project's or daemon's locks are dropped.
+  Without a store (the JSON registry used by older tests) the in-memory map of M6a2 stays. No new
+  daemon message and no protocol bump: the daemon stays stateless about it (#2126), and reading it
+  back from the daemon would not survive a daemon restart.
+- **T217: one shared follow per location.** The orchestrator keeps one setup follow per location per
+  socket, so the sidebar row and the Setup dialog must not each open their own: `follows.ts` keeps
+  one per location, counted by its readers, and `useSetupRun` reads through it. A reader that joins
+  a follow lost, or refused for a passing reason (timeout, unavailable, internal), opens it again. Each row of a live,
+  not-cloning project mounts a `SetupTag` that reads its location's follow and shows *Setting up…*
+  while a run goes and *Setup failed* (an alert) after a failed run; other states show nothing, as
+  the desktop. The cost is one daemon watch per listed location while the page is open.
+- **T218: through `platform/notify`.** The tag raises `showNotification` once per failed run seen
+  failing (pure `newFailure`): a run already failed when the follow first went live is a baseline,
+  like the attention list's first snapshot. Clicking it opens the project's Setup dialog. No new
+  permission prompt: the attention list's *Allow notifications* covers it.
+- **T221: a stack e2e** (`e2e/stack/setup.spec.ts`): save, run and read the output, a failed run
+  flagged in the dialog and tagged on the row, the command read back after a reload.
 
 ## M6a3 design (T220, 2026-12-04)
 
@@ -896,6 +933,67 @@ Cut:
   makes the daemon run a script as its user, and an authorization rule (who may write it: the
   orchestrator's owner, as for token writes, is the likely answer). Its own design pass decides these.
   Until then the group says the script is a file on the daemon's machine.
+
+### M6a3b design (T226, 2026-12-05)
+
+The desktop edited a `StartupSettings` (script: a picked file or inline text; shell; timeout;
+`on_failure`; `run`; `env_file`; `export_env`) and wrote it into the daemon's configuration file on
+the machine it spawned the daemon on. The web orchestrator spawns nothing, so the daemon writes its
+own file.
+
+- **Daemon wire (protocol 100 -> 101: #2126 took 100 first).** The variants are sent only to a
+  daemon announcing `startup-edit/1`: control frames are JSON tagged by variant name, so an older
+  daemon (`MIN_COMPATIBLE_PROTOCOL_VERSION` is 97) cannot decode them, and the capability gate is
+  what keeps them from it; another daemon is `unsupported`, refused before any conversation.
+  `ClientMsg::StartupScriptGet {req}` and `ClientMsg::StartupScriptSet {req, script:
+  Option<StartupScriptForm>}`, both answered `OperationResult::StartupScript {editable, script}`, or
+  `OperationError` `Refused` with `detail` `not_editable`, `invalid_startup`, `env_file_set`,
+  `config_invalid` or `io_failed` (and `unsupported` from the orchestrator for an older daemon).
+  `StartupScriptForm {source, shell?, timeout_secs?, on_failure, run, export_env}`; `source` is
+  `{inline: text}` or `{file: path}`. Defined once in `protocol/messages.rs` (hashed) with
+  `JsonSchema`, as `SecretText` is, so the client API carries the same type.
+- **What the daemon writes.** The `[startup]` table of the file it was started with, every other
+  table, key and comment kept (`toml_edit`, latest 0.25.21: the `toml` crate cannot keep comments).
+  `env_file` is a secret's path the machine's owner sets by hand: the web neither sees nor changes it,
+  and it is kept across a write; `script: null` removes the whole table. An inline script is the file
+  `web-startup.sh` beside the configuration file (not the data directory: the configuration's directory is
+  the one the daemon already reads from and is known without resolving `daemon.data_dir`; a name of
+  its own so a hand-written `startup.sh` there is never taken for it), written owner-only; the
+  configuration file keeps its mode and is written through a symlink; no directory's mode changes.
+  The relative `--config` path is made absolute. Moving off an inline script removes that file once
+  the file no longer names it. The new text is checked as the daemon loads it (`validate_text`, its
+  files included) after the inline script is written and before the file is replaced
+  (`invalid_startup` with the first error; a refusal puts the inline script back); a removal is
+  refused `env_file_set` while `env_file` is set (the table cannot hold `env_file` alone); a key
+  outside `startup` that would not load is `config_invalid`; the file keeps its owner too, and a read
+  answers the table the file names now, not the one the watcher last applied; a blank inline script, one over
+  64 KiB, or a relative script path is `invalid_startup` too. Then the daemon looks at its file at
+  once (`ConfigRuntime::check`), so `get_startup` answers `restart_needed: true` right away:
+  `startup` is restart-only, the script runs at the next start, never on save (FR-009 of #1533).
+- **Not editable** (`editable: false`, a set `not_editable`): a daemon started without a
+  configuration file, and a container or pod daemon (`Kind::is_sandbox`): its file is built by its
+  provisioning on every start (a pod's is a read-only ConfigMap), so an edit inside would be lost or
+  fail. Its start script stays a provisioning input; the group shows it read-only, as M6a3 does.
+- **Reading back.** The form as the file has it: `source` is `inline` with the file's text when
+  `script_file` is the inline file, else `file` with the path. The inline text is the script itself,
+  not what it read, so FR-029 (no output of a run that went well) is not touched.
+- **Who may.** `get_startup_script` and `set_startup_script` are both **write** access: D1's
+  `may_drive`, as every other daemon write (`update_settings`, `set_project_setup`,
+  `set_jira_token`). Reading is a write too because the inline text may hold what the script needs.
+  D1 holds here because a user who may drive a daemon's sessions already runs any command as that
+  daemon's user in a terminal session, including editing this file by hand; the start script grants
+  nothing a terminal does not. `may_write_settings` (Owner only, #2126) guards the orchestrator's own
+  settings, not a daemon's, and is not used. Revisiting D1 (roles) moves this with every other
+  daemon write.
+- **Client API.** `get_startup_script {daemon}` and `set_startup_script {daemon, script}` answered
+  `startup_script {editable, script}`; an offline daemon `daemon_unreachable`, a refusal `refused`
+  with the daemon's reason. Client: **Edit** in the Start script group opens a form (inline text or a
+  path on the daemon's machine; shell; timeout; on failure; when to run; export the environment),
+  **Save**, **Remove script**, **Cancel**; after a save the group refreshes `get_startup`, whose
+  restart note says when it takes effect. en + pl, user guide, contract.
+- **Not built:** choosing a file through a browser picker (a browser cannot name a path on the
+  daemon's machine; the path is typed), editing `env_file` from the web, and running the script
+  without a restart (the desktop did neither).
 
 ## M6b design (T230, 2026-12-04)
 

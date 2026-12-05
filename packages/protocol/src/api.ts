@@ -85,6 +85,10 @@ export interface OrchestratorApi {
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
   /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
   getStartup(daemon: DaemonId): Promise<DaemonStartup>;
+  /** The daemon's start script as it is edited, and whether the daemon may change it (#2061 M6a3b). */
+  getStartupScript(daemon: DaemonId): Promise<DaemonStartupScript>;
+  /** Replaces the daemon's start script, or removes it with `null`; resolves with it read back. It runs at the daemon's next start, never on save. Refusals: `not_editable`, `invalid_startup`, `env_file_set`, `config_invalid`, `io_failed`, and `unsupported` for a daemon too old to edit it. */
+  setStartupScript(daemon: DaemonId, script: StartupScript | null): Promise<DaemonStartupScript>;
   /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
   getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
   /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
@@ -239,6 +243,25 @@ export interface DaemonStartup {
   /** A restart-only key changed since the daemon started, so it may not run what its file now says. */
   restartNeeded: boolean;
   last?: StartupRun;
+}
+
+/** Where a start script is: its text, kept by the daemon beside its configuration file, or an absolute path on the daemon's machine (#2061 M6a3b). */
+export type StartupScriptSource = { kind: "inline"; text: string } | { kind: "file"; path: string };
+
+/** A daemon's start script and how it runs, as it is edited (#2061 M6a3b). Absent `shell` is the daemon's default shell, absent `timeoutSecs` the daemon's default of 300 seconds (1 to 3600). */
+export interface StartupScript {
+  source: StartupScriptSource;
+  shell?: string;
+  timeoutSecs?: number;
+  onFailure: "refuse" | "warn";
+  run: "every_start" | "once_per_container";
+  exportEnv: boolean;
+}
+
+/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+export interface DaemonStartupScript {
+  editable: boolean;
+  script?: StartupScript;
 }
 
 /** The settings `updateSettings` changes; an absent one is left as it is. */

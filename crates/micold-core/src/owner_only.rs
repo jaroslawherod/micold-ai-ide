@@ -38,6 +38,18 @@ pub fn write_with(
     fill: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<PathBuf> {
     ensure_dir(dir)?;
+    replace_with(dir, file, fill)
+}
+
+/// [`write_with`] without [`ensure_dir`]: `dir` must exist and keeps its mode (#2061 M6a3b: a
+/// daemon rewriting its own configuration file leaves the directory as the owner made it). The
+/// temporary file is owner-only when `fill` is called; `fill` may widen it, or give it the owner of
+/// the file it replaces, before writing.
+pub fn replace_with(
+    dir: &Path,
+    file: &str,
+    fill: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<PathBuf> {
     let path = dir.join(file);
     let tmp = dir.join(format!(".{file}.tmp"));
     // Left by a run that was killed between the creation and the rename.

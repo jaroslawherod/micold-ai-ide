@@ -34,7 +34,12 @@ use dial::Handshake;
 
 /// What this daemon announces it can do.
 /// `work-order/1` (#2126 M5a): this daemon executes `ClientMsg::WorkOrder`.
-const CAPABILITIES: &[&str] = &["sessions", micold_core::work_order::CAP_WORK_ORDER];
+/// `startup-edit/1` (#2061 M6a3b): it answers `ClientMsg::{StartupScriptGet, StartupScriptSet}`.
+const CAPABILITIES: &[&str] = &[
+    "sessions",
+    micold_core::work_order::CAP_WORK_ORDER,
+    crate::startup_edit::CAPABILITY,
+];
 
 /// This process's boot id: one fresh value per daemon process, announced on every link.
 fn boot_id() -> String {

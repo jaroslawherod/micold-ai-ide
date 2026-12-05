@@ -9,6 +9,7 @@ import { useT } from "../i18n/IntlProvider";
 import { sessionLabel } from "../features/session/label";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
+import { SetupTag } from "../features/setup/SetupTag";
 import { ReviewBadges } from "./ReviewBadges";
 import { StateIndicator } from "./StateIndicator";
 
@@ -83,9 +84,11 @@ export interface LocationRowProps {
   review?: LocationReviewRow;
   /** Opens the location's Changes view (#2098); the action is absent without it. */
   onOpenChanges?: (row: LocationRowModel) => void;
+  /** Follows the location's setup runs for its tag, and opens the project's Setup from its failure notification (#2061 M6a2b); no tag without it. */
+  onOpenSetup?: (row: LocationRowModel) => void;
 }
 
-function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSession, review, onOpenChanges }: LocationRowProps) {
+function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSession, review, onOpenChanges, onOpenSetup }: LocationRowProps) {
   const t = useT();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -125,6 +128,7 @@ function LocationRowView({ row, stale, selected, onSelect, onOpenSession, openSe
           {t("changes.action")}
         </Button>
       ) : null}
+      {onOpenSetup && !stale ? <SetupTag row={row} onOpen={onOpenSetup} /> : null}
       {review ? <ReviewBadges review={review} /> : null}
       {row.sessions.length === 0 ? (
         <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, paddingStart: spacing.lg }}>
@@ -147,6 +151,7 @@ export function sameRow(a: LocationRowProps, b: LocationRowProps): boolean {
     a.openSession === b.openSession &&
     a.review === b.review &&
     a.onOpenChanges === b.onOpenChanges &&
+    a.onOpenSetup === b.onOpenSetup &&
     a.row.location === b.row.location &&
     a.row.project === b.row.project &&
     a.row.sessions.length === b.row.sessions.length &&
