@@ -110,7 +110,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
 | M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | — | pending jaro for T217/T218 (D17) |
 | M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
-| M6a3b | T226 | full | edit the start script (daemon write message, protocol bump, authz) | — | provisional |
+| M6a3b | T226–T229, T241–T243 | full | edit the start script (daemon write message, protocol bump, authz D1 may_drive) | — | in progress (design done, plan.md *M6a3b design*) |
 | M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
 | M6c1 | T238, T250 | full | default prompt template setting | #2150 | merged 647c4dd |
 | M6c2 | T254–T259 | full | plan usage status bar (planUsage test made clock-independent in #2152) | #2155 | merged c48c35a |
@@ -138,6 +138,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D15 | milestones | How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design? | Hand it to #1729 (option 1): no code in #2061; the web part (create, list, revoke enrollment tokens in the Daemons settings, en+pl) is added to #1729 by a comment; M5g4 records it as moved. (An earlier tap on option 2 was a misclick, undone.) | user | answered 2026-12-04 |
 | D16 | milestones | SC-006 sign-off (plan.md *M5g4: SC-006 sign-off*, *Open for jaro*), category: dropping a desktop item needs jaro's sign-off (D2). Not blocking the M5g4 PR. Recommended for each: deliver what the desktop had unless noted. | Accept all recommendations: 1 accept sidebar as delivered; 2 add a milestone for start/env-include scripts and sandbox setup; 3 add a milestone for transcript selection/raw events, composer template/large editor, commands fallback, spawn tree, plan usage (check each first); 4 drop file tree; 5 drop orchestrator config, GitHub API base, container name from the web | user | answered 2026-12-04 |
 | D17 | milestones | Setup row tag and failure notification (desktop items) — build or drop? | open: asked jaro on a decision card 2026-12-04, recommended build both | — |
+| D-M6a3b | M6a3b | Who may write a daemon's start script from the web, and which daemons may? | D1 `may_drive` (as every daemon write): a user who may drive already runs any command as the daemon's user in a terminal, so the script grants nothing new; reading the inline text is write access too. Container and pod daemons are not editable (their file is rebuilt by provisioning); a daemon with no file is not editable | unit | plan.md *M6a3b design* |
 
 ## Review rounds
 
