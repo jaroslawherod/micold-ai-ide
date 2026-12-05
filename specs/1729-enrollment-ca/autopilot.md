@@ -8,16 +8,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1729
-- **Worktree branch**: claude/project-thread-3g0bgq
+- **Worktree branch**: claude/project-thread-sguqmg
 - **Started**: 2026-12-04
-- **Phase**: implement (M2)
-- **Next step**: M2 PR #2159: review B (conformance) not run by the unit (no subagent tool), CI, merge; then M3
+- **Phase**: implement (M3)
+- **Next step**: milestone M3 (T033-T039)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2159 | M2 | open (draft) | |
+| #2159 | M2 | merged | eed9787a7 |
 | #2153 | M1 | merged | 04b7c66cc |
 | #2145 | design | merged | 797fdc24e |
 
@@ -26,7 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
-| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | PR open |
+| M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | merged eed9787a7 |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
@@ -64,7 +64,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (M1 notes: F1 was already in M1, `--ca-sha256` is lower-cased at parse, enroll.rs:93, covered by enroll_cli; F2 comment added at core enroll.rs redeem; F3 `#[allow(deprecated, reason = ...)]` on ring_provider. M1 PR #2153 merged as 04b7c66cc.)
+M2 PR #2159 squash-merged as eed9787a7 (2026-12-04). Reviews: A (opus) CHANGES fixed; round 2 (sonnet) 2 MINOR fixed (version refusal before challenge, renewal backoff once + jitter). Also fixed a real M1 bug: csr_der trimmed whitespace-valued trailing bytes off binary DER CSRs (~2% refused, flaked a_tampered_csr test). Merged #1730 M1 (TLS WS link); protocol now 99. Declined, still open: no server proof on daemon link dial (R12, daemon dial has no TLS yet); renew reply bounded send().await. Next: milestone M3 (T033-T039). Merge approval and cloud recipe as before: squash via gh api PUT pulls/<n>/merge with sha on green CI and clean review.
 
 ## Open escalation
 
