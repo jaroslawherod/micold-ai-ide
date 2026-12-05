@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-p6imvl
+- **Worktree branch**: claude/project-thread-6amwf3
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: milestone M1b (T022–T034); branch claude/project-thread-p6imvl has origin/main (42c0670f7) merged in
+- **Next step**: milestone M1b (T022–T034); branch claude/project-thread-6amwf3 has origin/main (42c0670f7) merged in
 
 ## Pull requests
 
