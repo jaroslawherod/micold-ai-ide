@@ -292,6 +292,20 @@ impl Rig {
             .register_session(PtySession::spawn(session, cmd, 200, None).expect("sh spawns"));
         session
     }
+
+    /// Structured events: `count` `SessionTitleChanged` pushes titled `E1` to `E<count>`, ten a
+    /// second, broadcast to every client of the daemon (SC-002's 10 events/s).
+    pub fn events(&self, session: SessionId, count: u32) -> tokio::task::JoinHandle<()> {
+        let state = Arc::clone(&self.state);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(100));
+            for n in 1..=count {
+                tick.tick().await;
+                let title = Some(format!("E{n}"));
+                state.broadcast(DaemonMsg::SessionTitleChanged { session, title });
+            }
+        })
+    }
 }
 
 /// A client of the orchestrator speaking routed frames to daemon `alpha`.
@@ -385,6 +399,8 @@ pub struct Output {
     pub lines: Vec<u32>,
     /// The gap notices.
     pub gaps: Vec<DaemonMsg>,
+    /// The `E<n>` numbers of the structured events, in the order they arrived.
+    pub events: Vec<u32>,
     /// `TerminalLogEnded` arrived.
     pub ended: u32,
     next_pos: Option<u64>,
@@ -414,11 +430,21 @@ impl Output {
                     }
                 }
             }
+            DaemonMsg::SessionTitleChanged { title: Some(t), .. } => {
+                if let Some(n) = t.strip_prefix('E').and_then(|n| n.parse().ok()) {
+                    self.events.push(n);
+                }
+            }
             DaemonMsg::StreamGap { .. } => self.gaps.push(msg),
             DaemonMsg::TerminalLogEnded { .. } => self.ended += 1,
             DaemonMsg::StreamEnded { reason } => panic!("the conn ended: {reason:?}"),
             _ => {}
         }
+    }
+
+    /// The last event read, 0 before any.
+    pub fn last_event(&self) -> u32 {
+        self.events.last().copied().unwrap_or(0)
     }
 
     /// The last line read, 0 before any.

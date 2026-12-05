@@ -240,9 +240,15 @@ async fn sc004_a_client_certificate_of_another_ca_is_refused() {
     let other = Pki::new();
     let pair = other.daemon("alpha", "alpha");
     let daemon = rig.daemon("alpha", &pair);
-    daemon
+    let status = daemon
         .status_when(WITHIN, |s| matches!(s, LinkStatus::TlsFailed(_)))
         .await;
+    // The orchestrator's alert for a certificate its CA did not sign reaches the daemon as TLS's
+    // own words; there is no `UnknownCa` for it (that names the server's certificate).
+    assert!(
+        matches!(&status, LinkStatus::TlsFailed(TlsFailure::Other(why)) if why.contains("DecryptError")),
+        "{status:?}"
+    );
     not_listed(&rig.orchestrator, "alpha").await;
 }
 
@@ -251,9 +257,10 @@ async fn sc004_an_expired_client_certificate_is_refused() {
     let rig = setup().await;
     let pair = rig.pki.expired_daemon("alpha", "alpha");
     let daemon = rig.daemon("alpha", &pair);
-    daemon
+    let status = daemon
         .status_when(WITHIN, |s| matches!(s, LinkStatus::TlsFailed(_)))
         .await;
+    assert_eq!(status, LinkStatus::TlsFailed(TlsFailure::Expired));
     not_listed(&rig.orchestrator, "alpha").await;
 }
 
