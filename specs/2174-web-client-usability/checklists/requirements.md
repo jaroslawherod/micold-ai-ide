@@ -31,9 +31,9 @@
 
 ## Notes
 
-- Two `[NEEDS CLARIFICATION]` markers are left for the clarify unit: the meaning of a worktree's
-  "parent" (US6 scenario 8, FR-022) and the New session shortcut, since browsers reserve Ctrl+N
-  (US10 scenario 3, FR-033).
+- Both `[NEEDS CLARIFICATION]` markers were resolved in clarify: a worktree's "parent" is its
+  parent location on the wire (US6 scenario 8, FR-022; ledger D8), and New session opens on Alt+N,
+  since browsers reserve Ctrl+N (US10 scenario 3, FR-033; ledger D9).
 - The spec names the user guide file and the i18n catalog because the issue and the constitution
   (Principle VII) require them. Assumption A8 names the component library (React Native Paper 5)
   and the theme directory because the user's added scope (2026-12-05) asks for "real material

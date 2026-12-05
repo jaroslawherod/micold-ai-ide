@@ -218,8 +218,8 @@ centred card.
 account menu offers Sign out; sign-in is a centred card at most 400 px wide.
 
 - [ ] T060 [P] [US5] Write failing Testing Library tests in `tests/shell/AppShell.test.tsx` (new file, extended in T081 and T087): the top app bar holds, in order, the navigation icon, the app name, "Go to… Ctrl+K" (`quick-switcher-open`, opens the quick switcher), the Settings icon button (`settings-open`) and the account icon button (`account-menu`); its menu's Sign out (`sign-out`) calls `AuthService.signOut` and routes to `/sign-in`; the navigation icon shows and hides the existing sidebar and writes `drawerCollapsed`.
-- [ ] T061 [P] [US5] Extend `tests/app/signIn.test.tsx`: the content sits in one card at most 400 px wide, centred, full width less margins below that; no `LocalePicker`; with no saved choice and a Polish browser language the page is in Polish.
-- [ ] T062 [US5] Create `src/features/shell/AppShell.tsx` with the `TopAppBar` (navigation icon, title, Go to, Settings, account `OverflowMenu`) and a content slot; render the home screen of `app/(app)/index.tsx` inside it and drop its old header and `LocalePicker`. Until M3b and M4b give the navigation icon its drawer and rail behaviour, it shows and hides the existing `src/features/sidebar/Sidebar.tsx` at every width, persisted as `drawerCollapsed` (T060).
+- [ ] T061 [P] [US5] Extend `tests/app/signIn.test.tsx`: the content sits in one card at most 400 px wide, centred, full width less margins below that; no `LocalePicker`; with no saved choice and a Polish browser language the page is in Polish. Also write failing Playwright mock e2e in `e2e/topbar.spec.ts` (three browsers): neither the top app bar nor the sign-in page shows a language picker, and add the top app bar ≤ 48 px gate at 1440 × 900 to `e2e/screenshots.spec.ts` (SC-007).
+- [ ] T062 [US5] Create `src/features/shell/AppShell.tsx` with the `TopAppBar` (navigation icon, title, Go to, Settings, account `OverflowMenu`) and a content slot; render the home screen of `app/(app)/index.tsx` inside it and drop its old header and `LocalePicker`. Until M3b and M4b give the navigation icon its drawer and rail behaviour, it shows and hides the existing `src/features/sidebar/Sidebar.tsx` at every width, persisted as `drawerCollapsed` (T060, T061).
 - [ ] T063 [US5] Rebuild `app/sign-in.tsx` as a centred Paper `Card` at most 400 px wide with no `LocalePicker` (T061).
 
 ---
@@ -232,12 +232,12 @@ last-seen times.
 **Independent Test**: Settings › Appearance: Polski and Dark apply at once and survive a reload; no
 language picker in the top bar or on sign-in.
 
-- [ ] T064 [P] [US4] Write failing Testing Library tests in `tests/settings/SettingsPage.test.tsx`: `settings-page` lists the sections Account, Appearance, Daemons, Integrations, Tokens (`settings-section-<id>`), default `account` from `?section=`; every `SWITCHES` key of `DaemonSettingsSection.tsx` renders exactly once across the sections (Daemons: `worktreeGuard`, `notifications`, `saveTerminalHistory`; Integrations: `pullRequests`, `githubIssues`, `jira`) with one `getSettings` read per daemon; the `settings-pr-off` hint shows when `pullRequests` is off; Appearance holds `LocalePicker` and `theme-choice` (System, Light, Dark); Account shows the identity and Sign out.
+- [ ] T064 [P] [US4] Write failing Testing Library tests in `tests/settings/SettingsPage.test.tsx`: `settings-page` lists the sections Account, Appearance, Daemons, Integrations, Tokens (`settings-section-<id>`), default `account` from `?section=`; every `SWITCHES` key of `DaemonSettingsSection.tsx` renders exactly once across the sections (Daemons: `worktreeGuard`, `notifications`, `saveTerminalHistory`; Integrations: `pullRequests`, `githubIssues`, `jira`) with one `getSettings` read per daemon; every other part of `DaemonSettingsSection.tsx` and `SettingsDialog.tsx` renders exactly once, in its section (Daemons: `DaemonConnections`, the per-daemon default provider, `PromptTemplateField`, `EnvIncludeSettings`, `StartupScript`; Integrations: `LabelMappingEditor`, `JiraTokens` when Jira is on; Tokens: `OrchestratorGithubTokens`, per-daemon `GithubTokens`); the `settings-pr-off` hint shows when `pullRequests` is off; Appearance holds `LocalePicker` and `theme-choice` (System, Light, Dark); Account shows the identity and Sign out.
 - [ ] T065 [P] [US4] Extend `tests/components/LocalePicker.test.tsx` (language names come from the endonym table, "English", "Polski", unchanged under the pseudo locale) and `tests/app/layout.test.tsx` (the root layout resolves the scheme from the `theme` preference, `system` following `useColorScheme()` live).
 - [ ] T066 [P] [US4] Write failing Testing Library tests in `tests/settings/lastSeen.test.tsx`: every last-seen time in `DaemonConnections`, `GithubTokens`, `OrchestratorGithubTokens` and `JiraTokens` renders through `RelativeTime` ("3 hours ago", full date and time in its tooltip), never `toLocaleString()`.
-- [ ] T067 [US4] Write failing Playwright mock e2e in `e2e/settings.spec.ts` (three browsers): `/settings` has its own address and browser Back returns to where the user was; Polski and Dark apply at once and survive a reload (SC-008); neither the top app bar nor the sign-in page shows a language picker (SC-007); move the flows of `e2e/settings-tokens.spec.ts` from the dialog to the page; and add the top app bar ≤ 48 px gate at 1440 × 900 to `e2e/screenshots.spec.ts` (SC-007).
+- [ ] T067 [US4] Write failing Playwright mock e2e in `e2e/settings.spec.ts` (three browsers): `/settings` has its own address and browser Back returns to where the user was; Polski and Dark apply at once and survive a reload (SC-008); and move the flows of `e2e/settings-tokens.spec.ts` from the dialog to the page.
 - [ ] T068 [US4] Create the route `app/(app)/settings.tsx` and `src/features/settings/SettingsPage.tsx`: the five sections from `?section=`, as a list beside the content on wide screens and the list as its own level below 600 px; point `settings-open` at `/settings` (T064, T067).
-- [ ] T069 [US4] Split `src/features/settings/DaemonSettingsSection.tsx` by section (a `section` per `SWITCHES` entry, one `getSettings` read per daemon), move the Account, Daemons, Integrations and Tokens content of `src/features/settings/SettingsDialog.tsx` into the page, and delete `SettingsDialog.tsx` (T064).
+- [ ] T069 [US4] Split `src/features/settings/DaemonSettingsSection.tsx` by section (a `section` per `SWITCHES` entry, one `getSettings` read per daemon) per research.md R6: Daemons = `DaemonConnections`, per-daemon default provider, the `daemons` switches, `PromptTemplateField`, `EnvIncludeSettings`, `StartupScript`; Integrations = the `integrations` switches with the `settings-pr-off` hint, `LabelMappingEditor`, `JiraTokens`; Tokens = `OrchestratorGithubTokens` and per-daemon `GithubTokens`. Move the Account, Daemons, Integrations and Tokens content of `src/features/settings/SettingsDialog.tsx` into the page, and delete `SettingsDialog.tsx` (T064).
 - [ ] T070 [US4] Add the endonym table to `src/components/LocalePicker.tsx` (names never through `t()`), place it only in Settings › Appearance beside the `theme-choice` control writing `preferences.theme`, and resolve the colour scheme in `app/_layout.tsx` (T065).
 - [ ] T071 [US4] Use `RelativeTime` for every last-seen time in `src/features/settings/DaemonConnections.tsx` (replacing `toLocaleString()`) and `src/features/settings/{GithubTokens,OrchestratorGithubTokens,JiraTokens}.tsx` (T066).
 - [ ] T072 [US4] Add every new M3a string to `src/i18n/en.json` and `src/i18n/pl.json` (catalog parity green) and run `e2e/pseudo.spec.ts` over the top app bar, sign-in and Settings (SC-009).
@@ -254,7 +254,7 @@ language picker in the top bar or on sign-in.
 
 **Purpose**: the FAB, the standard drawer and the modal drawer (R3, R5).
 
-- [ ] T074 [P] Write failing Testing Library tests in `tests/components/NewSessionFab.test.tsx`: `extended` shows "New session" with an icon, `icon` is icon-only, `floating` sits at the bottom end corner and reserves list padding; `disabledReason` disables it with that tooltip; the tooltip names Alt+N; `new-session-fab`.
+- [ ] T074 [P] Write failing Testing Library tests in `tests/components/NewSessionFab.test.tsx`: `extended` shows "New session" with an icon, `icon` is icon-only, `floating` sits at the bottom end corner and reserves list padding; `disabledReason` disables it with that tooltip; `new-session-fab`.
 - [ ] T075 [P] Write failing Testing Library tests in `tests/components/NavigationDrawer.test.tsx`: `width`, `header`, `children`, `footer?`; `surfaceContainerLow` background; a divider at its end edge; the header stays fixed while the body scrolls; `drawer`.
 - [ ] T076 [P] Write failing Testing Library tests in `tests/components/ModalDrawer.test.tsx`: `open`, `onClose()`, `returnFocusTo`; portal and scrim, sliding from the start edge; focus moves to the first destination on open and stays inside; Escape and a scrim press close it and return focus to `returnFocusTo`; it registers in `dialogStack`; `modal-drawer`.
 - [ ] T077 [P] Create `src/components/NewSessionFab.tsx` (T074).
@@ -356,7 +356,7 @@ matches and ancestors; one more Tab leaves.
 their keys; Alt+N opens New session.
 
 - [ ] T112 [P] [US10] Write failing jest tests in `tests/navigation/shortcuts.test.ts` (data-model *Shortcut*): Alt+N matches `code === "KeyN"` with `altKey` and no Ctrl/Meta/Shift, so AltGr+N (Ctrl+Alt) and "ń" do not; `?` matches the typed `key === "?"`; both are skipped in a text field and while `dialogStack` is not empty; the moved `isSessionStepKey` and Ctrl/Cmd+K matchers behave as before; display keys use Cmd/Option on macOS; every registered matcher has a sheet row (SC-010).
-- [ ] T113 [P] [US10] Write failing Testing Library tests in `tests/components/ShortcutSheet.test.tsx` (an `AppDialog` listing the registry with platform keys, `shortcut-sheet`, Escape closes it) and extend `tests/components/IconAction.test.tsx` (the `shortcut` prop appends the shortcut's keys to the tooltip).
+- [ ] T113 [P] [US10] Write failing Testing Library tests in `tests/components/ShortcutSheet.test.tsx` (an `AppDialog` listing the registry with platform keys, `shortcut-sheet`, Escape closes it) and extend `tests/components/IconAction.test.tsx` (the `shortcut` prop appends the shortcut's keys to the tooltip) and `tests/components/NewSessionFab.test.tsx` (the FAB's tooltip names Alt+N, Option+N on macOS).
 - [ ] T114 [US10] Write failing Playwright mock e2e in `e2e/shortcuts.spec.ts` (three browsers): `?` opens the sheet and Escape closes it; Alt+N opens New session, AltGr+N does not, neither fires in a text field or with a menu open; the Settings, Go to and FAB tooltips name their keys; axe passes on the open sheet.
 
 ### Implementation for User Stories 7 and 10
@@ -442,7 +442,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T001–T021
 - **Deliverable**: on the mock client the Overview is a triage board whose cards and session lines open what they show and whose needs-you count agrees with the status bar; every dialog closes on Escape; New session opens on the selected worktree and the daemon's default kind, with a location search and Start as the one filled button.
-- **Satisfies**: US1 acceptance scenarios 1–7; US3 acceptance scenarios 1–5; FR-001–FR-004, FR-009–FR-012, FR-040 (New session dialog); SC-001, SC-004, SC-005, SC-006, SC-009
+- **Satisfies**: US1 acceptance scenarios 1–7; US3 acceptance scenarios 1–5; FR-001–FR-004, FR-009–FR-012, FR-040 (New session dialog); SC-001, SC-004, SC-005, SC-006, SC-009; FR-034–FR-037 (this milestone's strings, controls, components and user guide)
 - **Verify**: `pnpm --filter @micold/client test`; mock e2e `e2e/overview.spec.ts`, `e2e/dialogs.spec.ts`, `e2e/pseudo.spec.ts`; quickstart §B M1 items 1–3
 - **Depends on**: —
 - **Tier**: full
@@ -451,7 +451,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T022–T034
 - **Deliverable**: in an agent session the composer stays pinned below a scrolling transcript with an effort chip and a "Ctrl+Enter to send" hint; a new terminal shows "Connecting…" in a framed surface with Paste in the header; Changes opens on its first file, list and diff side by side on wide screens.
-- **Satisfies**: US8 acceptance scenarios 2–5; US9 acceptance scenarios 1–3 (wide layout); FR-027–FR-029, FR-030 (first file, side by side); SC-009
+- **Satisfies**: US8 acceptance scenarios 2–5; US9 acceptance scenarios 1–3 (wide layout); FR-027–FR-029, FR-030 (first file, side by side); SC-009; FR-034–FR-037 (this milestone's strings, controls, components and user guide)
 - **Verify**: `pnpm --filter @micold/client test`; mock e2e `e2e/composer.spec.ts`, `e2e/terminal.spec.ts`, `e2e/changes.spec.ts`; quickstart §B M1 items 4–5
 - **Depends on**: M1a
 - **Tier**: full
@@ -460,7 +460,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T035–T046
 - **Deliverable**: a worktree created from another worktree arrives at the client with `parent_id` set to its parent's location id, and loses it when the parent is removed (protocol 103, older peers still compatible).
-- **Satisfies**: US6 acceptance scenario 8 (wire part); FR-022 (wire)
+- **Satisfies**: US6 acceptance scenario 8 (wire part); FR-022 (wire); no user-visible string, control or guide change (FR-037 met by M4a's tree), so the PR carries the `docs-not-needed` label
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-core worktree_parent`, `--test protocol_roundtrip`, `--test schema_hash`, `--test client_api_schema`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_projects`; `scripts/api-types.sh --check`; `pnpm --filter @micold/protocol test`; quickstart §B M2
 - **Depends on**: —
 - **Tier**: full
@@ -469,8 +469,8 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T047–T073
 - **Deliverable**: the client has a 48 px MD3 top app bar with Go to, Settings and an account menu with Sign out, a navigation icon that hides and shows the sidebar, a Settings page at `/settings` with Appearance language and theme that persist, relative last-seen times, and a centred sign-in card with no language picker; colour literals outside the theme fail lint.
-- **Satisfies**: US4 acceptance scenarios 1–7; US5 acceptance scenarios 1–3; FR-007, FR-008, FR-013–FR-017; SC-007, SC-008 (language, theme), SC-009, SC-014 (lint rule)
-- **Verify**: `pnpm --filter @micold/client lint` and `test`; mock e2e `e2e/settings.spec.ts`, `e2e/settings-tokens.spec.ts`, `e2e/screenshots.spec.ts`, `e2e/pseudo.spec.ts`; quickstart §B M3 items 1–2
+- **Satisfies**: US4 acceptance scenarios 1–7; US5 acceptance scenarios 1–3; FR-007, FR-008, FR-013–FR-017; SC-007, SC-008 (language, theme), SC-009, SC-014 (lint rule); FR-034–FR-037 (this milestone's strings, controls, components and user guide)
+- **Verify**: `pnpm --filter @micold/client lint` and `test`; mock e2e `e2e/topbar.spec.ts`, `e2e/settings.spec.ts`, `e2e/settings-tokens.spec.ts`, `e2e/screenshots.spec.ts`, `e2e/pseudo.spec.ts`; quickstart §B M3 items 1–2
 - **Depends on**: M1a
 - **Tier**: full
 
@@ -478,7 +478,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T074–T096
 - **Deliverable**: on wide screens a fixed-width MD3 navigation drawer holds the New session FAB, the Overview destination, the sidebar and Add project; below 600 px the client shows one level at a time with a modal drawer and a floating FAB; the session header has a back arrow and breadcrumb; headers and cards use icon buttons and overflow menus on distinct MD3 surface tones.
-- **Satisfies**: US2 acceptance scenarios 1–4; US8 acceptance scenario 1; US11 acceptance scenarios 1–5, 6 (drawer), 7; FR-005, FR-006, FR-021 (FAB, Overview destination, Add project), FR-025, FR-030 (phone), FR-038–FR-041, FR-042 (drawer), FR-043; SC-002, SC-009, SC-011 (drawer), SC-012, SC-013, SC-014 (theme switch)
+- **Satisfies**: US2 acceptance scenarios 1–4; US8 acceptance scenario 1; US11 acceptance scenarios 1–5, 6 (drawer), 7; FR-005, FR-006, FR-021 (FAB, Overview destination, Add project), FR-025, FR-030 (phone), FR-038–FR-041, FR-042 (drawer), FR-043; SC-002, SC-009, SC-011 (drawer), SC-012, SC-013, SC-014 (theme switch); FR-034–FR-037 (this milestone's strings, controls, components and user guide)
 - **Verify**: `pnpm --filter @micold/client test`; mock e2e `e2e/phone.spec.ts`, `e2e/md3.spec.ts`, `e2e/screenshots.spec.ts`; quickstart §B M3 items 3–5
 - **Depends on**: M3a
 - **Tier**: full
@@ -487,7 +487,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T097–T106
 - **Deliverable**: the sidebar is a keyboard-navigable tree (one Tab stop) with worktrees nested under their parent, a filter, project-row icon button and overflow menu, and a Changes badge on worktree rows.
-- **Satisfies**: US6 acceptance scenarios 1–7, 8 (nesting); FR-018–FR-020, FR-021 (filter, tree), FR-022 (nesting), FR-023, FR-024; SC-003, SC-009
+- **Satisfies**: US6 acceptance scenarios 1–7, 8 (nesting); FR-018–FR-020, FR-021 (filter, tree), FR-022 (nesting), FR-023, FR-024; SC-003, SC-009; FR-034–FR-037 (this milestone's strings, controls, components and user guide)
 - **Verify**: `pnpm --filter @micold/client test`; mock e2e `e2e/sidebar.spec.ts`; quickstart §B M4 items 1–2
 - **Depends on**: M2, M3b
 - **Tier**: full
@@ -496,7 +496,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 
 - **Tasks**: T107–T119
 - **Deliverable**: the drawer resizes between 240 and 480 px by drag or keys and collapses to a navigation rail, both remembered across reloads; `?` lists every shortcut, Alt+N opens New session, and tooltips name shortcuts.
-- **Satisfies**: US7 acceptance scenarios 1–4; US10 acceptance scenarios 1–3; US11 acceptance scenario 6 (rail); FR-026, FR-031–FR-033, FR-042 (rail); SC-008 (width, collapsed), SC-009, SC-010, SC-011 (rail)
+- **Satisfies**: US7 acceptance scenarios 1–4; US10 acceptance scenarios 1–3; US11 acceptance scenario 6 (rail); FR-026, FR-031–FR-033, FR-042 (rail); SC-008 (width, collapsed), SC-009, SC-010, SC-011 (rail); FR-034–FR-037 (this milestone's strings, controls, components and user guide)
 - **Verify**: `pnpm --filter @micold/client test`; mock e2e `e2e/drawer.spec.ts`, `e2e/shortcuts.spec.ts`, `e2e/screenshots.spec.ts`; quickstart §B M4 items 3–5
 - **Depends on**: M3b, M4a
 - **Tier**: full
