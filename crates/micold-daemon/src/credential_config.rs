@@ -266,6 +266,59 @@ pub fn run_fallback(helpers: &[String], request: &str) -> String {
     String::new()
 }
 
+/// The git environment of one task's processes (#2126 M5b, FR-011): the one place that names it.
+/// A session of a work order, its shell and a clone's git child get exactly this, so their git asks
+/// the task's own socket and no other credential: the inherited helpers are reset, the helper for
+/// `base` is `daemon git-credential` (which reads [`crate::task_tokens::TASK_SOCK_ENV`]), and
+/// nothing is written to a git config file. M15 (the session environment allowlist) lists these
+/// names as daemon-set; M16 adds the relay's variables beside them.
+pub fn task_env(
+    base: &str,
+    daemon: &Path,
+    task: &crate::task_tokens::TaskEnv,
+) -> Vec<(String, String)> {
+    let word = shell_quote(&daemon.to_string_lossy());
+    let mut env: Vec<(String, String)> =
+        micold_core::scoped_credential::git_env::git_env_with_helper(base, &word)
+            .into_iter()
+            .collect();
+    env.push((crate::task_tokens::TASK_ID_ENV.to_owned(), task.id.clone()));
+    env.push((
+        crate::task_tokens::TASK_SOCK_ENV.to_owned(),
+        task.sock.to_string_lossy().into_owned(),
+    ));
+    env
+}
+
+/// The `-c` pairs and environment that make the task's socket the only credential source of one
+/// git child (add-by-URL clone, #2126 M5b, FR-011): the config pairs of [`task_env`] as `-c`
+/// options, so no global config is read or written, plus the two task variables.
+pub fn task_git_child(
+    base: &str,
+    daemon: &Path,
+    task: &crate::task_tokens::TaskEnv,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let mut config = vec![
+        "credential.helper=".to_owned(),
+        format!("credential.{base}.useHttpPath=true"),
+    ];
+    config.push(format!(
+        "credential.{}.helper=!{} git-credential",
+        base.trim_end_matches('/'),
+        shell_quote(&daemon.to_string_lossy())
+    ));
+    let env = task_env(base, daemon, task)
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("MICOLD_TASK_"))
+        .collect();
+    (config, env)
+}
+
+/// `text` as one shell word.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

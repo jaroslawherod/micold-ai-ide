@@ -34,10 +34,12 @@ use dial::Handshake;
 
 /// What this daemon announces it can do.
 /// `work-order/1` (#2126 M5a): this daemon executes `ClientMsg::WorkOrder`.
+/// `task-token/1` (#2126 M5b): it holds a token per task and clones by order.
 /// `startup-edit/1` (#2061 M6a3b): it answers `ClientMsg::{StartupScriptGet, StartupScriptSet}`.
 const CAPABILITIES: &[&str] = &[
     "sessions",
     micold_core::work_order::CAP_WORK_ORDER,
+    micold_core::work_order::CAP_TASK_TOKEN,
     crate::startup_edit::CAPABILITY,
 ];
 

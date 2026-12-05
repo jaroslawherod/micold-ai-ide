@@ -1,0 +1,148 @@
+//! The daemon's side of a work order (#2126 M5a/M5b, FR-007, FR-008, FR-011, FR-019;
+//! contracts/work-order.md): check the order against what this daemon knows, hold its token for
+//! the task, and turn it into the operation it asks for.
+//!
+//! The daemon does only git work on its own disk and only when an order says so: a worktree (with
+//! or without a session) and a clone by URL. Every refusal is an `OperationError` naming its code
+//! (`project_mismatch`, a malformed order), and a refused order holds no token.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
+use micold_core::work_order::{WorkOrder, WorkOrderKind};
+
+use crate::state::{ClientId, DaemonState};
+
+/// The code of an order whose project is not the one at the path it names.
+pub const PROJECT_MISMATCH: &str = "project_mismatch";
+
+fn refuse(state: &DaemonState, id: ClientId, req: u64, message: String) {
+    state.send(
+        id,
+        DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::Refused,
+            message,
+            detail: None,
+        },
+    );
+}
+
+/// Check `order` for `project` and start it. A worktree or session order returns the
+/// `WorktreeCreate` the caller runs next; a clone order is run here and answered as an add by URL,
+/// and so is a refusal: both return `None`.
+pub async fn accept(
+    state: &Arc<DaemonState>,
+    id: ClientId,
+    req: u64,
+    project: &Path,
+    order: WorkOrder,
+) -> Option<ClientMsg> {
+    if order.kind == WorkOrderKind::Clone {
+        clone(state, id, req, order).await;
+        return None;
+    }
+    if let Err(message) = same_project(state, project, &order.project_identity).await {
+        refuse(state, id, req, message);
+        return None;
+    }
+    let create = match order.worktree_create(req, project.to_path_buf()) {
+        Ok(create) => create,
+        Err(message) => {
+            refuse(state, id, req, message);
+            return None;
+        }
+    };
+    if order.kind == WorkOrderKind::Session {
+        // The session's git asks this task's socket (FR-011). A project with no token holds none,
+        // so git names the missing token instead of reaching for another.
+        let Some((repo, true)) = state.project_repo(project) else {
+            return Some(create);
+        };
+        let cwd = repo.join(".claude/worktrees").join(&order.dir_name);
+        if let Err(e) = state.begin_session_task(
+            &order.task_id,
+            &order.project_identity,
+            order.token.as_ref(),
+            &cwd,
+        ) {
+            refuse(
+                state,
+                id,
+                req,
+                format!("could not hold the task's token: {e}"),
+            );
+            return None;
+        }
+    }
+    Some(create)
+}
+
+/// The order's project must be the one this daemon derives for `project` (FR-023): the token a
+/// task holds belongs to one project, so an order cannot point it at another's directory. A path
+/// the catalog does not list is left to the operation, which says so.
+async fn same_project(
+    state: &Arc<DaemonState>,
+    project: &Path,
+    identity: &str,
+) -> Result<(), String> {
+    let (listed, path) = (Arc::clone(state), project.to_path_buf());
+    let derived = tokio::task::spawn_blocking(move || {
+        listed
+            .catalog_snapshot()
+            .projects
+            .into_iter()
+            .find(|p| p.path == path)
+            .map(|p| p.identity)
+    })
+    .await
+    .ok()
+    .flatten();
+    match derived {
+        Some(derived) if derived.as_str() != identity => Err(format!(
+            "{PROJECT_MISMATCH}: the work order is for {identity}, the project at {} is {}",
+            project.display(),
+            derived.as_str()
+        )),
+        _ => Ok(()),
+    }
+}
+
+async fn clone(state: &Arc<DaemonState>, id: ClientId, req: u64, order: WorkOrder) {
+    let url = match order.clone_url() {
+        Ok(url) => url.to_owned(),
+        Err(message) => return refuse(state, id, req, message),
+    };
+    let Ok(repo) = micold_core::github_url::parse_github_url(&url) else {
+        return refuse(state, id, req, "not a GitHub repository URL".to_owned());
+    };
+    let expected = crate::project_clone::identity_of(&repo);
+    if expected.as_str() != order.project_identity {
+        return refuse(
+            state,
+            id,
+            req,
+            format!(
+                "{PROJECT_MISMATCH}: the work order is for {}, its URL is {}",
+                order.project_identity,
+                expected.as_str()
+            ),
+        );
+    }
+    // Held for the clone alone: its git asks this socket and nothing else (FR-011), and the
+    // holding ends with the clone (FR-009). With no token the socket says so by project.
+    if let Err(e) = state.task_tokens().hold(
+        &order.task_id,
+        &order.project_identity,
+        order.token.as_ref(),
+    ) {
+        return refuse(
+            state,
+            id,
+            req,
+            format!("could not hold the task's token: {e}"),
+        );
+    }
+    crate::server::add_project_url(state, id, req, url, Some(order.task_id)).await;
+}

@@ -40,6 +40,8 @@ use micold_core::work_order::{build_work_order, OrderRequest, TaskId, WorkOrder,
 use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
+use micold_core::scoped_credential::SecretToken;
+
 use super::list::{self, Conversation, LIST_DEADLINE};
 use super::review_relay;
 use super::setup::{self, SetupHandle};
@@ -271,6 +273,17 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         let _ = (daemon, repo);
         async { Err(unsupported()) }.boxed()
+    }
+    /// The token `token` changed: `Some(value)` replaced it, `None` removed it (#2126 M5b,
+    /// FR-010). Every daemon holding it for work in hand is told, so the next git command of that
+    /// work uses the new value or fails naming the token.
+    fn token_changed<'a>(
+        &'a self,
+        token: &'a str,
+        value: Option<SecretToken>,
+    ) -> BoxFuture<'a, ()> {
+        let _ = (token, value);
+        async {}.boxed()
     }
     /// Each daemon with what the registry holds of it (#2061 M5g3a).
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
@@ -726,6 +739,8 @@ pub struct InProcess {
     /// One lock per daemon and project, held while its setup command is changed, sent to the
     /// daemon or forgotten with the project, so those never interleave.
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
+    /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
+    handovers: super::handovers::Handovers,
 }
 
 impl InProcess {
@@ -739,6 +754,7 @@ impl InProcess {
             github_api: super::github_api::base_url(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            handovers: super::handovers::Handovers::default(),
         }
     }
 
@@ -752,6 +768,12 @@ impl InProcess {
     pub fn with_github_api(mut self, base: String) -> Self {
         self.github_api = base;
         self
+    }
+
+    /// Whether `daemon` announced `task-token/1`: it holds a token per task and clones by order
+    /// (#2126 M5b). One that did not gets no token and no clone order (FR-025).
+    fn takes_task_tokens(&self, daemon: &str) -> bool {
+        self.announced(daemon, micold_core::work_order::CAP_TASK_TOKEN)
     }
 
     /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
@@ -1376,15 +1398,92 @@ impl InProcess {
         repo: &micold_core::github_url::RepoIdentity,
     ) -> Result<String, ApiError> {
         let (mut conversation, _) = self.welcome(daemon).await?;
-        let add = ClientMsg::ProjectAddUrl {
-            req: REQ,
-            url: repo.clone_url(),
+        let url = repo.clone_url();
+        // #2126 M5b (FR-011): a daemon that takes task tokens clones by an order carrying the
+        // project's token, chosen here from the URL's owner and repository. With no token to
+        // hand over, or an older daemon, the request is the old one and the daemon's own
+        // credentials apply until M6 retires them.
+        let add = match self.clone_order(daemon, repo, &url).await? {
+            Some(order) => ClientMsg::WorkOrder {
+                req: REQ,
+                project: std::path::PathBuf::new(),
+                order,
+            },
+            None => ClientMsg::ProjectAddUrl { req: REQ, url },
         };
         match Self::operation(&mut conversation, &add, CREATE_DEADLINE).await? {
             OperationResult::ProjectAdded { daemon, identity } => {
                 Ok(format!("{daemon}:{identity}"))
             }
             _ => Err(ApiError::new(ErrorCode::Internal, "no project added")),
+        }
+    }
+
+    /// The clone order for `repo` on `daemon`, when there is a token to hand over to a daemon
+    /// that takes it; an ambiguous choice is refused `github_token_ambiguous` (FR-006). The
+    /// hand-over is noted so a change of the token reaches the clone (FR-010).
+    async fn clone_order(
+        &self,
+        daemon: &str,
+        repo: &micold_core::github_url::RepoIdentity,
+        url: &str,
+    ) -> Result<Option<WorkOrder>, ApiError> {
+        let Some(tokens) = self
+            .tokens
+            .clone()
+            .filter(|_| self.takes_task_tokens(daemon))
+        else {
+            return Ok(None);
+        };
+        let identity = crate::project_clone::identity_of(repo);
+        let (task, url) = (TaskId::generate(), url.to_owned());
+        let asked = task.clone();
+        let handed = tokio::task::spawn_blocking(move || {
+            tokens.clone_order("orchestrator", &identity, asked, &url)
+        })
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
+        let Some((id, name)) = handed.token else {
+            return Ok(None);
+        };
+        self.handovers.record(daemon, task, id.as_str(), &name);
+        Ok(Some(handed.order))
+    }
+
+    /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
+    async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
+        for (daemon, name, tasks) in self.handovers.holders(token) {
+            let msg = match &value {
+                Some(value) => ClientMsg::TokenUpdate {
+                    token_name: name,
+                    value: value.clone(),
+                    task_ids: tasks,
+                },
+                None => ClientMsg::TokenRevoke {
+                    token_name: name,
+                    task_ids: tasks,
+                },
+            };
+            let Ok((mut conversation, _)) = self.welcome(&daemon).await else {
+                continue;
+            };
+            if conversation.send(&msg).is_err() {
+                continue;
+            }
+            // The daemon has read the message once it answers a later one.
+            let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+            let _ = within(
+                LIST_DEADLINE,
+                answer(&mut conversation, |m| {
+                    matches!(m, DaemonMsg::Pong { .. }).then_some(())
+                }),
+            )
+            .await;
+        }
+        if value.is_none() {
+            self.handovers.forget_token(token);
         }
     }
 
@@ -2805,6 +2904,14 @@ impl LinkDirectory for InProcess {
         repo: &'a micold_core::github_url::RepoIdentity,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         self.add_url(daemon, repo).boxed()
+    }
+
+    fn token_changed<'a>(
+        &'a self,
+        token: &'a str,
+        value: Option<SecretToken>,
+    ) -> BoxFuture<'a, ()> {
+        self.tell_holders(token, value).boxed()
     }
 
     fn forget_project<'a>(

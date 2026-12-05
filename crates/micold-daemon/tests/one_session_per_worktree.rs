@@ -544,6 +544,7 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     init_repo(project.path());
+    github_origin(project.path());
     let state = state_with(project.path(), store.path(), vec![], &[]);
     let mut client = connect(&state).await;
 
@@ -597,6 +598,18 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
     kill_all(&state, project.path());
 }
 
+/// The project's origin, so the daemon derives `remote:github.com/acme/app` for it (a work
+/// order's project identity is checked against it, #2126 M5b).
+#[cfg(unix)]
+fn github_origin(dir: &Path) {
+    let out = std::process::Command::new("git")
+        .args(["remote", "add", "origin", "https://github.com/acme/app.git"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+}
+
 /// #2126 M5a: an order whose `dir_name` is not the one its branch names (here a path out of the
 /// worktree root) is refused and creates nothing.
 #[cfg(unix)]
@@ -609,6 +622,7 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     init_repo(project.path());
+    github_origin(project.path());
     let state = state_with(project.path(), store.path(), vec![], &[]);
     let mut client = connect(&state).await;
     let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
@@ -644,6 +658,220 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
     assert!(worktree_dirs(project.path()).is_empty());
     assert!(!project.path().join("../escape").exists());
     assert!(state.sessions_for(project.path()).is_empty());
+}
+
+/// #2126 M5b (drift-M5a.md, T042): an order for another project than the one at its path is
+/// refused `project_mismatch` and creates nothing: a token held for one project is never used in
+/// another's directory.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_work_order_for_another_project_than_the_one_at_its_path_is_refused() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    github_origin(project.path());
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/other/lib").unwrap());
+    let order = build_work_order(
+        &entry,
+        &ProjectTokenChoice::None,
+        OrderRequest {
+            task_id: TaskId::generate(),
+            branch: "42-fix-login".into(),
+            mode: micold_core::worktree::CreateMode::NewBranch,
+            issue: None,
+            session: None,
+        },
+    )
+    .unwrap()
+    .order;
+    client
+        .send(Frame::Control(ClientMsg::WorkOrder {
+            req: 1,
+            project: project.path().to_path_buf(),
+            order,
+        }))
+        .await
+        .unwrap();
+    match answer(&mut client, 1).await {
+        DaemonMsg::OperationError { message, .. } => {
+            assert!(message.starts_with("project_mismatch"), "{message}");
+            assert!(message.contains("remote:github.com/acme/app"), "{message}");
+        }
+        other => panic!("refused: {other:?}"),
+    }
+    assert!(worktree_dirs(project.path()).is_empty());
+}
+
+/// #2126 M5b T048 (US2, FR-008, FR-009, FR-011, SC-002, SC-004): sessions for two projects of one
+/// daemon, started from work orders with two tokens, each get their own task socket, the session
+/// environment names it and holds no value, and ending the tasks leaves nothing held.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{build_work_order, HandedToken, OrderRequest, TaskId};
+    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
+    use std::os::unix::fs::PermissionsExt;
+
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    let dump = bin.path().join("claude");
+    std::fs::write(
+        &dump,
+        "#!/bin/sh\nenv > \"$PWD/.task-env\"\nexec cat > /dev/null\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&dump, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _path = PathGuard::set(bin.path());
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let store = tempfile::tempdir().unwrap();
+    for (dir, remote) in [(&one, "acme/app"), (&two, "other/lib")] {
+        init_repo(dir.path());
+        std::process::Command::new("git")
+            .args([
+                "remote",
+                "add",
+                "origin",
+                &format!("https://github.com/{remote}.git"),
+            ])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+    }
+    let state = {
+        let mut sessions = BTreeMap::new();
+        sessions.insert(one.path().to_path_buf(), Vec::new());
+        sessions.insert(two.path().to_path_buf(), Vec::new());
+        let workspace = Workspace {
+            projects: vec![
+                Project::new(one.path().to_path_buf(), true, Availability::Available),
+                Project::new(two.path().to_path_buf(), true, Availability::Available),
+            ],
+            active: Some(one.path().to_path_buf()),
+            sessions,
+            ..Default::default()
+        };
+        Arc::new(DaemonState::new(Catalog::load(
+            Box::new(FakeProjectStore::loaded(workspace)),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        )))
+    };
+    let mut client = connect(&state).await;
+    let (secret_one, secret_two) = ("ghp_secret_one_8f3a", "ghp_secret_two_c41d");
+    let mut tasks = Vec::new();
+    for (req, (dir, identity, name, secret)) in [
+        (&one, "remote:github.com/acme/app", "one", secret_one),
+        (&two, "remote:github.com/other/lib", "two", secret_two),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let task = TaskId::new(format!("task-{name}"));
+        let entry = ProjectEntry::new(ProjectIdentity::new(identity).unwrap());
+        let order = build_work_order(
+            &entry,
+            &ProjectTokenChoice::None,
+            OrderRequest {
+                task_id: task.clone(),
+                branch: format!("fix-{name}"),
+                mode: micold_core::worktree::CreateMode::NewBranch,
+                issue: None,
+                session: Some(SessionDefinition::new(AiCli::ClaudeCode, None)),
+            },
+        )
+        .unwrap()
+        .order
+        .with_token(HandedToken::new(name, SecretToken::new(secret)));
+        let req = req as u64 + 1;
+        client
+            .send(Frame::Control(ClientMsg::WorkOrder {
+                req,
+                project: dir.path().to_path_buf(),
+                order,
+            }))
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                answer(&mut client, req).await,
+                DaemonMsg::OperationOk {
+                    result: OperationResult::WorktreeCreated { .. },
+                    ..
+                }
+            ),
+            "{name} created"
+        );
+        tasks.push((task, dir, name, secret));
+    }
+    let held = state.task_tokens().held();
+    assert_eq!(held.len(), 2, "{held:?}");
+    assert_ne!(held[0].token_name, held[1].token_name);
+    let mut socks = Vec::new();
+    for (task, dir, name, secret) in &tasks {
+        let dump = dir
+            .path()
+            .join(format!(".claude/worktrees/fix-{name}/.task-env"));
+        let started = std::time::Instant::now();
+        // The shell writes the file as it lists the environment: wait for the line, not the file.
+        while !std::fs::read_to_string(&dump).is_ok_and(|e| e.contains(TASK_SOCK_ENV))
+            && started.elapsed() < Duration::from_secs(20)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let env = std::fs::read_to_string(&dump).expect("the session's environment");
+        let var = |key: &str| {
+            env.lines()
+                .find_map(|l| l.strip_prefix(&format!("{key}=")))
+                .map(str::to_owned)
+        };
+        assert_eq!(var(TASK_ID_ENV).as_deref(), Some(task.as_str()), "{env}");
+        let sock = std::path::PathBuf::from(var(TASK_SOCK_ENV).expect("a socket"));
+        assert!(
+            !env.contains(secret_one) && !env.contains(secret_two),
+            "no value in the session's environment"
+        );
+        assert_eq!(ask(&sock).unwrap().expose(), *secret, "{name}'s own token");
+        socks.push(sock);
+    }
+    assert_ne!(socks[0], socks[1]);
+    for (n, (task, ..)) in tasks.iter().enumerate() {
+        client
+            .send(Frame::Control(ClientMsg::EndTask {
+                task_id: task.clone(),
+            }))
+            .await
+            .unwrap();
+        client
+            .send(Frame::Control(ClientMsg::Ping { nonce: 9 }))
+            .await
+            .unwrap();
+        tokio::time::timeout(BOUND, async {
+            loop {
+                if let Frame::Control(DaemonMsg::Pong { .. }) =
+                    client.next().await.expect("stream open").unwrap()
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the ping is answered");
+        assert!(!socks[n].exists(), "the socket of task {n} is gone");
+        assert!(ask(&socks[n]).is_err());
+    }
+    assert!(state.task_tokens().held().is_empty());
+    kill_all(&state, one.path());
+    kill_all(&state, two.path());
 }
 
 /// US2 s4 at the wire: a CLI that is not available leaves no worktree and no session.

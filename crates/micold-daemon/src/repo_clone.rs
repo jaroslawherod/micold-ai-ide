@@ -74,7 +74,21 @@ pub fn run_git(
     cancel: Option<&CancelToken>,
     isolated: bool,
 ) -> Result<(), CloneFailureWire> {
+    run_git_env(dir, args, config, &[], cancel, isolated)
+}
+
+/// [`run_git`] with `env` set on the one git child: how a clone's task variables reach its
+/// helper without touching the daemon's own environment (#2126 M5b).
+pub fn run_git_env(
+    dir: Option<&Path>,
+    args: &[&str],
+    config: &[String],
+    env: &[(String, String)],
+    cancel: Option<&CancelToken>,
+    isolated: bool,
+) -> Result<(), CloneFailureWire> {
     let mut cmd = Command::new("git");
+    cmd.envs(env.iter().map(|(k, v)| (k, v)));
     for pair in config {
         cmd.arg("-c").arg(pair);
     }
@@ -165,6 +179,22 @@ pub fn gh_credential_config(gh: Option<&Path>) -> Vec<String> {
     }
 }
 
+/// Where one clone's credential comes from (FR-004, FR-011, #2126 M5b).
+pub enum CloneAuth<'a> {
+    /// `gh`'s login, or none: an anonymous clone.
+    Gh(Option<&'a Path>),
+    /// The token stored in this file (the per-daemon token, retired by M6).
+    TokenFile(&'a Path),
+    /// A task's socket: `-c` pairs and environment for the one git child, built by
+    /// [`crate::credential_config::task_git_child`]. Never another source.
+    Task {
+        /// The leading `-c` pairs.
+        config: Vec<String>,
+        /// The task variables of the helper.
+        env: Vec<(String, String)>,
+    },
+}
+
 /// Clone `repo` from `base` (`https://github.com` outside tests) into `<root>/<owner>/<repo>`,
 /// authenticated by the stored token when `token_file` is given, else by `gh` when given (FR-004,
 /// FR-012). Atomic like [`ensure_clone`]; a cancel kills
@@ -175,6 +205,22 @@ pub fn ensure_clone_github(
     repo: &micold_core::github_url::RepoIdentity,
     gh: Option<&Path>,
     token_file: Option<&Path>,
+    cancel: &CancelToken,
+) -> Result<PathBuf, CloneFailureWire> {
+    // The token a web client stored wins over `gh`'s login: a cluster daemon has none.
+    let auth = match token_file {
+        Some(file) => CloneAuth::TokenFile(file),
+        None => CloneAuth::Gh(gh),
+    };
+    ensure_clone_with(root, base, repo, &auth, cancel)
+}
+
+/// [`ensure_clone_github`] with the credential source chosen by `auth`.
+pub fn ensure_clone_with(
+    root: &Path,
+    base: &str,
+    repo: &micold_core::github_url::RepoIdentity,
+    auth: &CloneAuth<'_>,
     cancel: &CancelToken,
 ) -> Result<PathBuf, CloneFailureWire> {
     let dest = root.join(repo.owner()).join(repo.repo());
@@ -190,15 +236,16 @@ pub fn ensure_clone_github(
             .map_err(|e| refuse(format!("could not clear {}: {e}", dest.display())))?;
     }
     let partial = partial_beside(&dest)?;
-    // The token a web client stored wins over `gh`'s login: a cluster daemon has none.
-    let config = match token_file {
-        Some(file) => stored_token_credential_config(file),
-        None => gh_credential_config(gh),
+    let (config, env) = match auth {
+        CloneAuth::TokenFile(file) => (stored_token_credential_config(file), Vec::new()),
+        CloneAuth::Gh(gh) => (gh_credential_config(*gh), Vec::new()),
+        CloneAuth::Task { config, env } => (config.clone(), env.clone()),
     };
-    let cloned = run_git(
+    let cloned = run_git_env(
         None,
         &["clone", "--", &url, &partial.to_string_lossy()],
         &config,
+        &env,
         Some(cancel),
         true,
     )

@@ -61,6 +61,18 @@ pub struct ChosenToken {
 /// `origin`, or no token the chooser picks for it.
 pub fn resolve(dir: &Path, now: UnixTime) -> Option<ChosenToken> {
     use micold_core::scoped_credential::git_env::CONFIG_ENV;
+    // A task's `gh` gets the token handed for that task, or none: never the configuration's, never
+    // another task's (#2126 M5b, FR-011, D14).
+    if let Some(sock) =
+        std::env::var_os(crate::task_tokens::TASK_SOCK_ENV).filter(|v| !v.is_empty())
+    {
+        let (host, _, _) = origin_repo(dir)?;
+        let token = crate::task_tokens::ask(Path::new(&sock)).ok()?;
+        return Some(ChosenToken {
+            token: token.expose().to_owned(),
+            host,
+        });
+    }
     let config_path = std::env::var_os(CONFIG_ENV).filter(|v| !v.is_empty())?;
     let (host, owner, name) = origin_repo(dir)?;
     let mut loaded = crate::config_load::load_file(Path::new(&config_path)).ok()?;

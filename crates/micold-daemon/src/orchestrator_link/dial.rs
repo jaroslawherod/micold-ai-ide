@@ -246,6 +246,11 @@ where
                 Some(Err(e)) => break Err(e),
                 Some(Ok(payload)) => {
                     deadline = Instant::now() + LIVENESS_DEADLINE;
+                    // Any frame from the orchestrator renews the leases of the tokens it handed
+                    // over (#2126 M5b, D6): with the link down they run out.
+                    if let Some(state) = &state {
+                        state.task_tokens().renew();
+                    }
                     match link_control(&payload) {
                         Err(e) => break Err(e),
                         Ok(Some(DaemonMsg::LinkPing { nonce })) => {

@@ -362,8 +362,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `LinkResume`, `StreamGap`); 98 → 99 for #1729's link renewal (`RenewRequest`, `RenewReply`,
 /// `RenewRefused`); 99 → 100 for #2126's work orders (`WorkOrder`); 100 → 101 for #2061's start
 /// script edit (`StartupScriptGet`, `StartupScriptSet`); 101 → 102 for #2061's first prompt of a new
-/// session (`SessionCreate.first_prompt`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 102;
+/// session (`SessionCreate.first_prompt`); 102 → 103 for #2126's per-task tokens
+/// (`WorkOrder.token`, `WorkOrderKind::Clone`, `TokenUpdate`, `TokenRevoke`, `EndTask`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 103;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

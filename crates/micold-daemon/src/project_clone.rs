@@ -189,6 +189,9 @@ pub struct Clones {
     root: Option<PathBuf>,
     /// Where clones come from; GitHub when none (a test points it at local bare repositories).
     base: Option<String>,
+    /// The `micold-daemon` binary a task's git runs as its credential helper; this process's own
+    /// executable when none (a test points it at the built daemon).
+    helper: Option<PathBuf>,
 }
 
 impl Clones {
@@ -232,6 +235,18 @@ impl Clones {
     /// Clone from `base` instead of GitHub (tests).
     pub fn set_base(&mut self, base: String) {
         self.base = Some(base);
+    }
+
+    /// Use `helper` as the credential helper binary of a task's git (tests).
+    pub fn set_helper(&mut self, helper: PathBuf) {
+        self.helper = Some(helper);
+    }
+
+    /// The forge base the clones and the task helper use: GitHub unless a test set another.
+    pub fn base_or_github(&self) -> String {
+        self.base
+            .clone()
+            .unwrap_or_else(|| micold_core::scoped_credential::GITHUB_BASE.to_owned())
     }
 
     fn root(&self) -> Option<PathBuf> {
@@ -296,9 +311,27 @@ pub struct Job {
     dest: PathBuf,
     cancel: CancelToken,
     base: String,
+    /// The task this clone runs for, when a work order sent it with a token (#2126 M5b, FR-011):
+    /// its git asks the task's socket, and nothing else.
+    task: Option<(crate::task_tokens::TaskEnv, PathBuf)>,
 }
 
 impl Job {
+    /// This job running for `task`, whose helper is `helper` (FR-011).
+    #[must_use]
+    pub fn for_task(mut self, task: crate::task_tokens::TaskEnv, helper: PathBuf) -> Self {
+        self.task = Some((task, helper));
+        self
+    }
+
+    /// The daemon binary a task's git uses as its helper: the configured one, else this process.
+    pub fn helper_of(state: &DaemonState) -> PathBuf {
+        state
+            .with_clones(|clones, _| clones.helper.clone())
+            .or_else(|| std::env::current_exe().ok())
+            .unwrap_or_else(|| PathBuf::from("micold-daemon"))
+    }
+
     /// The project's path.
     pub fn dest(&self) -> &Path {
         &self.dest
@@ -357,6 +390,7 @@ pub fn register(state: &DaemonState, url: &str) -> Result<Registered, Refusal> {
             dest: dest.clone(),
             cancel,
             base: base.clone(),
+            task: None,
         }))
     })
 }
@@ -365,27 +399,54 @@ pub fn register(state: &DaemonState, url: &str) -> Result<Registered, Refusal> {
 /// with a class otherwise, git's words only in the daemon's log, scrubbed (FR-007, FR-014). A
 /// project removed meanwhile has its directory deleted. **Blocking.**
 pub fn run(state: &DaemonState, job: &Job) {
+    let outcome = clone_outcome(state, job);
+    settle_job(state, job, &outcome);
+}
+
+/// The clone itself: the task's socket for a work order's job, else the per-daemon token or `gh`.
+fn clone_outcome(
+    state: &DaemonState,
+    job: &Job,
+) -> Result<PathBuf, micold_core::protocol::messages::CloneFailureWire> {
+    if let Some((task, helper)) = &job.task {
+        let (config, env) = crate::credential_config::task_git_child(&job.base, helper, task);
+        return crate::repo_clone::ensure_clone_with(
+            &job.root,
+            &job.base,
+            &job.repo,
+            &crate::repo_clone::CloneAuth::Task { config, env },
+            &job.cancel,
+        );
+    }
     let gh =
         micold_core::github::locate_gh_on_host(None, &std::env::var("PATH").unwrap_or_default());
     let stored = state
         .github_tokens_dir()
         .filter(|dir| micold_core::github_tokens::active_entry(dir).is_some())
         .map(|dir| micold_core::github_tokens::token_path(&dir));
-    let outcome = crate::repo_clone::ensure_clone_github(
+    crate::repo_clone::ensure_clone_github(
         &job.root,
         &job.base,
         &job.repo,
         gh.as_deref(),
         stored.as_deref(),
         &job.cancel,
-    );
+    )
+}
+
+/// Settle the ledger with `outcome`.
+fn settle_job(
+    state: &DaemonState,
+    job: &Job,
+    outcome: &Result<PathBuf, micold_core::protocol::messages::CloneFailureWire>,
+) {
     let key = job.repo.to_string();
     let forgotten = state.with_clones(|clones, catalog| {
         clones.jobs.remove(&key);
         if !clones.ledger.entries.contains_key(&key) {
             return true;
         }
-        match &outcome {
+        match outcome {
             Ok(_) => {
                 clones.ledger.entries.remove(&key);
                 if let Err(err) = catalog

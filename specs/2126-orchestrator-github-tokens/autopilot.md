@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-7kgzi4
+- **Worktree branch**: claude/project-thread-c0dg9l
 - **Started**: 2026-12-04
-- **Phase**: implement
-- **Next step**: M5a reviews A and B (orchestrator thread), then part 2 unit
+- **Phase**: implement (M5b built, awaiting reviews A and B and CI)
+- **Next step**: M5b reviews A and B (could not run in this unit: no Agent tool, `claude -p` not signed in), PR, then M6
 
 ## Pull requests
 
@@ -25,6 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2138 | M2 | merged | c6c21ad95 |
 | #2139 | M3 | merged | 4a4ed19e8 |
 | #2144 | M4 | merged | 1545dc5b1 |
+| #2161 | M5a | merged | f4c645c49 |
 
 ## Milestones
 
@@ -34,8 +35,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T016–T021 | full | GitHub reads in orchestrator | #2138 | merged |
 | M3 | T022–T027 | full | e2e of A, image smoke test | #2139 | merged |
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
-| M5a | T035–T041 | full | work orders, session from a work order | | part 1 pushed |
-| M5b | T042–T048 | full | per-task token hand-over | | pending |
+| M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
+| M5b | T042–T048e | full | per-task token hand-over, clone order with the orchestrator's token | | built, PR pending |
 | M6 | T049–T057 | full | migration, per-daemon retirement | | pending |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
@@ -108,6 +109,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - Sub-epic D design (snapshot d501e681:d60a4695): no review run, the unit had no Agent tool in this cloud thread; review owed before M11.
 - Sub-epic D design review round 1 (fresh reviewer via the coordinator): CHANGES, 5 major / 3 minor (cgroup delegation per runtime, rootless install, storage announce rule, remote scan, reuse #1729 tokens, time bound, M12 deps, Delegate); all fixed.
 
+- M5b review A and B: not run by the unit (no Agent tool; `claude -p --agent autopilot-reviewer` answers "not signed in"). Snapshot to review: 69a6a00d23bb5dd5071a9903ae3b36cc5c7d301f:82f2c73f3812c4c9c11bdb2b386dc28df9365e41 (before the last test-only fixes); the orchestrator runs A (`code-review` high) and B (conformance, with drift-M5b.md) on the PR.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -115,7 +118,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None. M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR #2161 opened (draft). Merged origin/main (#1730 took protocol 98): work orders now 99, MIN_COMPATIBLE stays 97; link_drop verdict match and two version-pin tests updated.
+None. M5b (2026-12-05): built T042-T048e; gate run as raw commands (fmt, clippy core and workspace, `cargo test --workspace --no-fail-fast`, scripts/tests): only the root-only permission tests, ssh-keygen, `container-runtime`/`local-stack-kind` script tests (no runtime, pre-existing) fail. Reviews A/B left to the orchestrator. M5a (earlier): M5a part 2 (2026-12-04): reviews A/B (orchestrator, round 1) fixed: dir_name and kind/session checked by `WorkOrder::worktree_create` (daemon refuses, traversal test); issue, project identity (must-do before T042) and old-daemon ambiguity recorded in drift-M5a.md and tasks.md. Remaining MINOR test additions (TokenService two projects/removed/unparseable, golden JSON, non-repo, existing worktree, capability race) not done: left for M5b. Gate: fmt, clippy -D warnings, cargo test --workspace (only root-permission and ssh-keygen environment failures). PR #2161 opened (draft). Merged origin/main (#1730 took protocol 98): work orders now 99, MIN_COMPATIBLE stays 97; link_drop verdict match and two version-pin tests updated.
 
 - Open question for jaro (sub-epic D): on kube daemons, per-session limits via an opt-in read-write cgroupfs (planned, off by default) or one Pod per session instead.
 

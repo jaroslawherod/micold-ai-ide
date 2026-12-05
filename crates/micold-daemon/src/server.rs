@@ -211,6 +211,12 @@ pub async fn run() -> io::Result<()> {
         "micold-daemon starting"
     );
     crate::settings::log_retired_warnings();
+    // A token handed for work a former process ran is gone with that process: only its socket
+    // directories can be left (#2126 M5b, FR-009).
+    let swept = crate::task_tokens::sweep(&crate::task_tokens::TaskTokens::base_dir());
+    if swept > 0 {
+        tracing::info!(swept, "removed task token sockets left by the last run");
+    }
 
     let catalog = Catalog::load_default();
     // A recovered (corrupt) catalog is surfaced, not swallowed (data-model C4). At `warn`, because
@@ -953,25 +959,33 @@ where
                 continue;
             }
         };
-        // #2126 M5a (FR-019): a work order is run as the worktree create it describes, so it is
-        // checked, progressed and answered exactly as one.
+        // #2126 M5a/M5b (FR-008, FR-019): a work order is checked, then run as the worktree create
+        // it describes, or as the add-by-URL it asks for; its token is held only for that work.
         let msg = match msg {
             ClientMsg::WorkOrder {
                 req,
                 project,
                 order,
-            } => match order.worktree_create(req, project) {
-                Ok(create) => create,
-                Err(message) => {
-                    state.send(id, ack_or_refused(req, Err(message)));
-                    continue;
-                }
+            } => match crate::work_orders::accept(state, id, req, &project, order).await {
+                Some(create) => create,
+                None => continue,
             },
             other => other,
         };
 
         match msg {
             ClientMsg::Ping { nonce } => state.send(id, DaemonMsg::Pong { nonce }),
+            // #2126 M5b (FR-009, FR-010): the orchestrator replaces, revokes or ends a holding.
+            ClientMsg::TokenUpdate {
+                token_name,
+                value,
+                task_ids,
+            } => state.task_tokens().update(&token_name, &value, &task_ids),
+            ClientMsg::TokenRevoke {
+                token_name,
+                task_ids,
+            } => state.task_tokens().revoke(&token_name, &task_ids),
+            ClientMsg::EndTask { task_id } => state.end_task(&task_id),
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)
@@ -3069,7 +3083,9 @@ where
                 }
                 Err(e) => send_io_error(state, id, req, "failed to add the project", &e),
             },
-            ClientMsg::ProjectAddUrl { req, url } => add_project_url(state, id, req, url).await,
+            ClientMsg::ProjectAddUrl { req, url } => {
+                add_project_url(state, id, req, url, None).await
+            }
             // No broadcast: a client never takes its active project from the snapshot's
             // `last_active` — each keeps its own — so nothing any client renders has changed. What
             // changed is what the next launch restores (002 BUG-003).
@@ -3769,12 +3785,19 @@ fn send_ack(state: &Arc<DaemonState>, id: crate::state::ClientId, req: u64) {
 
 /// `ProjectAddUrl` (#2081): register the project, answer with its identity, then clone in the
 /// background and broadcast the catalog when the clone ends.
-async fn add_project_url(
+pub(crate) async fn add_project_url(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,
     req: u64,
     url: String,
+    task: Option<micold_core::work_order::TaskId>,
 ) {
+    // A clone ordered with a task holds that task's token only while it runs (FR-009).
+    let ended = |state: &Arc<DaemonState>| {
+        if let Some(task) = &task {
+            state.end_task(task);
+        }
+    };
     let registering = Arc::clone(state);
     let registered =
         tokio::task::spawn_blocking(move || crate::project_clone::register(&registering, &url))
@@ -3782,11 +3805,16 @@ async fn add_project_url(
             .unwrap_or_else(|e| Err(crate::project_clone::Refusal::Io(io::Error::other(e))));
     let job = match registered {
         Ok(crate::project_clone::Registered::Present(identity)) => {
+            ended(state);
             send_project_added(state, id, req, identity);
             return;
         }
-        Ok(crate::project_clone::Registered::Started(job)) => job,
+        Ok(crate::project_clone::Registered::Started(job)) => match task_env_of(state, &task) {
+            Some((env, helper)) => job.for_task(env, helper),
+            None => job,
+        },
         Err(refusal) => {
+            ended(state);
             let (kind, message) = refusal.wire();
             state.send(
                 id,
@@ -3808,8 +3836,20 @@ async fn add_project_url(
         let running = Arc::clone(&state);
         let _ =
             tokio::task::spawn_blocking(move || crate::project_clone::run(&running, &job)).await;
+        if let Some(task) = &task {
+            state.end_task(task);
+        }
         refresh_worktrees_and_broadcast(&state, dest).await;
     });
+}
+
+/// The task environment and helper binary of the holding a clone order made, when it has one.
+fn task_env_of(
+    state: &Arc<DaemonState>,
+    task: &Option<micold_core::work_order::TaskId>,
+) -> Option<(crate::task_tokens::TaskEnv, std::path::PathBuf)> {
+    let env = state.task_tokens().env_of(task.as_ref()?)?;
+    Some((env, crate::project_clone::Job::helper_of(state)))
 }
 
 /// Refuse `NotReady` a request in a project whose clone is not ready (#2081, FR-006). Whether it
