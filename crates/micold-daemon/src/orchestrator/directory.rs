@@ -3448,8 +3448,21 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         branch: String::new(),
         is_default: true,
         status: LocationStatus::Clean,
+        parent_id: None,
     });
+    // A parent is named only when this project lists it, and never as the root (FR-022).
+    let listed: BTreeSet<&str> = project
+        .worktrees
+        .iter()
+        .map(|w| w.dir_name.as_str())
+        .filter(|d| !d.is_empty())
+        .collect();
     for worktree in &project.worktrees {
+        let parent_id = worktree
+            .parent_dir
+            .as_deref()
+            .filter(|d| listed.contains(d))
+            .map(|d| location_id(&id, Some(d)));
         out.locations.push(Location {
             id: location_id(&id, Some(&worktree.dir_name)),
             project_id: id.clone(),
@@ -3457,6 +3470,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             branch: worktree.branch.clone().unwrap_or_default(),
             is_default: false,
             status: location_status(worktree.status),
+            parent_id,
         });
     }
     for session in &project.sessions {
@@ -3600,6 +3614,101 @@ fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
 mod tests {
     use super::*;
     use micold_core::plan_usage::LimitWindow;
+
+    /// A worktree of [`project_with`] as the daemon sends it: `parent` and `parent_dir` as Hop 1
+    /// of contracts/location-parent.md gives them.
+    fn worktree(
+        dir: &str,
+        parent: Option<(&str, bool)>,
+        parent_dir: Option<&str>,
+    ) -> WorktreeSnapshot {
+        WorktreeSnapshot {
+            daemon: WireDaemonId::local(),
+            dir_name: dir.into(),
+            branch: Some(dir.into()),
+            display_name: dir.into(),
+            status: WorktreeStatus::Clean,
+            path: format!("/repo/.claude/worktrees/{dir}").into(),
+            included: false,
+            parent: parent.map(|(name, removed)| micold_core::worktree::ParentLabel {
+                name: name.into(),
+                removed,
+            }),
+            parent_dir: parent_dir.map(Into::into),
+        }
+    }
+
+    fn project_with(worktrees: Vec<WorktreeSnapshot>) -> ProjectSnapshot {
+        ProjectSnapshot {
+            daemon: WireDaemonId::local(),
+            identity: ProjectIdentity::default(),
+            path: "/repo".into(),
+            display_name: "repo".into(),
+            is_git_repo: true,
+            available: true,
+            worktrees,
+            sessions: vec![],
+            github_repo: None,
+            clone: None,
+            pane_layout: None,
+        }
+    }
+
+    /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a
+    /// live parent the same project lists becomes `parent_id`, and the root never has one.
+    #[test]
+    fn add_project_sets_parent_id_only_to_a_listed_live_parent() {
+        let project = project_with(vec![
+            worktree("feature-auth", None, None),
+            // Created from worktree `feature-auth`, which exists.
+            worktree(
+                "fix-login",
+                Some(("feature-auth", false)),
+                Some("feature-auth"),
+            ),
+            // Created from the project root.
+            worktree("from-root", Some(("default", false)), None),
+            // Its parent worktree was removed.
+            worktree("orphan", Some(("gone", true)), None),
+            // No link recorded, or an older daemon that sends no `parent_dir`.
+            worktree("by-hand", None, None),
+            // A live parent this project does not list.
+            worktree("stray", Some(("hidden", false)), Some("hidden")),
+            // An empty directory would name the root's id: the root is never a parent id.
+            worktree("blank", Some(("x", false)), Some("")),
+        ]);
+        let mut out = Snapshot::default();
+        add_project(&mut out, &project, "d1");
+        let id = project_id(&project);
+        let parent_of = |dir: Option<&str>| {
+            let wanted = location_id(&id, dir);
+            out.locations
+                .iter()
+                .find(|l| l.id == wanted)
+                .unwrap_or_else(|| panic!("no location {wanted}"))
+                .parent_id
+                .clone()
+        };
+        let auth = location_id(&id, Some("feature-auth"));
+        assert_eq!(parent_of(Some("fix-login")), Some(auth));
+        for dir in [
+            None,
+            Some("feature-auth"),
+            Some("from-root"),
+            Some("orphan"),
+            Some("by-hand"),
+            Some("stray"),
+            Some("blank"),
+        ] {
+            assert_eq!(parent_of(dir), None, "{dir:?}");
+        }
+        let root = out
+            .locations
+            .iter()
+            .find(|l| l.is_default)
+            .expect("the root");
+        assert_eq!(root.parent_id, None);
+    }
 
     /// #2061 M6c2 (T255): a window past its reset is dropped before the headline is picked, so the
     /// headline's index counts the windows that stay; a reading with none left is no usage.

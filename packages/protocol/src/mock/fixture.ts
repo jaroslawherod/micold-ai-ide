@@ -1,9 +1,17 @@
 // The mock's fixture (SC-001 data): 2 daemons, 6 projects, 30 worktrees, 60 sessions.
 import type { ChangeList, ChangedFile, DiffLine, FileDiff, PrChangeList } from "../api";
 import type { ContentEntry } from "../generated/client-api";
-import { daemonId, locationId, projectId, sessionId, type Snapshot, type SessionState } from "../types";
+import { daemonId, locationId, projectId, sessionId, type LocationId, type Snapshot, type SessionState } from "../types";
 
 const STATES: SessionState[] = ["working", "waiting", "idle", "error", "stopped"];
+
+/** Worktree `l`'s parent (#2174, FR-022): 3 and 4 were made from 2, 5 names a worktree no longer listed,
+ * 2 has none, so the sidebar tree sees a listed parent, an unknown one and none. */
+function parentOf(pid: string, l: number): { parentId?: LocationId } {
+  if (l === 3 || l === 4) return { parentId: locationId(`${pid}-l2`) };
+  if (l === 5) return { parentId: locationId(`${pid}-l9`) };
+  return {};
+}
 
 export function buildFixture(): Snapshot {
   const snap: Snapshot = { seq: 0, daemons: [], projects: [], locations: [], sessions: [] };
@@ -15,7 +23,7 @@ export function buildFixture(): Snapshot {
       snap.projects.push({ id: pid, daemonId: did, name: `project-${d}${p}` });
       for (let l = 1; l <= 5; l += 1) {
         const lid = locationId(`${pid}-l${l}`);
-        snap.locations.push({ id: lid, projectId: pid, name: l === 1 ? "main" : `feature-${l}`, branch: l === 1 ? "main" : `feature/${l}`, isDefault: l === 1 });
+        snap.locations.push({ id: lid, projectId: pid, name: l === 1 ? "main" : `feature-${l}`, branch: l === 1 ? "main" : `feature/${l}`, isDefault: l === 1, ...parentOf(pid, l) });
         for (let s = 1; s <= 2; s += 1) {
           const n = snap.sessions.length;
           snap.sessions.push({

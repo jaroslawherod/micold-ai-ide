@@ -3145,6 +3145,13 @@
           "description": "Its display name.",
           "type": "string"
         },
+        "parent_id": {
+          "description": "The location of the worktree this one was created from, while that worktree exists and is\nlisted in the same project (#2174, FR-022); absent otherwise, and on the project root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "project_id": {
           "description": "Its project.",
           "type": "string"

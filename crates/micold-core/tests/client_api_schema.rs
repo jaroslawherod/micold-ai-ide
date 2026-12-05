@@ -34,3 +34,21 @@ fn the_schema_names_both_frame_types_and_the_feed_types() {
     }
     assert_eq!(value["anyOf"].as_array().map(Vec::len), Some(2));
 }
+
+/// #2174 T036 (FR-022, contracts/location-parent.md Hop 2): a location names its parent worktree's
+/// location by an optional `parent_id`.
+#[test]
+fn a_location_has_an_optional_parent_id() {
+    let value = schema::value();
+    let location = &value["definitions"]["Location"];
+    assert_eq!(
+        location["properties"]["parent_id"]["type"],
+        serde_json::json!(["string", "null"]),
+        "{location}"
+    );
+    let required = location["required"].as_array().expect("required");
+    assert!(
+        !required.iter().any(|r| r == "parent_id"),
+        "optional: {location}"
+    );
+}
