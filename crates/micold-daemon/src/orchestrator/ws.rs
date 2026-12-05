@@ -37,6 +37,7 @@ use super::authz;
 use super::directory::{
     ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest, ReviewedFile,
 };
+use super::enroll_api;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
@@ -412,6 +413,58 @@ impl Connection {
                     .reconnect_daemon(&daemon)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::CreateEnrollmentToken {
+                ttl_seconds,
+                label,
+                bound_daemon_id,
+            } => {
+                let service = self.enrollment(id)?;
+                let created = enroll_api::create(
+                    service,
+                    &self.actor(),
+                    enroll_api::NewToken {
+                        ttl_seconds,
+                        label,
+                        bound_daemon_id,
+                    },
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::EnrollmentTokenCreated(created)
+            }
+            RequestBody::ListEnrollmentTokens => {
+                let service = self.enrollment(id)?;
+                let tokens = enroll_api::list(service, self.directory.enrollment_now())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::EnrollmentTokens { tokens }
+            }
+            RequestBody::RevokeEnrollmentToken { token_id } => {
+                let service = self.enrollment(id)?;
+                enroll_api::revoke_token(
+                    service,
+                    &self.actor(),
+                    token_id,
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RevokeDaemon { daemon_id, reason } => {
+                let service = self.enrollment(id)?;
+                enroll_api::revoke_daemon(
+                    service,
+                    &self.actor(),
+                    &daemon_id,
+                    reason,
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
             RequestBody::ListSessions => {
@@ -1149,6 +1202,28 @@ impl Connection {
                 "this daemon's sessions may not be driven from here",
             )
         }))
+    }
+
+    /// The enrollment service for request `id`, when this connection's role may manage
+    /// enrollment and this orchestrator has a CA (#1729, FR-019).
+    fn enrollment(
+        &self,
+        id: u64,
+    ) -> Result<Arc<micold_core::orchestrator::enroll::EnrollmentService>, Box<ServerMessage>> {
+        if !authz::may_manage_enrollment(self.role) {
+            return Err(Box::new(ServerMessage::error(
+                Some(id),
+                ErrorCode::Forbidden,
+                "only the orchestrator's owner manages enrollment",
+            )));
+        }
+        self.directory.enrollment_service().ok_or_else(|| {
+            Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator has no enrollment CA: start it with --enroll-listen",
+            ))
+        })
     }
 
     /// Who the audit trail names for this connection's changes: its role, until sign-in names a

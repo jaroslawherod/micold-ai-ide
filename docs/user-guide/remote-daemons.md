@@ -189,6 +189,35 @@ Several computers or windows can connect to the same remote daemon. Each sees th
 what you type in one goes only to the session you typed it in, and closing one leaves the others
 connected.
 
+## Creating and revoking tokens in Settings
+
+Open **Settings → Daemons**. Below the daemon list, **Enrollment tokens** is for the orchestrator's
+owner; any other user sees no token control, and the orchestrator refuses their requests as
+`forbidden`. An orchestrator started without `--enroll-listen` has no CA: **Create token** is
+answered "This orchestrator has no enrollment address".
+
+1. Press **Create token**. A dialog shows the token (`mce_…`), the `micold-daemon enroll` command
+   with the enrollment URL and the CA fingerprint filled in, the same as `[orchestrator]` keys for
+   `daemon.toml`, and when the token expires (1 hour). **Copy** puts a value on the clipboard; if
+   the browser does not allow that, select the text and copy it yourself.
+2. Copy the token **now**. It is shown only in this dialog: closing it removes it from the page, and
+   neither the list nor any later request shows it again. Lost it? Revoke the token and create
+   another.
+3. On the new daemon's machine, put the token in a file only you can read and run the command (see
+   [Enrolling a daemon with a token](#enrolling-a-daemon-with-a-token)). The daemon is in the list
+   within seconds of the command, once it is started with the files it wrote.
+
+The list under the button has one row per token, newest first: **Pending**, **Used** (with the daemon
+that used it), **Revoked** or **Expired**, who created it and when it was created and expires. A row
+never carries the token. **Revoke** on a pending row stops it from being redeemed at once: presented
+afterwards it is refused as `token_revoked`. A used, revoked or expired token cannot be revoked
+("only a pending token can be revoked").
+
+Each enrolled daemon's row also says **Certificate valid until …**, **expired** or **revoked**. A
+valid certificate in the last hours of its lifetime shows **renewing**: the daemon asks for a new one
+over its link by itself, so that is a hint, not a state you can set. **Expired** means the daemon was
+away past its expiry: enroll it again. The settings screen is in English and Polish.
+
 ## Enrolling a daemon with a token
 
 A daemon that reaches an orchestrator over the network proves who it is with a certificate that
@@ -199,9 +228,9 @@ The private key never leaves the daemon's machine.
 You need, from the orchestrator, the **enrollment URL** (`https://host:port/v1/enroll`, the host the
 orchestrator was started with `--public-url`, see [Orchestrator mode](orchestrator-mode.md)), a
 **token** (`mce_…`, shown once, valid 1 hour by default and between 5 minutes and 24 hours) and the
-**CA fingerprint** (`ca_sha256`, 64 hexadecimal characters) or the CA certificate file. Creating
-tokens in Settings arrives with the web token screen of the same feature; until then the
-orchestrator's operator creates them.
+**CA fingerprint** (`ca_sha256`, 64 hexadecimal characters) or the CA certificate file. The
+orchestrator's owner creates tokens in Settings: see
+[Creating and revoking tokens in Settings](#creating-and-revoking-tokens-in-settings).
 
 On the daemon's machine, put the token in a file only you can read, then run:
 
@@ -252,5 +281,9 @@ link closes within 5 seconds on every orchestrator replica sharing the database,
 link or renewal from it is refused as `revoked`; the daemon reports `refused (revoked)`. A daemon id
 that enrolled can no longer link without its certificate either.
 
-To bring the machine back, enroll it again with a new token: it gets a new daemon id. Revoking from
-Settings → Daemons arrives with the web token screen of the same feature.
+To bring the machine back, enroll it again with a new token: it gets a new daemon id.
+
+To revoke from the web client, owners press **Revoke** on the daemon's row in **Settings →
+Daemons** (shown for a daemon with a certificate that is not revoked yet), confirm the question, and
+the row then says **Certificate revoked** and the daemon goes offline. Other users have no such
+button.

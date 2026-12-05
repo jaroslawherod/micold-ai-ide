@@ -94,6 +94,13 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   diff_too_large: "refusal.diffTooLarge",
   // Daemon connections (#2061 M5g3a).
   daemon_online: "refusal.daemonOnline",
+  // Enrollment tokens (#1729 FR-019, contracts/client-api.md).
+  not_pending: "refusal.notPending",
+  ttl_out_of_range: "refusal.ttlOutOfRange",
+  invalid_label: "refusal.invalidLabel",
+  invalid_daemon_id: "refusal.invalidDaemonId",
+  daemon_enrolled: "refusal.daemonEnrolled",
+  enroll_not_configured: "refusal.enrollNotConfigured",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

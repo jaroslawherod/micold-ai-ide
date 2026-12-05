@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-sguqmg
 - **Started**: 2026-12-04
-- **Phase**: implement (M3)
-- **Next step**: milestone M3 (T033-T039)
+- **Phase**: review (M3)
+- **Next step**: gate, reviews A and B (dispatched by the coordinator, cloud), then the PR (`PR: to-open`)
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
 | M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | merged eed9787a7 |
-| M3 | T033–T039 | full | Owner client API and web token UI, e2e | | pending |
+| M3 | T033–T039 | full | Owner client API and web token UI, e2e | | in review |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
 ## Decisions
@@ -39,6 +39,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D4 | plan | Buy or build the CA | Build on rcgen behind CertificateAuthority; step-ca/Teleport/headscale/NetBird/Nebula rejected as default (extra service or non-X.509, Principle IV); step-ca adapter possible later | agent-resolved | research.md#R1 |
 | D5 | plan | Short cert lifetimes in tests | CertLifetime::unchecked_for_tests under feature test-support (dev-dependency only); config keeps 1h-7d | agent-resolved | research.md#R5 |
 | D3 | spec | Token lifetime | Default 1 h, range 5 min to 24 h (covers #2142's 30 min) | agent-resolved | spec.md#Clarifications |
+| D6 | M3 | Who may list tokens | Every enrollment request is Owner only, the list included (`Access::SettingsWrite`, `authz::may_manage_enrollment`); a non-Owner's list is `forbidden`, which is how the client knows to show no token control (no role is sent to it) | agent-resolved | contracts/client-api.md |
+| D7 | M3 | Wire names and `config_line` | `create_enrollment_token`, `list_enrollment_tokens`, `revoke_enrollment_token`, `revoke_daemon {daemon_id, reason}`; `config_line` is the `[orchestrator]` table (`url`, `enroll_url`, `ca_sha256`, `enrollment_token_file`) since `enroll_url` is a real key; tasks.md T034 named `client.rs`, the API lives in `enroll_api.rs`/`ws.rs`/`directory.rs` | agent-resolved | contracts/client-api.md |
 
 ## Review rounds
 
@@ -64,7 +66,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M2 PR #2159 squash-merged as eed9787a7 (2026-12-04). Reviews: A (opus) CHANGES fixed; round 2 (sonnet) 2 MINOR fixed (version refusal before challenge, renewal backoff once + jitter). Also fixed a real M1 bug: csr_der trimmed whitespace-valued trailing bytes off binary DER CSRs (~2% refused, flaked a_tampered_csr test). Merged #1730 M1 (TLS WS link); protocol now 99. Declined, still open: no server proof on daemon link dial (R12, daemon dial has no TLS yet); renew reply bounded send().await. Next: milestone M3 (T033-T039). Merge approval and cloud recipe as before: squash via gh api PUT pulls/<n>/merge with sha on green CI and clean review.
+None.
 
 ## Open escalation
 
@@ -72,6 +74,8 @@ None.
 
 ## Follow-ups not done
 
-None.
+- Found by the M3 stack e2e (fixed here): `tls_link` ran the SQL-backed revocation check on the runtime's thread, so every TLS link with the SQL store was refused as `revoked` (fail closed); now on a blocking thread, with a regression through `tests/orchestrator_tls` (its `Revoked` source refuses an async caller like the store).
+- Not fixed, outside M3: `micold-daemon enroll` prints `# Enrolled as daemon id <id>` but not that `[daemon] id` must be set to it; a daemon that announces another id is refused (the guide says the announced id is ignored, logged and audited). Link listener files are checked when it binds, so the built-in CA's `server.crt` and `ca.crt` do not exist on a first start: `scripts/local-stack.sh` runs the orchestrator once to create them (documented there).
+- The kind e2e of T038 is not a separate spec: the same flow runs on the process stack (CI `client-e2e-stack`); a kind run needs the chart to enable `--enroll-listen` (not done).
 
 - 2026-12-04 M2 part 2: merged origin/main e5d705f (#1730 M1, PR #2158) into the branch with a merge commit. Protocol 98 (#1730) -> 99 (M2 renewal); schema_hash, roundtrip pin, mock MOCK_PROTOCOL_VERSION (now exported; daemons.test.tsx reads it). Daemon link: `dial::steady_link` carries both resumable conns and renewal; `spawn_link` behind `spawn_certified`/`spawn_bounded`. R12 unchanged: #1730 M1 adds resume/acks only, the daemon's link dial still has no TLS (no rustls in orchestrator_link), so the server-proof note stands until a TLS link lands.

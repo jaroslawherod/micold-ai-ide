@@ -121,12 +121,17 @@ async fn tls_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let checked = check_link_certificate(
-        certificate,
-        &announcement.id,
-        announcement.tenant.as_deref(),
-        shared.revocations(),
-    );
+    // On a blocking thread: the revocation source reads the SQL store, which refuses a caller
+    // inside the runtime, and a refusal there reads as "revoked" (fail closed).
+    let checked = {
+        let (shared, certificate) = (Arc::clone(&shared), certificate.to_vec());
+        let (id, tenant) = (announcement.id.clone(), announcement.tenant.clone());
+        tokio::task::spawn_blocking(move || {
+            check_link_certificate(&certificate, &id, tenant.as_deref(), shared.revocations())
+        })
+        .await
+        .map_err(io::Error::other)?
+    };
     match checked {
         Ok(identity) => {
             // The record's tenant is the certificate's.

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use micold_core::orchestrator::ca::{CertLifetime, CertificateAuthority};
-use micold_core::orchestrator::enroll::{EnrollError, EnrollRefusal, EnrollmentService};
+use micold_core::orchestrator::enroll::{Endpoints, EnrollError, EnrollRefusal, EnrollmentService};
 use micold_core::orchestrator::TenantId;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -385,6 +385,23 @@ pub struct EnrollSettings {
     pub host: String,
     /// How long issued certificates are valid.
     pub lifetime: CertLifetime,
+    /// The orchestrator's public `https://` base URL (`--public-url`), when set: the enrollment
+    /// URL a daemon is told is this plus `/v1/enroll`; else the listen address's.
+    pub public_url: Option<String>,
+}
+
+/// The URLs an Owner's create reply names (#1729 FR-019): the public URL when one is set,
+/// else the address the listener bound.
+pub fn endpoints_of(settings: &EnrollSettings, bound: Option<SocketAddr>) -> Endpoints {
+    let base = match (&settings.public_url, bound) {
+        (Some(url), _) => url.trim_end_matches('/').to_owned(),
+        (None, Some(addr)) => format!("https://{addr}"),
+        (None, None) => format!("https://{}", settings.host),
+    };
+    Endpoints {
+        enroll_url: format!("{base}/v1/enroll"),
+        url: base,
+    }
 }
 
 /// The enrollment listener, bound and waiting for the store to open.
@@ -430,13 +447,16 @@ impl EnrollListener {
         let cert = Arc::new(ServerCert::from_material(&material)?);
         let acceptor = acceptor(Arc::clone(&cert))?;
         let ca: Arc<dyn CertificateAuthority> = Arc::new(material.ca);
-        let service = Arc::new(EnrollmentService::new(
-            tenant.clone(),
-            Arc::new(SqlAuthStore::new(Arc::clone(&handle), tenant.clone())),
-            Arc::new(SqlAuditStore::new(handle, tenant)),
-            ca,
-            settings.lifetime,
-        ));
+        let service = Arc::new(
+            EnrollmentService::new(
+                tenant.clone(),
+                Arc::new(SqlAuthStore::new(Arc::clone(&handle), tenant.clone())),
+                Arc::new(SqlAuditStore::new(handle, tenant)),
+                ca,
+                settings.lifetime,
+            )
+            .with_endpoints(endpoints_of(&settings, self.listener.local_addr().ok())),
+        );
         let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(unix_now)));
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {

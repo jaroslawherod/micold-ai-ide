@@ -11,8 +11,9 @@ pub enum Access {
     Read,
     /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
     Write,
-    /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004);
-    /// `authz::may_write_settings` guards it.
+    /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004), or is
+    /// Owner only for another reason, as every enrollment request is (#1729 FR-019, even the
+    /// list); `authz::may_write_settings` guards it.
     SettingsWrite,
 }
 
@@ -82,6 +83,10 @@ pub const KINDS: &[&str] = &[
     "map_project_token",
     "list_project_registry",
     "update_project",
+    "create_enrollment_token",
+    "list_enrollment_tokens",
+    "revoke_enrollment_token",
+    "revoke_daemon",
 ];
 
 /// Whether `request` reads or changes.
@@ -154,7 +159,12 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ReplaceGithubToken { .. }
         | RequestBody::RemoveGithubToken { .. }
         | RequestBody::MapProjectToken { .. }
-        | RequestBody::UpdateProject { .. } => Access::SettingsWrite,
+        | RequestBody::UpdateProject { .. }
+        // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
+        | RequestBody::CreateEnrollmentToken { .. }
+        | RequestBody::ListEnrollmentTokens
+        | RequestBody::RevokeEnrollmentToken { .. }
+        | RequestBody::RevokeDaemon { .. } => Access::SettingsWrite,
     }
 }
 
@@ -246,6 +256,8 @@ mod tests {
             "remove_github_token" => r#","token":"i""#,
             "map_project_token" => r#","project":"remote:x/y","token":null"#,
             "update_project" => r#","project":"remote:x/y","patch":{}"#,
+            "revoke_enrollment_token" => r#","token_id":"i""#,
+            "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -294,6 +306,10 @@ mod tests {
             "remove_github_token",
             "map_project_token",
             "update_project",
+            "create_enrollment_token",
+            "list_enrollment_tokens",
+            "revoke_enrollment_token",
+            "revoke_daemon",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {

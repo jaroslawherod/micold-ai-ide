@@ -16,6 +16,9 @@
 # For tests and for a prebuilt tree:
 #   MICOLD_LOCAL_DAEMON_BIN the micold-daemon binary (built with cargo when unset)
 #   MICOLD_LOCAL_WEB_DIR    an existing web export to serve (built with pnpm when unset)
+#   MICOLD_LOCAL_ENROLL_PORT  turns on the orchestrator's enrollment endpoint and CA (#1729) on this port, and its
+#                           TLS daemon-link listener on MICOLD_LOCAL_LINK_PORT (default: the next port), for a
+#                           test that enrolls a second daemon; both on 127.0.0.1, public URL https://127.0.0.1:<port>
 #   MICOLD_LOCAL_DAEMON_OPTIONAL 1 keeps the orchestrator and web server up when the daemon alone exits (tests)
 #
 # Both modes check the two ports first and exit, naming the port and its holder, if one is in use.
@@ -27,6 +30,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
 WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
 DEV_PORT="${MICOLD_LOCAL_DEV_PORT:-8081}"
+ENROLL_PORT="${MICOLD_LOCAL_ENROLL_PORT:-}"
+LINK_PORT="${MICOLD_LOCAL_LINK_PORT:-$((${ENROLL_PORT:-0} + 1))}"
 
 say() { echo "local-stack: $*"; }
 
@@ -35,7 +40,7 @@ in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 check_ports() {
   local port holder bad=0
-  for port in "$API_PORT" "$WEB_PORT"; do
+  for port in "$API_PORT" "$WEB_PORT" ${ENROLL_PORT:+"$ENROLL_PORT" "$LINK_PORT"}; do
     if in_use "$port"; then
       holder="$(ss -ltnp "sport = :$port" 2>/dev/null | awk 'NR>1 {print $NF}' | head -1 || true)"
       say "port $port is already in use${holder:+ by $holder}: is another local stack running? Stop it, or set MICOLD_LOCAL_API_PORT and MICOLD_LOCAL_WEB_PORT." >&2
@@ -91,7 +96,43 @@ main() {
   # The build and the seed took a while: another stack may have taken the ports since the first check.
   check_ports || exit 1
 
-  "$daemon" orchestrator --data-dir "$dir/orchestrator" --api-addr "127.0.0.1:$API_PORT" \
+  # With enrollment on, the link listener serves with the CA's own server certificate. The listener
+  # checks its files when it binds, and the orchestrator creates the CA only when it starts with
+  # --enroll-listen, so a first short run creates it; the real run below then finds it on disk.
+  local enroll_args=()
+  if [ -n "$ENROLL_PORT" ]; then
+    local ca="$dir/orchestrator/ca" first waited=0
+    "$daemon" orchestrator --data-dir "$dir/orchestrator" --enroll-listen "127.0.0.1:$ENROLL_PORT" \
+      --public-url "https://127.0.0.1:$ENROLL_PORT" >/dev/null 2>&1 &
+    first=$!
+    until [ -s "$ca/server.key" ] && [ -s "$ca/server.crt" ] && [ -s "$ca/ca.crt" ]; do
+      waited=$((waited + 1))
+      if [ "$waited" -gt 100 ] || ! kill -0 "$first" 2>/dev/null; then
+        kill "$first" 2>/dev/null || true
+        say "the orchestrator did not create its CA under $ca" >&2
+        exit 1
+      fi
+      sleep 0.2
+    done
+    kill "$first" 2>/dev/null || true
+    wait "$first" 2>/dev/null || true
+    cat >"$dir/orchestrator.toml" <<TOML
+schema = 1
+
+[daemon]
+name = "orchestrator"
+kind = "host"
+data_dir = "$dir/orchestrator"
+
+[link_listener]
+listen = "127.0.0.1:$LINK_PORT"
+cert_file = "$ca/server.crt"
+key_file = "$ca/server.key"
+client_ca_file = "$ca/ca.crt"
+TOML
+    enroll_args=(--config "$dir/orchestrator.toml" --enroll-listen "127.0.0.1:$ENROLL_PORT" --public-url "https://127.0.0.1:$ENROLL_PORT")
+  fi
+  "$daemon" orchestrator --data-dir "$dir/orchestrator" --api-addr "127.0.0.1:$API_PORT" ${enroll_args[@]+"${enroll_args[@]}"} \
     --allow-origin "http://127.0.0.1:$WEB_PORT" --allow-origin "http://localhost:$WEB_PORT" \
     --allow-origin "http://127.0.0.1:$DEV_PORT" --allow-origin "http://localhost:$DEV_PORT" &
   pids+=("$!")
