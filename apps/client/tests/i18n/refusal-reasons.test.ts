@@ -53,6 +53,9 @@ const REASONS = [
   "token_refused",
   "invalid_token",
   "invalid_mapping",
+  // The start script (#2061 M6a3b).
+  "not_editable",
+  "invalid_startup",
   // Reviewed marks and pull request files (#2061 M5e3, M5e5).
   "not_changed",
   "not_listed",

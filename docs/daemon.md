@@ -456,6 +456,16 @@ branch, state, head commit) and one file's diff with that head; refused as `PrCh
 `not_found` (no such worktree with a branch), `pr_not_found`, `not_in_pr`, `pr_moved` (pushed to
 between the head and diff reads) and `diff_too_large`.
 
+`StartupScriptGet` and `StartupScriptSet { script }` (protocol 100, #2061 M6a3b) read and write the
+`[startup]` table of the configuration file the daemon started with, answered
+`OperationResult::StartupScript { editable, script }`. A write keeps every other key, comment and
+`startup.env_file`; an inline script is written owner-only to `startup.sh` beside the file, which is
+rewritten owner-only; `script: None` removes the table. The new file is checked as the daemon would
+load it before anything is written, and the daemon looks at it at once so `restart_needed` shows; the
+script never runs on save. Refused `not_editable` (no configuration file, or a container or pod
+daemon, whose file its provisioning builds), `invalid_startup` (blank or over 64 KiB inline text, a
+relative path or shell, a missing script file, or a file that would not load) or `io_failed`.
+
 ## Daemon id, qualified refs and the routed envelope (#1723)
 
 A later orchestrator (#1722) talks to several daemons at once, so every object a daemon reports says
