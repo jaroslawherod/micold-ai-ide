@@ -904,12 +904,14 @@ The desktop edited a `StartupSettings` (script: a picked file or inline text; sh
 the machine it spawned the daemon on. The web orchestrator spawns nothing, so the daemon writes its
 own file.
 
-- **Daemon wire (protocol 100 -> 101: #2126 took 100 first).** The variants are appended last
-  (postcard numbers them by position) and sent only to a daemon announcing `startup-edit/1`, since
-  `MIN_COMPATIBLE_PROTOCOL_VERSION` is 97; another daemon is `unsupported`.
+- **Daemon wire (protocol 100 -> 101: #2126 took 100 first).** The variants are sent only to a
+  daemon announcing `startup-edit/1`: control frames are JSON tagged by variant name, so an older
+  daemon (`MIN_COMPATIBLE_PROTOCOL_VERSION` is 97) cannot decode them, and the capability gate is
+  what keeps them from it; another daemon is `unsupported`, refused before any conversation.
   `ClientMsg::StartupScriptGet {req}` and `ClientMsg::StartupScriptSet {req, script:
   Option<StartupScriptForm>}`, both answered `OperationResult::StartupScript {editable, script}`, or
-  `OperationError` `Refused` with `detail` `not_editable`, `invalid_startup` or `io_failed`.
+  `OperationError` `Refused` with `detail` `not_editable`, `invalid_startup`, `env_file_set`,
+  `config_invalid` or `io_failed` (and `unsupported` from the orchestrator for an older daemon).
   `StartupScriptForm {source, shell?, timeout_secs?, on_failure, run, export_env}`; `source` is
   `{inline: text}` or `{file: path}`. Defined once in `protocol/messages.rs` (hashed) with
   `JsonSchema`, as `SecretText` is, so the client API carries the same type.

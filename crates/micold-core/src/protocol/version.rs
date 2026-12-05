@@ -312,8 +312,9 @@
 /// `work-order/1`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97, so the daemons of M1-M4 still
 /// link and are driven the old way, research D13).
 /// And 100 → 101 for #2061's start script edit: `ClientMsg::{StartupScriptGet, StartupScriptSet}`,
-/// `OperationResult::StartupScript`, `StartupScriptForm` and its enums, appended last and sent only
-/// to a daemon announcing `startup-edit/1`.
+/// `OperationResult::StartupScript`, `StartupScriptForm` and its enums, sent only to a daemon
+/// announcing `startup-edit/1` (control frames are JSON tagged by name: an older daemon cannot
+/// decode them).
 pub const PROTOCOL_VERSION: u32 = 101;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an

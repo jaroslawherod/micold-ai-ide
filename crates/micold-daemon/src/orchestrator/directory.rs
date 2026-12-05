@@ -34,9 +34,7 @@ use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::work_order::{
-    build_work_order, takes_work_orders, OrderRequest, TaskId, WorkOrder,
-};
+use micold_core::work_order::{build_work_order, OrderRequest, TaskId, WorkOrder, CAP_WORK_ORDER};
 use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
@@ -713,12 +711,7 @@ impl InProcess {
 
     /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
     fn takes_work_orders(&self, daemon: &str) -> bool {
-        self.shared
-            .registry()
-            .list()
-            .into_iter()
-            .find(|r| r.id.to_string() == daemon)
-            .is_some_and(|r| takes_work_orders(&r.capabilities))
+        self.announced(daemon, CAP_WORK_ORDER)
     }
 
     /// Whether `daemon` announced `capability` on its link.
@@ -1555,14 +1548,16 @@ impl InProcess {
         daemon: &str,
         change: Option<Option<&StartupScriptForm>>,
     ) -> Result<(bool, Option<StartupScriptForm>), ApiError> {
-        let (mut conversation, _) = self.welcome(daemon).await?;
-        // An older daemon would not decode the request: it is not asked.
+        // An offline daemon is unreachable; an older one would not decode the request, so it is
+        // refused before any conversation is opened.
+        self.online(daemon)?;
         if !self.announced(daemon, crate::startup_edit::CAPABILITY) {
             return Err(ApiError::refused(
                 "unsupported",
                 "this daemon is too old to edit its start script",
             ));
         }
+        let (mut conversation, _) = self.welcome(daemon).await?;
         let ask = match change {
             None => ClientMsg::StartupScriptGet { req: REQ },
             Some(script) => ClientMsg::StartupScriptSet {

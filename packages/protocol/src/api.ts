@@ -87,7 +87,7 @@ export interface OrchestratorApi {
   getStartup(daemon: DaemonId): Promise<DaemonStartup>;
   /** The daemon's start script as it is edited, and whether the daemon may change it (#2061 M6a3b). */
   getStartupScript(daemon: DaemonId): Promise<DaemonStartupScript>;
-  /** Replaces the daemon's start script, or removes it with `null`; resolves with it read back. It runs at the daemon's next start, never on save. Refusals: `not_editable`, `invalid_startup`, `io_failed`. */
+  /** Replaces the daemon's start script, or removes it with `null`; resolves with it read back. It runs at the daemon's next start, never on save. Refusals: `not_editable`, `invalid_startup`, `env_file_set`, `config_invalid`, `io_failed`, and `unsupported` for a daemon too old to edit it. */
   setStartupScript(daemon: DaemonId, script: StartupScript | null): Promise<DaemonStartupScript>;
   /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
   getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
