@@ -2104,6 +2104,57 @@ impl DaemonState {
         self.config.get().map(|runtime| runtime.current())
     }
 
+    /// This daemon's start script as its configuration file names it now (not as the watcher last
+    /// applied it), and whether it may change it (#2061 M6a3b). **Blocking**: the file is read.
+    pub fn startup_script(
+        &self,
+    ) -> (
+        bool,
+        Option<micold_core::protocol::messages::StartupScriptForm>,
+    ) {
+        let Some(runtime) = self.config.get() else {
+            return (false, None);
+        };
+        // Not while a write may have put a script in place it could still take back.
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let file = crate::startup_edit::config_file(runtime.path());
+        crate::startup_edit::read(&file, &runtime.current())
+    }
+
+    /// Replace this daemon's start script, or remove it for `None` (#2061 M6a3b), then look at the
+    /// file at once so the restart flag shows; answers the script as the written file has it.
+    /// Never runs it.
+    /// **Blocking.**
+    pub fn set_startup_script(
+        &self,
+        form: Option<micold_core::protocol::messages::StartupScriptForm>,
+    ) -> Result<
+        (
+            bool,
+            Option<micold_core::protocol::messages::StartupScriptForm>,
+        ),
+        (&'static str, String),
+    > {
+        let Some(runtime) = self.config.get() else {
+            let refusal = crate::startup_edit::not_editable();
+            return Err((refusal.code, refusal.message));
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let config = runtime.current();
+        let file = crate::startup_edit::config_file(runtime.path());
+        let written = crate::startup_edit::write(&file, &config, form.as_ref())
+            .map_err(|refusal| (refusal.code, refusal.message))?;
+        runtime.check(std::time::Instant::now());
+        // The file as written, not what the watcher applied: it may hold a change back.
+        Ok((true, written))
+    }
+
     /// The `config` section of the diagnostic (contract §5); `None` without a configuration file.
     pub fn config_status(&self) -> Option<micold_core::protocol::messages::ConfigStatus> {
         self.config.get().map(|runtime| runtime.status())

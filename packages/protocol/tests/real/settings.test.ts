@@ -47,6 +47,26 @@ describe("RealOrchestratorApi settings (#2061 M5d)", () => {
     expect(await changed).toMatchObject({ envIncludeEnabled: false, envIncludeScriptPath: "/home/u/.profile", envIncludeTimeoutSecs: 20 });
   });
 
+  it("reads and writes the start script as it is edited (#2061 M6a3b)", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getStartupScript(d1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "get_startup_script", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "startup_script", editable: true, script: { source: { file: "/srv/s.sh" }, shell: null, timeout_secs: null, on_failure: "warn", run: "every_start", export_env: true } });
+    expect(await read).toEqual({ editable: true, script: { source: { kind: "file", path: "/srv/s.sh" }, onFailure: "warn", run: "every_start", exportEnv: true } });
+
+    const inline = { source: { kind: "inline" as const, text: "echo hi" }, shell: "/bin/bash", timeoutSecs: 60, onFailure: "refuse" as const, run: "once_per_container" as const, exportEnv: false };
+    const saved = api.setStartupScript(d1, inline);
+    const wire = { source: { inline: "echo hi" }, shell: "/bin/bash", timeout_secs: 60, on_failure: "refuse", run: "once_per_container", export_env: false };
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "set_startup_script", daemon: "d1", script: wire });
+    transport.deliver({ id: lastId(), type: "startup_script", editable: true, script: wire });
+    expect(await saved).toEqual({ editable: true, script: inline });
+
+    const removed = api.setStartupScript(d1, null);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "set_startup_script", daemon: "d1", script: null });
+    transport.deliver({ id: lastId(), type: "startup_script", editable: false, script: null });
+    expect(await removed).toEqual({ editable: false });
+  });
+
   it("reads the start script: the policy, the last run and its output (#2061 M6a3)", async () => {
     const { api, transport, lastId } = await connected();
     const read = api.getStartup(d1);

@@ -1,15 +1,18 @@
 // A daemon's start script (#2061 M6a3): the line its configuration file resolved it to, and how this
-// start's run of it went. Read only: the script is a file on the daemon's machine and the web
-// reaches no file there. The output is the daemon's, shown for a run that went wrong only.
+// start's run of it went. The output is the daemon's, shown for a run that went wrong only. Edit
+// (#2061 M6a3b) opens the form; the daemon writes its own file and the restart note says when the
+// change applies. A container or pod daemon, or one with no configuration file, stays read only.
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
-import type { DaemonId, DaemonStartup, StartupReason, StartupRun } from "@micold/protocol";
+import type { DaemonId, DaemonStartup, DaemonStartupScript, StartupReason, StartupRun } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
+import { useRequest } from "../projects/useRequest";
+import { StartupScriptForm } from "./StartupScriptForm";
 
 const OUTCOMES: Record<StartupRun["outcome"], MessageId> = {
   ok: "settings.startup.outcome.ok",
@@ -30,6 +33,10 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
   const { orchestrator } = useApi();
   const [startup, setStartup] = useState<DaemonStartup | undefined>();
   const [failure, setFailure] = useState<MessageId | null>(null);
+  // The script as it is edited, read when Edit is pressed (the inline text is not sent before).
+  const [editing, setEditing] = useState<DaemonStartupScript | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
+  const opening = useRequest();
   const load = useCallback(() => {
     let current = true;
     setFailure(null);
@@ -43,8 +50,23 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
   }, [orchestrator, daemon]);
   useEffect(() => {
     setStartup(undefined);
+    setEditing(null);
+    setReadOnly(false);
     return load();
   }, [load]);
+  // The section keys this group by daemon, so an answer for another daemon never lands here.
+  const edit = () =>
+    opening.run(
+      () => orchestrator.getStartupScript(daemon),
+      (s) => {
+        setReadOnly(!s.editable);
+        setEditing(s.editable ? s : null);
+      },
+    );
+  const saved = () => {
+    setEditing(null);
+    load();
+  };
   const last = startup?.last;
   const reason = last?.reason ? t(REASONS[last.reason.kind], { detail: last.reason.detail ?? "" }) : null;
   return (
@@ -81,11 +103,30 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
           {t("settings.startup.restartNeeded")}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact onPress={load} accessibilityLabel={t("settings.startup.refresh")}>
-          {t("settings.startup.refresh")}
-        </Button>
-      </View>
+      {readOnly ? (
+        <Text variant="bodySmall" testID={`startup-read-only-${daemon}`}>
+          {t("settings.startup.notEditable")}
+        </Text>
+      ) : null}
+      {opening.failure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t("settings.startup.loadFailed", { reason: t(opening.failure) })}
+        </Text>
+      ) : null}
+      {editing ? (
+        <StartupScriptForm daemon={daemon} initial={editing.script} onDone={saved} onCancel={() => setEditing(null)} />
+      ) : (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.xs }}>
+          <Button compact onPress={load} accessibilityLabel={t("settings.startup.refresh")}>
+            {t("settings.startup.refresh")}
+          </Button>
+          {readOnly ? null : (
+            <Button compact disabled={opening.busy} onPress={edit} accessibilityLabel={t("settings.startup.edit")}>
+              {t("settings.startup.edit")}
+            </Button>
+          )}
+        </View>
+      )}
     </View>
   );
 }

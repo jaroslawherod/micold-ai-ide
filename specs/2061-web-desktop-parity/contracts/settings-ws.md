@@ -124,4 +124,40 @@ Each example round-trips in `client_api::messages` tests.
   `timeout`, `spawn` (error text) or `file_missing` (path); `finished_at` is Unix seconds. `output`
   holds the end of the script's output for `warned` and `failed` only, never for a run that went well.
 - `restart_needed` is the daemon's flag that a restart-only key changed since it started.
-- Nothing here writes a script: that is M6a3b.
+- Nothing here writes a script: see *M6a3b* below.
+
+## M6a3b: edit the start script (protocol 101)
+
+```json
+{"id":2,"type":"get_startup_script","daemon":"d1"}
+{"id":3,"type":"set_startup_script","daemon":"d1","script":{"source":{"inline":"npm ci\n"},
+  "shell":null,"timeout_secs":120,"on_failure":"warn","run":"every_start","export_env":true}}
+{"id":4,"type":"set_startup_script","daemon":"d1","script":{"source":{"file":"/srv/start.sh"},
+  "shell":"/bin/bash","timeout_secs":null,"on_failure":"refuse","run":"once_per_container","export_env":false}}
+{"id":5,"type":"set_startup_script","daemon":"d1","script":null}
+```
+
+```json
+{"id":3,"type":"startup_script","editable":true,"script":{"source":{"inline":"npm ci\n"},
+  "shell":null,"timeout_secs":120,"on_failure":"warn","run":"every_start","export_env":true}}
+{"id":5,"type":"startup_script","editable":true,"script":null}
+```
+
+- Both are **write** access (D1 `may_drive`; a daemon not seen is `refused` `not_permitted`): the
+  inline text may hold what the script needs. Relayed to the daemon's `StartupScriptGet` and
+  `StartupScriptSet`; an offline daemon is `daemon_unreachable`, and a daemon that does not announce
+  `startup-edit/1` on its link (protocol 97-100 still links) is `refused` `unsupported`.
+- The daemon writes the `[startup]` table of the configuration file it started with, every other
+  key and comment kept, and `env_file` kept as the file has it (the web neither reads nor sets it).
+  `source.inline` is kept as `web-startup.sh` beside the file, owner-only (the file keeps its mode); `source.file` must be an
+  absolute path of an existing file. `script: null` removes the table, refused `env_file_set` while `env_file` is
+  set. `timeout_secs: null` is the daemon's default, 300 s. The reply is the table as written.
+- Nothing runs on save: `startup` is restart-only, and `get_startup` answers `restart_needed: true`
+  right after a write.
+- `editable` is false, and a set `refused` `not_editable`, for a daemon started without a
+  configuration file and for a container or pod daemon (its provisioning builds its file).
+  `invalid_startup`: blank or over 64 KiB inline text, a relative path or shell, a missing script
+  file, a timeout outside 1-3600, or another `startup` key the daemon would not load;
+  `config_invalid`: the file would not load for a key outside `startup` (a file it names is missing);
+  `io_failed`: the write failed. `get_startup_script` answers the table the file names now, not the
+  one the daemon last applied. The file keeps its mode and owner; no directory's mode changes.

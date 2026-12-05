@@ -2465,6 +2465,23 @@ where
                     send_refusable_answer(&state, id, req, answer);
                 });
             }
+            ClientMsg::StartupScriptGet { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let (editable, script) = state.startup_script();
+                    let answer = Ok(OperationResult::StartupScript { editable, script });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::StartupScriptSet { req, script } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state.set_startup_script(script).map(|(editable, script)| {
+                        OperationResult::StartupScript { editable, script }
+                    });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::LabelMappingGet { req } => {
                 let state = Arc::clone(state);
                 tokio::task::spawn_blocking(move || {
