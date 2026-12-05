@@ -3,8 +3,10 @@ import type { ContentEntry } from "@micold/protocol";
 
 const under = (parent?: string) => (parent ? { parent_tool_use_id: parent } : {});
 
-/** A turn outcome (or, without usage, a notice such as an unreadable line). */
+/** A status line: a notice such as an unreadable line. */
 export const status = (seq: number, usage?: ContentEntry["usage"]): ContentEntry => ({ seq, role: "system", kind: "status", text: "done", ...(usage ? { usage } : {}) });
+/** A turn outcome, with no usage reported. */
+export const outcome = (seq: number): ContentEntry => ({ ...status(seq), turn_end: true });
 /** The model's prose, in run `parent` when given. */
 export const said = (seq: number, text: string, parent?: string): ContentEntry => ({ seq, role: "assistant", kind: "text", text, ...under(parent) });
 /** A tool call `id`, in run `parent` when given. */

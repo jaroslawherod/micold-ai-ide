@@ -358,6 +358,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const echo = addEntry(ref.session, "assistant", "text", `Echo: ${text}`);
         const done = addEntry(ref.session, "system", "status", "Done.");
         done.usage = { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 };
+        done.turn_end = true;
         queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, ...run, echo, done] }));
         // "attention" asks for the user a moment later, as an agent that stops on a question does (#2061 M3d).
         if (/attention/i.test(text)) {

@@ -2293,6 +2293,10 @@ pub struct ContentEntry {
     /// (#2061 M6c3c, the spawn tree).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_tool_use_id: Option<String>,
+    /// The entry is a turn outcome (the agent's `result`), not a notice such as an unreadable
+    /// line: the turn ended, so no subagent run it started goes on (#2061 M6c3c).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn_end: bool,
     /// A turn outcome's usage (#2061 M3d).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
@@ -2317,6 +2321,7 @@ impl ContentEntry {
             truncated,
             tool_use_id: None,
             parent_tool_use_id: None,
+            turn_end: false,
             usage: None,
         }
     }

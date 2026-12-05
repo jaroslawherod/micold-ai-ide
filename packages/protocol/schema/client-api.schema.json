@@ -2330,6 +2330,10 @@
           "description": "Whether `text` was cut.",
           "type": "boolean"
         },
+        "turn_end": {
+          "description": "The entry is a turn outcome (the agent's `result`), not a notice such as an unreadable\nline: the turn ended, so no subagent run it started goes on (#2061 M6c3c).",
+          "type": "boolean"
+        },
         "usage": {
           "anyOf": [
             {

@@ -9,7 +9,7 @@ import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { spawnTree } from "../../src/features/transcript/spawnTree";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
-import { call, result, said, status } from "../support/entries";
+import { call, outcome, result, said, status } from "../support/entries";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
@@ -51,11 +51,10 @@ describe("spawnTree", () => {
   });
 
   it("ends a run whose result never came once a turn outcome follows its call, or the session ended", () => {
-    const outcome = (seq: number) => status(seq, { output_tokens: 1 });
     expect(spawnTree([call(1, "t", "Task {}"), outcome(2)]).roots[0]!.running).toBe(false);
     expect(spawnTree([outcome(1), call(2, "t", "Task {}")]).roots[0]!.running).toBe(true);
-    // An unreadable line is a status entry without usage: no turn ended.
-    expect(spawnTree([call(1, "t", "Task {}"), status(2)]).roots[0]!.running).toBe(true);
+    // An unreadable line is a status entry too, but no turn outcome, even with usage.
+    expect(spawnTree([call(1, "t", "Task {}"), status(2, { output_tokens: 1 })]).roots[0]!.running).toBe(true);
     expect(spawnTree([call(1, "t", "Task {}")], true).roots[0]!.running).toBe(false);
   });
 
@@ -123,7 +122,7 @@ describe("spawn tree in the transcript", () => {
     expect(screen.queryByText("Looking.")).toBeNull();
   });
 
-  it("shows a prompt waiting inside a folded run under its fold, once, until answered", async () => {
+  it("shows a run's prompts under its fold, open or folded, once, with their outcome", async () => {
     const { mock, send } = scripted();
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
     await view;
@@ -132,15 +131,15 @@ describe("spawn tree in the transcript", () => {
     const entries = [call(1, "t1", 'Task {"subagent_type":"Explore"}'), call(2, "t2", "Task {}", "t1"), call(3, "b1", 'Bash {"command":"ls"}', "t2"), call(4, "b1", 'Bash {"command":"ls"}', "t2")];
     await send({ type: "opened", entries, prompts: [prompt] });
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(1);
-    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
-    // Opened, the card moves under its call; folded again, it is back under the fold.
+    const card = screen.getByTestId("permission-card");
+    // Opening the runs keeps the same card (its state is not lost) and draws no other.
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (1 entry)" })));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (2 entries)" })));
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(4);
-    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.getByTestId("permission-card")).toBe(card);
     await act(async () => fireEvent.press(screen.getAllByRole("button", { name: "Hide the run" })[0]!));
-    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.getByTestId("permission-card")).toBe(card);
     await send({ type: "permission_resolved", prompt: 1, resolution: "allowed" });
-    expect(screen.queryAllByTestId("permission-card")).toHaveLength(0);
+    expect(screen.getByTestId("permission-resolution")).toHaveTextContent("Allowed.");
   });
 });

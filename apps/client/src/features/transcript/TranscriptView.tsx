@@ -1,8 +1,8 @@
 // A structured session's live transcript and its prompt composer (#2061 T052, US3 scenario 1). It
 // follows the transcript while shown (stream.ts merges), opens again after a reset or a reconnect,
 // and says when it is opening, refused, lost or ended. Tool calls and results start collapsed. A
-// subagent run's entries show under its call, folded until opened; a folded run still shows the
-// permission prompts waiting inside it (#2061 T268, spawnTree.ts).
+// subagent run's entries show under its call, folded until opened; the permission prompts of its
+// calls show under the fold's header (#2061 T268, spawnTree.ts).
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
@@ -99,9 +99,10 @@ function Entry({ entry }: { entry: ContentEntry }) {
   );
 }
 
-/** A run's entries under its call, folded until the user opens it. Folded, it still shows the
- * permission prompts that wait inside it, so a question is never hidden. */
-function RunFold({ count, waiting, children }: { count: number; waiting: React.ReactNode[]; children: () => React.ReactNode }) {
+/** A run's entries under its call, folded until the user opens it. The permission prompts of the
+ * calls inside it show under its header, open or folded, so a question is never hidden and a card
+ * keeps its state when the run is opened or folded. */
+function RunFold({ count, cards, children }: { count: number; cards: React.ReactNode[]; children: () => React.ReactNode }) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -114,7 +115,8 @@ function RunFold({ count, waiting, children }: { count: number; waiting: React.R
           {label}
         </Text>
       </Pressable>
-      {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : waiting}
+      {cards}
+      {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
     </View>
   );
 }
@@ -193,23 +195,23 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
   const firstCall = new Map<string, number>();
   for (const e of state.entries) if (e.kind === "tool_call" && e.tool_use_id && !firstCall.has(e.tool_use_id)) firstCall.set(e.tool_use_id, e.seq);
   const callId = (e: ContentEntry) => (e.kind === "tool_call" && e.tool_use_id && firstCall.get(e.tool_use_id) === e.seq ? e.tool_use_id : null);
-  /** The prompts still waiting on a call inside `run`, its nested runs included. */
-  const waitingIn = (run: string): typeof state.prompts =>
+  /** The prompts of the calls inside `run`, its nested runs included. */
+  const promptsIn = (run: string): typeof state.prompts =>
     tree.entriesOf(run).flatMap((e) => {
       const id = callId(e);
-      if (!id) return [];
-      return [...promptsOf(id).filter((h) => !h.resolution), ...(tree.isRun(e) ? waitingIn(id) : [])];
+      return id ? [...promptsOf(id), ...(tree.isRun(e) ? promptsIn(id) : [])] : [];
     });
-  const flow = (list: readonly ContentEntry[]): React.ReactNode =>
+  // A run's prompts are drawn once, under the fold of the run the main flow holds.
+  const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
     list.map((e) => {
       const id = callId(e);
       return (
         <React.Fragment key={e.seq}>
           <Entry entry={e} />
-          {id ? promptsOf(id).map(card) : null}
+          {id && !nested ? promptsOf(id).map(card) : null}
           {id && tree.isRun(e) ? (
-            <RunFold count={tree.entriesOf(id).length} waiting={waitingIn(id).map(card)}>
-              {() => flow(tree.entriesOf(id))}
+            <RunFold count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
+              {() => flow(tree.entriesOf(id), true)}
             </RunFold>
           ) : null}
         </React.Fragment>
@@ -219,7 +221,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
     <View testID="transcript-view" accessibilityLabel={t("transcript.label")} role="log" style={{ gap: spacing.md }}>
       <EffortPicker daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
       <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
-      {flow(tree.main)}
+      {flow(tree.main, false)}
       {loose.map(card)}
       {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
       {notice ? (

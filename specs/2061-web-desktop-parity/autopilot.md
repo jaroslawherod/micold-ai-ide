@@ -268,6 +268,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 - M6c3c round 1, A (code-review high, forked skill: this unit has no Agent tool) at 23d81db8436cf525cee56fd374e4758323c97dff:d2f60f29cec3a5028c50b111ec20b3db169b03ec: 2 important, 3 nits, all fixed: a pending prompt in a run the user folded was hidden (the fold now opens whenever a prompt starts waiting and stays open after the answer, F1 and F3); a run whose result never came showed running for good (a later turn outcome ends it, F2); a repeated call id drew the run twice (one fold per run, F4); the mock's agent ids took the prompt counter (own counter, F5). Background `Agent` calls whose result comes at once show finished while entries still arrive: accepted, noted in Follow-ups.
 
+- M6c3c round 2, A (code-review high, forked, scoped to 504854da3..5e73af26f) at d0f9731eef201f316ab7a32c7b6ace1df11eb6d6:5e73af26f7369754648bcebd66a7666f036b207e: 2 important (an unreadable status line ended runs; a second prompt in a folded run stayed hidden), 2 pre-existing (repeated call block drew its prompt twice; a self or cyclic parent recursed), 2 nits (fold flicker; duplicated `status` fixture): all fixed in 5f64e10b3.
+- M6c3c round 3, A (code-review high, forked, scoped to 5e73af26f..5f64e10b3): 2 important, both fixed: opening a run remounted its waiting card and lost its state (a run's prompts now draw once under its fold's header, open or folded); a result without usage ended no run (`ContentEntry.turn_end` marks turn outcomes, client API only); nit a prompt answered under a fold vanished without its outcome (fixed by the same change); nit `closed` is not always the session's end (guide reworded to "while the transcript is closed"); pre-existing: a CLI crash mid-turn (`TurnEndedWithoutResult`) adds no entry, so a run it cut stays running until the transcript closes (Follow-ups). Round limit reached with important findings in round 3: fixed and tested, no round 4 by this unit; the orchestrator's fresh reviewers should re-check (category 5 if they still find a MAJOR).
+
 ## Declined review findings
 
 - M6a3b B r2 F1 (MINOR, `same_file` also treats a symlink from elsewhere to `web-startup.sh` as the inline script): declined. That symlink names the daemon's own inline file, which the web edit owns; showing it as inline text and removing it on a move off is the same as for the plain spelling, and review A r3 asked for one spelling of the inline file.
@@ -356,6 +359,7 @@ None.
 
 ## Follow-ups not done
 
+- M6c3c: a CLI crash mid-turn (`StructuredEvent::TurnEndedWithoutResult`) adds no content entry, so a subagent run it cut shows running until the transcript closes (review A r3, pre-existing).
 - M6c3c: a background subagent (`Agent` with `run_in_background`) shows finished in the spawn tree once its call's immediate result arrives, while its entries keep coming (review A r1 F2, second case).
 - M6c3: `ws_prompt_prefill::a_created_sessions_prompt_reaches_its_cli` counts the prompt right after its first copy; a later duplicate would pass (review B round 3 MINOR).
 - M6c3: `{issue_body}` in the web's first prompt prefill (needs an issue body read for the dialog's issue or ticket).

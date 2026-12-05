@@ -2210,6 +2210,11 @@ export interface ContentEntry {
    */
   truncated?: boolean;
   /**
+   * The entry is a turn outcome (the agent's `result`), not a notice such as an unreadable
+   * line: the turn ended, so no subagent run it started goes on (#2061 M6c3c).
+   */
+  turn_end?: boolean;
+  /**
    * A turn outcome's usage (#2061 M3d).
    */
   usage?: TurnUsage | null;

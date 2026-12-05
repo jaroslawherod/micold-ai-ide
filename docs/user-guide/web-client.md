@@ -146,9 +146,10 @@ providers that support it (today Claude Code).
   and a subagent's own subagents indented under it.
 - **Subagent runs**: what a subagent writes and runs does not mix into the main conversation. It is
   folded under the agent's call that started it; choose **Show the run** to open it and **Hide the
-  run** to fold it again. A permission prompt that waits inside a folded run shows under its fold,
-  so a question is never hidden. A run shows finished once its result arrives, the turn ends or the
-  session ends.
+  run** to fold it again. The permission prompts of a run's tool calls show under its **Show the
+  run** line, open or folded, so a question is never hidden. A run shows finished once its result
+  arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
+  closed.
 - **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a

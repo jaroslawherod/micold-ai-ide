@@ -1,8 +1,7 @@
 // The spawn tree of a structured session (#2061 T268, plan.md *M6c3 design*, *Spawn tree*). Pure:
 // each agent tool call (`Task`, `Agent`) is a run; a run's parent is the run its call came from
 // (`parent_tool_use_id`, none: the main agent); it runs until a tool result names its call, a turn
-// outcome (a status entry with usage) follows it, as when the agent was interrupted, or the session
-// ended. A run's entries leave the main flow and show under its call. An entry is placed under a run
+// outcome (`turn_end`) follows it, as when the agent was interrupted, or the transcript closed. A run's entries leave the main flow and show under its call. An entry is placed under a run
 // only when that run's call came before it, so the tree has no cycles; any other entry stays in the
 // main flow, so nothing is hidden.
 import type { ContentEntry } from "@micold/protocol";
@@ -17,7 +16,7 @@ export interface SpawnRun {
   agentType: string | null;
   /** `description` from the call's input; null when absent or unreadable. */
   description: string | null;
-  /** No tool result names its call yet, no turn ended after it, and the session goes on. */
+  /** No tool result names its call yet, no turn ended after it, and the transcript is open. */
   running: boolean;
   children: SpawnRun[];
 }
@@ -52,7 +51,7 @@ function agentCall(entry: ContentEntry): { agentType: string | null; description
   return { agentType: field("subagent_type"), description: field("description") };
 }
 
-/** `ended`: the session has ended, so no run goes on. */
+/** `ended`: the transcript has closed, so no run is shown going on. */
 export function spawnTree(entries: readonly ContentEntry[], ended = false): SpawnTree {
   const runs = new Map<string, SpawnRun>();
   const parents = new Map<string, string | null>();
@@ -68,8 +67,8 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
   };
   for (const e of entries) {
     if (e.kind === "tool_result" && e.tool_use_id) answered.add(e.tool_use_id);
-    // An unreadable line is a status entry too, but carries no usage: it ends no turn.
-    if (e.kind === "status" && e.usage) lastOutcome = Math.max(lastOutcome, e.seq);
+    // An unreadable line is a status entry too, but not a turn outcome: it ends no run.
+    if (e.turn_end) lastOutcome = Math.max(lastOutcome, e.seq);
     const found = agentCall(e);
     if (found && e.tool_use_id && !runs.has(e.tool_use_id)) {
       runs.set(e.tool_use_id, { id: e.tool_use_id, ...found, running: true, children: [] });

@@ -76,6 +76,7 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                 );
                 if let Some(last) = out.last_mut() {
                     last.usage = turn_usage(usage.as_ref(), *total_cost_usd);
+                    last.turn_end = true;
                 }
             }
             StructuredEvent::Unreadable { text } => push(
@@ -184,6 +185,7 @@ mod tests {
         ];
         let got: Vec<_> = entries(&events)
             .into_iter()
+            .inspect(|e| assert!(!e.turn_end, "only a turn outcome ends the turn"))
             .map(|e| (e.seq, e.role, e.kind, e.text))
             .collect();
         assert_eq!(
@@ -332,7 +334,9 @@ mod tests {
                 raw: String::new(),
             },
         )];
-        let usage = entries(&events).remove(0).usage;
+        let entry = entries(&events).remove(0);
+        assert!(entry.turn_end, "a turn outcome ends the turn");
+        let usage = entry.usage;
         assert_eq!(
             usage,
             Some(TurnUsage {
