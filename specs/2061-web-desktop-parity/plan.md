@@ -876,7 +876,7 @@ jaro answered *Open for jaro* 6 (ledger D17): build the row tag (T217), the fail
   `SqlProjectStore`). `set_project_setup` writes a command's row first, then sends
   `ProjectSetupSet` (the daemon always takes it; a timeout leaves the new row, which the next run
   sends); a clear goes to the daemon first and deletes the row after, since a clear is never
-  sent; a change, a send and a forget of one project hold that project's lock, so they never
+  sent again; a change, a send and a forget of one project hold that project's lock, so they never
   interleave;
   `get_project_setup` reads the row; a run and `create_worktree` send it first when kept, and an
   unreadable store sends nothing rather than failing them. Forgetting a project deletes its row

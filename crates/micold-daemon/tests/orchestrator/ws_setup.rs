@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 
 use crate::history::catalog;
 use crate::mcp::init_repo;
-use crate::support::record_when;
 use crate::ws_session_control::project_and_root;
 use crate::ws_support::{fast, Api, Ws};
 
@@ -346,10 +345,26 @@ async fn forgetting_a_daemon_forgets_its_setup_commands() {
         .await;
     assert_eq!(set["command"], "echo kept", "{set}");
     daemon.drop_link();
-    api.orchestrator
-        .clock
-        .advance(LIVENESS_DEADLINE + std::time::Duration::from_secs(1));
-    record_when(&api.orchestrator, "d1", |r| r["health"] == "offline").await;
+    // The clock moves past the liveness deadline until the orchestrator, having seen the link
+    // go, lists the daemon offline.
+    let offline = async {
+        loop {
+            api.orchestrator
+                .clock
+                .advance(LIVENESS_DEADLINE + std::time::Duration::from_secs(1));
+            let daemons = api.orchestrator.daemons().await;
+            if daemons
+                .iter()
+                .any(|d| d["id"] == "d1" && d["health"] == "offline")
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(15), offline)
+        .await
+        .expect("d1 listed offline");
     let forgotten = ws
         .ask(json!({"id":2,"type":"forget_daemon","daemon":"d1"}))
         .await;
