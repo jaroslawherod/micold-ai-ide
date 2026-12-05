@@ -14,3 +14,13 @@ Red and green commands run from `apps/client`.
 - Green: `src/platform/dialogStack.ts`, `src/components/AppDialog.tsx`; `Tests: 11 passed, 11 total`
 - Notes: the native test renderer has no `window` events, so component tests press Escape through
   `handleKeyDown` (`tests/support/escape.ts`); a sync `act` there stalled later rerenders, so it is async.
+
+### C2 — one needs-you rule and the triage board (T005, T006, T010, T011)
+- Tests: `tests/attention/needsYou.test.ts` (9), `tests/overview/triage.test.ts` (9)
+- Red: `pnpm test --testPathPatterns "needsYou|triage"` against stubs (`needsYou` false, empty board):
+  `Expected: true / Received: false` … `Tests: 15 failed, 3 passed, 18 total`
+- Green: `needsYou` in `src/features/attention/attention.ts` (`attentionSessions` on it),
+  `src/features/overview/triage.ts`; `Tests: 18 passed, 18 total`
+- Notes: FR-002 widens the attention list to waiting sessions, so two existing tests in
+  `tests/attention/attention.test.tsx` changed their fixture (a working session in the pure test;
+  waiting sessions idled in the sidebar mock) to keep testing the daemon-flag path. No assertion loosened.
