@@ -5,6 +5,7 @@ import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeLis
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
+import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
@@ -28,6 +29,8 @@ export interface MockControl {
   setStartupEditable(daemon: DaemonId, editable: boolean): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** Stores a prompt template as written on the daemon's machine, past the orchestrator's parse check: a bad one renders nothing (1161 FR-013). */
+  storePromptTemplate(daemon: DaemonId, text: string): void;
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -583,19 +586,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async renderPromptTemplate(daemon, _project, _location, issueTitle) {
         // As `PromptTemplate::parse`: an unknown placeholder or a stray brace renders nothing. The mock
         // names no worktree facts: only `{issue_title}` has a value; `{{`/`}}` are braces.
-        const known = ["issue", "issue_title", "issue_body", "branch", "type", "name"];
-        let text = "";
-        for (const [token, name] of settingsOf(daemon).defaultPromptTemplate.matchAll(/\{\{|\}\}|\{([^{}]*)\}|[{}]|[^{}]+/g)) {
-          if (token === "{{" || token === "}}") text += token.charAt(0);
-          else if (name !== undefined && known.includes(name)) text += name === "issue_title" ? (issueTitle ?? "") : "";
-          else if (token.startsWith("{") || token.startsWith("}")) return null;
-          else text += token;
-        }
+        const parsed = parsePromptTemplate(settingsOf(daemon).defaultPromptTemplate);
+        if (!parsed.ok) return null;
+        const text = parsed.segments
+          .map((s) => (typeof s === "string" ? s : s.placeholder === "issue_title" ? (issueTitle ?? "") : ""))
+          .join("");
         return text.trim() ? text : null;
       },
       async updateSettings(daemon, change) {
         // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).
         if (settingsFailure) throw new ApiError("refused", "io_failed");
+        // As the orchestrator does: a template that does not parse is refused and not stored.
+        const problem = change.defaultPromptTemplate === undefined ? null : parsePromptTemplate(change.defaultPromptTemplate);
+        if (problem && !problem.ok) throw new ApiError("refused", problem.problem.kind === "unknown" ? "unknown_placeholder" : "unbalanced_brace");
         const next = { ...settingsOf(daemon), ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) };
         // The daemon keeps the timeout inside its range (`clamp_env_include_timeout`).
         next.envIncludeTimeoutSecs = Math.min(Math.max(next.envIncludeTimeoutSecs, 1), 60);
@@ -775,6 +778,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
+    },
+    storePromptTemplate: (daemon, text) => {
+      settings.set(daemon, { ...settingsOf(daemon), defaultPromptTemplate: text });
     },
     finishClone: (project, reason) => {
       const p = snap.projects.find((x) => x.id === project);

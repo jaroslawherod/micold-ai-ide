@@ -154,8 +154,9 @@ providers that support it (today Claude Code).
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
   details** shows it exactly as the CLI wrote it. Turning the switch on or off reads the transcript
-  again. The switch is off each time a session is opened. An orchestrator from before this switch
-  ignores it: the transcript stays as it was, with nothing more shown.
+  again. The switch is off each time a session is opened. Subagent runs fold the same way with the
+  switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
+  this switch ignores it: the transcript stays as it was, with nothing more shown.
 - **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
@@ -446,7 +447,10 @@ its settings file, the switch stays where it was and the dialog says it did not 
 
 - **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
   starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
-  and `{name}`. **Save prompt template** saves it as written on that daemon; leave it empty for none.
+  and `{name}`; write a literal brace as `{{` or `}}`. **Save prompt template** saves it as written
+  on that daemon; leave it empty for none. A template naming an unknown placeholder, or with a lone
+  brace, is not saved: the line under the box names the placeholder and lists the valid ones, and
+  the daemon keeps its previous template.
   A new worktree's session step fills it in as its **First prompt** (see *Projects and worktrees*).
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session

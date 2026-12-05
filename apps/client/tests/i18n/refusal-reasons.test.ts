@@ -53,6 +53,9 @@ const REASONS = [
   "token_refused",
   "invalid_token",
   "invalid_mapping",
+  // A default prompt template that does not parse (1161 FR-005).
+  "unknown_placeholder",
+  "unbalanced_brace",
   // The start script (#2061 M6a3b).
   "not_editable",
   "invalid_startup",

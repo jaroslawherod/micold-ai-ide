@@ -58,6 +58,39 @@ describe("default prompt template (#2061 M6c)", () => {
     expect((await mock.api.orchestrator.getSettings(daemonId("d1"))).defaultPromptTemplate).toBe("");
   });
 
+  it("refuses a template that does not parse, naming the placeholder, and keeps the daemon's text", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.updateSettings(daemonId("d1"), { defaultPromptTemplate: "Work on {branch}" });
+    await openSettings(mock);
+    const field = () => screen.getAllByLabelText("Default first prompt")[0]!;
+    const save = () => fireEvent.press(screen.getAllByRole("button", { name: "Save prompt template" })[0]!);
+    await act(async () => fireEvent.changeText(field(), "Fix {issu}"));
+    await act(async () => save());
+    expect(screen.getAllByRole("alert")[0]).toHaveTextContent("Not saved: Unknown placeholder {issu}. Valid placeholders: {issue} {issue_title} {issue_body} {branch} {type} {name}.");
+    await act(async () => fireEvent.changeText(field(), "Fix {issue"));
+    await act(async () => save());
+    expect(screen.getAllByRole("alert")[0]).toHaveTextContent("Not saved: The prompt template has a lone brace. Write a literal brace as {{ or }}.");
+    expect((await mock.api.orchestrator.getSettings(daemonId("d1"))).defaultPromptTemplate).toBe("Work on {branch}");
+    expect(screen.queryAllByTestId("settings-template-saved")).toHaveLength(0);
+  });
+
+  it("does not keep showing Saved once a later save of the same text is refused", async () => {
+    const mock = await openSettings();
+    const save = () => fireEvent.press(screen.getAllByRole("button", { name: "Save prompt template" })[0]!);
+    await act(async () => fireEvent.changeText(screen.getAllByLabelText("Default first prompt")[0]!, "Fix {issue}"));
+    await act(async () => save());
+    expect(screen.getAllByTestId("settings-template-saved")[0]).toHaveTextContent("Saved");
+    mock.control.failSettingsSave(true);
+    await act(async () => save());
+    expect(screen.getAllByRole("alert")[0]).toHaveTextContent(/^Not saved: /);
+    expect(screen.queryAllByTestId("settings-template-saved")).toHaveLength(0);
+  });
+
+  it("names a literal brace in its help", async () => {
+    await openSettings();
+    expect(screen.getAllByTestId("settings-template-help")[0]).toHaveTextContent(/Write a literal brace as \{\{ or \}\}\./);
+  });
+
   it("is in Polish", async () => {
     localeStore.getState().setLocale("pl");
     await openSettings();

@@ -2780,12 +2780,18 @@ mod tests {
             json!({"id":3,"type":"update_settings","daemon":"d1","github_issues":false,
                 "jira":true,"worktree_guard":true,"notifications":false,
                 "save_terminal_history":true}),
+            json!({"id":5,"type":"update_settings","daemon":"d1",
+                "default_prompt_template":"Fix {issue}: {issue_title}"}),
+            json!({"id":6,"type":"update_settings","daemon":"d1","default_prompt_template":""}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
             assert_eq!(serde_json::to_value(&request).unwrap(), value);
             assert_eq!(request.body.daemon(), Some("d1"), "{value}");
         }
+        round_trips_server(json!({"id":7,"type":"error","code":"refused",
+            "reason":"unknown_placeholder","message":"Unknown placeholder {issu}; valid: {issue}, \
+            {issue_title}, {issue_body}, {branch}, {type}, {name}"}));
         round_trips_server(
             json!({"id":1,"type":"settings","settings":{"pull_requests":false,
             "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,

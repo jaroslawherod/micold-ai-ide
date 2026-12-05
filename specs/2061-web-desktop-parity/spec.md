@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Draft
+**Status**: Closed 2026-12-05 — shipped in PRs #2062, #2063, #2064, #2065, #2066, #2067, #2068, #2069, #2070, #2073, #2076, #2078, #2084, #2085, #2087, #2092, #2095, #2101, #2104, #2105, #2107, #2108, #2111, #2112, #2113, #2114, #2118, #2124, #2125, #2127, #2132, #2133, #2134, #2135, #2137, #2140, #2143, #2147, #2150, #2152, #2155, #2156, #2164, #2165, #2166, #2171, #2172, and the close-out PR
 
 **Input**: Epic #2061. "The React/Expo web client (apps/client, packages/protocol) must become the full
 replacement for the removed iced desktop app (removed in #2048 / #1959). Today the web client is

@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2061
-- **Worktree branch**: claude/project-thread-r4lisq
+- **Worktree branch**: claude/project-thread-cs8h5u
 - **Started**: 2026-12-01
-- **Phase**: milestones
-- **Next step**: merge M6a3b #2166 (ready, reviews done; protocol 101; M6c3 #2164 takes 102); M6c3 (T260–T265: new-worktree prefill, raw events, spawn tree) and T219 (durable, readable setup command), each in a fresh unit; M6a2b (T217 row tag, T218 failure notification) waits on jaro's decision (recommended: build both); then close-out.
+- **Phase**: done
+- **Next step**: handoff (orchestrator: scoped round 2 of close-out, M6c1 late A and B on `318a869dc..HEAD` of close PR #2173, then CI and merge; the run ends when #2173 merges)
 
 ## Pull requests
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2105 | M5c2 | merged | 40fec77 |
 | #2107 | M5d | merged | e8466aa |
 | #2108 | M5d2 | merged | 27d022b |
-| #2111 | M5e | merged | a087637 |
+| #2111 | M5e | merged | a08763783 |
 | #2112 | M5e2 | merged | 5367216 |
 | #2113 | M5e3 | merged | 071ae0b |
 | #2114 | M5e4 | merged | 5b523f6 |
@@ -52,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2134 | M5g1 | merged | 20a366f |
 | #2135 | M5g2 | merged | ba9aa6c |
 | #2137 | M5g3a | merged | f6c3a99 |
-| #2140 | M5g4 | draft | — |
+| #2140 | M5g4 | merged | d60a4695c |
 | #2143 | M6b | merged | a007266 |
 | #2147 | M6a1 | merged | 0c2b7d7 |
 | #2150 | M6c1 | merged | 647c4dd |
@@ -63,6 +63,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2164 | M6c3 | merged | c2d4691bb |
 | #2166 | M6a3b | merged | 9d0c4ef |
 | #2172 | M6c3b | merged | e91e05cd6 |
+| #2171 | M6c3c | merged | 2b79c5240 |
+| #2173 | close-out | draft, reviews pending | — |
 | #2062 | design (spec, plan, tasks) | merged | 7aa73ba89 |
 
 ## Milestones
@@ -92,7 +94,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5c2 | T096–T099 | full | Jira token save, label mapping over WS (protocol 91, tests only) | #2105 | merged 40fec77 |
 | M5d | T100–T103 | full | settings in the web client (switches, PR status off, io_failed state, Jira token, label mapping, issue type from it) | #2107 | merged e8466aa |
 | M5d2 | T104–T108 | full | GitHub token: per-daemon opt-in and token paste, used by the daemon's git, gh and add by URL (protocol 93) | #2108 | merged 27d022b |
-| M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged |
+| M5e | T109–T112 | full | design pass (plan.md *M5e design*: cut M5e daemon read, M5e2 web relay, M5e3 marks/PR diff/send, M5f client); daemon `ReviewRead` over the daemon wire (protocol 94, tests only) | #2111 | merged a08763783 |
 | M5e2 | T113–T115 | full | review comments web relay: `get_review`/`edit_review` over /api/ws, real and mock `OrchestratorApi` | #2112 | merged 5367216 |
 | M5e3 | T116–T120 | full | design pass (plan.md *M5e3 design*: cut M5e3 working-tree marks and send, M5e4 PR diff); `ChangeIds` (protocol 95), web `set_reviewed`, `send_review`, marks in `review` | #2113 | merged 071ae0b |
 | M5e4 | T121–T123 | full | design pass (plan.md *M5e4 design*: cut M5e4 daemon PR read, M5e5 web relay scoped to a PR); `PrChanges` (protocol 96, tests only) | #2114 | merged 5b523f6 |
@@ -107,20 +109,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5g1 | T147–T150 | full | web view report: a session open in a focused browser window is read on its daemon (`report_view`, no protocol bump) | #2134 | merged 20a366f (review A/B r2 CLEAN) |
 | M5g2 | T151–T154 | full | terminal links (new tab, noopener) and two panes side by side; file drop and pasted paths dropped (D11); en+pl; client only | #2135 | merged ba9aa6c (review A/B r2 CLEAN) |
 | M5g3 | T155 | full | design pass done (plan.md *M5g3 design*); split M5g3a list/forget/reconnect, M5g3b add by enrollment | — | done |
-| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged |
+| M5g3a | T155–T161 | full | daemon connections in the settings dialog: list with details, forget an offline daemon, reconnect (`list_daemon_details`, `forget_daemon`, `reconnect_daemon`; no daemon wire change); en+pl; mock e2e | #2137 | merged f6c3a99fa |
 | M5g3b | (own pass) | full | add a daemon by enrollment: design pass found it is #1729/#1730's work (no network daemon transport, mTLS enrollment designed there); plan.md *M5g3b design* | — | moved to #1729 (D15; comment issuecomment-7419949161) |
-| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | PR open; 5 sign-off items open for jaro |
+| M5g4 | T162–T164 | docs | close SC-006: inventory audit in plan.md *M5g4: SC-006 sign-off*; no code; carries the M5g3b design commits | #2140 | merged d60a4695c (sign-off items: see plan.md *M5g4: SC-006 sign-off*) |
 | M6a1 | T200–T204 | full | env-include settings | #2147 | merged 0c2b7d7 |
 | M6a2 | T210–T216 | full | project setup command (review A r1 HIGH send_setup None wiped the daemon command, MEDIUM relay end not signalled → SetupReset; fixed; r2 CLEAN; sandbox_real_mise_setup test helper fixed for the first SetupChanged) | #2152 | merged 03679d5 |
-| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | #2165 | PR open, CI pending (D17 answered: build all three) |
+| M6a2b | T217–T219, T221 | full | setup row tag, failure notification, durable readable setup command | #2165 | merged b21c86392 |
 | M6a3 | T220, T222–T225 | full | start script read side | #2156 | merged aa14595 |
-| M6a3b | T226–T229, T241–T243 | full | edit the start script (daemon write message, protocol 101 + capability `startup-edit/1`, authz D1 may_drive) | #2166 | ready; review A r4 MINOR-ONLY, B r2 CLEAN |
+| M6a3b | T226–T229, T241–T243 | full | edit the start script (daemon write message, protocol 101 + capability `startup-edit/1`, authz D1 may_drive) | #2166 | merged 9d0c4efd5 (review A r4 MINOR-ONLY, B r2 CLEAN) |
 | M6b | T230–T236 | full | large editor, commands palette (review A/B r1 minor, fixed) | #2143 | merged a007266 |
 | M6c1 | T238, T250 | full | default prompt template setting | #2150 | merged 647c4dd |
 | M6c2 | T254–T259 | full | plan usage status bar (planUsage test made clock-independent in #2152) | #2155 | merged c48c35a |
-| M6c3 | T260–T265 | full | new-worktree first prompt prefill (`render_prompt_template`, `SessionCreate.first_prompt`, protocol 99 → 100), spawn tree design (plan.md *M6c3 design*); split by the 800-line rule | #2164 | PR open, reviews A and B clean (base 37a7f6b, after #2163) |
-| M6c3b | T266–T267 | full | raw events toggle (client API only; `raw` on `open_transcript`/`read_session` and echoed on `transcript_opened`/`_entries`/`_reset`, kinds `thinking`/`raw`, no protocol bump) | #2172 | merged e91e05cd6; review A r3 MINOR-ONLY, B r2 clean after prose fix (forked skill, not fresh subagents); local: fmt, clippy workspace, targeted tests; nextest missing, full test run left to CI |
-| M6c3c | T268–T269 | full | spawn tree build (client API only: `ContentEntry.parent_tool_use_id`, `turn_end`, a result's `tool_use_id`); the header shows the tree instead of the hook rows when the transcript holds a run, the hook rows otherwise | #2171 | PR open (draft, fresh reviews pending); T268–T269 done (base c2d4691bb, after #2164); reviews A (forked skill, 3 rounds + check) and B (forked skill) done, not fresh-subagent reviews; local: fmt, clippy core+daemon, core client_api 58 + schema 2, daemon orchestrator transcript 2, client+protocol jest 853; nextest missing, stack e2e left to CI |
+| M6c3 | T260–T265 | full | new-worktree first prompt prefill (`render_prompt_template`, `SessionCreate.first_prompt`, protocol 99 → 100), spawn tree design (plan.md *M6c3 design*); split by the 800-line rule | #2164 | merged c2d4691bb (reviews A and B clean) |
+| M6c3b | T266–T267 | full | raw events toggle (client API only; `raw` on `open_transcript`/`read_session` and echoed on `transcript_opened`/`_entries`/`_reset`, kinds `thinking`/`raw`, no protocol bump) | #2172 | merged e91e05cd6 |
+| M6c3c | T268–T269 | full | spawn tree build (client API only: `ContentEntry.parent_tool_use_id`, `turn_end`, a result's `tool_use_id`); the header shows the tree instead of the hook rows when the transcript holds a run, the hook rows otherwise | #2171 | merged 2b79c5240 |
 
 ## Decisions
 
@@ -148,6 +150,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D-M6a3b | M6a3b | Who may write a daemon's start script from the web, and which daemons may? | D1 `may_drive` (as every daemon write): a user who may drive already runs any command as the daemon's user in a terminal, so the script grants nothing new; reading the inline text is write access too. Container and pod daemons are not editable (their file is rebuilt by provisioning); a daemon with no file is not editable | unit | plan.md *M6a3b design* |
 
 ## Review rounds
+
+- Close-out PR #2173, part 2 (2026-12-05): close-out review r1 (fresh reviewer, snapshot ccf0f73b:318a869dc) CHANGES, late M6c1 reviews A r1 (opus) and B r1 (sonnet) on 647c4dd^..647c4dd CHANGES, speckit-tdd-verify FAIL (T270-T275). All fixed in 318a869dc..HEAD (f548a5a43 code, 991421f41 docs): template refused `unknown_placeholder`/`unbalanced_brace` by the orchestrator before any `SettingsSet` (ws_settings test red first: `left: "settings"`, `right: "error"`), field names the placeholder (client test red first), help on literal braces, `setDone(false)` (red seen with the line removed), contract rows round-tripped; M6c1 reds after the fact recorded; T041 and SC-001..SC-004 cite CI run 47532954764 job 145714064245 (57 passed, 3 browsers); T270/T271 waived with reasons in `tdd/verification.md` *Dispositions*; ws_setup sleep replaced by a condition wait; UNSENT_CAP boundary pinned (mutant fails in 0.13 s). Guide re-wrap: fixed, prose only. Checks: fmt, clippy core+workspace `-D warnings` (scripts/gate.sh up to nextest, missing here), ws_settings 9, ws_setup 8 (5 of 5 runs), terminal lib 3, core `the_settings_contract_round_trips`, jest protocol 204 + web/components 666, eslint, tsc (client, protocol), api-types --check current. Round 2 (scoped, sonnet) for all three reviews: the orchestrator runs it on 318a869dc..HEAD.
 
 - M6a3b (PR #2166) review A (code-review skill, high; this unit has no Agent tool, so no snapshot and no review B): r1 on 2c09ec551 (first run reviewed the main checkout by mistake; re-run on the branch): 6 important + 3 nit, all fixed in 4edc0f816 (relative `--config` made absolute; inline script before the file with rollback; no directory chmod, mode kept, symlink written through; timeout default is 300 s, not none; read-back from the written file; stale Edit answer; unreadable inline shown as its path; removal refused while `env_file` is set; inline file renamed `web-startup.sh`). r2 (scoped, fix diff) 6 important + 3 nit, all fixed in 90f507139 (File source naming the inline file kept; put-back keeps old bytes and mode, read errors refuse first, failed put-back logged; reads from the file on disk; client group keyed by daemon; `env_file_set` and `config_invalid` codes; owner kept via fchown; `owner_only::replace_with` reused, dir synced; `was_inline` falls back only on a parse failure). r3 (scoped) 2 important + 3 nit, all edge cases (a second spelling of the inline file through a symlinked dir or `..`; render's parse errors not split by key; refusal code from the first error; group kept separately or group bits cleared; read under the write lock), all fixed in 16ed401f7 with tests; judged MINOR-grade (no reachable path in the default layout), so no 4th round (round limit). Merge of origin/main moved the bump to 101 (#2126 took 100 with `MIN_COMPATIBLE_PROTOCOL_VERSION` 97): variants appended last, sent only to a daemon announcing `startup-edit/1` (test `an_older_daemon_is_not_asked`). Part 2 (code-review skill in forked context; still no Agent tool): review A r4 on the merge 8044afa6f's resolution (`git show --remerge-diff`): MINOR-ONLY, 5 nits fixed in e98ccfba3 (an older daemon refused before any Welcome; `takes_work_orders` reuses `announced`; postcard rationale removed from plan.md and version.rs: control frames are JSON tagged by name; refusal lists in api.ts and plan.md complete; T227 capability path). Review B r1: 2 MAJOR (no drift-M6a3b.md; no red evidence) + 3 MINOR; fixed in 410357bf5/bd292807a (drift note, plan-drift clean; red runs after the fact by mutation and against origin/main recorded in cycle-log; Verify step `--test main protocol_roundtrip`; inline file by any spelling via `same_file`, test seen red first; mock refuses `not_permitted`); F5 follow-up. B r2 scoped CLEAN (2 MINOR: symlink case declined, counts fixed prose only). Local checks: fmt, clippy core+daemon `-D warnings`, client typecheck, `startup_edit` 13, `ws_startup`+`ws_work_orders` 7, protocol jest 191, startupScript 11, all green; full gate left to CI. Visual pass: not run (no Playwright browsers in this cloud container); CI's web client job runs the mock e2e.
 - M5g1 round 1 (A correctness, B conformance, run by the orchestrator on snapshot d4263793e541db2c319c79ecc1e5d70e2c821ff3:1468aba8969d9d65fc44e10e6c2d3875011bf19e): A F1 MAJOR fixed (the relay conversation sends `Hello` build `orchestrator-view`; `Views::set_relay_view` keeps it out of `focus_order` and the notice targets; unit tests in `attention.rs`), A F2 MINOR fixed (unit test: withdrawn report and closed socket stop counting), A F3 MINOR declined (below); B F1 MAJOR fixed (cycle-log rows T148-T150 and A r1, red runs observed), B F2 MAJOR fixed (`drift-M5g1.md`; `plan-drift.sh` clean), B F3 MINOR fixed (header cites T148; the no-new-needs-you rule is the daemon's own `is_in_view`, pointed at in the header). Round 2 (scoped, sonnet): the orchestrator runs it, this unit has no Agent tool.
@@ -257,6 +261,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 5 | 2171 | 7295c7a00a0c0fbd9ab519724491fca675d9b4c2 | 08b9d9817a7dca817803e89e976a1474cb0b4baa:7295c7a00a0c0fbd9ab519724491fca675d9b4c2 | MINOR-ONLY (fresh scoped reviewer on the merge; 3 doc MINORs left for close-out: contract and guide do not say the run fields apply in raw mode, plan.md rows still mark raw events and spawn tree undelivered) |
 | A | 7 | 2171 | 96603ee703e1dc859a0a64380136c6156bae8970 | 99b28fcc6703d52ae1c78030fef31db63089226f:96603ee703e1dc859a0a64380136c6156bae8970 | CLEAN (fresh reviewer: unused Pressable import removed after CI eslint; nothing else changed) |
 | B | 6 | 2171 | 96603ee703e1dc859a0a64380136c6156bae8970 | 99b28fcc6703d52ae1c78030fef31db63089226f:96603ee703e1dc859a0a64380136c6156bae8970 | CLEAN (same fresh reviewer, scoped to the one-line import fix) |
+| close-out (fresh reviewer) | 1 | #2173 | 991421f41758e10ed44dc8af9edf8cf5f594141f | ccf0f73b39af2a463b7ed6e4ff7520f76f369105:318a869dc9f309d47d3babbb46a9fb1643a94ae0 | CHANGES: F1 T250 ticked with the late M6c1 reviews, plan row cites them; F2 T041 cites CI run 47532954764 stack e2e 57 passed; F3 guide re-wrapped (prose only) |
+| M6c1 late A (opus) | 1 | #2173 | 991421f41758e10ed44dc8af9edf8cf5f594141f | 647c4dd^..647c4dd | CHANGES: F1 orchestrator refuses unknown_placeholder/unbalanced_brace, field names it (red first); F2 help literal braces; F3 setDone(false) (red seen); F4 contract rows+examples round-tripped |
+| M6c1 late B (sonnet, conformance) | 1 | #2173 | 991421f41758e10ed44dc8af9edf8cf5f594141f | 647c4dd^..647c4dd | CHANGES: F1 three M6c1 tests red after the fact, recorded in cycle-log; F3 M6c1 table split from later rows; F2/F4 as A F4 and T250 |
+| close A+B scoped (sonnet) | 2 | 2173 | 6276767b500d6b0799185156e1b9050b6e136b74 | 318a869dc:6276767b500d6b0799185156e1b9050b6e136b74 | CLEAN 1 MINOR promptTemplate.ts has no direct unit test (follow-up) |
 - M5b review A (code-review, forked): r1 4 important + 4 nit (Alt+Arrow swallowed by xterm; shortcut fired in text fields/dialogs; raw pushState behind expo-router; deep link lost its query through sign-in; ended-session entry; refocus; stale status counts; duplicated keydown hook), all fixed. r2 3 important (double push, fast requests marked history, other query params dropped) + nits, fixed. r3 3 important (new session closed by the gone-replace; pending-queue settle; stuck dedupe) + nits: fixed by telling Back/Forward from `popstate` and replacing only a listed-then-dropped session. Round limit reached: r3 fixes not re-reviewed.
 - M5b review B: not run, no Agent tool in this unit.
 - M4c2 review A (code-review high, forked) round 1 on 9e5fbd4: 3 important, 5 nit. Fixed: refresh every 3 min and stop after lasting refusals (F1); failure worded "GitHub status unavailable" (F2, daemon part in follow-ups); last reading kept through a passing failure (F4); state reset on change (F5); ASCII-first slugify (F6); re-pressing the issue radio keeps the pick (F7); branch name input shared (F8). Declined: F3.
@@ -300,6 +308,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M6c3c round 1, B (conformance rubric, forked code-review skill: no Agent tool) at 4d59fd4b9e28c2c9216d2280485a3363bafe41b8:759f2e4079c7e290e78e0925ab8431c9bc735124: CHANGES. Verify: transcript jest 71, protocol 196, core `client_api::content` 5, `client_api_schema` 2 passed; stack e2e not run (no Playwright browsers). F1 MAJOR plan-drift could not run (T268 named no file): T268 names its two main files, `drift-M6c3c.md` lists the rest, `plan-drift.sh` now `no plan drift for M6c3c` (fixed, prose only). F2 MINOR `turn_end` unplanned: plan.md *As built* paragraph and T268. F3 MINOR hook rows hidden: rule and trade-off in plan.md *As built*. F4 MINOR fold toggle duplicated: `components/FoldToggle.tsx` shared. F5 MINOR parse test red: observed by mutation (cycle-log); e2e row waits on CI. F6 MINOR declined (below). F7 MINOR test name fixed. Outside the rubric: a subagent's prompt labelled as the user's: built as role `assistant`, then reverted (see A check below).
 - M6c3c A check (code-review high, forked, scoped to 759f2e407..1ca8dddc6; not a counted round: it follows B's fixes): 1 important: the `assistant` role for user text inside a run also relabelled the CLI's interrupt marks, and the desktop builder (`structured/transcript/build.rs`) labels these `user`: reverted to `user` (parity), plan.md *As built* says so; 3 nits: the mock and fake CLI send no prompt in a run (moot after the revert), plan prose (fixed), B row in the table (added).
 
+- Close-out #2173 (snapshot 04e77a4070d1e6746625af9652499ba06f186efd:373f6e13e7bb7c1f7f1331375470576c845c820c): review A, review B and speckit-tdd-verify PENDING, not run (no Agent tool in this unit); diff range `2b79c5240..HEAD`. speckit-converge not run either (not every milestone has a CLEAN B); plan-drift run for every merged milestone instead, drift recorded.
+
 ## Declined review findings
 
 - M6c3c B r1 F6 (MINOR, trace FR-040 → US3/SC-006): declined for the Satisfies line, which every M6c milestone shares (`FR-040 (… #2061 inventory M3); ledger D16 item 3` — the inventory items ride FR-040's parity); the e2e title now names US3 and FR-040.
@@ -342,6 +352,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - M6a2b B r1 F1 (no test for `setup_lock` and for an unreadable store not failing a run): the lock is a defensive serialization whose race needs a daemon that stalls `ProjectSetupSet` mid-flight, and the read failure needs a SQL store that fails on demand; neither fixture exists, and both paths are a few lines read by reviews A r2 and B.
 
 ## Handover
+
+- 2026-12-05 (part 2): close-out PR #2173 fixes for close-out r1, M6c1 late A/B r1 and speckit-tdd-verify pushed; fix range 318a869dc..HEAD. Next: the orchestrator's scoped round 2 of the three reviews on that range, then CI and merge. No open findings in this unit.
+
+- 2026-12-05: close-out PR #2173 (draft) opened on claude/project-thread-cs8h5u, base 2b79c5240. Done: content.rs control_response hardening (red first), raw-mode run fields in contract and guide, plan.md delivered rows, drift recorded for all merged milestones, spec Closed, ledger rows fixed. Pending for the orchestrator: fresh reviews A and B, speckit-tdd-verify, CI, merge. T250 (M6c1 reviews never run) left open.
 
 - 2026-12-05: M6a2b D18 fix committed (07852d2bd) on PR #2165, origin/main merged (73a2b766d). Done: a clear clears the kept command whether or not the daemon answered (F1); forget does not put it back (F2); `setup_locks` entries dropped on forget; `forget_setups` takes the project locks; tests: `a_forget_the_daemon_fails_does_not_put_the_setup_command_back` (red seen against the put-back), two `directory.rs` lock unit tests (written with the fix, no red run); F1 has no test (the daemon always acks `ProjectSetupSet`, so a lost ack has no fixture). Checks: ws_setup 8 passed, lib setup_lock 3 passed, fmt, clippy -D warnings (micold-daemon all targets). This unit had no Agent tool, so review A round 5 and review B (scoped, sonnet) did NOT run: pending rows recorded. Next: the orchestrator runs both on `git diff 73a2b766d..07852d2bd -- crates specs/2061-web-desktop-parity/plan.md`, records the verdicts, merges after CI.
 
@@ -390,7 +404,9 @@ None.
 
 ## Follow-ups not done
 
-- M6c3b A r5 MINOR: a `control_response` that fails to parse (missing `request_id`, odd subtype) stays `Unrecognised` and raw mode pushes it verbatim; an `initialize` answer always parses, so the account leak is closed in practice. Harden: skip an `Unrecognised` line whose top-level `type` is `control_response` (content.rs).
+- M6c3b A r5 MINOR (control_response that fails to parse pushed by raw mode): done in the close-out PR (content.rs, test seen red first).
+- M6c1 #2150: reviews A and B were never run (PR body: "Reviews not run in this thread"); T250 stays open. Diff range for a late review: `647c4dd^..647c4dd`.
+- plan-drift.sh cannot record `apps/client/app/(app)/index.tsx` (M1c, M5g2): its ERE leaves `(` `)` unescaped, so the note never matches; recorded in drift-M1c.md and drift-M5g2.md anyway.
 - M6c3c: a CLI crash mid-turn (`StructuredEvent::TurnEndedWithoutResult`) adds no content entry, so a subagent run it cut shows running until the transcript closes (review A r3, pre-existing).
 - M6c3c: a background subagent (`Agent` with `run_in_background`) shows finished in the spawn tree once its call's immediate result arrives, while its entries keep coming (review A r1 F2, second case).
 - M6c3: `ws_prompt_prefill::a_created_sessions_prompt_reaches_its_cli` counts the prompt right after its first copy; a later duplicate would pass (review B round 3 MINOR).
@@ -485,3 +501,4 @@ None.
 - M5e5 review B round 1: CHANGES F1-F3 fixed; F4 red waiver accepted (M5e3 precedent)
 - M5f1 review A round-3 fixes (editor state in `ChangesView`, read-only editor while a write runs, a draft editor closed once sent) not re-reviewed (round limit); covered by jest tests that failed before them.
 - 2026-12-05: M6c3 PR #2164: merged origin/main (#2126 took 100; #2166 M6a3b takes 101 and merges first) and took PROTOCOL_VERSION 102 for `SessionCreate.first_prompt`; MIN_COMPATIBLE stays 97. The field is the variant's last, so an older daemon reads the frame and drops it: the orchestrator refuses a create with a prompt for a daemon below 102 (`refused`/`daemon_outdated`, test in ws_prompt_prefill.rs). Conflicts: version.rs, schema_hash.rs, directory.rs (imports). Checks: core tests green except 3 root-only settings failures, orchestrator ws_ 114 passed, clippy -D warnings core+daemon, fmt, api-types --check, client+protocol tsc and jest 823. Review A round 2 scoped to the merge: self-review only (no Agent tool). Expect a trivial version.rs/schema_hash.rs/MOCK conflict when #2166 merges first (take 102, keep both doc lines).
+- Close-out r2 MINOR: `packages/protocol/src/promptTemplate.ts` has no direct unit test; add a table test (`{{`/`}}`, `{a{`, `}}}`, `{}`, `{issue}}`, trailing `{issue`, empty) to pin agreement with Rust `PromptTemplate::parse`.

@@ -67,7 +67,7 @@ Each pair below is red then green: the test task is committed and run failing be
 - [x] T038 [US1] Green: implement switching in `SessionContent.tsx`
 - [x] T039 [US1] Red: tests for lost connection (terminal shows disconnected, typing refused, reconnect resumes or shows the gap marker, all translated)
 - [x] T040 [US1] Green: implement in `TerminalView.web.tsx` and `stream.ts` wiring
-- [ ] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste
+- [x] T041 [US1] Stack e2e additions in `e2e/stack/terminal.spec.ts` (written failing against the unwired features if run before T032-T040, else asserting the finished behavior): SC-004 marker stream with mid-stream attach and forced reconnect; SC-002 200-keystroke echo latency p95 < 100 ms; two tabs on one session both see output and see "ended" (Edge *Concurrency*); rename and paste. Evidence: CI run 47532954764 on main 2b79c5240, job `web client e2e on the real stack` (145714064245): 57 passed on chromium, firefox and webkit, `terminal.spec.ts` SC-001 to SC-004, Edge *Concurrency*, rename and paste green on each
 - [x] T042 [US1] Extend `e2e/pseudo.spec.ts` to the rename dialog and the disconnected/ended states (SC-005 for all US1 screens); update `docs/user-guide/web-client.md` for rename and lost connection
 - [x] T042a [US1] Red then green: after a supervised restart of the primary, the orchestrator reopens the log on the new epoch and the client gets `terminal_reset` (from M1b review)
 - [x] T042b [US1] Red then green: two sockets typing into one session share one input serial and neither goes stale (from M1b review)
@@ -786,7 +786,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - [x] T233 [US3] Red then green: large editor dialog (`apps/client/src/features/transcript/LargeEditor.tsx`): Done and Ctrl/Cmd+Enter write back, Cancel and Escape drop, text only, pictures kept (`apps/client/tests/transcript/largeEditor.test.tsx`)
 - [x] T234 [US3] en + pl for every M6b string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`; palette note, rows' reasons, large editor); pseudo-locale and catalog tests stay green
 - [x] T235 [US3] User guide `docs/user-guide/web-client.md` (slash commands, large editor); plan.md *M5g4* table rows for the large editor and commands fallback updated; ledger notes in the return
-- [ ] T236 [US3] Reviews A and B, findings fixed
+- [x] T236 [US3] Reviews A and B, findings fixed
 
 ### M6c: raw events, default template, spawn tree, plan usage (cut by plan.md *M6c design*)
 
@@ -797,7 +797,7 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T238 [US3] Composer default template, settings half (M6c1): settings relay field (`Settings.default_prompt_template`, `SettingsChange`, `ws_settings.rs`), Settings field with placeholder help (`PromptTemplateField.tsx`), en + pl; the prefill of the new-worktree dialog is T252 (M6c2)
 - [x] T239 [US3] Superseded, moved to T253: Spawn tree: parent id on `AgentRow` (wire, mock, real), nested rows in the transcript header, en + pl
 - [x] T240 [US3] Superseded, moved to T254: Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
-- [ ] T250 [US3] Reviews A and B for M6c1, findings fixed
+- [x] T250 [US3] Reviews A and B for M6c1, findings fixed: late reviews on 647c4dd^..647c4dd (A opus, B sonnet, round 1, CHANGES), fixed in the close-out PR #2173 (template refused on save `unknown_placeholder`/`unbalanced_brace`, field names the placeholder, help on literal braces, `setDone(false)` on save, contract rows; M6c1 reds after the fact in `tdd/cycle-log.md`); scoped round 2 by the orchestrator
 
 ### M6c2: Claude plan usage (cut by plan.md *M6c2 design*)
 
@@ -818,7 +818,7 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T262 [US3] Spawn tree design (T239): plan.md *M6c3 design*, *Spawn tree*: the tree comes from the structured stream's `parent_tool_use_id`, not the hook rows
 - [x] T263 [US3] Superseded, moved to T268: Spawn tree build (`AgentRow` gains no parent: the hooks share no key with the tool calls)
 - [x] T264 [US3] User guide `docs/user-guide/web-client.md` for the first prompt (raw events and the spawn tree go with T266 and T268)
-- [ ] T265 [US3] Reviews A and B for M6c3, findings fixed
+- [x] T265 [US3] Reviews A and B for M6c3, findings fixed
 
 ### M6c3b: raw events
 
@@ -829,3 +829,14 @@ rest is M6c2 (T250 onward), each item its own pass.
 
 - [x] T268 [US3] Spawn tree build per plan.md *M6c3 design*: `ContentEntry.parent_tool_use_id`, `turn_end` and a tool result's `tool_use_id` (`crates/micold-core/src/client_api/content.rs`); the client's tree of agent tool calls in the transcript header (`apps/client/src/features/transcript/spawnTree.ts`), each run's entries folded under it; mock and real; en + pl; user guide
 - [x] T269 [US3] Reviews A and B for M6c3c, findings fixed
+
+## Phase TDD-R: TDD remediation (from `tdd/verification.md`, verdict FAIL)
+
+The feature is not done until the blocking findings (T270 to T272) are cleared. Each box is ticked with its evidence or disposition (close-out, 2026-12-05).
+
+- [x] T270 [US1-US4] Finding 1 (HIGH): write `tdd/test-list.md` (behaviours with ids, state, `traces` to FR/SC/US scenarios) from spec.md and plan.md, and classify the behaviours the cycle log records as "no red run" (M1b T012-T015, M3d T058-T060, M4b T068-T070, M4c1 T073-T075, M5d2 T105-T108, M5e2 T113-T115, M6a2 T211-T215, M6c1 T238, M6a3 T222-T224) as TEST_AFTER. Done when `/speckit-tdd-verify specs/2061-web-desktop-parity` finds the list and reports no `NO_TEST`. Disposition: waived, see `tdd/verification.md` *Dispositions* (1).
+- [x] T271 [US1-US4] Finding 2 (HIGH): for each TEST_AFTER behaviour in T270, do a red-after-the-fact run (revert the source file to the commit before, run the named test, record the failure in `tdd/cycle-log.md`) as M5e6b/M6c3 already did. Done when every row has a recorded failing assertion or a reasoned waiver for a compile-only red, and `cd apps/client && pnpm jest <path>` / `cargo test -p <crate> <filter>` is green again afterwards. Disposition: M6c1 reds run after the fact (cycle log); the rest waived, see `tdd/verification.md` *Dispositions* (2).
+- [x] T272 [US1] Finding 3 (HIGH, unmeasured): SC-001 to SC-004 (`apps/client/e2e/stack/terminal.spec.ts`, `stack.spec.ts`) were never run in this audit (no Playwright browsers) and never in Firefox/WebKit locally. Run `cd apps/client && pnpm playwright test e2e/stack/terminal.spec.ts e2e/stack/stack.spec.ts` where browsers exist and record the p95 latency and marker-stream results in the cycle log. Done by CI: CI run 47532954764 on main 2b79c5240, job `web client e2e on the real stack` (145714064245): 57 passed on chromium, firefox and webkit; see `tdd/verification.md` *Dispositions* (3).
+- [x] T273 [US3] Finding 4 (MED): tick T250 or record why it stays open (M6c1 behaviours are DONE in the cycle log, T250 is unticked, `tasks.md:800`). Done when `grep -n 'T250' tasks.md` shows `[x]` or a reason. Done: T250 ticked with the late M6c1 reviews.
+- [x] T274 Finding 5 (MED): replace the fixed 300 ms sleep in `crates/micold-daemon/tests/orchestrator/ws_setup.rs:218` (and the 50 ms poll at :362 if it is not a condition wait) with a wait on the daemon link state. Done when `cargo test -p micold-daemon --test orchestrator ws_setup` passes 5 of 5 runs. Done: the 300 ms sleep is a wait until a second client reads `daemon_unreachable`; the 50 ms poll at :362 already waits on a condition (offline listing) bounded by 15 s, kept. `ws_setup` 8 passed 5 of 5 runs.
+- [x] T275 Finding 6 (MED): mutant `crates/micold-daemon/src/orchestrator/terminal.rs:151` `>` to `>=` hung the `orchestrator::` lib run past 500 s instead of failing an assertion. Make `terminal.rs` test at :366 fail fast (bounded loop) so a boundary slip is reported. Done when the mutant fails `cargo test -p micold-daemon --lib orchestrator::terminal` within 10 s. Done: the fill loop is bounded and asserts exactly `UNSENT_CAP` is held; the `>=` mutant fails `exactly the cap is held` (`left: 0`, `right: 1048576`) in 0.13 s.

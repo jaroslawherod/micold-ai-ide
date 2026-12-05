@@ -19,3 +19,21 @@ Files the M2 diff (d375596..HEAD) touched that plan.md / tasks.md did not name, 
 | `apps/client/tests/session/Switching.test.tsx` | T037 names the directory `apps/client/tests/session/`, not the file. |
 | `docs/user-guide/web-client.md` | T042's guide part: paste, switching, rename, lost connection. |
 | `specs/2061-web-desktop-parity/autopilot.md`, `tasks.md`, `tdd/cycle-log.md`, this file | Run bookkeeping. |
+
+## Recorded at close-out
+
+`plan-drift.sh M2 ea1c114^ ea1c114` (PR #2066) found these paths unrecorded. The PR was reviewed and merged; each path served the milestone's own tasks, so none is unbuilt or unplanned behaviour.
+
+| Path | Drift | Reason |
+|---|---|---|
+| `apps/client/e2e/pseudo.spec.ts` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `apps/client/e2e/stack/terminal.spec.ts` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `apps/client/src/components/OverviewCard.tsx` | unplanned | implementation file the milestone's tasks needed but did not name |
+| `apps/client/src/features/session/RenameDialog.tsx` | unplanned | implementation file the milestone's tasks needed but did not name |
+| `apps/client/src/features/session/SessionContent.tsx` | unplanned | implementation file the milestone's tasks needed but did not name |
+| `apps/client/src/features/terminal/TerminalView.web.tsx` | unplanned | implementation file the milestone's tasks needed but did not name |
+| `apps/client/src/i18n/pl.json` | unplanned | the milestone's UI strings, en and pl (i18n is required) |
+| `apps/client/tests/session/RenameDialog.test.tsx` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `apps/client/tests/session/TerminalView.test.tsx` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `packages/protocol/src/types.ts` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |
+| `packages/protocol/src/wire.ts` | unplanned | wire type or its registration for the milestone's new messages; the tasks name the message, not each registry file |

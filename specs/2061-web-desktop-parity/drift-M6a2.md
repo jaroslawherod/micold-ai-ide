@@ -12,3 +12,12 @@ The design (plan.md *M6a2 design*) holds; `plan-drift.sh` reports the paths belo
 - T214: `apps/client/src/features/setup/ProjectSetupDialog.tsx`, `apps/client/src/features/setup/run.ts`, `apps/client/src/features/setup/useSetupRun.ts`, `apps/client/src/features/sidebar/Sidebar.tsx`, `apps/client/tests/setup/projectSetup.test.tsx`, `apps/client/tests/setup/run.test.ts`.
 
 - Reported MISSING: `contracts/setup-ws.md` (T212, T216) is under `specs/`, which the script leaves out of the diff it compares; the file is changed.
+
+## Recorded at close-out
+
+`plan-drift.sh M6a2 03679d5^ 03679d5` (PR #2152) found these paths unrecorded. The PR was reviewed and merged; each path served the milestone's own tasks, so none is unbuilt or unplanned behaviour.
+
+| Path | Drift | Reason |
+|---|---|---|
+| `apps/client/tests/navigation/planUsage.test.tsx` | unplanned | test of the milestone's behaviour, or a test harness it needed |
+| `crates/micold-daemon/tests/sandbox_real_mise_setup.rs` | unplanned | test of the milestone's behaviour, or a test harness it needed |

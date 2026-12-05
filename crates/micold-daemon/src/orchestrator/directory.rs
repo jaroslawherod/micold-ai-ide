@@ -1707,6 +1707,20 @@ impl InProcess {
         if *change == SettingsChange::default() {
             return self.settings(daemon).await;
         }
+        // A template that does not parse is refused before the daemon stores it (1161 FR-005): one
+        // parser, `PromptTemplate::parse`, decides; empty clears it and always parses.
+        if let Some(Err(e)) = change
+            .default_prompt_template
+            .as_deref()
+            .map(micold_core::prompt_template::PromptTemplate::parse)
+        {
+            use micold_core::prompt_template::TemplateError;
+            let reason = match e {
+                TemplateError::Unknown(_) => "unknown_placeholder",
+                TemplateError::Unbalanced => "unbalanced_brace",
+            };
+            return Err(ApiError::refused(reason, e.to_string()));
+        }
         let (mut conversation, _) = self.welcome(daemon).await?;
         let set = ClientMsg::SettingsSet {
             req: REQ,

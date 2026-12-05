@@ -57,6 +57,11 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
 - With `raw`, a user or assistant message without blocks is its line, as is an assistant message
   with an `error` and nothing else shown; empty thinking (a signature only) shows nothing.
 - No daemon wire change: the daemon already sends every event with its CLI line.
+- The run fields of *Subagent runs* (below: `parent_tool_use_id`, a result's `tool_use_id`,
+  `turn_end`) apply with `raw` too: a `thinking` or `raw` entry from a subagent's message carries
+  its run's `parent_tool_use_id`. A whole-line `raw` entry that is not a message (`init`,
+  compaction and reset markers, unknown event types) carries none. A `control_response` line that
+  failed to parse is left out like a parsed one.
 
 ## Permission prompts and effort (#2061 M3c)
 

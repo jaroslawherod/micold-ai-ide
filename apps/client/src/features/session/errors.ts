@@ -75,6 +75,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // Settings saves (#2061 M5c2, contracts/settings-ws.md).
   invalid_token: "refusal.invalidToken",
   invalid_mapping: "refusal.invalidMapping",
+  // A default prompt template that does not parse (feature 1161 FR-005, contracts/settings-ws.md).
+  unknown_placeholder: "refusal.unknownPlaceholder",
+  unbalanced_brace: "refusal.unbalancedBrace",
   // The start script (#2061 M6a3b, contracts/settings-ws.md).
   not_editable: "refusal.notEditable",
   invalid_startup: "refusal.invalidStartup",

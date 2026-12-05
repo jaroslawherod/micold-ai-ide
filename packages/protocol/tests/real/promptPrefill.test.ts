@@ -49,12 +49,13 @@ describe("RealOrchestratorApi prompt prefill (#2061 M6c3)", () => {
 
 describe("mock prompt prefill (#2061 M6c3)", () => {
   it("renders the daemon's template with the issue title only, and none for a blank one", async () => {
-    const { orchestrator } = createMockApi().api;
+    const { api, control } = createMockApi();
+    const { orchestrator } = api;
     expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBeNull();
     await orchestrator.updateSettings(d1, { defaultPromptTemplate: "Fix {issue_title} on {branch} {{ok}}" });
     expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBe("Fix Crash on  {ok}");
     for (const bad of ["Fix {issuee_title}", "Fix {", "Fix }"]) {
-      await orchestrator.updateSettings(d1, { defaultPromptTemplate: bad });
+      control.storePromptTemplate(d1, bad);
       expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBeNull();
     }
   });
