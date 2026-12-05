@@ -134,6 +134,11 @@ function ProjectSection({
   const live = online && !stale;
   const review = useReviewStatus(project.project, project.locations.map((l) => l.location.id).join("\n"), live && !project.project.clone);
   const reading = !live ? undefined : review.kind === "ready" ? review.reading : review.kind === "failed" ? review.reading : undefined;
+  const setupOf = project.project.clone ? undefined : onDialog;
+  // The project group changes with the snapshot: the callback stays as long as the dialog opener does.
+  const group = React.useRef(project);
+  group.current = project;
+  const openSetup = useCallback(() => setupOf?.({ kind: "setup", project: group.current }), [setupOf]);
   return (
     <View testID="project-section" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
@@ -167,7 +172,7 @@ function ProjectSection({
         </Text>
       ) : null}
       {project.locations.map((row) => (
-        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} openSession={open} review={reading?.rows.get(row.location.id)} onOpenChanges={onOpenChanges} />
+        <LocationRow key={row.key} row={row} stale={stale} selected={row.key === selected} onSelect={onSelect} onOpenSession={onOpenSession} openSession={open} review={reading?.rows.get(row.location.id)} onOpenChanges={onOpenChanges} onOpenSetup={live && setupOf ? openSetup : undefined} />
       ))}
     </View>
   );
