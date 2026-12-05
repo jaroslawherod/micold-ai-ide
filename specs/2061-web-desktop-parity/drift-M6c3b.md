@@ -29,10 +29,17 @@ starts off, as the desktop's did per transcript; it is not kept in settings.
   `raw_events_are_shown_only_when_asked`, and the lag test opens with `raw` to see its reset echo.
 - The `LinkDirectory::read_session` and `open_transcript` signatures gain `raw`, so every test
   double of the trait changes: `crates/micold-daemon/src/orchestrator/feed.rs`,
-  `crates/micold-daemon/tests/orchestrator/ws_liveness.rs`, `ws_resume.rs`, `ws_support.rs`.
+  `crates/micold-daemon/tests/orchestrator/ws_liveness.rs`,
+  `crates/micold-daemon/tests/orchestrator/ws_resume.rs`,
+  `crates/micold-daemon/tests/orchestrator/ws_support.rs`.
+- `crates/micold-core/src/client_api/content.rs`: `entries` takes `raw` (T266's
+  `client_api::content::entries`).
+- `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`: the switch and the two entry
+  kinds' labels (T266's "en + pl").
+- `docs/user-guide/web-client.md`: the **Raw events** item (T266's "user guide").
 
 ## Missing paths
 
-- `crates/micold-core/src/structured/transcript/visibility.rs`: T266 names it as the desktop's
+- `structured/transcript/visibility.rs` (in `crates/micold-core/src`): T266 names it as the desktop's
   reference for which entries the toggle governs; it is read, not changed (the web's entries come
   from `client_api::content`).
