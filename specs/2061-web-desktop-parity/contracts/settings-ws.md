@@ -99,3 +99,29 @@ Each example round-trips in `client_api::messages` tests.
   to its `[[github.tokens]]` for the git credential helper, the `gh` shim, the session git
   environment and add by URL (its own clone), read on every call. A token the configuration file
   names for a repository wins.
+
+## M6a3: start script (read side, no daemon wire change)
+
+```json
+{"id":1,"type":"get_startup","daemon":"d1"}
+```
+
+```json
+{"id":1,"type":"startup","startup":{"configured":true,
+  "policy":"script /srv/start.sh, shell /bin/sh, timeout 300 s, on_failure Warn, run OncePerContainer, export_env true",
+  "restart_needed":false,
+  "last":{"outcome":"warned","reason":{"kind":"exit","detail":"3"},"finished_at":1700000000,
+          "output":["npm ERR! 404"]}}}
+```
+
+- `get_startup` is a read, answered from the daemon's `config` section (`ConfigRequest`). An unknown
+  daemon is `not_found`; an offline one `daemon_unreachable`.
+- `configured` is false (and `policy`, `last` absent) for a daemon with no configuration file or with
+  neither a `[startup]` table nor a report. `policy` is the daemon's own resolved `startup:` line,
+  text as the daemon prints it; the env file's line is not sent.
+- `last` is how this start's run went: `outcome` is `ok`, `skipped`, `warned` or `failed`; `reason`
+  (absent for `ok` and `skipped`) is `{kind, detail?}` with `kind` `exit` (status), `signal` (number),
+  `timeout`, `spawn` (error text) or `file_missing` (path); `finished_at` is Unix seconds. `output`
+  holds the end of the script's output for `warned` and `failed` only, never for a run that went well.
+- `restart_needed` is the daemon's flag that a restart-only key changed since it started.
+- Nothing here writes a script: that is M6a3b.

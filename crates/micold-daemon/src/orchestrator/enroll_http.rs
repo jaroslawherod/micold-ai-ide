@@ -161,7 +161,11 @@ fn certified_key(chain_pem: &str, key_pem: &str) -> io::Result<Arc<CertifiedKey>
 /// The ring crypto provider, TLS 1.2 and 1.3. rustls 0.23.48 deprecates `default_provider` for its
 /// lack of post-quantum key exchange, which the private-CA enrollment link does not need and the
 /// ring backend does not offer.
-#[allow(deprecated)]
+#[allow(
+    deprecated,
+    reason = "rustls deprecates the ring default provider for lacking post-quantum key exchange, \
+              which this private-CA link does not need; ring keeps the build free of C and NASM"
+)]
 pub fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
@@ -355,6 +359,14 @@ fn status_of(refusal: EnrollRefusal) -> u16 {
         | EnrollRefusal::TokenExpired
         | EnrollRefusal::TokenRevoked => 403,
         EnrollRefusal::IdMismatch => 409,
+        // Link refusals: the enrollment endpoint never produces them.
+        EnrollRefusal::CertExpired
+        | EnrollRefusal::Revoked
+        | EnrollRefusal::BadIdentity
+        | EnrollRefusal::BadChain
+        | EnrollRefusal::BadProof
+        | EnrollRefusal::UnknownDaemon
+        | EnrollRefusal::NotDue => 403,
     }
 }
 
@@ -399,8 +411,12 @@ impl EnrollListener {
     }
 
     /// Load or create the CA, then serve enrollment against `handle` in the background, renewing
-    /// the server certificate as it ages.
-    pub async fn start(self, handle: Arc<StoreHandle>, tenant: TenantId) -> io::Result<()> {
+    /// the server certificate as it ages. Returns the service, for the link's certificate checks.
+    pub async fn start(
+        self,
+        handle: Arc<StoreHandle>,
+        tenant: TenantId,
+    ) -> io::Result<Arc<EnrollmentService>> {
         let settings = self.settings.clone();
         let now = unix_now();
         let material = {
@@ -421,7 +437,7 @@ impl EnrollListener {
             ca,
             settings.lifetime,
         ));
-        let ctx = Arc::new(EnrollContext::new(service, Arc::new(unix_now)));
+        let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(unix_now)));
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {
             let _ = serve(self.listener, acceptor, ctx).await;
@@ -454,7 +470,7 @@ impl EnrollListener {
                 }
             }
         });
-        Ok(())
+        Ok(service)
     }
 }
 

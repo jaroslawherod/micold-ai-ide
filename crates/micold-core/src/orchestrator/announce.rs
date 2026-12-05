@@ -60,8 +60,10 @@ pub enum RefuseReason {
     IdentityMismatch,
     /// The announced tenant is not the certificate's (#1730, FR-003).
     TenantMismatch,
-    /// The certificate's serial is revoked (#1730, FR-009).
+    /// The daemon, or the certificate it presented, is revoked (#1729 FR-014, #1730 FR-009).
     Revoked,
+    /// The certificate, or its proof, was refused; or an enrolled id came without one (FR-016).
+    BadCertificate,
 }
 
 impl RefuseReason {
@@ -74,6 +76,7 @@ impl RefuseReason {
             Self::IdentityMismatch => "identity-mismatch",
             Self::TenantMismatch => "tenant-mismatch",
             Self::Revoked => "revoked",
+            Self::BadCertificate => "certificate",
         }
     }
 }
@@ -90,8 +93,13 @@ pub fn refusal_message(
         // The certificate refusals carry their own sentence (`cert_identity::CertificateRefusal`).
         RefuseReason::CertificateIdentity
         | RefuseReason::IdentityMismatch
-        | RefuseReason::TenantMismatch
-        | RefuseReason::Revoked => format!("daemon {id}'s certificate was refused"),
+        | RefuseReason::TenantMismatch => format!("daemon {id}'s certificate was refused"),
+        RefuseReason::Revoked => {
+            format!("daemon {id} is revoked; enroll it again with a new token")
+        }
+        RefuseReason::BadCertificate => {
+            format!("daemon {id} did not present a certificate this orchestrator accepts")
+        }
         RefuseReason::VersionMismatch => format!(
             "daemon {id} speaks protocol version {daemon_version}; this orchestrator speaks \
              {orchestrator_version}"
@@ -116,6 +124,38 @@ pub enum LinkVerdict {
         /// A sentence for the log or the user, naming both versions on a mismatch.
         message: String,
     },
+}
+
+/// The capability a daemon announces when it holds an enrolled certificate: the orchestrator then
+/// challenges it before the verdict, and it may renew over the link (#1729, contracts/link-renew.md).
+pub const CERT_RENEW_CAPABILITY: &str = "cert-renew";
+
+/// `CertChallenge`, sent before the verdict to a daemon announcing [`CERT_RENEW_CAPABILITY`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CertChallenge {
+    /// The 32-byte nonce, lower-case hex.
+    pub nonce: String,
+    /// The orchestrator the proof is bound to: its CA's SHA-256 fingerprint.
+    pub orchestrator_id: String,
+}
+
+/// `CertProof`: the daemon's certificate and its signature over the challenge (R12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CertProof {
+    /// The daemon's certificate, PEM.
+    pub cert_pem: String,
+    /// The signature over `proof_message(nonce, orchestrator_id)`, base64.
+    pub signature: String,
+}
+
+/// A certificate frame of the preamble, `{"cert_challenge": {..}}` or `{"cert_proof": {..}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CertFrame {
+    /// Orchestrator to daemon.
+    CertChallenge(CertChallenge),
+    /// Daemon to orchestrator.
+    CertProof(CertProof),
 }
 
 /// The listing request: a stable JSON frame, `{ "query": "list" }`.

@@ -9,9 +9,10 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::connect::{hello_message, Credentials};
+use micold_core::orchestrator::announce::CertFrame;
 use micold_core::orchestrator::{
-    encode_announcement, BacklogBound, ConnResume, LinkAnnouncement, LinkVerdict, RefuseReason,
-    ACK_EVERY, ACK_INTERVAL, MAX_PREAMBLE_FRAME,
+    encode_announcement, jittered, BacklogBound, ConnResume, LinkAnnouncement, LinkVerdict,
+    RefuseReason, ACK_EVERY, ACK_INTERVAL, MAX_PREAMBLE_FRAME,
 };
 use micold_core::protocol::codec::{raw_frame_codec, ClientCodec, Frame};
 use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
@@ -24,6 +25,7 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
+use super::renew::LinkCert;
 use super::virtual_conn::VirtualConn;
 use crate::server::daemon_build;
 use crate::state::DaemonState;
@@ -67,17 +69,68 @@ pub async fn attempt<S>(stream: S, announcement: &LinkAnnouncement) -> io::Resul
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
+    attempt_with(stream, announcement, None).await
+}
+
+/// [`attempt`], answering the orchestrator's certificate challenge with `cert` (#1729 R12). A
+/// challenge from an orchestrator of another CA than the pinned one ends the attempt (FR-017).
+pub async fn attempt_with<S>(
+    stream: S,
+    announcement: &LinkAnnouncement,
+    cert: Option<&LinkCert>,
+) -> io::Result<Handshake<S>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    attempt_on(stream, announcement, cert, false).await
+}
+
+/// [`attempt_with`]; over TLS (`tls`, #1730) the certificate was already proven to an
+/// orchestrator of the pinned CA in the TLS handshake, so an orchestrator without enrollment may
+/// accept it unchallenged.
+pub async fn attempt_on<S>(
+    stream: S,
+    announcement: &LinkAnnouncement,
+    cert: Option<&LinkCert>,
+    tls: bool,
+) -> io::Result<Handshake<S>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
     let mut framed = Framed::new(stream, preamble_codec());
     let body = Bytes::from(encode_announcement(announcement));
     timeout(LIVENESS_DEADLINE, framed.send(body))
         .await
         .map_err(|_| timed_out("the announcement was not written"))??;
-    let frame = timeout(LIVENESS_DEADLINE, framed.next())
+    let mut frame = timeout(LIVENESS_DEADLINE, framed.next())
         .await
         .map_err(|_| timed_out("no verdict"))?
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
+    let challenged = matches!(
+        serde_json::from_slice(&frame),
+        Ok(CertFrame::CertChallenge(_))
+    );
+    if let Ok(CertFrame::CertChallenge(challenge)) = serde_json::from_slice(&frame) {
+        let cert = cert.ok_or_else(|| invalid("a certificate challenge, and no certificate"))?;
+        let proof =
+            serde_json::to_vec(&CertFrame::CertProof(cert.proof(&challenge)?)).map_err(invalid)?;
+        timeout(LIVENESS_DEADLINE, framed.send(Bytes::from(proof)))
+            .await
+            .map_err(|_| timed_out("the certificate proof was not written"))??;
+        frame = timeout(LIVENESS_DEADLINE, framed.next())
+            .await
+            .map_err(|_| timed_out("no verdict"))?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
+    }
     match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
-        LinkVerdict::Accepted => {}
+        LinkVerdict::Accepted if challenged || tls || cert.is_none() => {}
+        // An orchestrator of the pinned CA always challenges a certificate (FR-017).
+        LinkVerdict::Accepted => {
+            return Err(invalid(
+                "the orchestrator did not challenge the certificate",
+            ))
+        }
+        // A refusal needs no challenge: a version mismatch is answered before any.
         LinkVerdict::Refused {
             reason, message, ..
         } => return Ok(Handshake::Refused { reason, message }),
@@ -133,6 +186,41 @@ pub async fn steady<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    steady_link(framed, state, conns, bound, None).await
+}
+
+/// [`steady`], renewing `cert` over the link when it is due (#1729 FR-011): a `RenewRequest` with
+/// a fresh key's CSR two thirds into the lifetime; a refused or unanswered one is retried after a
+/// backoff that doubles up to five minutes. A renewal never ends the link.
+pub async fn steady_with<S>(
+    framed: Framed<S, ClientCodec>,
+    state: Option<Arc<DaemonState>>,
+    cert: Option<Arc<LinkCert>>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    steady_link(
+        framed,
+        state,
+        &mut Conns::new(),
+        BacklogBound::default(),
+        cert,
+    )
+    .await
+}
+
+/// [`steady`] and [`steady_with`] in one: resumable conns (#1730) and renewal of `cert` (#1729).
+pub async fn steady_link<S>(
+    framed: Framed<S, ClientCodec>,
+    state: Option<Arc<DaemonState>>,
+    conns: &mut Conns,
+    bound: BacklogBound,
+    cert: Option<Arc<LinkCert>>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     // Raw frames: routed ones are relayed as bytes, never decoded as messages.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
@@ -143,6 +231,11 @@ where
         Ok::<(), io::Error>(())
     }));
     let mut deadline = Instant::now() + LIVENESS_DEADLINE;
+    // The key of the renewal in flight, and when to try (again).
+    let mut pending: Option<rcgen::KeyPair> = None;
+    let mut renew_at = cert
+        .as_ref()
+        .map_or(Instant::now(), |cert| at_unix(cert.renewal_due()));
     let mut acks = tokio::time::interval(ACK_INTERVAL);
     acks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut unacked = 0_u64;
@@ -158,6 +251,16 @@ where
                         Ok(Some(DaemonMsg::LinkPing { nonce })) => {
                             // A full queue drops the pong: the frames filling it are proof of life.
                             let _ = out_tx.try_send(control_frame(&ClientMsg::LinkPong { nonce }));
+                        }
+                        Ok(Some(DaemonMsg::RenewReply { certificate_pem, .. })) => {
+                            if let (Some(cert), Some(key)) = (&cert, pending.take()) {
+                                renew_at = renewed(cert, &key, Ok(certificate_pem));
+                            }
+                        }
+                        Ok(Some(DaemonMsg::RenewRefused { error })) => {
+                            if let (Some(cert), Some(key)) = (&cert, pending.take()) {
+                                renew_at = renewed(cert, &key, Err(error));
+                            }
                         }
                         Ok(Some(DaemonMsg::LinkAck { conn, seq })) => {
                             if let Some(c) = conns.get(&conn.0) {
@@ -188,6 +291,30 @@ where
                     Ok(result) => result,
                     Err(e) => Err(io::Error::other(e)),
                 };
+            }
+            () = tokio::time::sleep_until(renew_at), if cert.is_some() => {
+                let Some(cert) = &cert else { continue };
+                // An unanswered request is dropped (its reply, if late, finds no key and is
+                // ignored) and counts as a failed attempt: only now does the backoff advance.
+                if pending.take().is_some() {
+                    cert.next_backoff();
+                }
+                // A reply is waited for at least twice the liveness deadline before the request
+                // is sent again, so a slow renewal is never answered against the wrong key.
+                renew_at = Instant::now()
+                    + jittered(cert.peek_backoff(), super::jitter_unit())
+                        .max(2 * LIVENESS_DEADLINE);
+                match LinkCert::new_request() {
+                    Ok((key, csr_pem)) => {
+                        let request = control_payload(&ClientMsg::RenewRequest { csr_pem });
+                        if let Ok(request) = request {
+                            if out_tx.try_send(Bytes::from(request)).is_ok() {
+                                pending = Some(key);
+                            }
+                        }
+                    }
+                    Err(e) => tracing::warn!(error = %e, "certificate renewal request not built"),
+                }
             }
             () = tokio::time::sleep_until(deadline) => break Err(timed_out("no frame")),
         }
@@ -233,6 +360,34 @@ impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
+}
+
+/// Take a renewal's answer; when to renew next: at the new certificate's due time, or after the
+/// backoff when it was refused or did not check out.
+fn renewed(cert: &LinkCert, key: &rcgen::KeyPair, answer: Result<String, String>) -> Instant {
+    let taken = answer.and_then(|pem| cert.accept(key, &pem).map_err(|e| e.to_string()));
+    match taken {
+        Ok(()) => {
+            tracing::info!(
+                not_after = cert.not_after(),
+                "orchestrator link certificate renewed"
+            );
+            at_unix(cert.renewal_due())
+        }
+        Err(why) => {
+            let wait = jittered(cert.next_backoff(), super::jitter_unit());
+            tracing::warn!(why, ?wait, "orchestrator link certificate not renewed");
+            Instant::now() + wait
+        }
+    }
+}
+
+/// The instant of the Unix time `secs` (now when it has passed).
+fn at_unix(secs: u64) -> Instant {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Instant::now() + std::time::Duration::from_secs(secs.saturating_sub(now))
 }
 
 /// The link-level message `payload` carries, when it is a plain control frame; `None` for a

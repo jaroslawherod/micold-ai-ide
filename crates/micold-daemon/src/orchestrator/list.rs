@@ -15,6 +15,7 @@ use futures_util::future::join_all;
 use micold_core::orchestrator::list_merge::{merge_lists, DaemonAnswer, Merged};
 use micold_core::orchestrator::route::{ClientId, ClientKey};
 use micold_core::orchestrator::Health;
+use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::messages::{
     CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows,
 };
@@ -210,6 +211,22 @@ impl Conversation {
         loop {
             if let DaemonMsg::Welcome { settings, .. } = self.recv().await? {
                 return Ok(settings);
+            }
+        }
+    }
+
+    /// The plan usage and the settings the daemon's `Welcome` carries (#2061 M6c2).
+    pub(crate) async fn welcome_plan_usage(
+        &mut self,
+    ) -> Result<(Option<UsageReading>, DaemonSettings), MissingReason> {
+        loop {
+            if let DaemonMsg::Welcome {
+                settings,
+                plan_usage,
+                ..
+            } = self.recv().await?
+            {
+                return Ok((plan_usage, settings));
             }
         }
     }

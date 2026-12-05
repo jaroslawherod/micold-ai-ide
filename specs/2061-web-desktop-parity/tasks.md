@@ -299,13 +299,34 @@ M4c3a (backend, tests only) is built first; M4c3b (client ticket picker) builds 
 - [x] T203 [US4] Red then green: **Environment include** group in `DaemonSettingsSection` (`apps/client/src/features/settings/DaemonSettingsSection.tsx`, `apps/client/src/features/settings/EnvIncludeSettings.tsx`: switch, script path, timeout seconds, **Save**); `apps/client/tests/settings/envInclude.test.tsx`
 - [x] T204 [US4] en + pl for every M6a1 string; user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a1*
 
-### M6a2: project setup command (provisional)
+### M6a2: project setup command
 
-- [ ] T210 [US4] Design pass for M6a2 (output stream shape; run state on the worktree row; one failure notification), then tasks written here
+- [x] T210 [US4] Design pass for M6a2: plan.md *M6a2 design* (watch relayed on the socket like the transcript; the run state in a Setup dialog per project, not on the sidebar rows; the command held by the orchestrator; no desktop notification)
+- [x] T211 [US4] Tests with the code, no red recorded (daemon): a `SetupOutputWatch` is answered first with the location's `SetupChanged` (`run: None` without a record), so a connection that never attached reads an ended run's state; `crates/micold-daemon/src/setup.rs` (unit test `a_watch_starts_with_the_runs_state_or_none`)
+- [x] T212 [US4] Tests with the code, no red recorded (orchestrator): client API `get_project_setup`, `set_project_setup`, `run_setup`, `stop_setup`, `open_setup`, `close_setup` and `project_setup`, `setup_opened`, `setup_changed`, `setup_output` (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs`; schema and TypeScript regenerated); the relay `crates/micold-daemon/src/orchestrator/setup.rs`, `crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`, `crates/micold-daemon/src/orchestrator/mod.rs`; `crates/micold-daemon/tests/orchestrator/ws_setup.rs` (set, run, follow, a later client reads the ended run, stop, busy, refusals) and `crates/micold-daemon/tests/orchestrator/main.rs`; `specs/2061-web-desktop-parity/contracts/setup-ws.md`
+- [x] T213 [P] [US4] Tests with the code, no red recorded: `getProjectSetup`, `setProjectSetup`, `runSetup`, `stopSetup`, `openSetup` (and its handle's close) on the client API, real and mock (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts`); `packages/protocol/tests/real/setup.test.ts`, `packages/protocol/tests/mockProjects.test.ts`, `packages/protocol/tests/api.test.ts`
+- [x] T214 [US4] Tests with the code, no red recorded: a **Setup** button on each project opens a dialog with the command (Save, Clear) and, per worktree, its state, Run, Stop and live output (`apps/client/src/features/setup/run.ts`, `apps/client/src/features/setup/useSetupRun.ts`, `apps/client/src/features/setup/ProjectSetupDialog.tsx`, `apps/client/src/features/sidebar/Sidebar.tsx`); `apps/client/tests/setup/run.test.ts`, `apps/client/tests/setup/projectSetup.test.tsx`
+- [x] T215 [US4] en + pl for every M6a2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` *Project setup*
+- [x] T216 [US4] Review fixes (red first): the orchestrator sends only a command it holds, so the daemon's own command is never wiped by a run or a new worktree (`crates/micold-daemon/src/orchestrator/directory.rs`; `ws_setup` `a_command_the_daemon_holds_survives_a_web_run_and_a_new_worktree`); a lost daemon ends the relay with `setup_reset`, mapped to `disconnected` so `useSetupRun` opens again (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-daemon/src/orchestrator/setup.rs`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `apps/client/src/features/setup/useSetupRun.ts`; `ws_setup` `a_followed_setup_is_reset_when_its_daemon_is_lost`, `packages/protocol/tests/real/setup.test.ts`); contracts/setup-ws.md, user guide
 
-### M6a3: start script (provisional)
+### M6a2b: setup follow-ups (pending jaro, plan.md *M6a2 design*)
 
-- [ ] T220 [US4] Design pass for M6a3 (`daemon_config` `Startup`, `StartupReport` in the daemon details), then tasks written here
+- [ ] T217 [US4] A setup tag on each worktree row of the sidebar (state: setting up, failed), from a setup watch per visible worktree; en + pl; user guide *Project setup* (build only once jaro agrees, plan.md *Open for jaro* 6)
+- [ ] T218 [US4] A notification when a setup run fails, through the web's notification machinery; en + pl (build only once jaro agrees, plan.md *Open for jaro* 6)
+- [ ] T219 [US4] The command durable and readable: the orchestrator persists the setup command (or reads it from the daemon with a new request) so `get_project_setup` answers after an orchestrator restart and a daemon restart; red first
+- [ ] T221 [US4] Stack e2e for the Setup dialog against a real orchestrator and daemon (deferred from M6a2)
+
+### M6a3: start script, read side
+
+- [x] T220 [US4] Design pass for M6a3: plan.md *M6a3 design* (the daemon wire has no message that writes its configuration file, so this PR reads the start script and last run; editing is cut to M6a3b)
+- [x] T222 [US4] Red then green: `get_startup` answered `startup` (`StartupState`, `StartupRun`): the daemon's resolved `startup:` line, the last `StartupReport` (outcome, reason, time) and its output only for `warned` and `failed`, `restart_needed`; read access (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs`); relayed from the daemon's `ConfigRequest` (`crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`); `crates/micold-daemon/tests/orchestrator/ws_startup.rs` (declared in `crates/micold-daemon/tests/orchestrator/main.rs`); schema and TypeScript regenerated
+- [x] T223 [P] [US4] Red then green: `getStartup` on the client API, real and mock (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts` with `control.setStartup`); `packages/protocol/tests/real/settings.test.ts`
+- [x] T224 [US4] Red then green: **Start script** group in `DaemonSettingsSection` (`apps/client/src/features/settings/StartupScript.tsx`, `apps/client/src/features/settings/DaemonSettingsSection.tsx`): policy line, last run with reason and time, output of a run that went wrong, restart note, refresh; `apps/client/tests/settings/startupScript.test.tsx`
+- [x] T225 [US4] en + pl for every M6a3 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` *Settings*; `specs/2061-web-desktop-parity/contracts/settings-ws.md` *M6a3*
+
+### M6a3b: edit the start script (provisional)
+
+- [ ] T226 [US4] Design pass for M6a3b (a daemon wire message that writes the `[startup]` table and an inline script file on the daemon's machine, protocol bump, who may write it), then tasks written here
 
 ## Dependencies
 
@@ -662,22 +683,40 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M5g4
 - **Tier**: full
 
-### M6a2: project setup command (provisional)
+### M6a2: project setup command
 
-- **Tasks**: T210
-- **Deliverable**: set, run and stop a project's setup command and read its output from the web client (cut by its design pass)
+- **Tasks**: T210–T216
+- **Deliverable**: in the web client a project's Setup dialog sets and clears its setup command, runs and stops it at each worktree, and shows each worktree's run state and the live output of its latest run, as the desktop's setup did; en and pl
 - **Satisfies**: FR-040 (sandbox project setup); ledger D16 item 2
-- **Verify**: set by its design pass
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_setup`; `cargo test -p micold-daemon --lib setup`; `pnpm --filter @micold/client test -- tests/setup`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M6a1
 - **Tier**: full
 
-### M6a3: start script (provisional)
+### M6a2b: setup follow-ups (pending jaro)
 
-- **Tasks**: T220
-- **Deliverable**: edit a daemon's start script and read its last startup report from the web client (cut by its design pass)
-- **Satisfies**: FR-040 (start scripts); ledger D16 item 2
+- **Tasks**: T217–T219, T221
+- **Deliverable**: the sidebar row tag and the failure notification the desktop had for setup runs (when jaro agrees), a durable setup command, and a stack e2e for the Setup dialog
+- **Satisfies**: FR-040 (sandbox project setup); SC-006 (plan.md *Open for jaro* 6)
 - **Verify**: set by its design pass
+- **Depends on**: M6a2
+- **Tier**: full
+
+### M6a3: start script, read side
+
+- **Tasks**: T220, T222–T225
+- **Deliverable**: each daemon's settings in the web client show its start script as the daemon resolved it (script, shell, timeout, failure and run policy) and how this start's run went (outcome, reason, time, and the end of the output of a run that went wrong), as the desktop's Settings -> Daemons -> Start script showed it; en and pl
+- **Satisfies**: FR-040 (start scripts, read side); ledger D16 item 2
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_startup`; `pnpm --filter @micold/client test -- tests/settings/startupScript`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M6a1
+- **Tier**: full
+
+### M6a3b: edit the start script (provisional)
+
+- **Tasks**: T226
+- **Deliverable**: edit a daemon's start script and its run policy from the web client (cut by its design pass)
+- **Satisfies**: FR-040 (start scripts, write side); ledger D16 item 2
+- **Verify**: set by its design pass
+- **Depends on**: M6a3
 - **Tier**: full
 
 ### M6b: large editor and commands fallback
@@ -698,12 +737,21 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Depends on**: M6b
 - **Tier**: full
 
-### M6c2: raw events, new-worktree prefill, spawn tree, plan usage (next cut)
+### M6c2: Claude plan usage in the status bar
 
-- **Tasks**: T251–T254
-- **Deliverable**: raw event view, the new-worktree dialog's first prompt prefilled from the default template, the spawn tree of subagent runs, and the Claude plan usage in the status bar; each needs a daemon or wire change; en and pl
-- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Tasks**: T254–T259
+- **Deliverable**: each online daemon's Claude plan usage in the web status bar: its headline window and when it resets, refreshed every minute, in the error colour with a note once a window reaches the daemon's warning threshold; nothing while plan usage is off or no reading is held; en and pl; no daemon wire change
+- **Satisfies**: FR-040 (status bar extras, #2061 inventory M3); ledger D16 item 3
+- **Verify**: `pnpm --filter @micold/client exec jest tests/navigation/planUsage`; `pnpm --filter @micold/protocol test -- tests/real/planUsage`; `cargo test -p micold-daemon --test orchestrator ws_plan_usage`
 - **Depends on**: M6c1
+- **Tier**: full
+
+### M6c3: raw events, new-worktree prefill, spawn tree
+
+- **Tasks**: T260–T265
+- **Deliverable**: the new-worktree dialog's first prompt prefilled from the default template, a raw event view in the transcript, and the spawn tree of subagent runs; each needs a daemon or client API change (the render request needs none on the daemon wire); en and pl
+- **Satisfies**: FR-040 (transcript extras, #2061 inventory M3); ledger D16 item 3
+- **Depends on**: M6c2
 - **Tier**: full
 
 ### M6b: large editor and commands fallback
@@ -727,9 +775,23 @@ rest is M6c2 (T250 onward), each item its own pass.
 - [x] T240 [US3] Superseded, moved to T254: Plan usage: daemon push of the plan reading, protocol type, status-bar label and warning look, en + pl
 - [ ] T250 [US3] Reviews A and B for M6c1, findings fixed
 
-### M6c2: what M6c1 left (T251 onward, not built)
+### M6c2: Claude plan usage (cut by plan.md *M6c2 design*)
 
-- [ ] T251 [US3] Raw events (T237): daemon read of a session's raw event lines, `OrchestratorApi` request, a toggle in the transcript, en + pl
-- [ ] T252 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a daemon render request over `PromptTemplate` (`micold-core/src/prompt_template.rs`) with the dialog's issue, branch, type and name facts; en + pl
-- [ ] T253 [US3] Spawn tree (T239): the `SubagentStart` hook carries no parent id, so the parent must come from the session transcript's parent tool call (desktop `insights.rs`); design first, then `AgentRow` parent id on the wire, mock, real, nested rows, en + pl
-- [ ] T254 [US3] Plan usage (T240): the daemon holds `UsageReading` (`state.rs` `welcome_plan_usage`, `PlanUsageChanged`) but the orchestrator relays none of it; add a client API type and push, the status-bar label and the warning look, en + pl
+- [x] T251 [US3] Superseded, moved to T261: Raw events
+- [x] T252 [US3] Superseded, moved to T260: Prefill of the new-worktree dialog's first prompt
+- [x] T253 [US3] Superseded, moved to T262 and T263: Spawn tree
+- [x] T254 [US3] Design pass for M6c2: plan.md *M6c2 design* (cut: plan usage here, the rest M6c3; the usage is read from the daemon's own `Welcome`, so no daemon wire change and `PROTOCOL_VERSION` stays 97)
+- [x] T255 [US3] Red then green, daemon relay: `get_plan_usage` and `plan_usage` in the client API (`crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/src/client_api/classify.rs`), answered by the orchestrator from the daemon's `Welcome` (`crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/list.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`; `crates/micold-daemon/tests/orchestrator/ws_plan_usage.rs`, `crates/micold-daemon/tests/orchestrator/main.rs`); contract `specs/2061-web-desktop-parity/contracts/plan-usage-ws.md`
+- [x] T256 [US3] Red then green, API: `getPlanUsage` on the real client and the mock with `control.setPlanUsage` (`packages/protocol/src/api.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/mock/index.ts`; `packages/protocol/tests/real/planUsage.test.ts`); the schema and generated types regenerated (`packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`)
+- [x] T257 [US3] Red then green, status bar: `PlanUsageStatus.tsx` per online daemon, refreshed every minute, warning look and words (`apps/client/src/features/navigation/PlanUsageStatus.tsx`, `apps/client/src/features/navigation/StatusBar.tsx`; `apps/client/tests/navigation/planUsage.test.tsx`)
+- [x] T258 [US3] en + pl for every M6c2 string (`apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`); user guide `docs/user-guide/web-client.md` (status bar)
+- [x] T259 [US3] Reviews A and B for M6c2, findings fixed (round 1 of both done; fixes in the "M6c2 review round 1 fixes" commit)
+
+### M6c3: what M6c2 left (T260 onward, not built)
+
+- [ ] T260 [US3] Prefill of the new-worktree dialog's first prompt from the default template: a `render_prompt_template` client API request the orchestrator answers with `PromptTemplate::render` (`crates/micold-core/src/prompt_template.rs`) over the template its daemon's `Welcome` carries and the dialog's issue, branch, type and name facts (no daemon wire change; see plan.md *M6c2 design*); client call in the dialog; en + pl
+- [ ] T261 [US3] Raw events (T237): daemon read of a session's raw event lines (a daemon wire request: bump `PROTOCOL_VERSION`, check main first), `OrchestratorApi` request, a toggle in the transcript, en + pl
+- [ ] T262 [US3] Spawn tree design (T239): the `SubagentStart` hook carries no parent id, so the parent comes from the session transcript's parent tool call (desktop `insights.rs`); write plan.md *M6c3 design* from the transcript's shape before any code
+- [ ] T263 [US3] Spawn tree build: `AgentRow` parent id on the wire, mock, real, nested rows in the transcript header, en + pl
+- [ ] T264 [US3] User guide `docs/user-guide/web-client.md` for the three items
+- [ ] T265 [US3] Reviews A and B for M6c3, findings fixed

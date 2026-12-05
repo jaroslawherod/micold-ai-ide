@@ -25,6 +25,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dial;
+pub mod renew;
 pub mod resend;
 pub mod tls;
 pub mod virtual_conn;
@@ -114,7 +115,34 @@ pub fn spawn_with(
     announcement: LinkAnnouncement,
     served: Option<Arc<crate::state::DaemonState>>,
 ) -> Option<LinkHandle> {
-    spawn_bounded(config, announcement, served, BacklogBound::default())
+    let cert = match renew::LinkCert::from_config(config) {
+        Ok(cert) => cert.map(Arc::new),
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                "the enrolled certificate cannot be read; an enrolled daemon's link is refused until it can"
+            );
+            None
+        }
+    };
+    spawn_certified(config, announcement, served, cert)
+}
+
+/// [`spawn_with`], presenting `cert` at connect and renewing it over the link (#1729 M2); the
+/// announcement gains the `cert-renew` capability.
+#[doc(hidden)]
+pub fn spawn_certified(
+    config: &Arc<DaemonConfig>,
+    mut announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    cert: Option<Arc<renew::LinkCert>>,
+) -> Option<LinkHandle> {
+    if cert.is_some() {
+        announcement
+            .capabilities
+            .insert(micold_core::orchestrator::announce::CERT_RENEW_CAPABILITY.to_owned());
+    }
+    spawn_link(config, announcement, served, BacklogBound::default(), cert)
 }
 
 /// [`spawn_with`], keeping at most `bound` of each conn's unacknowledged output (#1730): a test
@@ -126,10 +154,20 @@ pub fn spawn_bounded(
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
 ) -> Option<LinkHandle> {
+    spawn_link(config, announcement, served, bound, None)
+}
+
+fn spawn_link(
+    config: &Arc<DaemonConfig>,
+    announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    bound: BacklogBound,
+    cert: Option<Arc<renew::LinkCert>>,
+) -> Option<LinkHandle> {
     let carrier = carrier_of(config)?;
     let reporter = Reporter::new(carrier.name());
     let state = reporter.tx.subscribe();
-    let task = tokio::spawn(run(carrier, announcement, reporter, served, bound));
+    let task = tokio::spawn(run(carrier, announcement, reporter, served, bound, cert));
     Some(LinkHandle { state, task })
 }
 
@@ -304,6 +342,7 @@ async fn run(
     report: Reporter,
     state: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
+    cert: Option<Arc<renew::LinkCert>>,
 ) {
     let mut link = Link {
         announcement,
@@ -313,6 +352,7 @@ async fn run(
         parked_since: None,
         state,
         bound,
+        cert,
     };
     loop {
         if link
@@ -325,12 +365,12 @@ async fn run(
         }
         let delay = match &carrier {
             Carrier::Unix(address) => match dial_address(address).await {
-                Ok(Some(stream)) => link.over(stream).await,
+                Ok(Some(stream)) => link.over(stream, false).await,
                 // Nothing listens, or the dial failed: not an error to report.
                 Ok(None) | Err(_) => link.unreachable(),
             },
             Carrier::Tls(target) => match tls::dial_tls_ws(target).await {
-                Ok(stream) => link.over(stream).await,
+                Ok(stream) => link.over(stream, true).await,
                 Err(tls::DialError::Unreachable(e)) => {
                     tracing::debug!(error = %e, "orchestrator unreachable");
                     link.unreachable()
@@ -356,6 +396,8 @@ struct Link {
     parked_since: Option<tokio::time::Instant>,
     state: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
+    /// The enrolled certificate, presented at connect and renewed over the link (#1729 M2).
+    cert: Option<Arc<renew::LinkCert>>,
 }
 
 impl Link {
@@ -365,8 +407,9 @@ impl Link {
         self.policy.after_failure()
     }
 
-    /// Run the link over `stream` until it ends; the delay before the next dial.
-    async fn over<S>(&mut self, stream: S) -> std::time::Duration
+    /// Run the link over `stream` (a TLS one when `tls`) until it ends; the delay before the next
+    /// dial.
+    async fn over<S>(&mut self, stream: S, tls: bool) -> std::time::Duration
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
@@ -375,13 +418,19 @@ impl Link {
             streams: self.conns.iter().map(|(id, c)| c.position(*id)).collect(),
             ..self.announcement.clone()
         };
-        match dial::attempt(stream, &announced).await {
+        match dial::attempt_on(stream, &announced, self.cert.as_deref(), tls).await {
             Ok(Handshake::Linked(framed)) => {
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
-                let ended =
-                    dial::steady(framed, self.state.clone(), &mut self.conns, self.bound).await;
+                let ended = dial::steady_link(
+                    framed,
+                    self.state.clone(),
+                    &mut self.conns,
+                    self.bound,
+                    self.cert.clone(),
+                )
+                .await;
                 if let Err(e) = &ended {
                     tracing::debug!(error = %e, "orchestrator link ended");
                 }

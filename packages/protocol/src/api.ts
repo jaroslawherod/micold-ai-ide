@@ -79,8 +79,12 @@ export interface OrchestratorApi {
   sendReview(daemon: DaemonId, project: ProjectId, location: LocationId, pr?: number): Promise<ReviewEntry>;
   /** The daemon's settings as it holds them now (#2061 M5d). */
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
+  /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
+  getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
+  /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
+  getStartup(daemon: DaemonId): Promise<DaemonStartup>;
   /** Whether a token is stored for the project on its daemon; the token itself is never read back. */
   getJiraToken(daemon: DaemonId, project: ProjectId): Promise<boolean>;
   /** Stores a Jira token for the project on its daemon, or removes it with `null`; resolves with whether one is stored. */
@@ -99,6 +103,16 @@ export interface OrchestratorApi {
   replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
   /** Removes a token; without `confirm`, a token projects are mapped to is kept and the answer names them. */
   removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval>;
+  /** A project's setup command as the orchestrator holds it, `null` when it has none (#2061 M6a2). */
+  getProjectSetup(daemon: DaemonId, project: ProjectId): Promise<string | null>;
+  /** Sets a project's setup command, or clears it with `null` or blank text; resolves with what is kept. Never starts a run. */
+  setProjectSetup(daemon: DaemonId, project: ProjectId, command: string | null): Promise<string | null>;
+  /** Runs the project's setup command at a location; a project with no command is refused `invalid_input`, a run in progress `busy`, an unknown location `not_found`. */
+  runSetup(where: LocationRef): Promise<void>;
+  /** Ends the setup run at a location and what it started; none running is refused `not_found`. */
+  stopSetup(where: LocationRef): Promise<void>;
+  /** Follows a location's latest setup run: its state and output so far, then each change and batch. One per location per socket. */
+  openSetup(where: LocationRef): SetupHandle;
   /** The orchestrator's project registry, in identity order, with each project's token (#2126 M4). */
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
@@ -159,6 +173,27 @@ export interface RegistryPatch {
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
 
+/** One limit window of the Claude plan (`five_hour`, `seven_day`, ...), with the name the daemon gives it. */
+export interface PlanWindow {
+  key: string;
+  name: string;
+  /** The used percentage times ten, rounded; above 1000 when the plan is over its limit. */
+  usedTenths: number;
+  /** When the window resets, in Unix seconds; absent when the source gave none. */
+  resetsAt?: number;
+}
+
+/** A daemon's Claude plan usage: its current windows, the one to show, and the percentage at which a window warns (#2061 M6c2). */
+export interface PlanUsage {
+  windows: PlanWindow[];
+  /** Index into `windows` of the window the status bar shows. */
+  headline: number;
+  /** The daemon's warning threshold, a whole percent from 50 to 100. */
+  warnPercent: number;
+  /** When the daemon accepted the reading, in Unix seconds. */
+  obtainedAt: number;
+}
+
 /** A daemon's settings as the web sees them (#2061 M5d, contracts/settings-ws.md). */
 export interface DaemonSettings {
   pullRequests: boolean;
@@ -177,6 +212,33 @@ export interface DaemonSettings {
   envIncludeScriptPath: string;
   /** How long it may run, in seconds, as the daemon keeps it (the daemon clamps what is sent). */
   envIncludeTimeoutSecs: number;
+}
+
+/** How a run of a daemon's start script ended (#2061 M6a3). */
+export type StartupOutcome = "ok" | "skipped" | "warned" | "failed";
+
+/** Why a run counts as a failure: `detail` is the exit status, signal number, error text or path (none for `timeout`). */
+export interface StartupReason {
+  kind: "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+  detail?: string;
+}
+
+/** The last run of the start script. `output` holds the end of its output for `warned` and `failed` only. */
+export interface StartupRun {
+  outcome: StartupOutcome;
+  reason?: StartupReason;
+  /** Unix seconds. */
+  finishedAt: number;
+  output: string[];
+}
+
+/** A daemon's start script (#2061 M6a3). `policy` is the daemon's own resolved line (script, shell, timeout, on_failure, run); absent when `configured` is false. */
+export interface DaemonStartup {
+  configured: boolean;
+  policy?: string;
+  /** A restart-only key changed since the daemon started, so it may not run what its file now says. */
+  restartNeeded: boolean;
+  last?: StartupRun;
 }
 
 /** The settings `updateSettings` changes; an absent one is left as it is. */
@@ -412,13 +474,49 @@ export type TranscriptEvent =
   | { type: "refused"; code: ApiErrorCode; reason?: string }
   /** The session left the feed or its daemon went away: the transcript is over. */
   | { type: "closed" }
-  /** The socket was lost: open again once connected. */
+  /** The socket or the daemon's relay was lost: open again once connected. */
   | { type: "disconnected" };
 
 /** One open transcript. `close` stops it; no event follows. */
 export interface TranscriptHandle {
   close(): void;
   onEvent(cb: (event: TranscriptEvent) => void): Unsubscribe;
+}
+
+/** Where a project's setup run is (#2061 M6a2). */
+export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "interrupted";
+
+/** A location's latest setup run. */
+export interface SetupRun {
+  id: number;
+  command: string;
+  state: SetupRunState;
+  /** Why it ended, in the daemon's words (the last line of its output); absent while it runs. */
+  reason?: string;
+  /** Seconds since the epoch. */
+  startedAt: number;
+  endedAt?: number;
+  /** The index one past its last output line. */
+  outputLines: number;
+}
+
+/** What one open setup follow delivers, in order (#2061 M6a2). */
+export type SetupEvent =
+  /** The latest run (`null`: none) and the output lines kept from `firstLine`; they replace whatever the view held. */
+  | { type: "opened"; run: SetupRun | null; firstLine: number; lines: string[]; dropped: number }
+  /** The run changed state, or its record went away (`null`). */
+  | { type: "changed"; run: SetupRun | null }
+  /** A batch of a run's output: a gap from the lines held means lines were dropped. */
+  | { type: "output"; run: number; firstLine: number; lines: string[]; dropped: number }
+  /** The open was refused. */
+  | { type: "refused"; code: ApiErrorCode; reason?: string }
+  /** The socket or the daemon's relay was lost: open again once connected. */
+  | { type: "disconnected" };
+
+/** One open setup follow. `close` stops it; no event follows. */
+export interface SetupHandle {
+  close(): void;
+  onEvent(cb: (event: SetupEvent) => void): Unsubscribe;
 }
 
 /** What a new session runs: a login shell, or an AI CLI by provider id. */

@@ -124,6 +124,18 @@ name = "enroll_race"
 path = "tests/enroll_race.rs"
 
 [[test]]
+name = "link_renew"
+path = "tests/link_renew.rs"
+
+[[test]]
+name = "revoke_disconnect"
+path = "tests/revoke_disconnect.rs"
+
+[[test]]
+name = "link_identity"
+path = "tests/link_identity.rs"
+
+[[test]]
 name = "ca_files"
 path = "tests/ca_files.rs"
 

@@ -81,6 +81,7 @@ impl LinkStatus {
             Self::Refused(RefuseReason::IdentityMismatch) => "refused (identity mismatch)",
             Self::Refused(RefuseReason::TenantMismatch) => "refused (tenant mismatch)",
             Self::Refused(RefuseReason::Revoked) => "refused (revoked)",
+            Self::Refused(RefuseReason::BadCertificate) => "refused (certificate)",
             Self::HelloRefused(_) => "refused (hello)",
             Self::TlsFailed(_) => "tls failed",
         }
@@ -99,6 +100,7 @@ impl LinkStatus {
             Self::Refused(RefuseReason::IdentityMismatch) => "refused-identity-mismatch",
             Self::Refused(RefuseReason::TenantMismatch) => "refused-tenant-mismatch",
             Self::Refused(RefuseReason::Revoked) => "refused-revoked",
+            Self::Refused(RefuseReason::BadCertificate) => "refused-certificate",
             Self::HelloRefused(_) => "refused-hello",
             Self::TlsFailed(_) => "tls-failed",
         }
