@@ -139,6 +139,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D15 | milestones | How should #2061 deliver "add a daemon from the web by enrollment" (D12), given that no daemon can link over the network today and enrollment is #1729's mTLS design? | Hand it to #1729 (option 1): no code in #2061; the web part (create, list, revoke enrollment tokens in the Daemons settings, en+pl) is added to #1729 by a comment; M5g4 records it as moved. (An earlier tap on option 2 was a misclick, undone.) | user | answered 2026-12-04 |
 | D16 | milestones | SC-006 sign-off (plan.md *M5g4: SC-006 sign-off*, *Open for jaro*), category: dropping a desktop item needs jaro's sign-off (D2). Not blocking the M5g4 PR. Recommended for each: deliver what the desktop had unless noted. | Accept all recommendations: 1 accept sidebar as delivered; 2 add a milestone for start/env-include scripts and sandbox setup; 3 add a milestone for transcript selection/raw events, composer template/large editor, commands fallback, spawn tree, plan usage (check each first); 4 drop file tree; 5 drop orchestrator config, GitHub API base, container name from the web | user | answered 2026-12-04 |
 | D17 | milestones | Setup row tag and failure notification (desktop items) — build or drop? | Build all three: the row tag (T217), the failure notification (T218) and the durable, readable setup command (T219) | user | decision card, relayed 2026-12-05 |
+| D18 | M6a2b | Q-M6a2b-1: what happens to the kept setup command when the daemon's reply is lost? | A lost answer follows the user's intent: a clear also clears the kept command (F1), and a forget does not put the command back (F2). Fails safe: a command nobody asked for is never run | orchestrator | resolved from the design intent, not a user decision; recommended option A |
 
 ## Review rounds
 
@@ -323,15 +324,7 @@ None.
 
 ## Open escalation
 
-- **Category 5 (round cap), M6a2b review A round 4 (head 19b4eb9e9, PR #2165)**: round 4 found 2 important findings in the r3 fix; the cap of 3 counted rounds is spent.
-  - Q-M6a2b-1: what happens to the kept setup command when the daemon's reply is lost (timeout or link drop, the daemon may or may not have applied it)?
-    - F1 (`directory.rs` `setup_of`, clear branch): a lost ack on a clear leaves the old command kept, so the next run or worktree re-sends a command the user cleared.
-    - F2 (`directory.rs` `forget`): a lost ack on `ProjectRemove` puts the old command back for a project the daemon may have removed; re-adding the project then sends it.
-    - Option A (Recommended): treat a lost ack as the user's intent. Clear: also clear the store. Forget: put back only when the daemon definitely refused (never, it always acks), so drop the put-back. Fails safe: a command nobody asked for is never run; the daemon keeps a stale one in memory until the next clear.
-    - Option B: keep r3 as is (the old command stays kept on any failure) and accept the stale re-send.
-    - Option C: add a pending-clear marker in the store, retried on the next send (largest change).
-  - Also nits: `setup_locks` entries never removed; `forget_setups` does not take the project locks; no regression tests for the r3 behaviours (test-first for the lock needs a stalling daemon).
-  - Next: after the answer, one unit fixes, runs a round 5 (sonnet, scoped to the fix), records the verdict, pushes.
+None.
 
 ## Follow-ups not done
 

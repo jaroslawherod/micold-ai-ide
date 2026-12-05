@@ -1347,16 +1347,12 @@ impl InProcess {
         let (mut conversation, path) = self.project(daemon, project).await?;
         // Its setup command goes first: adding it again never runs one nobody saved for it, and a
         // store that cannot forget it refuses the whole forget, which the user can try again. A
-        // project the daemon keeps gets its command back.
-        let before = self.held_setup(daemon, project).await?;
+        // lost answer to the removal follows the user's intent: the command is not put back, as
+        // the daemon may have removed the project (#2061 D18).
         self.keep_setup(daemon, project, None).await?;
         let remove = ClientMsg::ProjectRemove { req: REQ, path };
-        if let Err(e) = Self::operation(&mut conversation, &remove, LIST_DEADLINE).await {
-            if let Err(undo) = self.keep_setup(daemon, project, before.as_deref()).await {
-                tracing::warn!(daemon, project, error = %undo.message, "a kept project's setup command was not put back");
-            }
-            return Err(e);
-        }
+        Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
+        self.drop_setup_lock(daemon, project);
         Ok(())
     }
 
@@ -2243,8 +2239,33 @@ impl InProcess {
         )
     }
 
-    /// Forget the setup commands kept for a forgotten daemon's projects; a failure is logged.
+    /// Drop the lock of a forgotten project: the next use makes a new one.
+    fn drop_setup_lock(&self, daemon: &str, project: &str) {
+        self.setup_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&(daemon.to_owned(), project.to_owned()));
+    }
+
+    /// Forget the setup commands kept for a forgotten daemon's projects, each under its project's
+    /// lock, and drop those locks; a failure is logged.
     async fn forget_setups(&self, daemon: &str) {
+        let locks: Vec<SetupLock> = self
+            .setup_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|((d, _), _)| d == daemon)
+            .map(|(_, lock)| Arc::clone(lock))
+            .collect();
+        let mut held = Vec::new();
+        for lock in &locks {
+            held.push(lock.lock().await);
+        }
+        self.setup_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(d, _), _| d != daemon);
         self.setup_commands
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2256,6 +2277,7 @@ impl InProcess {
         if let Err(e) = kept_setup(move || store.setups.forget_daemon(&owned)).await {
             tracing::warn!(daemon, error = %e.message, "a forgotten daemon's setup commands were not forgotten");
         }
+        drop(held);
     }
 
     /// Give the daemon the command kept for `project`, so a run or a new worktree finds it after
@@ -2317,11 +2339,13 @@ impl InProcess {
                 self.keep_setup(daemon, project, Some(text)).await?;
                 Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
             }
-            // A clear goes to the daemon first, since nothing kept is ever sent: until the daemon
-            // took it, the old command stays kept, as the daemon still has it.
+            // A clear follows the user's intent, whether or not the daemon's answer arrives: the
+            // kept command is cleared either way, so nothing the user cleared is sent again
+            // (#2061 D18). A refused clear is reported after the store is cleared.
             None => {
-                Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
+                let sent = Self::operation(&mut conversation, &set, LIST_DEADLINE).await;
                 self.keep_setup(daemon, project, None).await?;
+                sent?;
             }
         }
         Ok(kept)
@@ -3373,5 +3397,62 @@ mod tests {
         );
         assert_unsupported(d.project_setup("d", "p", None).await);
         assert_unsupported(d.drive_setup("d", "p", "p#", false).await);
+    }
+
+    /// A directory over no daemon and no store, for the setup lock tests.
+    fn bare() -> (InProcess, super::super::save::SaveWorker) {
+        use micold_core::orchestrator::MemoryRegistryStore;
+        let store = Arc::new(MemoryRegistryStore::default());
+        let (saving, saves) = super::super::save::SaveWorker::start(store).unwrap();
+        let shared = Shared::new(
+            Arc::new(super::super::SystemClock),
+            micold_core::orchestrator::Registry::default(),
+            saves,
+        );
+        (InProcess::new(Arc::new(shared)), saving)
+    }
+
+    /// #2061 M6a2b review A r4: a forgotten daemon's project locks are dropped (the map no longer
+    /// grows with every project ever seen), and the forget waits for a change in flight.
+    #[tokio::test]
+    async fn forgetting_a_daemon_drops_its_setup_locks_after_the_one_in_flight() {
+        let (directory, _saving) = bare();
+        let held = directory.setup_lock("d1", "p1");
+        directory.setup_lock("d1", "p2");
+        directory.setup_lock("d2", "p1");
+        let guard = held.lock().await;
+        let directory = Arc::new(directory);
+        let forgetting = tokio::spawn({
+            let directory = Arc::clone(&directory);
+            async move { directory.forget_setups("d1").await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!forgetting.is_finished(), "waits for the project's lock");
+        drop(guard);
+        forgetting.await.unwrap();
+        let left: Vec<_> = directory
+            .setup_locks
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(left, [("d2".to_owned(), "p1".to_owned())]);
+    }
+
+    #[tokio::test]
+    async fn a_forgotten_project_drops_its_setup_lock() {
+        let (directory, _saving) = bare();
+        directory.setup_lock("d1", "p1");
+        directory.setup_lock("d1", "p2");
+        directory.drop_setup_lock("d1", "p1");
+        let left: Vec<_> = directory
+            .setup_locks
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(left, [("d1".to_owned(), "p2".to_owned())]);
     }
 }

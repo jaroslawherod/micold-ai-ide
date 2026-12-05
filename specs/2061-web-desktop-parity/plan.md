@@ -875,13 +875,15 @@ jaro answered *Open for jaro* 6 (ledger D17): build the row tag (T217), the fail
   the client API's project id, on the store the token service opened (`SqlSetupStore`, held beside
   `SqlProjectStore`). `set_project_setup` writes a command's row first, then sends
   `ProjectSetupSet` (the daemon always takes it; a timeout leaves the new row, which the next run
-  sends); a clear goes to the daemon first and deletes the row after, since a clear is never
-  sent again; a change, a send and a forget of one project hold that project's lock, so they never
+  sends); a clear goes to the daemon, then deletes the row whether or not the daemon
+  answered (D18: a lost answer follows the user's intent, so a command the user cleared is never
+  sent again); a change, a send and a forget of one project hold that project's lock, so they never
   interleave;
   `get_project_setup` reads the row; a run and `create_worktree` send it first when kept, and an
   unreadable store sends nothing rather than failing them. Forgetting a project deletes its row
-  first (a failure refuses the forget) and puts it back when the daemon keeps the project;
-  forgetting a daemon deletes its rows.
+  first (a failure refuses the forget) and does not put it back when the daemon's answer is
+  lost or refused (D18); forgetting a daemon deletes its rows under each project's lock, and a
+  forgotten project's or daemon's locks are dropped.
   Without a store (the JSON registry used by older tests) the in-memory map of M6a2 stays. No new
   daemon message and no protocol bump: the daemon stays stateless about it (#2126), and reading it
   back from the daemon would not survive a daemon restart.

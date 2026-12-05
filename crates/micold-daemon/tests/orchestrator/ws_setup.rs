@@ -7,7 +7,7 @@
 use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use serde_json::{json, Value};
 
-use crate::history::catalog;
+use crate::history::{catalog, catalog_failing_save};
 use crate::mcp::init_repo;
 use crate::ws_session_control::project_and_root;
 use crate::ws_support::{fast, Api, Ws};
@@ -378,5 +378,39 @@ async fn forgetting_a_daemon_forgets_its_setup_commands() {
         read["command"],
         Value::Null,
         "forgotten with its daemon: {read}"
+    );
+}
+
+/// A daemon that fails to remove a project (its catalog cannot save) never answers the user's
+/// forget with an ack, and the command the user forgot is not put back (#2061 D18): adding the
+/// project again never runs one nobody saved for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forget_the_daemon_fails_does_not_put_the_setup_command_back() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let _daemon = api
+        .daemon_with("d1", catalog_failing_save(dir.path()), |_| {})
+        .await;
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let set = ws
+        .ask(
+            json!({"id":1,"type":"set_project_setup","daemon":"d1","project":project,
+            "command":"echo kept"}),
+        )
+        .await;
+    assert_eq!(set["command"], "echo kept", "{set}");
+    let forgotten = ws
+        .ask(json!({"id":2,"type":"forget_project","daemon":"d1","project":project}))
+        .await;
+    assert_ne!(forgotten["type"], "ok", "the daemon failed: {forgotten}");
+    let read = ws
+        .ask(json!({"id":3,"type":"get_project_setup","daemon":"d1","project":project}))
+        .await;
+    assert_eq!(
+        read["command"],
+        Value::Null,
+        "not put back after a lost or failed removal: {read}"
     );
 }
