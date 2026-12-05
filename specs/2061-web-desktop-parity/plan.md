@@ -1142,8 +1142,8 @@ opened, as the desktop's threads did. The hook rows (`AgentRow`) keep their flat
 **As built (M6c3c, review rounds).** `ContentEntry` also gains `turn_end`, set on a turn outcome
 only: a run ends when its result arrives, when a turn outcome follows its call (an interrupted
 turn sends no result for the call) or while the transcript is closed; an unreadable line is a
-status entry too but ends nothing. A subagent's prompt (a user message inside its run) is the main
-agent's words, so its entry's role is `assistant`. The header shows the tree instead of the hook
+status entry too but ends nothing. A user message inside a run (the subagent's prompt, an interrupt
+mark) keeps the role `user`, as the desktop's transcript builder labels it. The header shows the tree instead of the hook
 rows while the transcript holds a run (the same subagents, with descriptions and nesting); the
 hook rows stay the list otherwise, and the only one a terminal session has. Trade-off: a background
 subagent shows finished once its call's immediate result arrives (Follow-ups). A run's permission
