@@ -747,7 +747,7 @@ under *Open for jaro* (D2: dropping a desktop item needs jaro's sign-off).
 | M3 raw events | delivered | M6c3b #2172 (T266–T267) |
 | M3 prompt composer (editor, attachments / drop) | delivered | M3b #2068, M3d #2070 (pictures) |
 | M3 composer large editor | delivered | M6b #2143 |
-| M3 composer default template | delivered | M6c1 #2150 (T238, T250) |
+| M3 composer default template | delivered | M6c1 #2150 (T238); late reviews A and B (T250) fixed in close-out #2173 |
 | M3 permission prompts, effort switch | delivered | M3c #2069 |
 | M3 commands fallback | delivered (the fallback list only; the web has no session command list) | M6b #2143 |
 | M3 usage, subagents | delivered | M3d #2070 |

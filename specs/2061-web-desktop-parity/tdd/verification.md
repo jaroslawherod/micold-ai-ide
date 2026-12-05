@@ -91,3 +91,35 @@ Untested criteria: none found by file, but FR-level mapping was not done. Tests 
 - Smell catalogue applied to a sample of about six test files, not all ~100 new or changed files; delegation to a subagent was not used.
 - Mutation tooling (`cargo-mutants`, Stryker) not available; coverage not run; speed and flake behaviour measured only by a single run.
 - Git ordering of test vs source not checked per commit (history is squashed per PR).
+
+## Dispositions (close-out, 2026-12-05)
+
+The verdict above stands as audited at 318a869dc; this section records what the close-out PR #2173
+did with each finding. Tasks T270 to T275 in `tasks.md` point here.
+
+1. **Finding 1 (no `tdd/test-list.md`): waived.** The feature ran 47 milestones before the TDD
+   extension's test list was part of the flow; a list written now from the cycle log would restate
+   it and could not show ordering, which is what the list is for. Traceability stands on
+   `tasks.md` (each task names its US/FR/SC) and on `tdd/cycle-log.md` (each row names its test).
+   A later feature starts from `/speckit-tdd-plan`. Signed: close-out unit, run #2061.
+2. **Finding 2 (TEST_AFTER): partly redone, the rest waived.** History is one squashed commit per
+   PR, so test-first order cannot be shown after the fact. M6c1 (T238), the group the late reviews
+   named, now has reds after the fact for all three tests (cycle log, *M6c1*), and its late-review
+   fixes were written red first. The other TEST_AFTER groups (M1b, M3d, M4b, M4c1, M5d2, M5e2,
+   M5e3, M6a2, M6a3) are waived: each was reviewed and merged green, and a red-after-the-fact run
+   per group adds evidence that the tests bite, not test-first order; mutants in this audit were
+   caught where tried. Signed: close-out unit, run #2061.
+3. **Finding 3 (stack e2e not run here): measured by CI.** CI run 47532954764 on main 2b79c5240,
+   job `web client e2e on the real stack` (145714064245): 57 passed, `stack.spec.ts` and
+   `terminal.spec.ts` on chromium, firefox and webkit, including SC-001 (3.5-3.7 s), SC-002 (200
+   keystrokes, p95 under 100 ms), SC-003 and SC-004 (marker stream with mid-stream attach and a
+   forced reconnect).
+4. **Finding 4 (T250):** ticked; the late M6c1 reviews ran and their findings are fixed in #2173.
+5. **Finding 5 (sleepy test):** the fixed 300 ms sleep in `ws_setup.rs` is now a wait until a
+   second client reads `daemon_unreachable` (bounded by 15 s). The 50 ms poll in
+   `forget_daemon`'s test already waits on a condition (the daemon listed offline) under a 15 s
+   bound, so it stays. `ws_setup` passed 5 of 5 runs.
+6. **Finding 6 (boundary):** `more_than_a_mib_unsent_becomes_a_gap` fills a bounded 16 chunks and
+   asserts exactly `UNSENT_CAP` is held before the chunk that overflows. The `>=` mutant at
+   `terminal.rs:151` now fails `exactly the cap is held` (`left: 0`, `right: 1048576`) in 0.13 s.
+7. **Finding 7 (LOW):** no change; covered by 2.
