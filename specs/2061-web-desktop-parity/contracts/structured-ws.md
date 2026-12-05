@@ -79,6 +79,17 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   and refuses `attachment_refused` before anything is sent; the client checks the same limits first.
 - A turn outcome (`status` entry) carries `usage` when the agent reported any: `input_tokens`
   counts cache reads and writes, `cost_usd` is the session's running total.
+- Subagent runs (#2061 M6c3c): a transcript entry carries `parent_tool_use_id` when it belongs to a
+  subagent run (the id of the agent tool call that started the run; absent for the main agent), a
+  `tool_result` entry carries `tool_use_id` (the call it answers), and `turn_end: true` is set on a
+  turn outcome only (absent otherwise).
+
+```json
+{"seq":12,"role":"assistant","kind":"text","text":"found it","truncated":false,"parent_tool_use_id":"toolu_task1"}
+{"seq":13,"role":"user","kind":"tool_result","text":"ok","truncated":false,"tool_use_id":"toolu_task1"}
+{"seq":14,"role":"system","kind":"status","text":"done","truncated":false,"turn_end":true}
+```
+
 - The session row carries `attention: true` (the daemon's `unread`: it waited for the user while no
   window had it in view) and `agents`, its subagent runs. The client leaves the session open in its
   content pane out of the attention list, and tells the orchestrator what it shows (below).

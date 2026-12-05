@@ -1146,7 +1146,7 @@ status entry too but ends nothing. A user message inside a run (the subagent's p
 mark) keeps the role `user`, as the desktop's transcript builder labels it. The header shows the tree instead of the hook
 rows while the transcript holds a run (the same subagents, with descriptions and nesting); the
 hook rows stay the list otherwise, and the only one a terminal session has. Trade-off: a background
-subagent shows finished once its call's immediate result arrives (Follow-ups). A run's permission
+subagent shows finished once its call's immediate result arrives (Follow-ups). A subagent only the hooks report (its Task call not in the held entries) is not in the header while the transcript holds a run: the hooks' `agent_id` is the CLI's own agent id, not the Task call's `tool_use_id`, so a hook row cannot be matched to a run and appending the unmatched rows would list every run twice. A run's permission
 prompts are drawn once, under its fold's header, so a question is never hidden in a folded run.
 
 ## Risks

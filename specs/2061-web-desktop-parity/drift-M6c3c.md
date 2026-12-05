@@ -22,3 +22,5 @@ the fields and behaviour, not the files; every path below is where that behaviou
   (shared entry fixtures, review A r2).
 - T268 "en + pl": `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`.
 - T268 "user guide": `docs/user-guide/web-client.md`.
+- Contract: `specs/2061-web-desktop-parity/contracts/structured-ws.md` (the `ContentEntry` fields
+  `parent_tool_use_id`, `tool_use_id` on a result, `turn_end`; review B r3 F1).
