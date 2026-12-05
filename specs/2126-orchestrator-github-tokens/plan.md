@@ -387,9 +387,18 @@ the allowlist scope is a field of the work order, so a different answer changes 
     channel (capacity 8 chunks of 16 KiB), and the connection task writes them to the socket. A slow
     client therefore blocks the reader (back-pressure), not memory. When the client closes, the send
     fails and the blocking task drops the upstream reader and ends.
-  - *Timeouts*: a connect timeout (10 s) and a per-read idle timeout (60 s) on the upstream; no overall
-    timeout, so a long event-stream `GET` is not cut while events flow. A silent upstream ends after the
-    idle timeout with `504` before headers or by closing the stream after them.
+  - *Timeouts*: a connect timeout (10 s, `ureq` `timeout_connect`) and a 60 s idle limit; no overall
+    timeout, so a long event-stream `GET` is not cut while events flow. `ureq` 3.4 has no per-read idle
+    timeout, so the idle limit is not a `ureq` setting: the async connection task wraps each receive on the
+    bounded channel in `tokio::time::timeout(60 s)`. On expiry it ends the reply (`504` if no header has
+    been sent, else it closes the stream) and drops the receiver; the blocking reader's next `send` then
+    fails and it drops the upstream reader and returns. A reader blocked inside a silent upstream read
+    ends when that read fails or the upstream closes, so the thread is released at most one upstream
+    read later (a test pins it with the stalled fake). The agent is built with `http_status_as_error(false)`
+    so an upstream `4xx` or `5xx` is returned as a response and passes through unchanged (status, headers,
+    body) rather than becoming a `ureq` error; only connect failure and transport errors map to `502`.
+    The registry copy of `ureq` is not in this worktree: the implementer checks both option names against
+    the `ureq` 3 API when writing the test.
   - *Concurrency cap*: each open stream holds one `spawn_blocking` thread, so the relay caps concurrent
     upstream streams per task (`RELAY_MAX_STREAMS`, 8, a constant) with a semaphore; the ninth gets
     `429` naming the credential. The cap releases when the stream ends.
@@ -535,7 +544,7 @@ Re-run over all eight principles for the E design (round 1 F5). PASS.
   one-time notice lists the names; add the ones you need to the allowlist") is written in M15, and
   `CHANGELOG.md` is left to release-please.
 - [x] **VIII. Reusable UI components**: the upstream credentials section reuses the shared list,
-  field and confirm-dialog primitives of `OrchestratorGithubTokens.tsx`, and `apps/client/src/components/SecretInput.tsx`
+  field and confirm-dialog primitives of `apps/client/src/features/settings/OrchestratorGithubTokens.tsx`, and `apps/client/src/components/SecretInput.tsx`
   (exists) for the value; the allowlist control reuses the shared list and field primitives (a name list
   editor; if none exists it is promoted to `apps/client/src/components`, not feature-local); the
   received-names view and the notice reuse the existing attention-item primitive. Tasks unit confirms

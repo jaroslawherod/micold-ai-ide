@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-j6nphh
 - **Started**: 2026-12-05
-- **Phase**: plan
-- **Next step**: orchestrator runs plan review round 2 (sonnet, scoped to the round-1 fix diff), then tasks unit. Clarify still pending with the user.
+- **Phase**: tasks
+- **Next step**: orchestrator runs tasks review round 1 (opus) on the snapshot below, then the local specs-only gate and the design PR (title and body in /tmp/2175-pr-title.txt, /tmp/2175-pr-body.md). Clarify still pending with the user.
 
 ## Pull requests
 
@@ -23,9 +23,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M15 | tasks not yet written | full | env allowlist (needs #2126 M4, M5a) | | planned |
-| M16 | tasks not yet written | full | credential relay (needs M5a, M5b) | | planned |
-| M17 | tasks not yet written | full | e2e on kind with fakes | | planned |
+| M15 | T101–T109 | full | explicit session environment and allowlist (needs #2126 M4, M5a) | | planned |
+| M16 | T110–T119 | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | | planned |
+| M17 | T120–T122 | full | e2e on kind with fakes | | planned |
 
 ## Decisions
 
@@ -41,6 +41,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review (sub-epic E) | 1 | E spec | 57bc168 | b61ddb7952d41a1e1679f30b956e0b7f0c2cde78:ab1cbaca8a27b0e8fc1e198850e769949e180853 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
+| Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
+| Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | owed (orchestrator runs it) |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
 
@@ -88,3 +90,4 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - PROVISIONAL answers planned on (clarify pending with the user; spec markers left): FR-038 static header/API key first, OAuth refresh later; FR-040 HTTP and streamable-HTTP only, stdio out; FR-045 per-project allowlist in registry plus daemon-wide default (union). Each is a seam in the plan (auth enum, one relay module, work-order field).
 - Plan additions beyond the spec to check in review: capability `session-env/1`; `DaemonMsg::EnvNotice`; `env_received` in SessionSummary; error codes `env_reserved`, `upstream_unsupported`.
 - Plan review round 1 owed (orchestrator runs it; no Agent tool here). Snapshot: bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 (opus, plan rubric).
+- Tasks unit: appended Sub-epic E phase (T101–T122) and M15–M17 to tasks.md, Dependencies line updated; no other milestone touched. `tdd/` holds only `cycle-log.md` (no test-list.md), so no test-list entries were added; red-test tasks lead each milestone instead. Provisional clarify answers are seams, noted at the head of the phase. M16 has 10 tasks and stays whole (one acceptance path). Tasks review round 1 owed (orchestrator runs it, opus, tasks rubric); `speckit-analyze`, checklist closing, gate and PR are also owed to the orchestrator (no Agent tool here).
