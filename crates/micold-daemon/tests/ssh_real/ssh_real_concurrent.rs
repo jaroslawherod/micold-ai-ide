@@ -84,6 +84,7 @@ async fn create_session(
             provider: AiCli::ClaudeCode,
             kind: Default::default(),
             permission_mode: Default::default(),
+            first_prompt: None,
             allow_additional_session: true,
         },
         req + 1,

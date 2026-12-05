@@ -9,7 +9,7 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useNow } from "../../platform/useNow";
 import { statusLabel } from "./daemonStatus";
-import { NewSessionDialog } from "../session/NewSessionDialog";
+import { NewSessionDialog, type FirstPromptSource } from "../session/NewSessionDialog";
 import { AddProjectDialog } from "../projects/AddProjectDialog";
 import { ForgetProjectDialog } from "../projects/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../projects/NewWorktreeDialog";
@@ -24,7 +24,7 @@ import { isStale, sidebarTree, type DaemonGroup, type LocationRowModel, type Pro
 
 /** The dialog the sidebar shows, if any (#2061 M4b). */
 type OpenDialog =
-  | { kind: "session"; location?: LocationId }
+  | { kind: "session"; location?: LocationId; firstPrompt?: FirstPromptSource }
   | { kind: "add-project" }
   | { kind: "forget-project"; project: Project }
   | { kind: "new-worktree"; project: Project }
@@ -259,12 +259,16 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
         </View>
       ) : null}
       <AttentionList open={open} onOpenSession={onOpenSession} />
-      {dialog?.kind === "session" ? <NewSessionDialog visible locationId={dialog.location} onDismiss={close} onCreated={created} /> : null}
+      {dialog?.kind === "session" ? <NewSessionDialog visible locationId={dialog.location} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} /> : null}
       {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
       {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}
       {dialog?.kind === "new-worktree" ? (
         // A new worktree is where the user wants to work: offer a session in it at once (US2 independent test).
-        <NewWorktreeDialog project={dialog.project} onDismiss={close} onCreated={(location) => setDialog({ kind: "session", location })} />
+        <NewWorktreeDialog
+          project={dialog.project}
+          onDismiss={close}
+          onCreated={(location, issueTitle) => setDialog({ kind: "session", location, firstPrompt: { daemon: dialog.project.daemonId, project: dialog.project.id, issueTitle } })}
+        />
       ) : null}
       {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
       {body}

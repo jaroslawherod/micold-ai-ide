@@ -51,6 +51,7 @@ function stubApi(): Api {
     setStartupScript: async () => ({ editable: true }),
     getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" }),
     getPlanUsage: async () => null,
+    renderPromptTemplate: async () => null,
     updateSettings: () => Promise.reject(new ApiError("unavailable")),
     getJiraToken: async () => false,
     setJiraToken: async () => false,

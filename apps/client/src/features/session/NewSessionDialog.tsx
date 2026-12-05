@@ -1,10 +1,10 @@
 // Starting a session (#2061 FR-001, US1 scenario 1): a location on an online daemon and a kind, either
 // one of the agent providers that daemon offers or Terminal. A refusal is shown translated and the
 // form stays open; with no daemon online the form says so and cannot be sent.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Dialog, Portal, Text } from "react-native-paper";
-import type { LocationId, NewSessionKind, SessionId } from "@micold/protocol";
+import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
+import type { DaemonId, LocationId, NewSessionKind, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
 import { useT } from "../../i18n/IntlProvider";
@@ -16,15 +16,24 @@ const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
 const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
 
+/** Where a new worktree's first prompt is rendered: its daemon and project, and the title of the issue or ticket it was made from (#2061 M6c3). */
+export interface FirstPromptSource {
+  daemon: DaemonId;
+  project: ProjectId;
+  issueTitle?: string;
+}
+
 export interface NewSessionDialogProps {
   visible: boolean;
   /** The location to preselect, when the user started from one. */
   locationId?: LocationId;
+  /** Set for the worktree just created at `locationId`: an agent session there is offered a first prompt, prefilled from the daemon's default prompt template. */
+  firstPrompt?: FirstPromptSource;
   onDismiss(): void;
   onCreated(id: SessionId): void;
 }
 
-export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: NewSessionDialogProps) {
+export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -52,6 +61,25 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
   const [structured, setStructured] = useState(false);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   const { busy, failure, run } = useRequest();
+  // The first prompt: the rendered template until the user types in the field, then theirs (1161 FR-007).
+  const [prompt, setPrompt] = useState("");
+  const edited = useRef(false);
+  const { daemon: promptDaemon, project: promptProject, issueTitle } = firstPrompt ?? {};
+  // Only an agent's session in the new worktree itself takes it: a plain terminal runs a shell.
+  const offersPrompt = firstPrompt !== undefined && kind !== TERMINAL && (picked ?? firstChoice) === locationId;
+
+  useEffect(() => {
+    if (!visible || !promptDaemon || !promptProject || !locationId) return;
+    let current = true;
+    // No template, or a failed render, leaves the field empty: it never stops the start (1161 FR-012).
+    orchestrator.renderPromptTemplate(promptDaemon, promptProject, locationId, issueTitle).then(
+      (text) => current && !edited.current && setPrompt(text ?? ""),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [orchestrator, visible, promptDaemon, promptProject, locationId, issueTitle]);
 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
@@ -77,7 +105,9 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
     if (!choice) return;
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id };
-    run(() => (offersStructured && structured ? orchestrator.createSession(where, chosen, { structured: true }) : orchestrator.createSession(where, chosen)), onCreated);
+    // Exactly what the field holds; a blank one is no prompt (1161 FR-006, FR-007).
+    const options = { ...(offersStructured && structured ? { structured: true } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
+    run(() => (Object.keys(options).length ? orchestrator.createSession(where, chosen, options) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
   return (
@@ -106,6 +136,24 @@ export function NewSessionDialog({ visible, locationId, onDismiss, onCreated }: 
                   <View>
                     <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
                     <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
+                  </View>
+                ) : null}
+                {offersPrompt ? (
+                  <View>
+                    <TextInput
+                      testID="new-session-first-prompt"
+                      label={t("session.new.firstPrompt")}
+                      accessibilityLabel={t("session.new.firstPrompt")}
+                      value={prompt}
+                      onChangeText={(next) => {
+                        edited.current = true;
+                        setPrompt(next);
+                      }}
+                      disabled={busy}
+                      multiline
+                      numberOfLines={4}
+                    />
+                    <Text variant="bodySmall">{t("session.new.firstPromptHint")}</Text>
                   </View>
                 ) : null}
                 <Text variant="labelLarge">{t("session.new.location")}</Text>

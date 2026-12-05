@@ -315,7 +315,8 @@
 /// `OperationResult::StartupScript`, `StartupScriptForm` and its enums, sent only to a daemon
 /// announcing `startup-edit/1` (control frames are JSON tagged by name: an older daemon cannot
 /// decode them).
-pub const PROTOCOL_VERSION: u32 = 101;
+/// And 101 → 102 for #2061's first prompt of a new session: `ClientMsg::SessionCreate.first_prompt`.
+pub const PROTOCOL_VERSION: u32 = 102;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

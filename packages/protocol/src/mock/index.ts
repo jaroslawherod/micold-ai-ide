@@ -43,7 +43,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 99;
+export const MOCK_PROTOCOL_VERSION = 102;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;
@@ -556,6 +556,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async getPlanUsage(daemon) {
         return planUsage.get(daemon) ?? null;
+      },
+      async renderPromptTemplate(daemon, _project, _location, issueTitle) {
+        // As `PromptTemplate::parse`: an unknown placeholder or a stray brace renders nothing. The mock
+        // names no worktree facts: only `{issue_title}` has a value; `{{`/`}}` are braces.
+        const known = ["issue", "issue_title", "issue_body", "branch", "type", "name"];
+        let text = "";
+        for (const [token, name] of settingsOf(daemon).defaultPromptTemplate.matchAll(/\{\{|\}\}|\{([^{}]*)\}|[{}]|[^{}]+/g)) {
+          if (token === "{{" || token === "}}") text += token.charAt(0);
+          else if (name !== undefined && known.includes(name)) text += name === "issue_title" ? (issueTitle ?? "") : "";
+          else if (token.startsWith("{") || token.startsWith("}")) return null;
+          else text += token;
+        }
+        return text.trim() ? text : null;
       },
       async updateSettings(daemon, change) {
         // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).

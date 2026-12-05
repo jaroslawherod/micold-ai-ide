@@ -218,9 +218,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
-    const reply = await this.request(options.structured ? { ...body, structured: true } : body);
+    const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
+    const reply = await this.request(options.structured ? { ...body, structured: true, ...prompt } : { ...body, ...prompt });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -545,6 +546,13 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "get_settings", daemon });
     if (reply.type !== "settings") throw new ApiError("internal");
     return settingsFromWire(reply.settings);
+  }
+
+  async renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string): Promise<string | null> {
+    const body = { type: "render_prompt_template", daemon, project, location } as const;
+    const reply = await this.request(issueTitle ? { ...body, issue_title: issueTitle } : body);
+    if (reply.type !== "rendered_prompt") throw new ApiError("internal");
+    return reply.text ?? null;
   }
 
   async getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null> {

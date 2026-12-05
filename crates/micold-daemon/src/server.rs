@@ -1363,7 +1363,7 @@ where
                 let additional = allow_additional_session.into();
                 if !refuse_blocked_start(state, session, additional) {
                     state.begin_start(session);
-                    spawn_session_start(state, session, LaunchMode::Resume, additional, None);
+                    spawn_session_start(state, session, LaunchMode::Resume, additional, None, None);
                 }
             }
             ClientMsg::SessionSetMain { id } => {
@@ -1382,7 +1382,7 @@ where
                 if !refuse_blocked_start(state, session, additional) {
                     state.forget_session_env(session);
                     state.begin_start(session);
-                    spawn_session_start(state, session, LaunchMode::Resume, additional, None);
+                    spawn_session_start(state, session, LaunchMode::Resume, additional, None, None);
                 }
             }
             // Feature 938 (FR-008), 941 (R2): the message is delivered or queued here, in arrival
@@ -1532,6 +1532,7 @@ where
                 allow_additional_session,
                 kind,
                 permission_mode,
+                first_prompt,
             } => {
                 if refuse_not_ready(state, id, req, &project) {
                     continue;
@@ -1564,6 +1565,7 @@ where
                             // The creation's own check has passed or was waived (FR-002).
                             micold_core::occupancy::Additional::Yes,
                             Some((id, req)),
+                            first_prompt.filter(|p| !p.trim().is_empty()),
                         );
                     }
                     // Feature 776: a location that has a session answers with that session's
@@ -3902,12 +3904,20 @@ fn spawn_session_start(
     launch: LaunchMode,
     additional: micold_core::occupancy::Additional,
     reply: Option<(crate::state::ClientId, u64)>,
+    first_prompt: Option<String>,
 ) {
+    let asked = tokio::time::Instant::now();
     let started = ops::start_session(state, session, launch, additional);
     let task_state = Arc::clone(state);
     tokio::spawn(async move {
         // `ops::start_session` announces the finished start to every connection loop.
-        let _ = started.await;
+        let running = started.await.unwrap_or(false);
+        if let Some(text) = first_prompt.filter(|_| running) {
+            // The answer does not wait for the CLI to be ready: the prompt is typed on a task of
+            // its own (#2061 M6c3).
+            let state = Arc::clone(&task_state);
+            tokio::spawn(async move { ops::type_after_start(&state, session, &text, asked).await });
+        }
         if let Some((client, req)) = reply {
             task_state.send(
                 client,

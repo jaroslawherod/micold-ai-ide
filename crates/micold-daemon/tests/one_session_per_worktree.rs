@@ -87,6 +87,7 @@ fn create_with(req: u64, project: &Path, dir: &str, allow_additional_session: bo
         provider: AiCli::ClaudeCode,
         kind: Default::default(),
         permission_mode: Default::default(),
+        first_prompt: None,
         allow_additional_session,
     }
 }

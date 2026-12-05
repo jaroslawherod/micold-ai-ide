@@ -156,6 +156,8 @@
   "editor.done": "Gotowe",
   "session.new.structured": "Transkrypcja strukturalna",
   "session.new.structuredHint": "Pokaż agenta jako transkrypcję na żywo z polem polecenia zamiast terminala.",
+  "session.new.firstPrompt": "Pierwsze polecenie",
+  "session.new.firstPromptHint": "Wpisywane do agenta, gdy będzie gotowy. Wypełnione z domyślnego szablonu polecenia demona; zostaw puste, aby nic nie wpisywać.",
   "refusal.notPermitted": "Nie możesz sterować sesjami na tym daemonie.",
   "refusal.notStructured": "Ta sesja nie jest transkrypcją strukturalną.",
   "refusal.notATerminal": "Ta sesja nie ma terminala.",
