@@ -571,7 +571,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
       },
       async getStartupScript(daemon) {
-        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
         return startupScriptOf(daemon);
       },
       async setStartupScript(daemon, script) {

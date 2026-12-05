@@ -721,7 +721,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Tasks**: T226–T229, T241–T243
 - **Deliverable**: edit a daemon's start script (inline text or a path on its machine) and its run policy from the web client; the daemon writes its own `[startup]` table and says a restart is needed; en and pl
 - **Satisfies**: FR-040 (start scripts, write side); ledger D16 item 2
-- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_startup`; `cargo test -p micold-daemon --lib startup_edit`; `cargo test -p micold-core --test protocol_roundtrip startup`; `pnpm --filter @micold/client test -- tests/settings/startupScript`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
+- **Verify**: `cargo test -p micold-daemon --test orchestrator ws_startup`; `cargo test -p micold-daemon --lib startup_edit`; `cargo test -p micold-core --test main protocol_roundtrip`; `pnpm --filter @micold/client test -- tests/settings/startupScript`; `pnpm --filter @micold/protocol test`; `pnpm --filter @micold/client typecheck`
 - **Depends on**: M6a3
 - **Tier**: full
 
