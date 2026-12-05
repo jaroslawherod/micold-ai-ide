@@ -60,6 +60,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 2 | design | 499a2dfddaa583c5ddf9c642f0b703733e3239a4 | a8a69f63a34eea5df3e64240d8d3aadd1007b5ff:499a2dfddaa583c5ddf9c642f0b703733e3239a4 | CLEAN (2 MINOR: F1 modal-drawer focus order, F2 FAB under the scrim); both applied in the clarify commit (FR-005, FR-038, FR-043, US11 scenario 7) |
 | Plan review | 1 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 9bfcaadff1ce110058c3e4347d7c16ab15b48472:ee0207ecd86e41589270e58d500cd6c70c7af7ea | CHANGES (opus; 2 MAJOR, 3 MINOR); all fixed in d875ab8664aeb5bcb89828e23e24056d52f626b4 |
 | Plan review | 2 | design | d875ab8664aeb5bcb89828e23e24056d52f626b4 | 46d951cc748355a998509e1599886e544140cb1c:d875ab8664aeb5bcb89828e23e24056d52f626b4 | CLEAN (sonnet, scoped; no findings) |
+| Tasks review | 1 | design | 647a231cec66ef2cefb09d22c51d300da36b1ac3 | 5b6b44beb680772e62b082d6b331bc01bd4cd8e0:647a231cec66ef2cefb09d22c51d300da36b1ac3 | pending: orchestrator dispatches (opus; prompt /tmp/scratch-2174/tasks-review1-prompt.txt) |
 
 ## Declined review findings
 
