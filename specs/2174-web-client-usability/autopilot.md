@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-2timod
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: open the M2 PR from /tmp/scratch-2174/pr-title and pr-body (label `docs-not-needed`), wait on CI, merge; then M3a
+- **Next step**: milestone M3a (T047–T073), tier full; a fresh thread runs `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
 | #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
 | #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
+| #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
-| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | reviewed, pushed; PR to open |
+| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
@@ -86,7 +87,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M2 merged as PR #2183 (squash aed38d81269c01b617537e1335d6be5daa5eccd1). Merging main in clashed with #2126 M5b (PR #2180), which took protocol 102 → 103 first, so M2's bump was renumbered 103 → 104 (version.rs, schema_hash.rs, protocol_roundtrip pin, MOCK_PROTOCOL_VERSION; drift-M2.md, contract updated; plan/tasks/research still say 103). CI: `web client` failed once on a timing flake (tests/sidebar/latency.test.tsx 119 ms vs < 100 ms), passed on re-run; `mutants on the diff` failed (advisory); `ci complete` green. Next: M3a, T047–T073, tier full. Cloud orchestration as in M1b's Handover: merge this branch's ledger in (claude/project-thread-2timod), set **Worktree branch**, dispatch autopilot-unit (model opus); units write reviewer prompts to /tmp/scratch-2174 and ESCALATE; orchestrator runs autopilot-reviewer subagents; orchestrator opens PR via REST, `POST pulls/<n>/ccr/ready_for_review`, squash PUT on green (jaro approved all #2174 PRs). Check `mergeable_state` right after opening: a `dirty` PR gets no checks.
 
 ## Open escalation
 
@@ -94,6 +95,7 @@ None.
 
 ## Follow-ups not done
 
+- M2 orchestrator: `mutants on the diff` failed on #2183 (advisory, not inspected); `tests/sidebar/latency.test.tsx` 100 ms bound flaked once in CI (119 ms).
 - M2 unit: `scripts/gate.sh` fmt and both clippy passes green at 79e1a6ade, stopped at `cargo nextest` (not installed), so the full Rust suite and `scripts/tests/*.test.sh` are left to CI; targeted M2 tests green (core lib 2443, core protocol/schema tests 86, daemon M2 lib 2, `--test mcp worktree_parent` 41, `--test orchestrator ws_projects` 7, api-types --check, protocol jest 209, client jest 982). Quickstart §B M2 (live daemon) not run in the cloud container.
 - M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1). Not folded into M1b: no M1b task touches attention.ts or its tests (M1b is composer, terminal, Changes); fits M4a (sidebar tree) or a chore.
 - M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
