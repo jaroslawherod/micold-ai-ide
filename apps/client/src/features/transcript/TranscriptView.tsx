@@ -5,7 +5,7 @@
 // calls show under the fold's header (#2061 T268, spawnTree.ts). The "Show raw events" toggle opens
 // it again with thinking and the CLI's raw lines (#2061 T266).
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
