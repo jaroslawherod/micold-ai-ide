@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-j6nphh
 - **Started**: 2026-12-05
-- **Phase**: design PR
-- **Next step**: design PR open as draft; merge after the user answers the 3 clarify questions (then remove the markers). M15 waits on #2126 M5a merging.
+- **Phase**: design PR (clarify answered)
+- **Next step**: merge design PR #2176 on green; then M15 once #2126 M5a merges.
 
 ## Pull requests
 
@@ -31,6 +31,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
+| Q1 | clarify | FR-038 auth kinds first | static header or API key; OAuth refresh later | jaro 2026-12-05 | decision card |
+| Q2 | clarify | FR-040 stdio vs HTTP | HTTP and streamable HTTP only | jaro 2026-12-05 | decision card |
+| Q3 | clarify | FR-045 allowlist scope | per project, daemon-wide default | jaro 2026-12-05 | decision card |
 | D0 | spec | Where does E live? | Extends specs/2126-orchestrator-github-tokens/ (precedent: sub-epic D, 35f343d, PR #2141), appended text labelled Sub-epic E, no specs/2175-* dir | orchestrator override | prompt of this unit |
 | D1 | spec | FR-046 upgrade behaviour for an install with no allowlist? | Basics plus daemon-set variables only, plus a one-time notice listing dropped variable names (never values) | recommended default, per orchestrator | review round 1 F2 |
 

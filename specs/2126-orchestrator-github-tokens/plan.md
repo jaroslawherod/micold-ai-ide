@@ -351,8 +351,7 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 
 Builds on #2126 M4 (registry), M5a (work order, capability, `PROTOCOL_VERSION` bump) and M5b
 (`task_tokens.rs` holdings, lease, sweep). It is designed against their spec and contracts, not against
-unmerged code. Independent of sub-epic D. The clarify answers below are provisional (the user has not
-answered yet; the spec's `[NEEDS CLARIFICATION]` markers stay): FR-038 static header or API key first,
+unmerged code. Independent of sub-epic D. The clarify answers below were confirmed by jaro on 2026-12-05: FR-038 static header or API key first,
 OAuth refresh later; FR-040 HTTP and streamable-HTTP upstreams only; FR-045 per-project allowlist in the
 registry plus a daemon-wide default. Each is a seam: the auth kind is an enum, the relay is one module,
 the allowlist scope is a field of the work order, so a different answer changes one place.
@@ -409,7 +408,7 @@ the allowlist scope is a field of the work order, so a different answer changes 
   `reqwest` are not in the tree and are not added. A separate listener from the tool server keeps a tool
   server token from being valid on the relay.
 - **Credential model (D20)**: `micold-core/src/upstream_credentials.rs` (new): `UpstreamName` (validated
-  like `TokenName`), `UpstreamAuth::Header { name, scheme }` (FR-038 provisional: a static header or API
+  like `TokenName`), `UpstreamAuth::Header { name, scheme }` (FR-038 confirmed: a static header or API
   key; `Bearer` is the scheme `Authorization: Bearer`; the enum is `non_exhaustive` so an OAuth kind
   with refresh by the orchestrator is a later addition), `UpstreamCredential { name, url, auth }`, the
   value a `SecretToken` (reused). Storage copies the GitHub token pattern: metadata and the project
@@ -444,7 +443,7 @@ the allowlist scope is a field of the work order, so a different answer changes 
   orchestrator, never as a `WorkOrderAck` code (round 1 F3). Unreachable
   or timed-out upstream: `502` with a body naming the credential. The call in flight at replace time
   finishes with the value it started with (one `Arc` read per call). stdio upstreams are out of scope
-  (FR-040 provisional); the policy of not policing a person's own CLI settings stands.
+  (FR-040 confirmed); the policy of not policing a person's own CLI settings stands.
 - **Capability (FR-043)**: `mcp-relay/1` announced by the daemon; an older daemon gets no `upstreams`
   and the client shows `upstream_unsupported` (per-project upstream credentials need a newer daemon); an upgraded daemon with
   an older orchestrator has an empty `upstreams` and adds no relay entry. `session-env/1` is announced
@@ -461,7 +460,7 @@ the allowlist scope is a field of the work order, so a different answer changes 
   daemon sets, and its terminal-identity strip becomes a safety net. One function serves the terminal,
   structured and setup paths so they cannot drift; a unit test per spawn site asserts the probe is
   absent. Local mode uses the same builder from the daemon's own configuration (FR-046).
-- **Allowlist scope and reserved names (D23)**: provisional per-project: `projects.env_allowlist` (JSON
+- **Allowlist scope and reserved names (D23)**: per-project (confirmed): `projects.env_allowlist` (JSON
   names) in the registry, edited on the project page, sent as `WorkOrder.env_allowlist: Vec<String>`
   (`serde(default)`, names only); plus a daemon-wide default `session.env_allowlist` in the daemon
   configuration. The effective list is the union. `micold_core::session_env::is_reserved_env_name` is the

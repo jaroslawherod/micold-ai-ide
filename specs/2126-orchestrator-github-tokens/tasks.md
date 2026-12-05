@@ -167,7 +167,7 @@ Starts after #1729 (CA, enrollment tokens) and #1730 (TLS WebSocket link) merge,
 
 ## Sub-epic E: credential relay for MCP tools and environment allowlist
 
-Issue #2175; plan D19 to D24. Starts after M5a and M5b (work order, `task_tokens.rs`); independent of D. The clarify answers are provisional and each is a seam, so a different answer changes one place: the auth kind is a `non_exhaustive` enum (static header or API key first, OAuth refresh later; FR-038), the relay is one module (HTTP and streamable-HTTP upstreams only; FR-040), the allowlist scope is a work-order field (per-project allowlist plus daemon-wide default; FR-045).
+Issue #2175; plan D19 to D24. Starts after M5a and M5b (work order, `task_tokens.rs`); independent of D. The clarify answers are confirmed (jaro, 2026-12-05) and each is a seam, so a different answer changes one place: the auth kind is a `non_exhaustive` enum (static header or API key first, OAuth refresh later; FR-038), the relay is one module (HTTP and streamable-HTTP upstreams only; FR-040), the allowlist scope is a work-order field (per-project allowlist plus daemon-wide default; FR-045).
 
 ### M15 explicit session environment and allowlist (US13, FR-044 to FR-048, SC-020; after M4 and M5a)
 

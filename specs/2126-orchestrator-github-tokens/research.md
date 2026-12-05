@@ -217,7 +217,7 @@ argument list, nor on disk.
   with refresh later) and a write-only value; metadata and project mapping in SQL, values in owner-only
   files; explicit mapping only, no matching by owner.
 - **Rationale**: the GitHub token pattern (D1, D2) is proven and reviewed; the enum keeps OAuth additive.
-  Provisional on the FR-038 answer.
+  Confirmed (FR-038, jaro 2026-12-05).
 - **Rejected**: OAuth refresh first (an orchestrator-side token service, much larger, no stated need);
   storing values in SQL (FR-003).
 
@@ -245,7 +245,7 @@ argument list, nor on disk.
 - **Decision**: per project in the registry plus a daemon-wide default, union, names only in the work
   order; one reserved list built on the daemon config's `is_reserved` plus four credential names.
 - **Rationale**: the spec's own assumption; the work order already carries per-project settings; the
-  daemon default covers local mode and projects with no entry. Provisional on the FR-045 answer.
+  daemon default covers local mode and projects with no entry. Confirmed (FR-045, jaro 2026-12-05).
 - **Rejected**: per session (retyped each time); a second reserved list (drifts from `is_reserved`).
 
 ## D24. The upgrade notice

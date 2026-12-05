@@ -72,6 +72,8 @@ secrets (US12, FR-037 to FR-043). (2) An environment allowlist: a session and a 
 inherit only the variables named for them plus basics, never the daemon's whole environment (US13,
 FR-044 to FR-048). The agent-tree contract and stored decision gates are out of scope. Three questions are
 open for the clarify unit (marked in FR-038, FR-040, FR-045).
+Clarified (jaro, 2026-12-05): static header or API key first, OAuth refresh later (FR-038); HTTP and
+streamable-HTTP upstreams only, no stdio (FR-040); per-project allowlist with a daemon-wide default (FR-045).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -630,8 +632,8 @@ script that print their environment do not show it; add it to the allowlist and 
   change them). A project MUST be mappable to zero or more of them. The choice is explicit; there is no
   matching by owner.
 - **FR-038**: The credential's auth kind MUST be one of the kinds the product supports for a relay.
-  [NEEDS CLARIFICATION: which kinds are in scope first: a static header or API key only, or also an OAuth
-  access token with refresh by the orchestrator? The spec assumes static header or API key first.]
+  In scope first: a static header or API key (jaro, 2026-12-05); an OAuth access token with refresh by
+  the orchestrator is a later addition.
 - **FR-039**: For a session of a project, the work order (FR-023) MUST carry the project's upstream
   credentials as handed tokens (FR-007 to FR-009 rules: only for that work, held in daemon memory per
   task, ended with the task, swept on start). The daemon MUST NOT receive an upstream credential for a
@@ -639,9 +641,8 @@ script that print their environment do not show it; add it to the allowlist and 
 - **FR-040**: The daemon MUST run a relay on loopback that serves, per session and per upstream, a
   localhost address and a per-session token. The MCP configuration the daemon itself writes for the
   session (the binding from `micold_core::mcp::binding::plan` plus the relay entries) MUST contain only
-  that address and token. MCP servers a person configured in their own CLI settings are not policed. [NEEDS CLARIFICATION: does the relay cover only HTTP and streamable-HTTP upstream servers, or
-  also stdio servers the agent would otherwise launch with the secret in its environment? The spec
-  assumes HTTP and streamable-HTTP only.]
+  that address and token. MCP servers a person configured in their own CLI settings are not policed. The relay covers HTTP and
+  streamable-HTTP upstream servers only (jaro, 2026-12-05); stdio servers are out of scope.
 - **FR-041**: On each call the daemon MUST check the per-session token (a mismatch is a bare `403` that
   reveals nothing, as the hook receiver does today), add the real header or token, forward the call to the
   upstream URL of that credential only, and return the reply. It MUST NOT forward to any other host,
@@ -659,9 +660,9 @@ script that print their environment do not show it; add it to the allowlist and 
   `SHELL`, `TERM`, `TMPDIR`, `TZ`), the variables the daemon sets for that session itself, and the
   variables named in the allowlist. The daemon's other environment, including variables exported by its
   start script (#1533), MUST NOT be passed on.
-- **FR-045**: The allowlist MUST be configured and shown in the client. [NEEDS CLARIFICATION: is the
-  allowlist per project (in the registry, FR-023), per role or session kind, or per session? The spec
-  assumes a per-project list with a daemon-wide default, carried in the work order.] The work order
+- **FR-045**: The allowlist MUST be configured and shown in the client. The allowlist is per
+  project (in the registry, FR-023) with a daemon-wide default, carried in the work order (jaro,
+  2026-12-05). The work order
   carries allowlist names only, never values; the daemon reads each value from its own environment. The
   daemon refuses, on save and again when applying a work order, one list of reserved names: every name
   the daemon config already reserves (`is_reserved` in `micold-core` `daemon_config/validate.rs`:
