@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-6amwf3
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M1b round-1 fixes committed (9058a542e, 8ac80d61a); waiting on round-2 Review A and Review B (sonnet, scoped; prompts /tmp/scratch-2174/review-A-M1b-r2.md, review-B-M1b-r2.md, fix diff /tmp/scratch-2174/fix-diff-M1b-r2.diff); when CLEAN, write /tmp/scratch-2174/pr-title and pr-body and push
+- **Next step**: M1b reviews done (round 2 CLEAN, two prose-only MINORs fixed), branch pushed; orchestrator opens the M1b PR from /tmp/scratch-2174/pr-title and pr-body, records its number here, waits on CI and merges
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
-| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | — | in progress (on 42c0670f7, M1a's merge) |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | PR pending (branch pushed) | reviews CLEAN; on 42c0670f7, M1a's merge |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
@@ -52,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
 | D15 | tasks | Plan's M1, M3, M4 exceed one session (31, 50, 23 tasks): split now or keep four? | Split at the plan's own lines into M1a/M1b, M3a/M3b, M4a/M4b: seven PRs. Departs from the 3-4 milestone preference; the constitution's task-size gate is a MUST and plan.md pre-authorised the M3/M4 split. Interim: M3a's navigation icon hides the sidebar, M3b adds the modal drawer below 600 px, M4b the rail. Tasks review 1 F4 (M3a has 27 tasks): kept whole, no further split: the user prefers fewer milestones/PRs, and M3a's two stories share one shell (AppShell's Settings icon opens the page), so a split would add an eighth PR for no new deliverable | agent-resolved | speckit-analyze C1 (HIGH); constitution Task-size gate; plan.md Milestones |
 | D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
-| D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. Spec text unchanged; the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
+| D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. spec.md FR-030 and US9 scenario 2 now say "when the Changes pane is 600 px or wider" (Review B M1b r2 F1); the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; Review B M1b r2 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
 
 ## Review rounds
 
@@ -72,8 +72,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1a (code-review high) | 3 | M1a red-CI fix | c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | 5a5ab7754ee82b40d4a9930fc24bd82e6719616e:c0b20a2fe0f2e761ac33ce9b2cdce388a368e4b6 | CLEAN (sonnet, scoped; no findings) |
 | Review A M1b (code-review high) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CHANGES (opus; 3 MAJOR, 3 MINOR); F1-F6 all fixed in 9058a542e, e2e checks 8ac80d61a; F1 reads FR-030's 600 px as the pane's width (D17) |
 | Review B M1b (conformance, sonnet) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CLEAN (sonnet; no BLOCKER or MAJOR; Verify: jest 969, Chromium composer/terminal/changes/pseudo 22 passed) |
-| Review A M1b (code-review high) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | pending (prompt /tmp/scratch-2174/review-A-M1b-r2.md; fix diff from the r1 snapshot) |
-| Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | pending (prompt /tmp/scratch-2174/review-B-M1b-r2.md; Verify re-run) |
+| Review A M1b (code-review high) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; no findings) |
+| Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; Verify: jest 977, lint 0, typecheck 0, web:export:mock 0, Chromium composer/terminal/changes/pseudo 23 passed; plan-drift no MISSING. 2 MINOR, both fixed, prose only, no new round: F1 spec.md FR-030 and US9 scenario 2 say "Changes pane 600 px or wider" (D17); F2 user guide's pinned-composer condition now names both the 600 px window width and the session pane's 600 px least height (`MIN_SESSION_HEIGHT`), not width alone) |
 
 ## Declined review findings
 
@@ -87,7 +87,7 @@ None. (Previous: M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e7
 
 ## Open escalation
 
-M1b round 2 (not one of the six categories: cloud units have no Agent tool). Run two fresh reviewers on model sonnet with the prompts /tmp/scratch-2174/review-A-M1b-r2.md and /tmp/scratch-2174/review-B-M1b-r2.md, then continue a unit with both verdicts.
+None.
 
 ## Follow-ups not done
 
