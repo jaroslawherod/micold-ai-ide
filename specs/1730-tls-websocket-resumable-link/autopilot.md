@@ -23,6 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2146 | design | merged | 4b91e3ae |
 | #2158 | M1 | merged | e5d705f52 |
 | #2162 | M2 | merged | e5537478 |
+| #2167 | M3 | open | — |
 
 ## Milestones
 
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T015 | full | resume on Unix carrier, wire 98 | #2158 | merged |
 | M2 | T016–T031 | full | TLS WebSocket carrier with mTLS | #2162 | merged e5537478 |
-| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | pending | implemented, pushed |
+| M3 | T032–T036 | full | both-carrier proof, SC-001..003, SC-005 | #2167 | implemented, pushed |
 
 ## Decisions
 
@@ -56,6 +57,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M1 | 4 | 7f10ccbef..cee793cc1 | — | — | round 4 (orchestrator re-review of 7f10ccbef..cee793cc1): pass, 2 minor fixed |
 | Review A M2 | 1 | origin/main...995ae0ffa (code-review high) | 995ae0ffa | — | CHANGES: 4 important, 4 nit; fixed: SEC1/combined PEM keys by label, non-TLS upgrade errors are unreachable, tenant compared normalized, L3 `listen` optional, lock not held across rebuild, L2 log only when TLS chosen, fmt; enroll `url` vs link port documented (follow-up) |
 | Review A M3 | 1 | origin/main...aad80c0f3 (code-review high) | aad80c0f3 | — | CHANGES: 1 important, 7 nit; fixed: soak reader bounded, TLS rig binds `127.0.0.1:0`, one carrier macro, daemon.md, restart test noted Unix-only, tasks ticked, results recorded; 2 declined |
+| Review B M3 | 1 | conformance (sonnet) | 4de2297cf | 8e764522c003b38ef38b5ad23a95c1968980ec64:4de2297cf9a1fbcc40b7eb6a2c18760baec99ca2 | CHANGES: 2 MAJOR, 2 MINOR; F1-F3 fixed (drift-M3.md, T036 text, SC-002 note), F4 noted: this feature ran without the tdd skills (no tdd/ dir) |
 
 ## Declined review findings
 
@@ -95,3 +97,4 @@ Note: M1 (15 tasks) and M2 (16 tasks) exceed ~10; kept whole: M1 is foundational
 - M3 T035: the soak's session emits terminal output only (50 lines/s); the 10 events/s half of SC-002 is not built (no event source in the rig; requests sent while the link is down are not events and overrun the 64-frame live queue by design). Recorded in quickstart.md Results.
 - M3 T036: "By hand" needs a second machine and iptables; not run. M3 gate (cloud): fmt and clippy green; `cargo test --workspace` 7546 passed, 7 environment-only failures (root-run permission tests, ssh-keygen); `scripts/tests` red only on `container-runtime` and `local-stack-kind` (no container runtime). nextest not installable.
 - M3: `an_orchestrator_restart_closes_the_parked_conns` stays Unix-only (the restart helper rebinds a local socket).
+- M3 SC-002 (for the close unit): the "10 structured events/s" half is not yet proven; the soak rig has no event source. Build one or amend SC-002.
