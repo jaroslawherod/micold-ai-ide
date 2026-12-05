@@ -35,14 +35,24 @@ impl Drop for TranscriptHandle {
     }
 }
 
-/// Where a transcript's relay stands: the last daemon event seq it saw and the entries it sent.
+/// Where a transcript's relay stands: the last daemon event seq it saw and the entries it sent,
+/// and whether it sends the entries left out by default (#2061 T266).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
     last_event: Option<u64>,
     sent: u64,
+    raw: bool,
 }
 
 impl Cursor {
+    /// A cursor at the start; `raw` as `open_transcript` asked.
+    pub fn new(raw: bool) -> Self {
+        Self {
+            raw,
+            ..Self::default()
+        }
+    }
+
     /// The entries of `events`, numbered on from those already sent; `None` when `events` does not
     /// follow on from the last event seen: the daemon resent its snapshot, perhaps past evicted
     /// events, so only a fresh open shows the transcript whole.
@@ -55,7 +65,7 @@ impl Cursor {
         if let Some(last) = events.last() {
             self.last_event = Some(last.seq);
         }
-        let mut out = entries(events);
+        let mut out = entries(events, self.raw);
         for entry in &mut out {
             entry.seq += self.sent;
         }
@@ -146,6 +156,7 @@ impl Relay {
                     ServerBody::TranscriptEntries {
                         session: name.clone(),
                         entries,
+                        raw: self.cursor.raw,
                     }
                 }
                 // The daemon's follow ended.
@@ -169,7 +180,10 @@ impl Relay {
         }
         let reset = ServerMessage {
             id: None,
-            body: ServerBody::TranscriptReset { session: name },
+            body: ServerBody::TranscriptReset {
+                session: name,
+                raw: self.cursor.raw,
+            },
         };
         let _ = self.sink.send(reset).await;
     }

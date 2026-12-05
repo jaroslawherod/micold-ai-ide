@@ -45,6 +45,7 @@ import {
   type TicketListing,
   type TicketRow,
   type SessionRef,
+  type TranscriptOptions,
   type TerminalEvent,
   type TerminalHandle,
   type TerminalPosition,
@@ -99,6 +100,10 @@ interface TerminalStream {
 interface TranscriptStream {
   session: string;
   daemon: string;
+  /** Whether it shows raw entries (#2061 T266): as asked until the open's answer says (an older
+   * orchestrator ignores `raw` and says nothing); pushes and resets of a relay with the other value
+   * are an earlier open's. */
+  raw: boolean;
   listeners: Set<(e: TranscriptEvent) => void>;
 }
 
@@ -205,9 +210,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return () => this.snapshotListeners.delete(cb);
   }
 
-  async readSession(ref: SessionRef): Promise<Wire.ContentEntry[]> {
+  async readSession(ref: SessionRef, options?: TranscriptOptions): Promise<Wire.ContentEntry[]> {
     this.start();
-    const reply = await this.request({ type: "read_session", daemon: ref.daemon, project: ref.project, session: ref.session });
+    const reply = await this.request({ type: "read_session", daemon: ref.daemon, project: ref.project, session: ref.session, ...rawOption(options) });
     if (reply.type !== "session_content") throw new ApiError("internal");
     return reply.entries;
   }
@@ -273,9 +278,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     };
   }
 
-  openTranscript(ref: SessionRef): TranscriptHandle {
+  openTranscript(ref: SessionRef, options?: TranscriptOptions): TranscriptHandle {
     this.start();
-    const stream: TranscriptStream = { session: ref.session, daemon: ref.daemon, listeners: new Set() };
+    const stream: TranscriptStream = { session: ref.session, daemon: ref.daemon, raw: options?.raw === true, listeners: new Set() };
     if (this.state.kind === "connected") {
       // One transcript per session per socket: an older one for this session ends here.
       const replaced = this.transcripts.get(ref.session);
@@ -284,7 +289,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
         this.dropTranscript(replaced);
         emitTo(replaced.listeners, { type: "disconnected" });
       }
-      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session }), stream);
+      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session, ...rawOption(options) }), stream);
     } else {
       queueMicrotask(() => emitTo(stream.listeners, { type: "disconnected" }));
     }
@@ -814,14 +819,23 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "terminal_ended":
         this.toTerminal(message.session, { type: "ended", exitStatus: message.exit_status ?? null });
         return;
-      case "transcript_opened":
+      case "transcript_opened": {
+        // Only the open still current takes its history: an earlier one's (closed, or replaced
+        // with the other `raw`) is numbered for that open.
+        const opener = typeof message.id === "number" ? this.transcriptRequests.get(message.id) : undefined;
         if (typeof message.id === "number") this.transcriptRequests.delete(message.id);
+        if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
+        const current = this.transcripts.get(message.session);
+        if (current) current.raw = message.raw ?? false;
         this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
         return;
+      }
       case "transcript_entries":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
         return;
       case "transcript_reset":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "reset" });
         return;
       case "setup_opened":
@@ -1009,6 +1023,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.state = next;
     for (const cb of this.stateListeners) cb(next);
   }
+}
+
+/** `raw: true` when asked; nothing otherwise, as an older orchestrator expects (#2061 T266). */
+function rawOption(options: TranscriptOptions | undefined): { raw?: true } {
+  return options?.raw ? { raw: true } : {};
 }
 
 function emitTo<E>(listeners: Set<(e: E) => void>, event: E): void {

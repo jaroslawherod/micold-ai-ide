@@ -1,12 +1,16 @@
 //! A structured session's history as [`ContentEntry`] rows for `read_session` (FR-002): prose,
-//! tool calls and results, and turn outcomes. Thinking, deltas and control traffic are left out;
-//! nothing here carries terminal bytes (FR-006).
+//! tool calls and results, and turn outcomes. Thinking and the CLI's other lines are left out
+//! unless `raw` asks for them (#2061 T266); deltas never; nothing here carries terminal bytes
+//! (FR-006).
 
 use super::messages::{ContentEntry, EntryKind, Role, TurnUsage};
 use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent, Usage};
 
-/// The entries of `events`, numbered from 1.
-pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
+/// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
+/// by default: thinking, and the CLI's other lines, as written (#2061 T266). Status changes and
+/// control answers are never shown: the desktop drops them, and an `initialize` answer carries the
+/// signed-in account.
+pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
     let mut out: Vec<ContentEntry> = Vec::new();
     fn push(
         out: &mut Vec<ContentEntry>,
@@ -25,8 +29,10 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
             StructuredEvent::UserSent { text, .. } => {
                 push(&mut out, Role::User, EntryKind::Text, (text.clone(), None))
             }
-            StructuredEvent::User { blocks, .. } => {
-                for (kind, text) in blocks.iter().filter_map(block) {
+            StructuredEvent::User {
+                blocks, raw: line, ..
+            } => {
+                for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     let role = if kind == EntryKind::Text {
                         Role::User
                     } else {
@@ -34,10 +40,28 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                     };
                     push(&mut out, role, kind, text);
                 }
+                if raw && blocks.is_empty() {
+                    push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None));
+                }
             }
-            StructuredEvent::Assistant { blocks, .. } => {
-                for (kind, text) in blocks.iter().filter_map(block) {
+            StructuredEvent::Assistant {
+                blocks,
+                error,
+                raw: line,
+                ..
+            } => {
+                let before = out.len();
+                for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
                     push(&mut out, Role::Assistant, kind, text);
+                }
+                // A message without blocks, or with an `error` and nothing else shown, is its line.
+                if raw && (blocks.is_empty() || (error.is_some() && out.len() == before)) {
+                    push(
+                        &mut out,
+                        Role::Assistant,
+                        EntryKind::Raw,
+                        (line.clone(), None),
+                    );
                 }
             }
             StructuredEvent::Result {
@@ -63,6 +87,16 @@ pub fn entries(events: &[SequencedEvent]) -> Vec<ContentEntry> {
                 EntryKind::Status,
                 (text.clone(), None),
             ),
+            // Not `Status` or `ControlResponse`: the desktop leaves them out too, and the
+            // `initialize` answer carries the signed-in account (email, organization).
+            StructuredEvent::Init { raw: line, .. }
+            | StructuredEvent::CompactBoundary { raw: line, .. }
+            | StructuredEvent::ConversationReset { raw: line, .. }
+            | StructuredEvent::Unrecognised { raw: line }
+                if raw =>
+            {
+                push(&mut out, Role::System, EntryKind::Raw, (line.clone(), None))
+            }
             _ => {}
         }
     }
@@ -90,8 +124,9 @@ fn turn_usage(usage: Option<&Usage>, cost_usd: Option<f64>) -> Option<TurnUsage>
     })
 }
 
-/// The entry kind, text and tool call id of a content block worth showing.
-fn block(block: &ContentBlock) -> Option<(EntryKind, (String, Option<String>))> {
+/// The entry kind, text and tool call id of a content block worth showing; thinking and unknown
+/// blocks only with `raw`.
+fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<String>))> {
     match block {
         ContentBlock::Text { text } => Some((EntryKind::Text, (text.clone(), None))),
         ContentBlock::ToolUse { id, name, input } => Some((
@@ -101,6 +136,11 @@ fn block(block: &ContentBlock) -> Option<(EntryKind, (String, Option<String>))> 
         ContentBlock::ToolResult { content, .. } => {
             Some((EntryKind::ToolResult, (content.clone(), None)))
         }
+        // Empty thinking (a signature only) has nothing to show.
+        ContentBlock::Thinking { thinking } if raw && !thinking.is_empty() => {
+            Some((EntryKind::Thinking, (thinking.clone(), None)))
+        }
+        ContentBlock::Other { raw: line } if raw => Some((EntryKind::Raw, (line.clone(), None))),
         ContentBlock::Thinking { .. } | ContentBlock::Other { .. } => None,
     }
 }
@@ -154,7 +194,7 @@ mod tests {
                 },
             ),
         ];
-        let got: Vec<_> = entries(&events)
+        let got: Vec<_> = entries(&events, false)
             .into_iter()
             .map(|e| (e.seq, e.role, e.kind, e.text))
             .collect();
@@ -194,7 +234,7 @@ mod tests {
                 raw: String::new(),
             },
         )];
-        let ids: Vec<_> = entries(&events)
+        let ids: Vec<_> = entries(&events, false)
             .into_iter()
             .map(|e| e.tool_use_id)
             .collect();
@@ -222,7 +262,7 @@ mod tests {
                 raw: String::new(),
             },
         )];
-        let usage = entries(&events).remove(0).usage;
+        let usage = entries(&events, false).remove(0).usage;
         assert_eq!(
             usage,
             Some(TurnUsage {
@@ -231,5 +271,192 @@ mod tests {
                 cost_usd: Some(0.25),
             })
         );
+    }
+
+    fn assistant(blocks: Vec<ContentBlock>, raw: &str) -> StructuredEvent {
+        StructuredEvent::Assistant {
+            message_id: None,
+            blocks,
+            parent_tool_use_id: None,
+            model: None,
+            error: None,
+            raw: raw.into(),
+        }
+    }
+
+    /// The events `entries` leaves out by default, and one it shows.
+    fn quiet_events() -> Vec<SequencedEvent> {
+        vec![
+            at(
+                1,
+                StructuredEvent::Init {
+                    session_id: "s".into(),
+                    model: None,
+                    cwd: None,
+                    tools: vec![],
+                    permission_mode: None,
+                    slash_commands: vec![],
+                    skills: vec![],
+                    terminal_slash_commands: vec![],
+                    raw: "INIT".into(),
+                },
+            ),
+            at(
+                2,
+                assistant(
+                    vec![
+                        ContentBlock::Thinking {
+                            thinking: "hm".into(),
+                        },
+                        ContentBlock::Other {
+                            raw: "BLOCK".into(),
+                        },
+                        ContentBlock::Text { text: "ok".into() },
+                    ],
+                    "ASSISTANT",
+                ),
+            ),
+            at(
+                3,
+                StructuredEvent::Status {
+                    permission_mode: None,
+                    raw: "STATUS".into(),
+                },
+            ),
+            at(
+                4,
+                StructuredEvent::StreamDelta {
+                    event_type: "content_block_delta".into(),
+                    index: None,
+                    delta: None,
+                    parent_tool_use_id: None,
+                    raw: "DELTA".into(),
+                },
+            ),
+            at(
+                5,
+                StructuredEvent::Unrecognised {
+                    raw: "UNKNOWN".into(),
+                },
+            ),
+            at(
+                6,
+                StructuredEvent::CompactBoundary {
+                    trigger: None,
+                    pre_tokens: None,
+                    post_tokens: None,
+                    raw: "COMPACT".into(),
+                },
+            ),
+            at(
+                7,
+                StructuredEvent::ConversationReset {
+                    trigger: None,
+                    raw: "RESET".into(),
+                },
+            ),
+            at(
+                8,
+                StructuredEvent::ControlResponse {
+                    request_id: "r".into(),
+                    outcome: crate::structured::ControlOutcome::Success("null".into()),
+                    raw: "CONTROL".into(),
+                },
+            ),
+            at(9, StructuredEvent::InterruptAsked),
+            at(
+                10,
+                assistant(
+                    vec![ContentBlock::Thinking {
+                        thinking: String::new(),
+                    }],
+                    "SIGNATURE ONLY",
+                ),
+            ),
+            at(11, assistant(vec![], "NO BLOCKS")),
+            at(
+                12,
+                StructuredEvent::Assistant {
+                    message_id: None,
+                    blocks: vec![ContentBlock::Thinking {
+                        thinking: String::new(),
+                    }],
+                    parent_tool_use_id: None,
+                    model: None,
+                    error: Some("max_output_tokens".into()),
+                    raw: "ERROR".into(),
+                },
+            ),
+            at(
+                13,
+                StructuredEvent::User {
+                    blocks: vec![],
+                    parent_tool_use_id: None,
+                    is_synthetic: false,
+                    raw: "EMPTY USER".into(),
+                },
+            ),
+        ]
+    }
+
+    fn shown(raw: bool) -> Vec<(u64, Role, EntryKind, String)> {
+        entries(&quiet_events(), raw)
+            .into_iter()
+            .map(|e| (e.seq, e.role, e.kind, e.text))
+            .collect()
+    }
+
+    #[test]
+    fn without_raw_only_the_prose_is_shown() {
+        assert_eq!(
+            shown(false),
+            [(1, Role::Assistant, EntryKind::Text, "ok".to_owned())]
+        );
+    }
+
+    #[test]
+    fn with_raw_thinking_and_every_unshown_cli_line_are_entries_in_order() {
+        let line = |seq, text: &str| (seq, Role::System, EntryKind::Raw, text.to_owned());
+        assert_eq!(
+            shown(true),
+            [
+                line(1, "INIT"),
+                (2, Role::Assistant, EntryKind::Thinking, "hm".to_owned()),
+                (3, Role::Assistant, EntryKind::Raw, "BLOCK".to_owned()),
+                (4, Role::Assistant, EntryKind::Text, "ok".to_owned()),
+                line(5, "UNKNOWN"),
+                line(6, "COMPACT"),
+                line(7, "RESET"),
+                (8, Role::Assistant, EntryKind::Raw, "NO BLOCKS".to_owned()),
+                (9, Role::Assistant, EntryKind::Raw, "ERROR".to_owned()),
+                line(10, "EMPTY USER"),
+            ],
+            "deltas repeat the message that follows them, daemon notes have no CLI line, empty thinking shows nothing, a message without blocks or with only an error is its line, and status and control answers stay out as on the desktop"
+        );
+    }
+
+    #[test]
+    fn an_initialize_answer_with_the_account_never_reaches_the_entries() {
+        let answer = r#"{"type":"control_response","response":{"subtype":"success","request_id":"r","response":{"account":{"email":"a@b.c","organization":"Org"},"pid":1}}}"#;
+        let events = vec![
+            at(
+                1,
+                StructuredEvent::ControlResponse {
+                    request_id: "r".into(),
+                    outcome: crate::structured::ControlOutcome::Success("{}".into()),
+                    raw: answer.into(),
+                },
+            ),
+            at(
+                2,
+                StructuredEvent::Status {
+                    permission_mode: None,
+                    raw: "STATUS".into(),
+                },
+            ),
+        ];
+        for raw in [false, true] {
+            assert!(entries(&events, raw).is_empty(), "raw {raw}");
+        }
     }
 }

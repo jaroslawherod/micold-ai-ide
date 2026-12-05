@@ -200,6 +200,7 @@ impl LinkDirectory for Scripted {
         _daemon: &'a str,
         _project: &'a str,
         _session: &'a str,
+        _raw: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
         async { Ok(Vec::new()) }.boxed()
     }

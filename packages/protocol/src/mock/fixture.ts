@@ -35,9 +35,19 @@ export function buildFixture(): Snapshot {
 /** A short canned conversation for any session of the mock (FR-014b). */
 export function mockContent(id: string): ContentEntry[] {
   return [
-    { seq: 1, role: "user", kind: "text", text: `Hello from ${id}` },
-    { seq: 2, role: "assistant", kind: "text", text: "Hello. What shall we do?" },
+    { seq: 1, role: "system", kind: "raw", text: `{"type":"system","subtype":"init","session_id":"${id}","model":"claude-mock"}` },
+    { seq: 2, role: "user", kind: "text", text: `Hello from ${id}` },
+    { seq: 3, role: "assistant", kind: "thinking", text: "The user says hello; ask what to do." },
+    { seq: 4, role: "assistant", kind: "text", text: "Hello. What shall we do?" },
   ];
+}
+
+/** `held` as a transcript opened with or without `raw` shows it, each entry with its `seq` in
+ * `held`: without `raw`, thinking and raw lines are left out and the rest numbered from 1, as
+ * the orchestrator numbers them (#2061 T266). */
+export function shownContent(held: ContentEntry[], raw: boolean): [number, ContentEntry][] {
+  if (raw) return held.map((e) => [e.seq, e]);
+  return held.filter((e) => e.kind !== "thinking" && e.kind !== "raw").map((e, i) => [e.seq, { ...e, seq: i + 1 }]);
 }
 
 const HUNK_LINES = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "added" as const, new: i + 1, text: `line ${i + 1}` }));

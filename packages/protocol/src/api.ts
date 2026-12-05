@@ -13,7 +13,7 @@ export interface OrchestratorApi {
   /** A full snapshot that replaces the store's copy: after a resume the orchestrator could not serve (FR-014). */
   onSnapshot(cb: (snapshot: Snapshot) => void): Unsubscribe;
   /** A session's structured content as the daemon holds it now: a snapshot, not a stream (FR-014b). */
-  readSession(ref: SessionRef): Promise<ContentEntry[]>;
+  readSession(ref: SessionRef, options?: TranscriptOptions): Promise<ContentEntry[]>;
   /** Connection state for the banner. */
   connection: { get(): ConnectionState; subscribe(cb: (s: ConnectionState) => void): Unsubscribe };
   /** Leave `offline` and connect again now. */
@@ -31,7 +31,7 @@ export interface OrchestratorApi {
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
   openTerminal(ref: TerminalRef, from?: TerminalPosition): TerminalHandle;
   /** Follows a structured session's transcript: its history, then each new entry (contracts/structured-ws.md). */
-  openTranscript(ref: SessionRef): TranscriptHandle;
+  openTranscript(ref: SessionRef, options?: TranscriptOptions): TranscriptHandle;
   /** Delivers a prompt to a structured session, with its pictures (#2061 M3d); resolves once the daemon took it. */
   sendPrompt(ref: TerminalRef, text: string, images?: PromptImage[]): Promise<void>;
   /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
@@ -590,6 +590,12 @@ export interface TerminalHandle {
 }
 
 export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+
+/** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
+ * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */
+export interface TranscriptOptions {
+  raw?: boolean;
+}
 
 /** Where a session lives: what `read_session` needs. */
 export interface SessionRef {
