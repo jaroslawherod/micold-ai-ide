@@ -11,6 +11,7 @@
 | `apps/client/tests/transcript/largeEditor.test.tsx` | Same as the switcher: Escape goes through the overlay stack (T013). |
 | `apps/client/tests/projects/promptPrefill.test.tsx` | New session now preselects the daemon's default agent (FR-010, T016); the two tests that start a terminal pick Terminal first. |
 | `apps/client/tests/sidebar/latency.test.tsx` | The attention list now lists waiting sessions too (FR-002), so the test reads the tree's session rows only instead of every `session N` text on the page. What it measures is unchanged. |
+| `apps/client/e2e/smoke.spec.ts` | The keyboard test's Tab loop gave up after 20 presses. The needs-you rule now lists waiting sessions (FR-002), so the attention list holds the mock's 12 waiting sessions before the tree: `main,` became the 20th stop in Chromium and the 21st in Firefox, which also stops on the sidebar's scroll container (PR #2181 CI, Firefox only). The bound is now 40; the stops the test walks are unchanged. |
 
 `MISSING contracts/client-ui.md` is a read-only reference in task text, not a planned edit.
 `scripts/autopilot/plan-drift.sh` does not match `.ts`/`.tsx` paths, so it reports every client file
