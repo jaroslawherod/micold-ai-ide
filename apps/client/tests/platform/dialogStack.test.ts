@@ -56,6 +56,12 @@ describe("dialogStack", () => {
     expect(top.onDismiss).not.toHaveBeenCalled();
   });
 
+  it("leaves the dialog open on an Escape that ends an IME composition (review A F5)", () => {
+    const top = open(entry()) as OverlayEntry & { onDismiss: jest.Mock };
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, isComposing: true }));
+    expect(top.onDismiss).not.toHaveBeenCalled();
+  });
+
   it("closes a menu over a dialog alone", () => {
     const dialog = entry();
     const menu = entry();

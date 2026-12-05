@@ -11,7 +11,8 @@ import { notifyPermission, pageHidden, requestNotifyPermission, showNotification
 import { spacing } from "../../theme/tokens.generated";
 import { sessionLabel } from "../session/label";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { attentionSessions, toNotify } from "./attention";
+import { triage } from "../overview/triage";
+import { toNotify } from "./attention";
 
 export interface AttentionListProps {
   /** The session open in the content pane: it is in view. */
@@ -21,7 +22,9 @@ export interface AttentionListProps {
 
 export function AttentionList({ open, onOpenSession }: AttentionListProps) {
   const t = useT();
-  const sessions = useSnapshot((s) => s.snapshot?.sessions);
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const connection = useSnapshot((s) => s.connection);
+  const sessions = snapshot?.sessions;
   const [permission, setPermission] = useState<NotifyPermission>(notifyPermission);
   const flagged = useRef<Set<SessionId> | null>(null);
   const openSession = useRef(onOpenSession);
@@ -39,7 +42,8 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
     flagged.current = now;
   }, [sessions, open, t]);
 
-  const listed = attentionSessions(sessions ?? [], open);
+  // The same set as the status bar's "Need you: N" and the Overview's group (FR-002).
+  const listed = snapshot ? triage(snapshot, connection, open).needsYou : [];
   if (listed.length === 0) return null;
   return (
     <View testID="attention-list" style={{ gap: spacing.xs }}>

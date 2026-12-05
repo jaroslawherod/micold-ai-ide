@@ -51,13 +51,15 @@ export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChan
       <Text variant="titleLarge" accessibilityRole="header">
         {t("overview.title")}
       </Text>
-      <View testID="triage-counts" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg }}>
-        {TRIAGE_ORDER.map((g) => (
-          <Text key={g} variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-            {t(GROUP[g].count, { count: board?.counts[g] ?? 0 })}
-          </Text>
-        ))}
-      </View>
+      {board ? (
+        <View testID="triage-counts" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg }}>
+          {TRIAGE_ORDER.map((g) => (
+            <Text key={g} variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
+              {t(GROUP[g].count, { count: board.counts[g] })}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {board && board.offline > 0 ? (
         <Text testID="triage-offline" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
           {t("overview.offline", { count: board.offline })}

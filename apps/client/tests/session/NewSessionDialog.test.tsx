@@ -11,12 +11,12 @@ import { localeStore } from "../../src/i18n/localeStore";
 import { buildTheme } from "../../src/theme/buildTheme";
 import { renderWithApi } from "../support/renderWithApi";
 
-async function open(mock = createMockApi(), where: { locationId?: LocationId; openSession?: SessionId } = {}) {
+async function open(mock = createMockApi(), where: { locationId?: LocationId; preferredLocationId?: LocationId; openSession?: SessionId } = {}) {
   const created: SessionId[] = [];
   const dismissed = jest.fn();
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <NewSessionDialog visible locationId={where.locationId} openSession={where.openSession} onDismiss={dismissed} onCreated={(id) => created.push(id)} />
+      <NewSessionDialog visible locationId={where.locationId} preferredLocationId={where.preferredLocationId} openSession={where.openSession} onDismiss={dismissed} onCreated={(id) => created.push(id)} />
     </SnapshotProvider>,
     mock,
   );
@@ -109,8 +109,18 @@ describe("NewSessionDialog defaults and search", () => {
   const locations = () => screen.getAllByRole("radio").map((r) => r.props.accessibilityLabel as string).filter((l) => l.includes(" / "));
 
   it("preselects the selected worktree", async () => {
-    await open(createMockApi(), { locationId: locationId("d1-p2-l3") });
+    await open(createMockApi(), { preferredLocationId: locationId("d1-p2-l3") });
     expect(checked("project-12 / feature-3")).toBe(true);
+  });
+
+  it("falls back to the first online location when the selected worktree's daemon is offline (review A F1)", async () => {
+    const mock = createMockApi();
+    mock.control.pushChange({ kind: "daemon-status", daemonId: daemonId("d1"), status: "offline" });
+    await open(mock, { preferredLocationId: locationId("d1-p2-l3") });
+    expect(screen.queryByText(/not reachable now/)).toBeNull();
+    expect(screen.queryByRole("radio", { name: "project-12 / feature-3" })).toBeNull();
+    expect(checked(locations()[0]!)).toBe(true);
+    expect(screen.getByRole("button", { name: "Start" }).props.accessibilityState?.disabled).toBeFalsy();
   });
 
   it("preselects the worktree of the open session when none is selected", async () => {
@@ -119,7 +129,7 @@ describe("NewSessionDialog defaults and search", () => {
   });
 
   it("prefers the selected worktree to the open session's", async () => {
-    await open(createMockApi(), { locationId: locationId("d1-p2-l3"), openSession: sessionId("d2-p1-l4-s1") });
+    await open(createMockApi(), { preferredLocationId: locationId("d1-p2-l3"), openSession: sessionId("d2-p1-l4-s1") });
     expect(checked("project-12 / feature-3")).toBe(true);
   });
 
@@ -129,7 +139,7 @@ describe("NewSessionDialog defaults and search", () => {
   });
 
   it("preselects the daemon's default kind, and starts it with Start alone", async () => {
-    const { mock, created } = await open(createMockApi(), { locationId: locationId("d1-p2-l3") });
+    const { mock, created } = await open(createMockApi(), { preferredLocationId: locationId("d1-p2-l3") });
     const calls: unknown[] = [];
     mock.api.orchestrator.createSession = async (where, kind) => {
       calls.push([where.location, kind]);
@@ -157,13 +167,15 @@ describe("NewSessionDialog defaults and search", () => {
     const settings = await real(daemonId("d1"));
     mock.api.orchestrator.getSettings = () => new Promise((resolve) => (answer = resolve));
     await open(mock);
+    expect(screen.getByRole("button", { name: "Start" }).props.accessibilityState?.disabled).toBe(true);
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "codex" })));
     await act(async () => answer(settings));
     expect(checked("codex")).toBe(true);
+    expect(screen.getByRole("button", { name: "Start" }).props.accessibilityState?.disabled).toBeFalsy();
   });
 
   it("filters the locations by project, worktree or branch name, ignoring case", async () => {
-    await open();
+    await open(createMockApi(), { preferredLocationId: locationId("d1-p2-l3") });
     expect(locations()).toHaveLength(30);
     const search = screen.getByLabelText("Search locations");
     await act(async () => fireEvent.changeText(search, "PROJECT-12"));
@@ -171,10 +183,25 @@ describe("NewSessionDialog defaults and search", () => {
     await act(async () => fireEvent.changeText(search, "Feature-3"));
     expect(locations()).toHaveLength(6);
     await act(async () => fireEvent.changeText(search, "feature/4"));
-    expect(locations()).toHaveLength(6);
+    // The checked location stays listed, first, when the search hides it.
+    expect(locations()).toHaveLength(7);
+    expect(locations()[0]).toBe("project-12 / feature-3");
     await act(async () => fireEvent.changeText(search, "nothing like it"));
-    expect(locations()).toEqual([]);
+    expect(locations()).toEqual(["project-12 / feature-3"]);
     expect(screen.getByText("No location matches.")).toBeTruthy();
+  });
+
+  it("starts where the checked row shows, never at a location the search hid (review A F2)", async () => {
+    const { mock } = await open(createMockApi(), { preferredLocationId: locationId("d1-p2-l3") });
+    const calls: unknown[] = [];
+    mock.api.orchestrator.createSession = async (where) => {
+      calls.push(where.location);
+      return "s-new" as SessionId;
+    };
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Search locations"), "project-21"));
+    expect(checked("project-12 / feature-3")).toBe(true);
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+    expect(calls).toEqual(["d1-p2-l3"]);
   });
 
   it("makes Start the one filled button", async () => {

@@ -28,8 +28,10 @@ export interface FirstPromptSource {
 
 export interface NewSessionDialogProps {
   visible: boolean;
-  /** The location to preselect, when the user started from one (the selected worktree). */
+  /** The location the dialog is for (a worktree just created): checked, and waited for until the feed has it. */
   locationId?: LocationId;
+  /** The location to check by default when its daemon is online (the selected worktree); else the open session's, else the first. */
+  preferredLocationId?: LocationId;
   /** The session open in view: its worktree is preselected when no location is given. */
   openSession?: SessionId;
   /** Set for the worktree just created at `locationId`: an agent session there is offered a first prompt, prefilled from the daemon's default prompt template. */
@@ -44,7 +46,7 @@ function matchesLocation(query: string, project: Project, location: Location): b
   return q === "" || [project.name, location.name, location.branch].some((name) => name.toLowerCase().includes(q));
 }
 
-export function NewSessionDialog({ visible, locationId, openSession, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
+export function NewSessionDialog({ visible, locationId, preferredLocationId, openSession, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -58,23 +60,27 @@ export function NewSessionDialog({ visible, locationId, openSession, firstPrompt
     });
   }, [snapshot, connection]);
   const [picked, setPicked] = useState<string | undefined>(locationId);
-  // The open session's worktree, else the first location, is checked by default and then pinned like a
-  // pick: a checked location never moves to another one on its own (its daemon went offline, or a new
-  // worktree is not in the feed yet).
+  // The selected worktree, else the open session's, else the first location, among those online, is
+  // checked by default and then pinned like a pick: a checked location never moves to another one on its
+  // own (its daemon went offline, or a new worktree is not in the feed yet).
   const openLocation = snapshot?.sessions.find((s) => s.id === openSession)?.locationId;
-  const firstChoice = choices.find((c) => c.location.id === openLocation)?.location.id ?? choices[0]?.location.id;
+  const firstChoice = [preferredLocationId, openLocation].map((id) => choices.find((c) => c.location.id === id)).find((c) => c)?.location.id ?? choices[0]?.location.id;
   useEffect(() => {
     if (picked === undefined && firstChoice !== undefined) setPicked(firstChoice);
   }, [picked, firstChoice]);
   const [query, setQuery] = useState("");
-  const shown = choices.filter((c) => matchesLocation(query, c.project, c.location));
   const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
   const choice = choices.find((c) => c.location.id === (picked ?? firstChoice));
+  const matches = choices.filter((c) => matchesLocation(query, c.project, c.location));
+  // The checked location stays listed, first, when the search hides it: Start goes where the user sees.
+  const shown = choice && !matches.includes(choice) ? [choice, ...matches] : matches;
   const daemon = choice?.project.daemonId;
   const [providers, setProviders] = useState<string[]>([]);
   // The user's pick of kind wins; until then the daemon's default, when it offers it, else Terminal.
   const [pickedKind, setKind] = useState<string | undefined>(undefined);
   const [defaultKind, setDefaultKind] = useState<string | undefined>(undefined);
+  // Start waits for the daemon's providers and settings, so it never starts Terminal in their place (FR-010).
+  const [kindKnown, setKindKnown] = useState(false);
   const kind = pickedKind ?? (defaultKind && providers.includes(defaultKind) ? defaultKind : TERMINAL);
   const [structured, setStructured] = useState(false);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
@@ -105,17 +111,19 @@ export function NewSessionDialog({ visible, locationId, openSession, firstPrompt
     setKind(undefined);
     setDefaultKind(undefined);
     setStructured(false);
+    setKindKnown(false);
     if (!visible || !daemon) return;
     let current = true;
-    orchestrator.listProviders(daemon).then(
+    const listed = orchestrator.listProviders(daemon).then(
       (rows) => current && setProviders(rows),
       () => current && setProviders([]),
     );
     // No answer, or no default, leaves Terminal (FR-010).
-    orchestrator.getSettings(daemon).then(
+    const set = orchestrator.getSettings(daemon).then(
       (settings) => current && setDefaultKind(settings.defaultProvider || undefined),
       () => undefined,
     );
+    void Promise.all([listed, set]).then(() => current && setKindKnown(true));
     return () => {
       current = false;
     };
@@ -188,7 +196,7 @@ export function NewSessionDialog({ visible, locationId, openSession, firstPrompt
                 onChangeText={setQuery}
                 style={{ marginVertical: 4 }}
               />
-              {shown.length === 0 ? <Text variant="bodyMedium">{t("session.new.noMatch")}</Text> : null}
+              {matches.length === 0 ? <Text variant="bodyMedium">{t("session.new.noMatch")}</Text> : null}
               <View accessibilityRole="radiogroup">
                 {shown.map(({ location, project }) => (
                   <Choice
@@ -212,10 +220,10 @@ export function NewSessionDialog({ visible, locationId, openSession, firstPrompt
         <Button testID="new-session-cancel" mode="text" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
           {t("common.cancel")}
         </Button>
-        <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>
+        <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice || !kindKnown || busy} accessibilityLabel={t("session.new.start")}>
           {t("session.new.start")}
         </Button>
       </Dialog.Actions>
-      </AppDialog>
+    </AppDialog>
   );
 }

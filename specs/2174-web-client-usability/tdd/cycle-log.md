@@ -73,3 +73,14 @@ Red and green commands run from `apps/client`.
   (`Choice` renders no `aria-checked`, a pre-existing gap, not fixed here), so it asserts the started
   session's kind instead. `tests/sidebar/latency.test.tsx` (100 ms bound) failed once under a full
   parallel run and passed on three isolated and two full reruns.
+
+### C6 — review round 1 fixes (T016, T013, T008)
+
+- Red: `pnpm test -- tests/session/NewSessionDialog tests/platform/dialogStack` with the new tests on
+  the round-1 sources: 7 failed, 19 passed (offline selected worktree fell to "not reachable"; a
+  search-hidden location was still Start's target; Start enabled before the default kind arrived;
+  an IME-composing Escape closed the dialog).
+- Green: the selected worktree is a preference among online locations (`preferredLocationId`); the
+  checked row stays listed first under a search; Start waits for providers and settings; the stack
+  ignores `isComposing`. The attention list reads the board's needs-you set; the counts row waits
+  for the first snapshot. 27 suites, 206 tests pass.

@@ -262,7 +262,7 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
       ) : null}
       <AttentionList open={open} onOpenSession={onOpenSession} />
       {dialog?.kind === "session" ? (
-        <NewSessionDialog visible locationId={dialog.location ?? selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} />
+        <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} />
       ) : null}
       {dialog?.kind === "add-project" ? <AddProjectDialog onDismiss={close} onAdded={close} /> : null}
       {dialog?.kind === "forget-project" ? <ForgetProjectDialog project={dialog.project} onDismiss={close} onForgotten={close} /> : null}
