@@ -6,7 +6,6 @@ import { ScrollView, View } from "react-native";
 import {
   Button,
   Dialog,
-  Portal,
   Text,
   TextInput,
   useTheme,
@@ -18,6 +17,7 @@ import {
   type SetupRunState,
 } from "@micold/protocol";
 import { ApiProvider, useApi } from "../../api/ApiProvider";
+import { AppDialog } from "../../components/AppDialog";
 import { IntlProvider, useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { monoFamily } from "../../platform/fonts";
@@ -74,97 +74,90 @@ export function ProjectSetupDialog({
     );
   const unchanged = draft.trim() === (saved ?? "");
   return (
-    <Portal>
-      <Dialog
-        visible
-        onDismiss={onDismiss}
-        testID="project-setup-dialog"
-        style={{ width: "100%", maxWidth: 640, alignSelf: "center" }}
-      >
-        <Dialog.Title>
-          {t("setup.title", { project: project.name })}
-        </Dialog.Title>
-        <Dialog.ScrollArea>
-          {/* A dialog renders in the Paper portal, outside the app's providers: give the sections theirs again. */}
-          <IntlProvider>
-            <ApiProvider api={api}>
-              <ScrollView>
-                <View style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
-                  <Text variant="bodySmall">{t("setup.hint")}</Text>
-                  <TextInput
-                    label={t("setup.command")}
-                    accessibilityLabel={t("setup.command")}
-                    value={draft}
-                    onChangeText={setDraft}
-                    multiline
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    disabled={busy || saved === undefined}
-                    style={{ fontFamily: monoFamily }}
-                  />
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: spacing.sm,
-                    }}
+    <AppDialog visible onDismiss={onDismiss} testID="project-setup-dialog" style={{ maxWidth: 640 }}>
+      <Dialog.Title>
+        {t("setup.title", { project: project.name })}
+      </Dialog.Title>
+      <Dialog.ScrollArea>
+        {/* A dialog renders in the Paper portal, outside the app's providers: give the sections theirs again. */}
+        <IntlProvider>
+          <ApiProvider api={api}>
+            <ScrollView>
+              <View style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
+                <Text variant="bodySmall">{t("setup.hint")}</Text>
+                <TextInput
+                  label={t("setup.command")}
+                  accessibilityLabel={t("setup.command")}
+                  value={draft}
+                  onChangeText={setDraft}
+                  multiline
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  disabled={busy || saved === undefined}
+                  style={{ fontFamily: monoFamily }}
+                />
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.sm,
+                  }}
+                >
+                  <Text variant="labelSmall" style={{ flex: 1 }}>
+                    {saved === undefined
+                      ? ""
+                      : t(saved ? "setup.saved" : "setup.none")}
+                  </Text>
+                  <Button
+                    compact
+                    disabled={busy || saved === undefined || unchanged}
+                    onPress={() => store(draft)}
+                    accessibilityLabel={t("setup.save")}
                   >
-                    <Text variant="labelSmall" style={{ flex: 1 }}>
-                      {saved === undefined
-                        ? ""
-                        : t(saved ? "setup.saved" : "setup.none")}
-                    </Text>
-                    <Button
-                      compact
-                      disabled={busy || saved === undefined || unchanged}
-                      onPress={() => store(draft)}
-                      accessibilityLabel={t("setup.save")}
-                    >
-                      {t("settings.save")}
-                    </Button>
-                    <Button
-                      compact
-                      disabled={busy || !saved}
-                      onPress={() => store(null)}
-                      accessibilityLabel={t("setup.clear")}
-                    >
-                      {t("setup.clearAction")}
-                    </Button>
-                  </View>
-                  {loadFailure ? (
-                    <Text accessibilityRole="alert" variant="bodySmall">
-                      {t("settings.loadFailed", { reason: t(loadFailure) })}
-                    </Text>
-                  ) : null}
-                  {failure ? (
-                    <Text accessibilityRole="alert" variant="bodySmall">
-                      {t(failure)}
-                    </Text>
-                  ) : null}
-                  {locations.map((location) => (
-                    <SetupLocation
-                      key={location.id}
-                      project={project}
-                      location={location}
-                      hasCommand={!!saved}
-                    />
-                  ))}
+                    {t("settings.save")}
+                  </Button>
+                  <Button
+                    compact
+                    disabled={busy || !saved}
+                    onPress={() => store(null)}
+                    accessibilityLabel={t("setup.clear")}
+                  >
+                    {t("setup.clearAction")}
+                  </Button>
                 </View>
-              </ScrollView>
-            </ApiProvider>
-          </IntlProvider>
-        </Dialog.ScrollArea>
-        <Dialog.Actions>
-          <Button
-            testID="project-setup-close"
-            onPress={onDismiss}
-            accessibilityLabel={t("common.close")}
-          >
-            {t("common.close")}
-          </Button>
-        </Dialog.Actions>
-      </Dialog>
-    </Portal>
+                {loadFailure ? (
+                  <Text accessibilityRole="alert" variant="bodySmall">
+                    {t("settings.loadFailed", { reason: t(loadFailure) })}
+                  </Text>
+                ) : null}
+                {failure ? (
+                  <Text accessibilityRole="alert" variant="bodySmall">
+                    {t(failure)}
+                  </Text>
+                ) : null}
+                {locations.map((location) => (
+                  <SetupLocation
+                    key={location.id}
+                    project={project}
+                    location={location}
+                    hasCommand={!!saved}
+                  />
+                ))}
+              </View>
+            </ScrollView>
+          </ApiProvider>
+        </IntlProvider>
+      </Dialog.ScrollArea>
+      <Dialog.Actions>
+        <Button
+          testID="project-setup-close"
+          onPress={onDismiss}
+          accessibilityLabel={t("common.close")}
+        >
+          {t("common.close")}
+        </Button>
+      </Dialog.Actions>
+      </AppDialog>
   );
 }
 

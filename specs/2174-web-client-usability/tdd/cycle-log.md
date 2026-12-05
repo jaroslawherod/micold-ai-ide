@@ -38,3 +38,16 @@ Red and green commands run from `apps/client`.
   attention list above them now lists waiting sessions (FR-002). The e2e spec was written after the
   components (test-after) and ran green in Chromium (Chrome for Testing 158); Firefox and WebKit
   browsers cannot be downloaded in this container.
+
+### C4 — Escape on every dialog (T015, T018, T019)
+- Tests: `tests/session/dialogsEscape.test.tsx` (17: Escape closes each of 10 dialogs and the Side by
+  side dialog; 6 busy dialogs stay open)
+- Red: `pnpm test --testPathPatterns "dialogsEscape"` before the migration:
+  `Expected: true / Received: false` (Escape not taken) … `Tests: 11 failed, 6 passed, 17 total`
+  (the 6 busy cases passed on red, as Escape did nothing at all; they guard the busy path after it.)
+- Green: the 11 dialogs render through `AppDialog` with `busy`; the field-level Escape handlers in
+  `QuickSwitcher.tsx` and `LargeEditor.tsx` removed; `Tests: 929 passed, 929 total` (whole client).
+- Notes: three existing tests asserted the replaced behaviour and changed with it: the switcher and
+  large-editor tests press Escape through the overlay stack instead of the field, and `home.test.tsx`
+  reads "Need you" from `need-you-jump`, counting waiting sessions too (FR-002; it asserted the old
+  attention-only count, the bug the issue reports).

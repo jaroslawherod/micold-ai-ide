@@ -36,7 +36,8 @@ it("shows the breadcrumb, marks the open row and counts in the status bar", asyn
   expect(screen.getByTestId("status-bar-0")).toHaveTextContent("Connected");
   expect(screen.getByTestId("status-bar-1")).toHaveTextContent(`Daemons online: ${online} of ${snap.daemons.length}`);
   expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sessions: ${snap.sessions.length}`);
-  expect(screen.getByTestId("status-bar-3")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.attention).length}`);
+  // Waiting or flagged (2174 FR-002); no session is open yet.
+  expect(screen.getByTestId("need-you-jump")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.state === "waiting" || s.attention).length}`);
   await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
   expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));

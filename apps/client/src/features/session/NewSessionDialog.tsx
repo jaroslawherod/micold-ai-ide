@@ -3,7 +3,8 @@
 // form stays open; with no daemon online the form says so and cannot be sent.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Dialog, Portal, Text, TextInput } from "react-native-paper";
+import { Button, Dialog, Text, TextInput } from "react-native-paper";
+import { AppDialog } from "../../components/AppDialog";
 import type { DaemonId, LocationId, NewSessionKind, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
@@ -111,80 +112,78 @@ export function NewSessionDialog({ visible, locationId, firstPrompt, onDismiss, 
   };
 
   return (
-    <Portal>
-      <Dialog visible={visible} onDismiss={dismiss} testID="new-session-dialog" style={{ width: "100%", maxWidth: 560, alignSelf: "center" }}>
-        <Dialog.Title>{t("session.new.title")}</Dialog.Title>
-        <Dialog.ScrollArea>
-          <ScrollView style={{ maxHeight: 360 }}>
-            {pending ? (
-              <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text>
-            ) : choices.length === 0 ? (
-              <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>
-            ) : !choice ? (
-              <Text variant="bodyMedium">{t("session.new.locationGone")}</Text>
-            ) : null}
-            {choices.length > 0 ? (
-              <>
-                <Text variant="labelLarge">{t("session.new.kind")}</Text>
-                <View accessibilityRole="radiogroup">
-                  <Choice checked={kind === TERMINAL} onPress={() => setKind(TERMINAL)} label={t("session.new.terminal")} />
-                  {providers.map((p) => (
-                    <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
-                  ))}
+    <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="new-session-dialog">
+      <Dialog.Title>{t("session.new.title")}</Dialog.Title>
+      <Dialog.ScrollArea>
+        <ScrollView style={{ maxHeight: 360 }}>
+          {pending ? (
+            <Text variant="bodyMedium">{t("session.new.waitingLocation")}</Text>
+          ) : choices.length === 0 ? (
+            <Text variant="bodyMedium">{t("session.new.noDaemon")}</Text>
+          ) : !choice ? (
+            <Text variant="bodyMedium">{t("session.new.locationGone")}</Text>
+          ) : null}
+          {choices.length > 0 ? (
+            <>
+              <Text variant="labelLarge">{t("session.new.kind")}</Text>
+              <View accessibilityRole="radiogroup">
+                <Choice checked={kind === TERMINAL} onPress={() => setKind(TERMINAL)} label={t("session.new.terminal")} />
+                {providers.map((p) => (
+                  <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
+                ))}
+              </View>
+              {offersStructured ? (
+                <View>
+                  <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
+                  <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
                 </View>
-                {offersStructured ? (
-                  <View>
-                    <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
-                    <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
-                  </View>
-                ) : null}
-                {offersPrompt ? (
-                  <View>
-                    <TextInput
-                      testID="new-session-first-prompt"
-                      label={t("session.new.firstPrompt")}
-                      accessibilityLabel={t("session.new.firstPrompt")}
-                      value={prompt}
-                      onChangeText={(next) => {
-                        edited.current = true;
-                        setPrompt(next);
-                      }}
-                      disabled={busy}
-                      multiline
-                      numberOfLines={4}
-                    />
-                    <Text variant="bodySmall">{t("session.new.firstPromptHint")}</Text>
-                  </View>
-                ) : null}
-                <Text variant="labelLarge">{t("session.new.location")}</Text>
-                <View accessibilityRole="radiogroup">
-                  {choices.map(({ location, project }) => (
-                    <Choice
-                      key={location.id}
-                      checked={location.id === choice?.location.id}
-                      onPress={() => setPicked(location.id)}
-                      label={t("session.new.locationOption", { project: project.name, name: location.name })}
-                    />
-                  ))}
+              ) : null}
+              {offersPrompt ? (
+                <View>
+                  <TextInput
+                    testID="new-session-first-prompt"
+                    label={t("session.new.firstPrompt")}
+                    accessibilityLabel={t("session.new.firstPrompt")}
+                    value={prompt}
+                    onChangeText={(next) => {
+                      edited.current = true;
+                      setPrompt(next);
+                    }}
+                    disabled={busy}
+                    multiline
+                    numberOfLines={4}
+                  />
+                  <Text variant="bodySmall">{t("session.new.firstPromptHint")}</Text>
                 </View>
-              </>
-            ) : null}
-            {failure ? (
-              <Text accessibilityRole="alert" variant="bodySmall">
-                {t(failure)}
-              </Text>
-            ) : null}
-          </ScrollView>
-        </Dialog.ScrollArea>
-        <Dialog.Actions>
-          <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-            {t("common.cancel")}
-          </Button>
-          <Button onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>
-            {t("session.new.start")}
-          </Button>
-        </Dialog.Actions>
-      </Dialog>
-    </Portal>
+              ) : null}
+              <Text variant="labelLarge">{t("session.new.location")}</Text>
+              <View accessibilityRole="radiogroup">
+                {choices.map(({ location, project }) => (
+                  <Choice
+                    key={location.id}
+                    checked={location.id === choice?.location.id}
+                    onPress={() => setPicked(location.id)}
+                    label={t("session.new.locationOption", { project: project.name, name: location.name })}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+          {failure ? (
+            <Text accessibilityRole="alert" variant="bodySmall">
+              {t(failure)}
+            </Text>
+          ) : null}
+        </ScrollView>
+      </Dialog.ScrollArea>
+      <Dialog.Actions>
+        <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
+          {t("common.cancel")}
+        </Button>
+        <Button onPress={start} disabled={!choice || busy} accessibilityLabel={t("session.new.start")}>
+          {t("session.new.start")}
+        </Button>
+      </Dialog.Actions>
+      </AppDialog>
   );
 }

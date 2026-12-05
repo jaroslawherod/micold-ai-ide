@@ -7,6 +7,7 @@ import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { pressEscape } from "../support/escape";
 
 const flush = () => act(async () => {});
 const type = async (text: string) => {
@@ -57,7 +58,8 @@ describe("QuickSwitcher", () => {
     await submit();
     const second = switcherEntries(buildFixture(), (s) => s.name)[1]!;
     expect(onOpen).toHaveBeenCalledWith(second.session.id);
-    await key("Escape");
+    // Escape goes through the overlay stack (2174 FR-009), not the field.
+    await pressEscape();
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
 

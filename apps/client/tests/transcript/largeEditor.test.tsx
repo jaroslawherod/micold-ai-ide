@@ -6,6 +6,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import { Composer } from "../../src/features/transcript/Composer";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { pressEscape } from "../support/escape";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
 
@@ -64,7 +65,8 @@ describe("large editor", () => {
     expect(prompt()).toBe("b");
     await press("composer-expand");
     await edit("c");
-    await key("Escape");
+    // Escape goes through the overlay stack (2174 FR-009), not the field.
+    await pressEscape();
     expect(screen.queryByTestId("large-editor-input")).toBeNull();
     expect(prompt()).toBe("b");
   });
