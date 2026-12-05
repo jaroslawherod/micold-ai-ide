@@ -21,8 +21,9 @@ export interface OrchestratorApi {
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
   listProviders(daemon: DaemonId): Promise<string[]>;
   /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
-   * `structured`: run the provider's CLI as a structured session (#2061 M3b). */
-  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean }): Promise<SessionId>;
+   * `structured`: run the provider's CLI as a structured session (#2061 M3b).
+   * `prompt`: the session's first input, typed once its CLI is ready; a blank one, or one for a plain terminal, types nothing (#2061 M6c3). */
+  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
@@ -81,6 +82,8 @@ export interface OrchestratorApi {
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
   getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
+  /** The daemon's default prompt template rendered for a worktree, with the title of the issue or ticket it was made from; `null` when the daemon has no template or it renders blank (#2061 M6c3). */
+  renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string): Promise<string | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`. */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
   /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */

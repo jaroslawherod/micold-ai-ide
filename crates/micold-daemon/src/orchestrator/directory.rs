@@ -23,6 +23,7 @@ use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
 use micold_core::plan_usage::UsageReading;
+use micold_core::prompt_template::{render_text, WorktreeFacts};
 use micold_core::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess, SessionSummary,
@@ -149,8 +150,9 @@ pub trait LinkDirectory: Send + Sync {
         location: &'a str,
         kind: &'a NewSessionKind,
         structured: bool,
+        prompt: Option<&'a str>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        let _ = (daemon, project, location, kind, structured);
+        let _ = (daemon, project, location, kind, structured, prompt);
         async { Err(unsupported()) }.boxed()
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
@@ -326,6 +328,18 @@ pub trait LinkDirectory: Send + Sync {
         daemon: &'a str,
     ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
         let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s default prompt template rendered for the worktree at `location`, with the
+    /// title of its issue when the client holds it; `None` when it renders nothing (#2061 M6c3).
+    fn render_prompt_template<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        issue_title: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        let _ = (daemon, project, location, issue_title);
         async { Err(unsupported()) }.boxed()
     }
     /// Change the named settings of `daemon`; its settings after the change (#2061 M5c).
@@ -793,6 +807,7 @@ impl InProcess {
         location: &str,
         kind: &NewSessionKind,
         structured: bool,
+        prompt: Option<&str>,
     ) -> Result<String, ApiError> {
         if structured && *kind == NewSessionKind::Terminal {
             return Err(ApiError::refused(
@@ -834,6 +849,10 @@ impl InProcess {
                 micold_core::session::SessionKind::Terminal
             },
             permission_mode: micold_core::session::PermissionMode::default(),
+            // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
+            first_prompt: prompt
+                .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
+                .map(str::to_owned),
         };
         let OperationResult::SessionCreated { session: created } =
             Self::operation(&mut conversation, &request, CREATE_DEADLINE).await?
@@ -1493,6 +1512,45 @@ impl InProcess {
         let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
         let settings = within(LIST_DEADLINE, conversation.welcome_settings()).await?;
         Ok(web_settings(&settings))
+    }
+
+    /// The default prompt template of online `daemon`, from a `Welcome` of its own, rendered for
+    /// the worktree `location` names: the facts its directory name and branch carry, as the
+    /// daemon's MCP tools read them, and `issue_title` (#2061 M6c3, 1161 FR-011, FR-014). The
+    /// project root names no worktree: its facts are empty but the title.
+    async fn prefill(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        issue_title: Option<&str>,
+    ) -> Result<Option<String>, ApiError> {
+        let not_found = || ApiError::new(ErrorCode::NotFound, format!("no location {location}"));
+        let (conversation, catalog) = self.welcome(daemon).await?;
+        let found = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .ok_or_else(not_found)?;
+        let dir = location
+            .strip_prefix(&format!("{project}#"))
+            .ok_or_else(not_found)?;
+        let mut facts = if dir.is_empty() {
+            WorktreeFacts::default()
+        } else {
+            let worktree = found
+                .worktrees
+                .iter()
+                .find(|w| w.dir_name == dir)
+                .ok_or_else(not_found)?;
+            WorktreeFacts::for_worktree(dir, worktree.branch.as_deref().unwrap_or_default())
+        };
+        facts.issue_title = issue_title.unwrap_or_default().to_owned();
+        let template = conversation
+            .welcomed()
+            .map(|(_, settings)| settings.default_prompt_template.as_str())
+            .unwrap_or_default();
+        Ok(render_text(template, &facts))
     }
 
     /// The plan usage of online `daemon`, from a `Welcome` of its own: the windows still current,
@@ -2391,8 +2449,9 @@ impl LinkDirectory for InProcess {
         location: &'a str,
         kind: &'a NewSessionKind,
         structured: bool,
+        prompt: Option<&'a str>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.create(daemon, project, location, kind, structured)
+        self.create(daemon, project, location, kind, structured, prompt)
             .boxed()
     }
 
@@ -2661,6 +2720,16 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
     ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
         self.plan_usage(daemon).boxed()
+    }
+
+    fn render_prompt_template<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+        issue_title: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
+        self.prefill(daemon, project, location, issue_title).boxed()
     }
 
     fn update_settings<'a>(

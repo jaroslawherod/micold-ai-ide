@@ -1,0 +1,97 @@
+// #2061 T260: a new worktree's first session is offered a first prompt, prefilled from the daemon's
+// default prompt template rendered for the worktree and its issue; the user's text is kept and sent
+// exactly; a plain terminal is offered none; en and pl.
+import React from "react";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { createMockApi } from "@micold/protocol/mock";
+import { Sidebar } from "../../src/features/sidebar/Sidebar";
+import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
+import { localeStore } from "../../src/i18n/localeStore";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.setTimeout(20_000);
+
+const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
+const RENDERED = "Fix #42 Login crashes on an empty password";
+
+/** The session step after a worktree made from issue #42, with the render and the create recorded. */
+async function afterNewWorktree(fromIssue = true) {
+  const mock = createMockApi();
+  const rendered: unknown[][] = [];
+  const created: unknown[][] = [];
+  const orchestrator = mock.api.orchestrator;
+  orchestrator.renderPromptTemplate = async (...args) => {
+    rendered.push(args);
+    return RENDERED;
+  };
+  const realCreate = orchestrator.createSession;
+  orchestrator.createSession = (where, kind, options) => {
+    created.push(options === undefined ? [kind] : [kind, options]);
+    return realCreate(where, kind, options);
+  };
+  const { view } = renderWithApi(
+    <SnapshotProvider>
+      <Sidebar />
+    </SnapshotProvider>,
+    mock,
+  );
+  await view;
+  await act(async () => {});
+  await press(screen.getByRole("button", { name: localeStore.getState().locale === "pl" ? "Nowy worktree w project-11" : "New worktree in project-11" }));
+  const dialog = screen.getByTestId("new-worktree-dialog");
+  if (fromIssue) {
+    await press(within(dialog).getAllByRole("radio")[2]!);
+    await press(screen.getByRole("radio", { name: "#42 Login crashes on an empty password" }));
+  } else {
+    await act(async () => fireEvent.changeText(screen.getByTestId("worktree-branch-name"), "spike"));
+  }
+  await press(within(dialog).getAllByRole("button").at(-1)!);
+  await act(async () => {});
+  return { rendered, created };
+}
+
+describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("renders the template for the new worktree and its issue, and sends it with an agent's start", async () => {
+    const { rendered, created } = await afterNewWorktree();
+    expect(rendered).toHaveLength(1);
+    const [, , location, title] = rendered[0]!;
+    expect(String(location)).toContain("#");
+    expect(title).toBe("Login crashes on an empty password");
+    const dialog = screen.getByTestId("new-session-dialog");
+    expect(within(dialog).queryByTestId("new-session-first-prompt")).toBeNull();
+    await press(within(dialog).getByRole("radio", { name: "claude_code" }));
+    expect(screen.getByTestId("new-session-first-prompt").props.value).toBe(RENDERED);
+    await press(within(dialog).getByRole("button", { name: "Start" }));
+    expect(created).toEqual([[{ provider: "claude_code" }, { prompt: RENDERED }]]);
+  });
+
+  it("keeps what the user typed, sends it exactly, and sends none when it is cleared", async () => {
+    const { created } = await afterNewWorktree(false);
+    const dialog = screen.getByTestId("new-session-dialog");
+    await press(within(dialog).getByRole("radio", { name: "claude_code" }));
+    await act(async () => fireEvent.changeText(screen.getByTestId("new-session-first-prompt"), "  Only this\n"));
+    await press(within(dialog).getByRole("radio", { name: "Terminal" }));
+    expect(within(dialog).queryByTestId("new-session-first-prompt")).toBeNull();
+    await press(within(dialog).getByRole("radio", { name: "claude_code" }));
+    expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("  Only this\n");
+    await press(within(dialog).getByRole("button", { name: "Start" }));
+    expect(created).toEqual([[{ provider: "claude_code" }, { prompt: "  Only this\n" }]]);
+  });
+
+  it("starts a plain terminal with no prompt", async () => {
+    const { created } = await afterNewWorktree();
+    await press(within(screen.getByTestId("new-session-dialog")).getByRole("button", { name: "Start" }));
+    expect(created).toEqual([["terminal"]]);
+  });
+
+  it("names the field in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await afterNewWorktree();
+    const dialog = screen.getByTestId("new-session-dialog");
+    await press(within(dialog).getByRole("radio", { name: "claude_code" }));
+    expect(within(dialog).getByLabelText("Pierwsze polecenie")).toBeTruthy();
+    expect(within(dialog).getByText(/domyślnego szablonu polecenia/)).toBeTruthy();
+  });
+});

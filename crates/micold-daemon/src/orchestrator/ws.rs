@@ -464,10 +464,18 @@ impl Connection {
                 location,
                 kind,
                 structured,
+                prompt,
             } => {
                 let session = self
                     .directory
-                    .create_session(&daemon, &project, &location, &kind, structured)
+                    .create_session(
+                        &daemon,
+                        &project,
+                        &location,
+                        &kind,
+                        structured,
+                        prompt.as_deref(),
+                    )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::SessionCreated { session }
@@ -788,6 +796,18 @@ impl Connection {
                 usage: self
                     .directory
                     .get_plan_usage(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::RenderPromptTemplate {
+                daemon,
+                project,
+                location,
+                issue_title,
+            } => ServerBody::RenderedPrompt {
+                text: self
+                    .directory
+                    .render_prompt_template(&daemon, &project, &location, issue_title.as_deref())
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },

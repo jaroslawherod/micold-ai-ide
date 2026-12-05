@@ -41,7 +41,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 99;
+export const MOCK_PROTOCOL_VERSION = 100;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;
@@ -548,6 +548,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async getPlanUsage(daemon) {
         return planUsage.get(daemon) ?? null;
+      },
+      async renderPromptTemplate(daemon, _project, _location, issueTitle) {
+        // The mock names no worktree facts: only `{issue_title}` has a value; `{{`/`}}` are braces.
+        const text = settingsOf(daemon).defaultPromptTemplate.replace(/\{\{|\}\}|\{([a-z_]+)\}/g, (m: string, name: string | undefined) => (name === undefined ? m.charAt(0) : name === "issue_title" ? (issueTitle ?? "") : ""));
+        return text.trim() ? text : null;
       },
       async updateSettings(daemon, change) {
         // Only the named switches change; a daemon that cannot save refuses (`control.failSettingsSave`).

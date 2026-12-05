@@ -52,6 +52,7 @@ mod ws_liveness;
 mod ws_origin;
 mod ws_plan_usage;
 mod ws_projects;
+mod ws_prompt_prefill;
 mod ws_protocol;
 mod ws_read_session;
 mod ws_resume;

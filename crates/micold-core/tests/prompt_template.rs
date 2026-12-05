@@ -102,3 +102,22 @@ fn placeholders_list_matches_the_message_order() {
         ]
     );
 }
+
+/// #2061 T260: a worktree's own facts come from its directory name, as the daemon's MCP tools and
+/// the web's prefill read them; the title and body stay for the caller.
+#[test]
+fn a_worktree_names_its_issue_type_and_name() {
+    use micold_core::naming::dir_name_from_branch;
+    let branch = "fix/42_crash-on-save";
+    let facts = WorktreeFacts::for_worktree(&dir_name_from_branch(branch), branch);
+    assert_eq!(facts.issue, "42");
+    assert_eq!(facts.type_, "fix");
+    assert_eq!(facts.name, "crash on save");
+    assert_eq!(facts.branch, branch);
+    assert_eq!(
+        (facts.issue_title.as_str(), facts.issue_body.as_str()),
+        ("", "")
+    );
+    let plain = WorktreeFacts::for_worktree("spike", "spike");
+    assert_eq!((plain.issue.as_str(), plain.type_.as_str()), ("", ""));
+}
