@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
 - **Phase**: tasks
-- **Next step**: run tasks review (prompt /tmp/scratch-2206/tasks-prompt.txt, opus), fix, speckit-analyze, then PR (title/body in /tmp/scratch-2206)
+- **Next step**: run tasks round-2 review (sonnet, prompt /tmp/scratch-2206/tasks-r2-prompt.txt), then PR (title/body in /tmp/scratch-2206)
 
 ## Pull requests
 
@@ -46,6 +46,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan 2206 | 3 | design | 7c289a1ddc689bf54705bb51de81ab1808abfee5 | e50e74b2ee87946f65be015f16532bf51ec276c0:7c289a1ddc689bf54705bb51de81ab1808abfee5 | pending |
 | Plan 2206 | 3 | design | bb874e7803d74edb6a3397f1b5cce64b3d10b855 | e50e74b2ee87946f65be015f16532bf51ec276c0:7c289a1ddc689bf54705bb51de81ab1808abfee5 | CLEAN (F1 MINOR, fixed prose only) |
 | Tasks 2206 | 1 | design | 1bb4b302eb9572d7e94299189099c592d7dd431f | 2c26eb9e507cf571bc7c4fd637d17372f94aacc6:1bb4b302eb9572d7e94299189099c592d7dd431f | pending |
+| Tasks 2206 | 1 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 2c26eb9e507cf571bc7c4fd637d17372f94aacc6:1bb4b302eb9572d7e94299189099c592d7dd431f | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5) |
+| Tasks 2206 | 2 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | pending |
 
 ## Declined review findings
 
