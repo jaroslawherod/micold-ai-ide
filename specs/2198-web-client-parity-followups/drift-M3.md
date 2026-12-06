@@ -12,5 +12,7 @@ One line per changed file the tasks of M3 do not name. Paths are repo-relative.
 | `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json` | T024: `settings.sections.open` (the drawer button's name). The toast reuses `session.new.noDaemon`. |
 | `apps/client/tests/settings/startupScript.test.tsx` | T022: the Edit-gate cases; the existing Polish read-only case no longer presses Edit. |
 | `packages/protocol/tests/real/promptPrefill.test.ts` | T022: `{issue_body}` request, listed-issue body mapping and mock render. |
+| `apps/client/src/components/Choice.tsx`, `apps/client/src/features/settings/SettingsPage.tsx`, `apps/client/src/features/settings/StartupScript.tsx`, `apps/client/src/features/projects/NewWorktreeDialog.tsx`, `apps/client/src/features/session/NewSessionDialog.tsx`, `apps/client/tests/components/choice.test.tsx` | T023, T024, T025, T022: named in tasks.md without the `apps/client/` prefix. |
+| `packages/protocol/src/api.ts`, `packages/protocol/src/mock/index.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/generated/client-api.ts` | T020, T025: named in tasks.md without the `packages/protocol/` prefix. |
 
 T021: the terminal-key e2e passed on the pre-change code. `keptByTarget` already leaves `?` and Alt+N to `.xterm`, so no `shortcuts.ts` fix ships and the case stays as a regression guard (red log: `tdd/logs/red-m3-e2e.txt`, five of the seven cases fail without the change).
