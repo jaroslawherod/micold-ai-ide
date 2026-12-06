@@ -246,6 +246,7 @@
   "project.forget.label": "Zapomnij projekt {name}",
   "project.forget.title": "Zapomnieć ten projekt?",
   "project.forget.body": "{name} zniknie z listy. Jego uruchomione sesje zostaną zatrzymane. Żadne pliki na dysku nie zostaną usunięte.",
+  "worktree.default": "domyślny worktree",
   "worktree.new.action": "Nowy worktree",
   "worktree.new.label": "Nowy worktree w {project}",
   "worktree.new.title": "Nowy worktree w {project}",

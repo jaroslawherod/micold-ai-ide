@@ -246,6 +246,7 @@
   "project.forget.label": "Forget project {name}",
   "project.forget.title": "Forget this project?",
   "project.forget.body": "{name} leaves the list. Its running sessions stop. No files on disk are removed.",
+  "worktree.default": "default worktree",
   "worktree.new.action": "New worktree",
   "worktree.new.label": "New worktree in {project}",
   "worktree.new.title": "New worktree in {project}",

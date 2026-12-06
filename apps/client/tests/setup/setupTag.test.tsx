@@ -4,6 +4,7 @@
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
+import { ProjectSetupDialog } from "../../src/features/setup/ProjectSetupDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -78,7 +79,7 @@ describe("setup row tag and failure notification (#2061 M6a2b)", () => {
     expect(notified).toHaveBeenCalledTimes(1);
     const [title, body, onClick] = notified.mock.calls[0]!;
     expect(title).toBe("Setup failed");
-    expect(body).toMatch(/^Setup failed in .+ of .+\. Open its Setup to see why\.$/);
+    expect(body).toMatch(/^Setup failed in default worktree of .+\. Open its Setup to see why\.$/);
     await act(async () => onClick?.());
     expect(screen.getByTestId("project-setup-dialog")).toBeTruthy();
     await act(async () => {});
@@ -109,6 +110,21 @@ describe("setup row tag and failure notification (#2061 M6a2b)", () => {
     await act(async () => {});
     await close();
     expect(open.mock.calls.length).toBe(rows);
+  });
+
+  it("names the default worktree by its label in the Setup dialog rows (2198 M1)", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const project = snap.projects[0]!;
+    const locations = snap.locations.filter((l) => l.projectId === project.id);
+    const def = locations.find((l) => l.isDefault)!;
+    const { view } = renderWithApi(<ProjectSetupDialog project={project} locations={locations} onDismiss={() => {}} />, mock);
+    await view;
+    await act(async () => {});
+    const row = screen.getByTestId(`setup-location-${def.id}`);
+    expect(within(row).getByText("default worktree")).toBeTruthy();
+    expect(within(row).queryByText(def.name)).toBeNull();
+    expect(within(row).getByLabelText("Run setup in default worktree")).toBeTruthy();
   });
 
   it("speaks Polish", async () => {

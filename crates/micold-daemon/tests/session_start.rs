@@ -1362,6 +1362,8 @@ enum Include {
         unix: &'static str,
         timeout_secs: u64,
     },
+    /// On, naming a script that does not exist (an image without `~/.bashrc`, #2190).
+    MissingScript,
 }
 
 /// A script that exits with an error, so nothing it would add is applied.
@@ -1411,6 +1413,14 @@ fn include_settings(store: &Path, include: &Include) -> Settings {
                 ..Settings::default()
             }
         }
+        Include::MissingScript => Settings {
+            env_include_enabled: true,
+            env_include_script_path: store
+                .join("no-such-startup-script")
+                .to_string_lossy()
+                .into_owned(),
+            ..Settings::default()
+        },
     }
 }
 
@@ -2078,4 +2088,59 @@ fn an_ai_session_whose_folder_is_gone_is_told_that_and_not_that_the_script_timed
         ),
         "the folder is back, so the timed-out attempt made without it describes nothing"
     );
+}
+
+/// #2190: in an image, a startup script that is not there is not why the CLI is missing: the
+/// image provides the CLI or nothing does. The refusal says the image lacks it, not that the
+/// script was not found.
+#[test]
+fn in_an_image_with_no_startup_script_the_refusal_says_the_cli_is_not_installed() {
+    let path = NoCliOnPath::new();
+    let image = "registry.example/agents:7";
+    let _image = ImageReference::set(&path, image);
+
+    let mut seed = 0x2190_0000;
+    for cli in AiCli::ALL {
+        for launch in [LaunchMode::Fresh, LaunchMode::Resume] {
+            seed += 1;
+            let refused = refused_start(cli, launch, seed, &Include::MissingScript);
+            assert_eq!(
+                refused.reason,
+                cli_reason::start_refusal_not_installed(cli, Place::Image(image), launch),
+                "{cli}, {launch:?}"
+            );
+            assert!(
+                !refused.reason.contains("not found"),
+                "the missing script is not the cause in an image; got {:?}",
+                refused.reason
+            );
+        }
+    }
+}
+
+/// #2190 review: on the host a missing startup script can be exactly why the CLI is not on the
+/// PATH (a minimal service PATH, the CLI in `~/.local/bin`), so the refusal keeps blaming it.
+#[test]
+fn on_the_host_with_no_startup_script_the_refusal_still_names_the_script() {
+    let path = NoCliOnPath::new();
+    let _host = ImageReference::unset(&path);
+
+    let mut seed = 0x2190_1000;
+    for cli in AiCli::ALL {
+        for launch in [LaunchMode::Fresh, LaunchMode::Resume] {
+            seed += 1;
+            let refused = refused_start(cli, launch, seed, &Include::MissingScript);
+            assert_eq!(
+                refused.reason,
+                cli_reason::start_refusal(
+                    cli,
+                    SpawnEnv::ScriptNotFound,
+                    Place::ThisComputer,
+                    AttemptDir::Dir(&refused.cwd),
+                    launch,
+                ),
+                "{cli}, {launch:?}"
+            );
+        }
+    }
 }

@@ -7,6 +7,7 @@ import type { LocationRowModel } from "../sidebar/store";
 import { useT } from "../../i18n/IntlProvider";
 import { showNotification } from "../../platform/notify";
 import { spacing } from "../../theme/tokens.generated";
+import { locationTitle } from "../sidebar/worktreeLabel";
 import { newFailure, type SeenFailures } from "./run";
 import { useSetupRun } from "./useSetupRun";
 
@@ -22,7 +23,7 @@ export function SetupTag({ row, onOpen }: { row: LocationRowModel; onOpen: (row:
     const next = newFailure(seen.current, view);
     seen.current = next.seen;
     if (!next.failed) return;
-    const values = { location: location.name, project: project.name };
+    const values = { location: locationTitle(location, t), project: project.name };
     showNotification(t("setup.notifyTitle"), t("setup.notifyBody", values), () => latest.current.onOpen(latest.current.row));
   }, [view, t, location.name, project.name]);
   const state = view.run?.state;

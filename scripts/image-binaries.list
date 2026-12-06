@@ -8,6 +8,7 @@
 # variable, so they are listed by hand.
 git daemon
 gh daemon
+claude daemon # Claude Code (#2190): sessions start it by name; the chart's daemon sidecars run this image
 ssh host # reaching a remote host: the user's own machine, never an image
 ssh-keygen host # same
 perl host # the user's own machine (a path rewrite on the remote side)

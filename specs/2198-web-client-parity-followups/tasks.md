@@ -13,18 +13,18 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T001 [US1] Write `e2e/worktree-session.spec.ts` (fails before): create worktree, start session, assert worktree expanded + session selected + default sibling reads "default worktree" (scenarios 1, 2, SC-001); expansion and manual collapse kept across a real `?session=` push (scenario 5, FR-002); 400 px drawer pick then New session opens on it (scenario 3, FR-003); `?session=` for a late-listed session is kept, then selected (scenario 4, FR-004). Reproduce the cause first (plan.md, *Risks*, `?session=` drop site)
-- [ ] T002 [P] [US1] Jest: `tests/sidebar/sidebarState.test.ts` (new) (reveal once per open id, manual collapse kept, other worktrees keep state, sign-out reset), `tests/sidebar/worktreeLabel.test.ts` (new) (label helper, en + pl), `tests/navigation/home.test.tsx` additions (picked worktree cleared when a session opens elsewhere; `?session=` held until listed, `listed` outlives remount)
+- [x] T001 [US1] Write `e2e/worktree-session.spec.ts` (fails before): create worktree, start session, assert worktree expanded + session selected + default sibling reads "default worktree" (scenarios 1, 2, SC-001); expansion and manual collapse kept across a real `?session=` push (scenario 5, FR-002); 400 px drawer pick then New session opens on it (scenario 3, FR-003); `?session=` for a late-listed session is kept, then selected (scenario 4, FR-004). Reproduce the cause first (plan.md, *Risks*, `?session=` drop site)
+- [x] T002 [P] [US1] Jest: `tests/sidebar/sidebarState.test.ts` (new) (reveal once per open id, manual collapse kept, other worktrees keep state, sign-out reset), `tests/sidebar/worktreeLabel.test.ts` (new) (label helper, en + pl), `tests/navigation/home.test.tsx` additions (picked worktree cleared when a session opens elsewhere; `?session=` held until listed, `listed` outlives remount)
 
 ### Implementation
 
-- [ ] T003 [US1] Add the default-label key `worktree.default` to `src/i18n/en.json` and `src/i18n/pl.json` (see T005)
-- [ ] T004 [P] [US1] Create the zustand store `src/features/sidebar/sidebarState.ts` (`revealedSession`, `opened`, `closed`; data-model.md) and the picked-worktree store (`LocationId | undefined`) in the same file or `src/features/sidebar/pickedWorktree.ts`; both reset by `src/features/shell/signOut.ts`
-- [ ] T005 [US1] Make the default row use the shared label: `src/components/LocationRow.tsx` (`worktreeLabel`), `src/features/sidebar/tree.ts`, `src/features/overview/Overview.tsx`, the worktree picker in `src/features/session/NewSessionDialog.tsx` (FR-001)
-- [ ] T006 [US1] Move `opened`/`closed`/`revealed` from component state to the store in `src/features/sidebar/Sidebar.tsx` (lines ~244-279); logic unchanged (FR-002)
-- [ ] T007 [US1] In `app/(app)/index.tsx`: `selectedLocation` to the picked-worktree store (read by `src/features/session/NewSessionDialog.tsx`, set by drawer row selection) and the `listed` set to a module/store; fix the `?session=` drop site the e2e names, in `src/features/navigation/history.ts` if it is there (FR-003, FR-004)
-- [ ] T008 [US1] User guide: `docs/user-guide/web-client.md` (default worktree label, expanded open session, picked worktree)
-- [ ] T009 [US1] Run `pnpm --filter @micold/client web:export:mock` once, then `pnpm --filter @micold/client e2e e2e/worktree-session.spec.ts e2e/sidebar.spec.ts e2e/drawer.spec.ts e2e/navigation.spec.ts` (all three browsers by the Playwright projects)
+- [x] T003 [US1] Add the default-label key `worktree.default` to `src/i18n/en.json` and `src/i18n/pl.json` (see T005)
+- [x] T004 [P] [US1] Create the zustand store `src/features/sidebar/sidebarState.ts` (`revealedSession`, `opened`, `closed`; data-model.md) and the picked-worktree store (`LocationId | undefined`) in the same file or `src/features/sidebar/pickedWorktree.ts`; both reset by `src/features/shell/signOut.ts`
+- [x] T005 [US1] Make the default row use the shared label: `src/components/LocationRow.tsx` (`worktreeLabel`), `src/features/sidebar/tree.ts`, `src/features/overview/Overview.tsx`, the worktree picker in `src/features/session/NewSessionDialog.tsx` (FR-001)
+- [x] T006 [US1] Move `opened`/`closed`/`revealed` from component state to the store in `src/features/sidebar/Sidebar.tsx` (lines ~244-279); logic unchanged (FR-002)
+- [x] T007 [US1] In `app/(app)/index.tsx`: `selectedLocation` to the picked-worktree store (read by `src/features/session/NewSessionDialog.tsx`, set by drawer row selection) and the `listed` set to a module/store; fix the `?session=` drop site the e2e names, in `src/features/navigation/history.ts` if it is there (FR-003, FR-004)
+- [x] T008 [US1] User guide: `docs/user-guide/web-client.md` (default worktree label, expanded open session, picked worktree)
+- [x] T009 [US1] Run `pnpm --filter @micold/client web:export:mock` once, then `pnpm --filter @micold/client e2e e2e/worktree-session.spec.ts e2e/sidebar.spec.ts e2e/drawer.spec.ts e2e/navigation.spec.ts` (all three browsers by the Playwright projects)
 
 **Checkpoint**: M1 ships.
 

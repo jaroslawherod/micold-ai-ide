@@ -19,16 +19,23 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p micold-daemon --bin micold-daemon \
     && install -m 0755 /build/target/release/micold-daemon /micold-daemon
 
-# The daemon image (`--target daemon`, scripts/local-stack-kind.sh): the same binary on Debian 12
-# slim with git, gh and ca-certificates, because the daemon clones GitHub projects by running `git`
-# (crates/micold-daemon/src/repo_clone.rs) and reads GitHub through `gh` (crates/micold-core/src/github.rs),
-# which distroless does not have. scripts/image-smoke.sh checks every binary of
-# scripts/image-binaries.list is in it (#2126, FR-020). Placed before the
-# orchestrator stage so a plain build still produces the orchestrator image.
-FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS daemon
+# The daemon image (`--target daemon`, scripts/local-stack-kind.sh): the same binary on Node 24 (Debian 12
+# bookworm, glibc 2.36 like the builder) with git, gh, ca-certificates and Claude Code, because the daemon
+# clones GitHub projects by running `git` (crates/micold-daemon/src/repo_clone.rs), reads GitHub through
+# `gh` (crates/micold-core/src/github.rs) and starts sessions with `claude` (#2190), none of which
+# distroless has. Claude Code declares `engines: node >=22`, so Debian's own Node would not do.
+# scripts/image-smoke.sh checks every binary of scripts/image-binaries.list is in it (#2126, FR-020).
+# Placed before the orchestrator stage so a plain build still produces the orchestrator image.
+FROM docker.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS daemon
+# Pinned, like packaging/sandbox/Containerfile: an upgrade is a deliberate edit.
+ARG CLAUDE_CODE_VERSION=2.1.337
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates gh \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    && npm cache clean --force
+# The root is read-only and the version pinned above: Claude Code's own updater must not try.
+ENV DISABLE_AUTOUPDATER=1
 COPY --from=builder /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon"]
