@@ -144,11 +144,15 @@ pub enum PermissionMode {
     Plan,
     /// Never ask (`bypassPermissions`).
     Bypass,
+    /// The CLI's classifier approves routine requests and hands the rest to the prompt tool
+    /// (`auto`, #2206). Declared **last** so the postcard indices of the other modes do not move.
+    Auto,
 }
 
 impl PermissionMode {
-    /// Every mode, in the order a mode control lists them.
-    pub const ALL: [PermissionMode; 4] = [
+    /// Every mode, in the order a mode control lists them (Auto first, #2206).
+    pub const ALL: [PermissionMode; 5] = [
+        PermissionMode::Auto,
         PermissionMode::Default,
         PermissionMode::AcceptEdits,
         PermissionMode::Plan,
@@ -163,11 +167,12 @@ impl PermissionMode {
             Self::AcceptEdits => "acceptEdits",
             Self::Plan => "plan",
             Self::Bypass => "bypassPermissions",
+            Self::Auto => "auto",
         }
     }
 
-    /// The mode the CLI reports by `name`, or `None` for a mode the app never sets (`auto`,
-    /// `dontAsk`, `manual`, ...), which leaves the persisted mode unchanged (FR-013).
+    /// The mode the CLI reports by `name`, or `None` for a mode the app never sets (`dontAsk`,
+    /// `manual`, ...), which leaves the persisted mode unchanged (FR-013).
     pub fn from_cli(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|mode| mode.cli_name() == name)
     }
@@ -179,6 +184,7 @@ impl PermissionMode {
             Self::AcceptEdits => "Accept edits",
             Self::Plan => "Plan",
             Self::Bypass => "Bypass",
+            Self::Auto => "Auto",
         }
     }
 
@@ -522,6 +528,10 @@ pub struct Session {
     /// terminal has `Default`; a structured session switched to terminal keeps its mode for its
     /// next structured launch, and no terminal launch uses it (FR-018, #943 FR-024).
     pub permission_mode: PermissionMode,
+    /// The CLI fell back from Auto to Default at launch (#2206, FR-009): set by the daemon on the
+    /// launch report, cleared by the next user mode change. Persisted; never set for a terminal
+    /// session.
+    pub auto_unavailable: bool,
     /// The model the user chose for the session (#943, FR-017): persisted and used on every
     /// launch, in either kind. Changed through the daemon's `Catalog::set_model` only.
     pub model: crate::structured::model::ModelChoice,
@@ -584,6 +594,7 @@ impl Session {
             agents: Vec::new(),
             kind,
             permission_mode: PermissionMode::Default,
+            auto_unavailable: false,
             model: crate::structured::model::ModelChoice::Default,
             effort: crate::structured::effort::EffortChoice::Default,
             conversation: None,
@@ -639,6 +650,7 @@ impl Session {
             agents: Vec::new(),
             kind,
             permission_mode: PermissionMode::Default,
+            auto_unavailable: false,
             model: crate::structured::model::ModelChoice::Default,
             effort: crate::structured::effort::EffortChoice::Default,
             conversation: None,
@@ -890,8 +902,14 @@ mod permission_mode_tests {
         let names: Vec<&str> = PermissionMode::ALL.iter().map(|m| m.cli_name()).collect();
         assert_eq!(
             names,
-            ["default", "acceptEdits", "plan", "bypassPermissions"],
-            "research R6, P-9"
+            [
+                "auto",
+                "default",
+                "acceptEdits",
+                "plan",
+                "bypassPermissions"
+            ],
+            "research R6, P-9; #2206 lists Auto first"
         );
         for mode in PermissionMode::ALL {
             assert_eq!(PermissionMode::from_cli(mode.cli_name()), Some(mode));
@@ -900,7 +918,7 @@ mod permission_mode_tests {
 
     #[test]
     fn a_mode_the_app_never_sets_is_none() {
-        for name in ["auto", "dontAsk", "manual", "", "Default", "bypass"] {
+        for name in ["dontAsk", "manual", "", "Default", "bypass", "Auto"] {
             assert_eq!(PermissionMode::from_cli(name), None, "{name:?} (FR-013)");
         }
     }
@@ -909,9 +927,45 @@ mod permission_mode_tests {
     fn default_is_the_default_mode() {
         assert_eq!(PermissionMode::default(), PermissionMode::Default);
         assert!(PermissionMode::Default.is_default());
-        for mode in &PermissionMode::ALL[1..] {
+        for mode in PermissionMode::ALL
+            .iter()
+            .filter(|m| **m != PermissionMode::Default)
+        {
             assert!(!mode.is_default(), "{mode:?}");
         }
+    }
+
+    /// #2206 FR-001, FR-008: `auto` is a mode of its own, the CLI reports it by that name.
+    #[test]
+    fn auto_is_the_fifth_mode_named_auto() {
+        assert_eq!(PermissionMode::ALL.len(), 5);
+        assert_eq!(PermissionMode::Auto.cli_name(), "auto");
+        assert_eq!(PermissionMode::Auto.label(), "Auto");
+        assert_eq!(PermissionMode::from_cli("auto"), Some(PermissionMode::Auto));
+        assert!(!PermissionMode::Auto.is_default());
+    }
+
+    /// #2206 FR-011: postcard encodes the variant index, so the four old modes keep theirs and
+    /// Auto is index 4.
+    #[test]
+    fn postcard_indices_of_the_old_modes_are_unchanged() {
+        let index = |m: PermissionMode| postcard::to_stdvec(&m).unwrap();
+        assert_eq!(index(PermissionMode::Default), [0]);
+        assert_eq!(index(PermissionMode::AcceptEdits), [1]);
+        assert_eq!(index(PermissionMode::Plan), [2]);
+        assert_eq!(index(PermissionMode::Bypass), [3]);
+        assert_eq!(index(PermissionMode::Auto), [4]);
+    }
+
+    /// #2206 FR-009: a new session has not fallen back.
+    #[test]
+    fn a_new_session_has_no_auto_fallback() {
+        let session = super::Session::start_new_of_kind(
+            super::SessionLocation::Default,
+            super::AiCli::ClaudeCode,
+            super::SessionKind::Structured,
+        );
+        assert!(!session.auto_unavailable);
     }
 }
 
