@@ -10,22 +10,29 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: implement (M2)
-- **Next step**: M2 implemented locally (T019-T025); review A and B prompts in /tmp/scratch-2206/m2-review{A,B}-prompt.txt run by the orchestrator; then fix, record verdicts, push, PR (title /tmp/scratch-2206/m2-pr-title.txt, body m2-pr-body.md)
+- **Phase**: close
+- **Next step**: close PR open on the orchestrator's push; reviews of the close diff pending (prompt /tmp/scratch-2206/close-review-prompt.txt)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| M1 | A r1 F2 (second half) | count only the first init of a run launched with auto | a later `default` init while Auto is stored means the CLI is not in Auto, which is what the flag states; no per-run state to key on. The counter half is fixed |
-| M1 | A r1 F4 | capability check before daemon resolution | unobservable: the ws layer answers not_permitted for an unknown daemon before the directory runs (test written for not_found failed with that answer) |
+| #2211 | Design | merged | 9d4f8a3 |
+| #2214 | M1 explicit Auto | merged | 4dc5169 |
+| #2217 | M2 web control and Auto default | open (CI running, not merged when the close unit started) | |
+| close | Close-out | PR opened by the orchestrator from the close branch (stacked on #2217) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | implemented, in review |
-| M2 | T019–T025 | full | web control and Auto default | pending | reviews done, PR open after push |
+| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | #2214 | merged |
+| M2 | T019–T025 | full | web control and Auto default | #2217 | PR open, CI running |
+
+## Notes
+
+- During the main merge into M2 (`8e0022d`, `ed2756b`) the orchestrator resolved the #2207 conflicts (structured ticked by default) in `NewSessionDialog` and the `promptPrefill` tests; `89cb35b` then updated the prefill expectations to carry Auto.
+- Close: review B was CLEAN for M1 and M2, so `speckit-converge` was skipped; `drift-M1.md` and `drift-M2.md` hold the plan drift. `tdd/verification.md` is PASS_WITH_GAPS (quick audit, no mutation).
 
 ## Decisions
 
@@ -68,6 +75,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A r1 F2 (second half) | count only the first init of a run launched with auto | a later `default` init while Auto is stored means the CLI is not in Auto, which is what the flag states; no per-run state to key on. The counter half is fixed |
+| M1 | A r1 F4 | capability check before daemon resolution | unobservable: the ws layer answers not_permitted for an unknown daemon before the directory runs (test written for not_found failed with that answer) |
 
 ## Handover
 
@@ -78,5 +87,8 @@ None.
 None.
 
 ## Follow-ups not done
+
+- SC-002 (jaro): a real-account manual check that a structured session in Auto completes routine edits and commands with 0 permission cards from routine requests, and that a request the classifier hands over raises exactly one card. Cannot run in the cloud; record the result in the close PR.
+- SC-006: the one-off check that the kind probe fails on a build without the Auto default is not recorded.
 
 - Facts for plan: `PermissionMode` (crates/micold-core/src/session.rs) gets `Auto` last (postcard indices); `launch_args` in crates/micold-core/src/structured/permission/mod.rs; report mapping in crates/micold-daemon/src/state.rs (~8074); web create path crates/micold-daemon/src/orchestrator/directory.rs:1109 passes `PermissionMode::default()`; the web client (apps/client) has no mode control yet; e2e suite `ui` is a placeholder blocked on #1954, so the kind assertion likely extends scripts/local-stack-session-probe.sh (stand-in claude records argv).

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-06
 
-**Status**: Draft
+**Status**: Closed 2026-12-06 — shipped in PRs #2211, #2214, #2217
 
 **Input**: GitHub issue #2206 "Run structured Claude Code sessions in auto permission mode by
 default". jaro: "the claude should run in automode". Claude Code sessions that Micold starts
