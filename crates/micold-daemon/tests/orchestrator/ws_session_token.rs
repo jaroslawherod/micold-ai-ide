@@ -350,3 +350,51 @@ async fn no_task_is_held_for_a_refused_create_an_unmapped_project_or_a_plain_fol
     let _plain = session(&mut ws, 22, &folder).await;
     assert!(!holds(&d, &folder), "a plain folder holds no task");
 }
+
+/// #2175 M17 (FR-039, FR-040): a session created from the client holds the project's upstream
+/// credentials with its location's task, with no GitHub token mapped, so its AI CLI gets relay
+/// entries; the credential's value is never in a reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_holds_its_projects_upstream_credentials_with_its_location_task() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    let added = ws
+        .ask(
+            json!({"id":3,"type":"add_upstream_credential","name":"metrics",
+            "url":"https://mcp.example.com/mcp",
+            "auth":{"header":"Authorization","scheme":"Bearer"},"value":"upstream-secret-ONE111"}),
+        )
+        .await;
+    assert_eq!(added["type"], "upstream_credential_list", "{added}");
+    let mapped = ws
+        .ask(json!({"id":4,"type":"map_project_upstreams",
+            "project":"remote:github.com/max-speed/max-speed","names":["metrics"]}))
+        .await;
+    assert_eq!(mapped["type"], "upstream_credential_list", "{mapped}");
+
+    let created = session(&mut ws, 5, &one).await;
+    let task = TaskId::for_location(&format!("{one}#"));
+    let names: Vec<String> = d
+        .state
+        .task_tokens()
+        .upstreams()
+        .entries_of(&task)
+        .iter()
+        .map(|e| e.name.as_str().to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["metrics"],
+        "the location's task holds the credential"
+    );
+    assert!(
+        d.state.task_tokens().held().is_empty(),
+        "and no GitHub token"
+    );
+    assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
+}

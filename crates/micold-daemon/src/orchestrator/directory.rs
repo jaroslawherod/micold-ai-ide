@@ -1214,15 +1214,23 @@ impl InProcess {
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
-        let Some((id, name)) = &handed.token else {
+        // #2175 M17: the session's location task also carries the project's upstream credentials,
+        // so a session started from the client gets its relay entries (FR-039, FR-040); until now
+        // only a worktree order did, and no session ran in one.
+        let order = self
+            .with_upstreams(daemon, task.clone(), handed.order)
+            .await?;
+        if handed.token.is_none() && order.upstreams.is_empty() {
             return Ok(None);
-        };
-        self.handovers
-            .record(daemon, task.clone(), id.as_str(), name);
+        }
+        if let Some((id, name)) = &handed.token {
+            self.handovers
+                .record(daemon, task.clone(), id.as_str(), name);
+        }
         let order = ClientMsg::WorkOrder {
             req: REQ,
             project: found.path.clone(),
-            order: handed.order,
+            order,
         };
         Self::operation(conversation, &order, LIST_DEADLINE).await?;
         Ok(Some(task))

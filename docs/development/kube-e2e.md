@@ -31,7 +31,14 @@ The script:
    store, the client API, one daemon sidecar). The suite adds tokens, maps a project, reads the
    issue list, review status and a pull request's files through `/api/ws`, and checks from the
    fake's request log which token each read used and from the logs and the daemon's `/proc` argv and
-   environment that no token value leaked (SC-003, SC-008);
+   environment that no token value leaked (SC-003, SC-008). Its `relay` test (#2175 M17, SC-018 to
+   SC-020) starts a real Claude Code session in the cloned project (no model call: Claude Code is
+   not signed in in CI), reads the MCP binding file the daemon gave the CLI, calls the relay at the
+   address and with the session's token found there, and checks from the fake upstream's log that the
+   real header arrived, the agent's own did not, a token for another upstream, an invented one and an
+   ended session's are refused `403` with nothing forwarded, and that `SECRET_PROBE` (in the daemon's
+   environment by `ci/tokens.yaml`) is absent from the session and the setup script until the project
+   allowlists it;
 6. runs `refusal`: it reinstalls the chart with `ci/corrupt-registry.yaml` (an init container
    plants an invalid `orchestrator/registry.json`) and expects the pod never Ready and its log to
    name the file;
@@ -165,7 +172,11 @@ project is cloned and the fake `claude` session runs:
 git smart-HTTP through `git http-backend` over the bare repository `octo/repo` it creates at start.
 It answers a bearer token starting with `fake-good`, answers `fake-<status>` with that status and
 logs every request's `Authorization` header; `GET /__requests` returns that log. It never writes a
-token value to its own log.
+token value to its own log. It also serves the fake upstream MCP server under `/mcp/<name>`
+(`micold_e2e::fake_upstream`, #2175 M17): `401` without an `X-Api-Key` starting with
+`fake-upstream-good`, `400` when the agent's own `Authorization` arrives, `initialize` answers an
+`Mcp-Session-Id` and any other call needs it. The log lists the credential each call carried (the
+pod's own log says only that one was present).
 
 **Why the existing tests missed the missing `gh`.** The daemon reads GitHub by running `gh`
 (`micold-core/src/github.rs`, `Command::new(&self.gh)`), so on any host with `gh` every unit and

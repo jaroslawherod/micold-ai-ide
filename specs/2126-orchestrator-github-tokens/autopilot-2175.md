@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2175
-- **Worktree branch**: claude/project-thread-5azhzg
+- **Worktree branch**: claude/project-thread-23o613
 - **Started**: 2026-12-05
-- **Phase**: M16 PR #2195 open (draft), main merged (protocol 106 and migration 0008 are main's held-tokens/migration; M16 renumbered to protocol 107, migration 0009), awaiting CI and review B
-- **Next step**: M16 (credential relay, T110–T119, T112a, T115a, T116a) in a fresh thread with `/speckit-autopilot resume`; jaro approved merging every #2175 PR on green (2026-12-06).
+- **Phase**: M17 implemented (T120-T122), scoped checks green, review A owed (prompt at /tmp/scratch-2175/review-a-prompt.txt), CI (kind e2e) not yet run
+- **Next step**: review A on origin/main...HEAD, fix, gate, push, CI rounds for the kind job (relay test is blind-written: no kind here); then the orchestrator opens the M17 PR from /tmp/scratch-2175/pr-title.txt and pr-body.txt.
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
 | #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
-| #2195 | M16 credential relay | draft, CI pending | |
+| #2195 | M16 credential relay | merged 2026-12-06 | 95685c8 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
-| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | in review (draft) |
-| M17 | T120–T122 | full | e2e on kind with fakes | | planned |
+| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | merged (95685c8) |
+| M17 | T120–T122 | full | e2e on kind with fakes | | implemented, in review |
 
 ## Decisions
 
@@ -47,6 +47,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
+| Review A / B (M17 diff) | 1 | M17 T120-T122 | uncommitted + bc4e509 | fb4d09f8b411532a282e8bdbff1ce48c80c17cc4:bc4e50948398a3fa84a8ec842011160c3feca38a | owed: prompts in /tmp/scratch-2175/review-{a,b}-prompt.txt |
 | Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
 | Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
 | M15 review A (code-review, opus) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: A-F1 MAJOR (notice lost on orchestrator restart) fixed: stored in the registry DB (migration 0007) before the ack, dismissed by `dismiss_env_notice`, test through a restart seen red then green; A-F2 MAJOR declined (Linux only); A-F3 fixed (respawn records, removals drop `env_received`); A-F4 fixed; A-F5 fixed (warning naming the project). Round 2 owed (orchestrator, sonnet, on the fix diff) |
@@ -69,7 +70,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-M16 merged as #2195 (95685c8), protocol 107, migration 0009. Review B fixes in; deferrals in drift-M16.md. Next: M17 (kind e2e with fake upstream and probe variable, T120-T122).
+None.
 
 ## Open escalation
 

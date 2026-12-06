@@ -39,6 +39,11 @@ pub struct Seen {
     pub path: String,
     /// The `Authorization` header, empty when there was none.
     pub authorization: String,
+    /// The fake upstream's credential header (`X-Api-Key`), empty when there was none; the fake
+    /// upstream's calls only (`crate::fake_upstream`, #2175 M17).
+    pub credential: String,
+    /// The status the fake upstream answered; 0 for any other request.
+    pub upstream_status: u16,
 }
 
 struct Request {
@@ -141,9 +146,51 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let rows: Vec<Value> = seen
             .iter()
-            .map(|s| json!({"method": s.method, "path": s.path, "authorization": s.authorization}))
+            .map(|s| {
+                json!({"method": s.method, "path": s.path, "authorization": s.authorization,
+                    "credential": s.credential, "status": s.upstream_status})
+            })
             .collect();
         Reply::json(200, &Value::Array(rows))
+    } else if request.path().starts_with("/mcp/") {
+        // #2175 M17: the fake upstream MCP server. Its credential is never printed.
+        let answered = crate::fake_upstream::respond(
+            &request.method,
+            |name| request.header(name).map(str::to_owned),
+            &request.body,
+        );
+        let credential = request
+            .header(crate::fake_upstream::CREDENTIAL_HEADER)
+            .unwrap_or_default();
+        log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Seen {
+                method: request.method.clone(),
+                path: request.path().to_owned(),
+                authorization: authorization.clone(),
+                credential: credential.to_owned(),
+                upstream_status: answered.status,
+            });
+        eprintln!(
+            "fake-upstream: {} {} credential={} status={}",
+            request.method,
+            request.path(),
+            if credential.is_empty() {
+                "none"
+            } else {
+                "present"
+            },
+            answered.status
+        );
+        Reply {
+            status: answered.status,
+            headers: answered.headers,
+            body: if answered.body.is_null() {
+                Vec::new()
+            } else {
+                answered.body.to_string().into_bytes()
+            },
+        }
     } else {
         log.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -151,6 +198,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 method: request.method.clone(),
                 path: request.path().to_owned(),
                 authorization: authorization.clone(),
+                credential: String::new(),
+                upstream_status: 0,
             });
         // The value is never printed: the pod's log is scanned for secrets.
         eprintln!(

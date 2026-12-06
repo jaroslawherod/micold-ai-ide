@@ -8,5 +8,6 @@
 pub mod cluster;
 pub mod env;
 pub mod fake_github;
+pub mod fake_upstream;
 pub mod listing;
 pub mod ws;
