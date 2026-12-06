@@ -9,6 +9,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { openSettings } from "../helpers";
 import { STACK_LINK_PORT, STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
@@ -35,7 +36,7 @@ test("a new daemon enrolls with a token from Settings and appears in the list wi
   const bin = process.env.MICOLD_LOCAL_DAEMON_BIN;
   if (!bin) throw new Error("MICOLD_LOCAL_DAEMON_BIN is not set: run `mise run client-e2e-stack`");
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   const section = page.getByTestId("settings-enrollment");
   await section.scrollIntoViewIfNeeded();
   await section.getByRole("button", { name: "Create token" }).click();
