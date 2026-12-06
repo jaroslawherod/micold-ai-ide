@@ -70,6 +70,7 @@ mod tests {
             PermissionMode::AcceptEdits,
             PermissionMode::Plan,
             PermissionMode::Bypass,
+            PermissionMode::Auto,
         ] {
             assert_eq!(
                 launch_args(mode, false),
@@ -101,6 +102,35 @@ mod tests {
                 "--allow-dangerously-skip-permissions",
                 "--permission-prompt-tool",
                 "mcp__micold__permission_prompt"
+            ]
+        );
+    }
+
+    /// #2206 FR-002, FR-004: Auto is `--permission-mode auto` on every launch kind (fresh, resume
+    /// and restart all build their arguments here), beside the unchanged prompt tool and the
+    /// Bypass reachability flag.
+    #[test]
+    fn an_auto_launch_names_the_mode_and_keeps_the_prompt_tool() {
+        let expected = [
+            "--allow-dangerously-skip-permissions",
+            "--permission-mode",
+            "auto",
+            "--permission-prompt-tool",
+            "mcp__micold__permission_prompt",
+        ];
+        for launch in ["fresh", "resume", "restart"] {
+            assert_eq!(
+                launch_args(PermissionMode::Auto, true),
+                expected,
+                "{launch}"
+            );
+        }
+        assert_eq!(
+            launch_args(PermissionMode::Auto, false),
+            [
+                "--allow-dangerously-skip-permissions",
+                "--permission-mode",
+                "auto"
             ]
         );
     }

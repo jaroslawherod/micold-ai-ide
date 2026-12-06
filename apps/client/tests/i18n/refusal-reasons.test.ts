@@ -29,6 +29,7 @@ const REASONS = [
   "not_structured",
   "not_a_terminal",
   "invalid_effort",
+  "daemon_needs_upgrade",
   "attachment_refused",
   // Projects and worktrees (#2061 M4b, contracts/projects-ws.md).
   "not_a_repository",

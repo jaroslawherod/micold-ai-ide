@@ -369,8 +369,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `EnvNotice`, `EnvNoticeAck`, `EnvAllowlistGet`, `EnvAllowlistSet`); 105 → 106
 /// for #2126's held tokens (`HeldTokensList`, `OperationResult::HeldTokens`) and its migration step 1
 /// (`MigrationStart`, `MigrationAck`, `MigrationConfirmed`, `MigrationFailed`); 106 → 107 for #2175's
-/// credential relay (`WorkOrder.upstreams`, `UpstreamUpdate`, `UpstreamRevoke`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 107;
+/// credential relay (`WorkOrder.upstreams`, `UpstreamUpdate`, `UpstreamRevoke`); 107 → 108 for #2206's
+/// Auto permission mode (`SessionSummary.auto_unavailable`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 108;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

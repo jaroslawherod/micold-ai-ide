@@ -74,7 +74,7 @@ import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { daemonId, locationId, projectId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
+import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -234,10 +234,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
-    const reply = await this.request(options.structured ? { ...body, structured: true, ...prompt } : { ...body, ...prompt });
+    const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
+    const reply = await this.request(options.structured ? { ...body, structured: true, ...prompt, ...mode } : { ...body, ...prompt, ...mode });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -376,6 +377,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
+  async setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void> {
+    const reply = await this.request({ type: "set_permission_mode", daemon: ref.daemon, session: ref.session, mode });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async setEffort(ref: TerminalRef, effort: string | null): Promise<void> {
     const request = effort === null ? { type: "set_effort" as const, daemon: ref.daemon, session: ref.session } : { type: "set_effort" as const, daemon: ref.daemon, session: ref.session, effort };
     const reply = await this.request(request);
@@ -503,7 +509,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
     if (reply.type !== "issues") throw new ApiError("internal");
     return {
-      issues: reply.issues.map((i) => ({ number: i.number, title: i.title, labels: [...i.labels], author: i.author, updatedAt: i.updated_at })),
+      issues: reply.issues.map((i) => ({ number: i.number, title: i.title, labels: [...i.labels], author: i.author, updatedAt: i.updated_at, ...(i.body ? { body: i.body } : {}) })),
       totalOpen: reply.total_open,
       complete: reply.complete,
     };
@@ -623,9 +629,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return settingsFromWire(reply.settings);
   }
 
-  async renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string): Promise<string | null> {
+  async renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null> {
     const body = { type: "render_prompt_template", daemon, project, location } as const;
-    const reply = await this.request(issueTitle ? { ...body, issue_title: issueTitle } : body);
+    const reply = await this.request({ ...body, ...(issueTitle ? { issue_title: issueTitle } : {}), ...(issueBody ? { issue_body: issueBody } : {}) });
     if (reply.type !== "rendered_prompt") throw new ApiError("internal");
     return reply.text ?? null;
   }

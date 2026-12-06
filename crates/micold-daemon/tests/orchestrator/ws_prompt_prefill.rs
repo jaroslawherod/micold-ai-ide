@@ -29,12 +29,44 @@ async fn worktree(ws: &mut Ws, project: &str, branch: &str) -> String {
 }
 
 async fn render(ws: &mut Ws, project: &str, location: &str, title: Option<&str>) -> Value {
+    render_with_body(ws, project, location, title, None).await
+}
+
+async fn render_with_body(
+    ws: &mut Ws,
+    project: &str,
+    location: &str,
+    title: Option<&str>,
+    body: Option<&str>,
+) -> Value {
     let mut ask = json!({"id":60,"type":"render_prompt_template","daemon":"d1",
         "project":project,"location":location});
     if let Some(title) = title {
         ask["issue_title"] = json!(title);
     }
+    if let Some(body) = body {
+        ask["issue_body"] = json!(body);
+    }
     ws.ask(ask).await
+}
+
+/// #2198: the issue body the client holds reaches `facts.issue_body`; absent, it is empty.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_issue_body_reaches_the_rendered_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    ws.ask(json!({"id":2,"type":"update_settings","daemon":"d1",
+        "default_prompt_template":"{issue_title}|{issue_body}"}))
+        .await;
+    let location = worktree(&mut ws, &project, "fix/42_crash").await;
+    let with = render_with_body(&mut ws, &project, &location, Some("T"), Some("It crashes")).await;
+    assert_eq!(with["text"], "T|It crashes", "{with}");
+    let without = render(&mut ws, &project, &location, Some("T")).await;
+    assert_eq!(without["text"], "T|", "{without}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

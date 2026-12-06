@@ -35,7 +35,8 @@ use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
 use super::directory::{
-    ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest, ReviewedFile,
+    ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
+    ReviewedFile,
 };
 use super::enroll_api;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
@@ -542,6 +543,7 @@ impl Connection {
                 kind,
                 structured,
                 prompt,
+                permission_mode,
             } => {
                 let session = self
                     .directory
@@ -550,8 +552,11 @@ impl Connection {
                         &project,
                         &location,
                         &kind,
-                        structured,
-                        prompt.as_deref(),
+                        CreateOptions {
+                            structured,
+                            prompt: prompt.as_deref(),
+                            permission_mode,
+                        },
                     )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
@@ -661,6 +666,17 @@ impl Connection {
             } => {
                 self.directory
                     .answer_permission(&daemon, &session, prompt, choice)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::SetPermissionMode {
+                daemon,
+                session,
+                mode,
+            } => {
+                self.directory
+                    .set_permission_mode(&daemon, &session, mode)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
@@ -989,10 +1005,17 @@ impl Connection {
                 project,
                 location,
                 issue_title,
+                issue_body,
             } => ServerBody::RenderedPrompt {
                 text: self
                     .directory
-                    .render_prompt_template(&daemon, &project, &location, issue_title.as_deref())
+                    .render_prompt_template(
+                        &daemon,
+                        &project,
+                        &location,
+                        issue_title.as_deref(),
+                        issue_body.as_deref(),
+                    )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },

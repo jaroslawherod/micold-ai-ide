@@ -980,7 +980,8 @@ pub enum ClientMsg {
         #[serde(default)]
         kind: SessionKind,
         /// The structured session's permission mode (#942, FR-013). Absent means
-        /// [`PermissionMode::Default`]. Another mode with `kind: Terminal` is refused with the
+        /// [`PermissionMode::Default`]: the daemon never picks Auto itself (#2206 FR-005), the
+        /// creator (the orchestrator, from a client's choice) names it. Another mode with `kind: Terminal` is refused with the
         /// `ModeRefusal` sentence and writes no record (FR-018).
         #[serde(default)]
         permission_mode: PermissionMode,
@@ -2672,6 +2673,11 @@ pub struct SessionSummary {
     /// frame means [`PermissionMode::Default`].
     #[serde(default)]
     pub permission_mode: PermissionMode,
+    /// The CLI fell back from Auto to Default when the session launched (#2206, FR-009): durable,
+    /// from the record; cleared by the next user mode change. Absent on an older frame means
+    /// `false`. Always written: postcard is not self-describing. Never true for a terminal session.
+    #[serde(default)]
+    pub auto_unavailable: bool,
     /// The session's model choice (#943, FR-013, FR-017): durable, from the record. Absent on an
     /// older frame means [`ModelChoice::Default`](crate::structured::model::ModelChoice::Default).
     #[serde(default)]
@@ -3488,7 +3494,7 @@ pub enum ChangeLineKind {
 }
 
 /// One open GitHub issue (#2061 M4c1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueRow {
     /// Its number in the repository.
     pub number: u64,
@@ -3500,6 +3506,24 @@ pub struct IssueRow {
     pub updated_at: String,
     /// Who opened it; empty when unknown.
     pub author: String,
+    /// Its whole body as plain text, for the default prompt's `{issue_body}` (#2198); empty when
+    /// there is none. An older daemon omits it, and the schema hash then refuses the link.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+/// The body is user text: it stays out of every log line and panic message (038 FR-025).
+impl fmt::Debug for IssueRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssueRow")
+            .field("number", &self.number)
+            .field("title", &self.title)
+            .field("labels", &self.labels)
+            .field("updated_at", &self.updated_at)
+            .field("author", &"<redacted>")
+            .field("body", &"<redacted>")
+            .finish()
+    }
 }
 
 /// The state of a worktree's pull request (#2061 M4c1).
@@ -3901,6 +3925,7 @@ mod attention_wire_tests {
             permission_mode: Default::default(),
             model: Default::default(),
             effort: Default::default(),
+            auto_unavailable: false,
             env_received: Vec::new(),
             input_serial: 0,
             live_shells: Vec::new(),
@@ -3934,6 +3959,7 @@ mod attention_wire_tests {
             permission_mode: Default::default(),
             model: Default::default(),
             effort: Default::default(),
+            auto_unavailable: false,
             env_received: Vec::new(),
             input_serial: 0,
             live_shells: Vec::new(),

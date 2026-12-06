@@ -407,3 +407,36 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+/// #2175 close: a worktree order for a project with credentials mapped, to a daemon without
+/// `mcp-relay/1`, is refused before the project's GitHub token is handed over (the ordering
+/// review A F5 fixed for a session's location): no hand-over is audited and none is noted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_worktree_order_hands_over_no_token_first() {
+    let app = tempfile::tempdir().unwrap();
+    repo(app.path(), "max-speed/max-speed");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let cap = micold_core::work_order::CAP_MCP_RELAY;
+    let d1 = api
+        .daemon_lacking("d1", catalog(app.path(), vec![]), cap)
+        .await;
+    let mut ws = api.client().await;
+    let on_app = project_of(&mut ws, 1, "d1").await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    ask(&mut ws, add(3, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":4,"type":"map_project_upstreams",
+            "project":"remote:github.com/max-speed/max-speed","names":["metrics"]}),
+    )
+    .await;
+
+    let refused = ws.ask(create(5, "d1", &on_app, "fix-1")).await;
+    assert_eq!(refused["reason"], "upstream_unsupported", "{refused}");
+    assert!(d1.state.task_tokens().held().is_empty());
+    let handed: Vec<_> = audit_rows(api.orchestrator.dir.path())
+        .into_iter()
+        .filter(|r| r.action == "token.handed")
+        .collect();
+    assert!(handed.is_empty(), "the token was handed first: {handed:?}");
+}

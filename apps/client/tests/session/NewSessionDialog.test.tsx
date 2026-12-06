@@ -44,7 +44,7 @@ describe("NewSessionDialog", () => {
     expect(created).toHaveLength(1);
   });
 
-  it("offers Structured only for a provider that supports it, and starts it structured (#2061 T053)", async () => {
+  it("offers Structured only for a provider that supports it, checked, and starts it structured (#2061 T053, #2205)", async () => {
     const { mock, created } = await open();
     const calls: unknown[] = [];
     mock.api.orchestrator.createSession = async (_where, kind, options) => {
@@ -57,11 +57,89 @@ describe("NewSessionDialog", () => {
     expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
     const box = screen.getByRole("checkbox", { name: "Structured transcript" });
-    expect(box.props.accessibilityState).toMatchObject({ checked: false });
+    expect(box.props.accessibilityState).toMatchObject({ checked: true });
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+    expect(calls).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "auto" }]]);
+    // Unchecked, it starts in a terminal.
     await act(async () => fireEvent.press(box));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
-    expect(calls).toEqual([[{ provider: "claude_code" }, { structured: true }]]);
-    expect(created).toEqual(["s-new"]);
+    expect(calls[1]).toEqual([{ provider: "claude_code" }, undefined]);
+    expect(created).toEqual(["s-new", "s-new"]);
+  });
+
+  // #2206 T019 (FR-010, FR-012, FR-017): the permission mode of a structured session.
+  async function openStructured(options: unknown[][] = []) {
+    const { mock, created } = await open();
+    mock.api.orchestrator.createSession = async (_where, kind, opts) => {
+      options.push([kind, opts]);
+      return "s-new" as SessionId;
+    };
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    return { created };
+  }
+  const start = () => act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+
+  it("pre-selects Auto among the five modes and sends it without a touch", async () => {
+    const sent: unknown[][] = [];
+    await openStructured(sent);
+    expect(["Auto", "Default", "Accept edits", "Plan", "Bypass"].map((n) => screen.getByRole("radio", { name: n }).props.accessibilityState?.checked)).toEqual([true, false, false, false, false]);
+    await start();
+    expect(sent).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "auto" }]]);
+  });
+
+  it("sends the mode the user chose", async () => {
+    const sent: unknown[][] = [];
+    await openStructured(sent);
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Plan" })));
+    await start();
+    expect(sent).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "plan" }]]);
+  });
+
+  it("asks before Bypass and keeps Auto when the user cancels", async () => {
+    const sent: unknown[][] = [];
+    await openStructured(sent);
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Bypass" })));
+    expect(screen.getByText(/without asking you first/)).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByTestId("bypass-cancel")));
+    expect(screen.getByRole("radio", { name: "Auto" }).props.accessibilityState?.checked).toBe(true);
+    await start();
+    expect(sent[0]![1]).toEqual({ structured: true, permissionMode: "auto" });
+  });
+
+  it("sends Bypass only after the confirmation", async () => {
+    const sent: unknown[][] = [];
+    await openStructured(sent);
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Bypass" })));
+    await act(async () => fireEvent.press(screen.getByTestId("bypass-confirm-use")));
+    expect(screen.getByRole("radio", { name: "Bypass" }).props.accessibilityState?.checked).toBe(true);
+    await start();
+    expect(sent[0]![1]).toEqual({ structured: true, permissionMode: "bypass" });
+  });
+
+  it("shows no mode control for Terminal, another provider or a plain Claude session", async () => {
+    await open();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
+    expect(screen.queryByTestId("new-session-mode")).toBeNull();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    expect(screen.getByTestId("new-session-mode")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
+    expect(screen.queryByTestId("new-session-mode")).toBeNull();
+    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
+    expect(screen.queryByTestId("new-session-mode")).toBeNull();
+  });
+
+  it("names the modes in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await open();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    for (const n of ["Auto", "Domyślny", "Akceptuj edycje", "Plan", "Bypass"]) expect(screen.getByRole("radio", { name: n })).toBeTruthy();
+  });
+
+  it("never defaults to Bypass in the client's sources", () => {
+    const fs = require("fs") as typeof import("fs");
+    const src = fs.readFileSync(require.resolve("../../src/features/session/permissionModes.ts"), "utf8");
+    expect(src).toMatch(/DEFAULT_PERMISSION_MODE: PermissionMode = "auto"/);
   });
 
   it("names the Structured choice in Polish", async () => {

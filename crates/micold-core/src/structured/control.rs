@@ -134,6 +134,28 @@ mod tests {
         }
     }
 
+    /// #2206 FR-003: a switch to Auto is the contract's line with mode `auto`; the four old modes
+    /// encode as before.
+    #[test]
+    fn set_mode_to_auto_carries_auto_and_the_old_modes_are_unchanged() {
+        let line = |mode| encode_set_mode("micold-1", mode);
+        assert_eq!(
+            line(PermissionMode::Auto),
+            "{\"type\":\"control_request\",\"request_id\":\"micold-1\",\"request\":{\"subtype\":\"set_permission_mode\",\"mode\":\"auto\"}}\n"
+        );
+        for (mode, name) in [
+            (PermissionMode::Default, "default"),
+            (PermissionMode::AcceptEdits, "acceptEdits"),
+            (PermissionMode::Plan, "plan"),
+            (PermissionMode::Bypass, "bypassPermissions"),
+        ] {
+            assert!(
+                line(mode).contains(&format!("\"mode\":\"{name}\"")),
+                "{mode:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_request_id_is_escaped_as_json() {
         let line = encode_set_mode("a\"b", PermissionMode::Plan);

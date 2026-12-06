@@ -224,10 +224,13 @@ mod tests {
             display_name: None,
             exit_status: None,
             effort: None,
+            permission_mode: None,
             reachable: true,
             attention: false,
             agents: Vec::new(),
+            auto_unavailable: false,
             env_received: Vec::new(),
+            start_failure: None,
         }
     }
 

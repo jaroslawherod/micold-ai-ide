@@ -117,6 +117,13 @@ export function SessionContent({
           />
         ) : null}
       </View>
+      {session?.state === "error" && session.startFailure ? (
+        // The daemon's own sentence: it names what is missing (the CLI, the folder) better than any
+        // translated summary could, so it is shown after a translated lead (#2205).
+        <Text testID="session-start-failure" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
+          {t("session.startFailure", { reason: session.startFailure })}
+        </Text>
+      ) : null}
       {session?.envReceived?.length ? (
         <Text testID="session-env-received" variant="labelSmall">
           {t("session.envReceived", { names: session.envReceived.join(", ") })}
@@ -149,7 +156,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.effort ? { effort: session.effort } : {})} {...(session.agents ? { agents: session.agents } : {})} />
+          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

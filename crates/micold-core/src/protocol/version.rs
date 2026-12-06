@@ -333,7 +333,10 @@
 /// And 106 → 107 for #2175's credential relay: `WorkOrder.upstreams`,
 /// `ClientMsg::{UpstreamUpdate, UpstreamRevoke}`, sent only to a daemon announcing `mcp-relay/1`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 107;
+/// And 107 → 108 for #2206's Auto permission mode: `PermissionMode::Auto` (a fifth variant, index 4,
+/// the four others unchanged) and `SessionSummary.auto_unavailable`; an `Auto` goes only to a
+/// daemon announcing `permission-auto/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 108;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

@@ -1,6 +1,6 @@
 // #2061 T224 (M6a3): a daemon's start script in the settings dialog: the daemon's own policy line,
 // how the last run went, the output of a run that went wrong, a restart note, a refresh, Polish.
-import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -85,6 +85,32 @@ describe("editing the start script (#2061 M6a3b)", () => {
 
   const group = () => within(screen.getByTestId("settings-startup-d1"));
 
+  it("offers no Edit until the daemon has said whether the script is editable (#2198)", async () => {
+    const mock = createMockApi();
+    const say = new Map<string, () => void>();
+    const real = mock.api.orchestrator.getStartupScript.bind(mock.api.orchestrator);
+    mock.api.orchestrator.getStartupScript = (d) => new Promise<void>((resolve) => say.set(d, resolve)).then(() => real(d));
+    await openSettings(mock);
+    expect(group().queryByLabelText("Edit start script")).toBeNull();
+    await act(async () => say.get("d1")!());
+    await waitFor(() => expect(group().getByLabelText("Edit start script")).toBeTruthy());
+  });
+
+  it("still offers Edit when the editability read failed, and Refresh reads it again (#2198)", async () => {
+    const mock = createMockApi();
+    mock.control.setStartupEditable(d1, false);
+    const orch = mock.api.orchestrator;
+    const real = orch.getStartupScript.bind(orch);
+    let reads = 0;
+    orch.getStartupScript = (d) => (reads++ === 0 ? Promise.reject(new Error("offline")) : real(d));
+    await openSettings(mock);
+    // The failed read says nothing: Edit stays offered, and pressing it reads again and learns the truth.
+    await waitFor(() => expect(group().getByLabelText("Edit start script")).toBeTruthy());
+    await press(group().getByLabelText("Edit start script"));
+    await waitFor(() => expect(group().getByTestId("startup-read-only-d1")).toBeTruthy());
+    expect(group().queryByLabelText("Edit start script")).toBeNull();
+  });
+
   it("writes an inline script, then says it runs at the next start", async () => {
     const mock = await openSettings();
     await press(group().getByLabelText("Edit start script"));
@@ -133,7 +159,7 @@ describe("editing the start script (#2061 M6a3b)", () => {
     mock.control.setStartupEditable(d1, false);
     localeStore.getState().setLocale("pl");
     await openSettings(mock);
-    await press(group().getByLabelText("Edytuj skrypt startowy"));
+    // The daemon's answer is read with the group, not on Edit: the note shows and Edit never does (#2198).
     expect(group().getByTestId("startup-read-only-d1")).toBeTruthy();
     expect(group().queryByTestId("startup-form-d1")).toBeNull();
     expect(group().queryByLabelText("Edytuj skrypt startowy")).toBeNull();

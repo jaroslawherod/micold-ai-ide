@@ -52,7 +52,7 @@ let closedOver: string | undefined;
 export interface AppShellProps {
   /** Opens the quick switcher (also Ctrl/Cmd+K). */
   onGoTo(): void;
-  /** Opens New session on Alt+N; absent while it cannot be used. */
+  /** Opens New session on Alt+N (or says why it cannot); absent only where the shortcut does not apply. */
   onNewSession?(): void;
   /** Alt+Down / Alt+Up: the next or previous session. */
   onStep?(by: 1 | -1): void;

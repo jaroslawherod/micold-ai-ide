@@ -56,7 +56,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 107;
+export const MOCK_PROTOCOL_VERSION = 108;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;
@@ -94,7 +94,7 @@ const DEFAULT_LABEL_MAPPING: LabelType[] = [
 ];
 
 const MOCK_ISSUES: IssueRow[] = [
-  { number: 42, title: "Login crashes on an empty password", labels: ["bug"], author: "ana", updatedAt: "2026-11-30T10:00:00Z" },
+  { number: 42, title: "Login crashes on an empty password", labels: ["bug"], author: "ana", updatedAt: "2026-11-30T10:00:00Z", body: "Submitting an empty password crashes the login form." },
   { number: 41, title: "Add a dark theme", labels: ["enhancement"], author: "ben", updatedAt: "2026-11-29T10:00:00Z" },
   { number: 37, title: "Document the setup scripts", labels: ["documentation"], author: "cy", updatedAt: "2026-11-20T10:00:00Z" },
 ];
@@ -116,6 +116,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
   (globalThis as Record<string, unknown>)[MOCK_SENTINEL] = true;
   let snap = buildFixture();
+  // `?mock-daemons=offline`: every daemon starts offline, so a flow with no daemon online can be driven (#2198 FR-009).
+  if (typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("mock-daemons") === "offline") {
+    snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
+  }
   const log: Change[] = [];
   const feeds = new Set<(b: Change[]) => void>();
   const connListeners = new Set<(s: ConnectionState) => void>();
@@ -268,11 +272,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
       readSession: async (ref, options) => (snap.sessions.some((s) => s.id === ref.session) ? shownContent(transcriptOf(ref.session), options?.raw === true).map(([, e]) => e) : []),
       retry: () => setConnection({ kind: "connected" }),
       listProviders: async () => ["claude_code", "codex"],
-      async createSession(where, kind) {
+      async createSession(where, kind, options) {
         created += 1;
         const id = toSessionId(`new-${created}`);
         const name = kind === "terminal" ? `terminal ${created}` : `${kind.provider} ${created}`;
-        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind === "terminal" ? "terminal" : "structured", state: "idle" } } }]);
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind === "terminal" ? "terminal" : "structured", state: "idle", ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
         return id;
       },
       async endSession(ref) {
@@ -440,6 +444,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
           tell(ref.session, { type: "permission_resolved", prompt: id, resolution: choice.kind === "always_allow" ? "allowed_always" : allowed ? "allowed" : "denied" });
           tell(ref.session, { type: "entries", entries: [reply] });
         });
+      },
+      async setPermissionMode(ref, mode) {
+        const found = snap.sessions.find((s) => s.id === ref.session);
+        if (!found) return;
+        const { autoUnavailable: _fallback, ...rest } = found;
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: { ...rest, permissionMode: mode } } }]);
       },
       async setEffort(ref, effort) {
         const found = snap.sessions.find((s) => s.id === ref.session);
@@ -670,13 +680,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async getPlanUsage(daemon) {
         return planUsage.get(daemon) ?? null;
       },
-      async renderPromptTemplate(daemon, _project, _location, issueTitle) {
+      async renderPromptTemplate(daemon, _project, _location, issueTitle, issueBody) {
         // As `PromptTemplate::parse`: an unknown placeholder or a stray brace renders nothing. The mock
-        // names no worktree facts: only `{issue_title}` has a value; `{{`/`}}` are braces.
+        // names no worktree facts: only `{issue_title}` and `{issue_body}` have a value; `{{`/`}}` are braces.
         const parsed = parsePromptTemplate(settingsOf(daemon).defaultPromptTemplate);
         if (!parsed.ok) return null;
         const text = parsed.segments
-          .map((s) => (typeof s === "string" ? s : s.placeholder === "issue_title" ? (issueTitle ?? "") : ""))
+          .map((s) => (typeof s === "string" ? s : s.placeholder === "issue_title" ? (issueTitle ?? "") : s.placeholder === "issue_body" ? (issueBody ?? "") : ""))
           .join("");
         return text.trim() ? text : null;
       },

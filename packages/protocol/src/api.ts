@@ -1,7 +1,7 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
-import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, ProjectId, SessionId, Snapshot } from "./types";
+import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
 
@@ -23,7 +23,7 @@ export interface OrchestratorApi {
   /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
    * `structured`: run the provider's CLI as a structured session (#2061 M3b).
    * `prompt`: the session's first input, typed once its CLI is ready; a blank one, or one for a plain terminal, types nothing (#2061 M6c3). */
-  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string }): Promise<SessionId>;
+  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
@@ -36,6 +36,8 @@ export interface OrchestratorApi {
   sendPrompt(ref: TerminalRef, text: string, images?: PromptImage[]): Promise<void>;
   /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
+  /** Switches a structured session's permission mode; resolves once the agent took it, rejects `refused` with the agent's reason (#2206 FR-003); the feed upserts the row. */
+  setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
   setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
   /** Reports the session this window has in view with keyboard focus, or `null` when none: the daemon then reads the session, so its `attention` clears, and counts no attention event for it. Replaces the last report; best effort, so a failure is only a stale report (#2061 M5g1). */
@@ -97,7 +99,7 @@ export interface OrchestratorApi {
   /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
   getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
   /** The daemon's default prompt template rendered for a worktree, with the title of the issue or ticket it was made from; `null` when the daemon has no template or it renders blank (#2061 M6c3). */
-  renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string): Promise<string | null>;
+  renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`, and a `defaultPromptTemplate` that does not parse is refused `unknown_placeholder` or `unbalanced_brace` with nothing stored (1161 FR-005). */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
   /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
@@ -362,6 +364,8 @@ export interface IssueRow {
   author: string;
   /** RFC 3339. */
   updatedAt: string;
+  /** The whole body as plain text, for `{issue_body}`; absent when the daemon sends none (#2198). */
+  body?: string;
 }
 
 /** What `listIssues` returns: `complete` when every open issue is held, so a search can stay local. */

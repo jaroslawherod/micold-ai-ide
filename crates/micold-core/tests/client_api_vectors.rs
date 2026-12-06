@@ -57,10 +57,13 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         display_name: None,
         exit_status: None,
         effort: None,
+        permission_mode: None,
+        auto_unavailable: false,
         reachable: true,
         attention: false,
         agents: Vec::new(),
         env_received: Vec::new(),
+        start_failure: None,
     }
 }
 
