@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use micold_core::orchestrator::ca::{CertLifetime, CertificateAuthority};
-use micold_core::orchestrator::enroll::{EnrollError, EnrollRefusal, EnrollmentService};
+use micold_core::orchestrator::enroll::{Endpoints, EnrollError, EnrollRefusal, EnrollmentService};
 use micold_core::orchestrator::TenantId;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -385,6 +385,33 @@ pub struct EnrollSettings {
     pub host: String,
     /// How long issued certificates are valid.
     pub lifetime: CertLifetime,
+    /// The orchestrator's public `https://` base URL (`--public-url`), when set: the `url` an
+    /// Owner's create reply names. The enrollment URL never derives from it (see [`endpoints_of`]).
+    pub public_url: Option<String>,
+}
+
+/// The URLs an Owner's create reply names (#1729 FR-019): `url` is the public URL when one is
+/// set, else the address the listener bound; `enroll_url` always names the enrollment listener
+/// itself (the certificate's host and the port bound), since only it serves `/v1/enroll`.
+pub fn endpoints_of(settings: &EnrollSettings, bound: Option<SocketAddr>) -> Endpoints {
+    let host = if settings.host.contains(':') {
+        format!("[{}]", settings.host)
+    } else {
+        settings.host.clone()
+    };
+    let authority = match bound {
+        Some(addr) => format!("{host}:{}", addr.port()),
+        None => host,
+    };
+    let url = match (&settings.public_url, bound) {
+        (Some(url), _) => url.trim_end_matches('/').to_owned(),
+        (None, Some(addr)) => format!("https://{addr}"),
+        (None, None) => format!("https://{}", settings.host),
+    };
+    Endpoints {
+        enroll_url: format!("https://{authority}/v1/enroll"),
+        url,
+    }
 }
 
 /// The enrollment listener, bound and waiting for the store to open.
@@ -430,13 +457,16 @@ impl EnrollListener {
         let cert = Arc::new(ServerCert::from_material(&material)?);
         let acceptor = acceptor(Arc::clone(&cert))?;
         let ca: Arc<dyn CertificateAuthority> = Arc::new(material.ca);
-        let service = Arc::new(EnrollmentService::new(
-            tenant.clone(),
-            Arc::new(SqlAuthStore::new(Arc::clone(&handle), tenant.clone())),
-            Arc::new(SqlAuditStore::new(handle, tenant)),
-            ca,
-            settings.lifetime,
-        ));
+        let service = Arc::new(
+            EnrollmentService::new(
+                tenant.clone(),
+                Arc::new(SqlAuthStore::new(Arc::clone(&handle), tenant.clone())),
+                Arc::new(SqlAuditStore::new(handle, tenant)),
+                ca,
+                settings.lifetime,
+            )
+            .with_endpoints(endpoints_of(&settings, self.listener.local_addr().ok())),
+        );
         let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(unix_now)));
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {
@@ -478,4 +508,50 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(host: &str, public_url: Option<&str>) -> EnrollSettings {
+        EnrollSettings {
+            data_dir: PathBuf::new(),
+            host: host.to_owned(),
+            lifetime: CertLifetime::default(),
+            public_url: public_url.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_public_url_names_the_enrollment_listener_port_not_the_public_path() {
+        let bound: SocketAddr = "0.0.0.0:8443".parse().unwrap();
+        let endpoints = endpoints_of(
+            &settings("orch.example", Some("https://orch.example/base/")),
+            Some(bound),
+        );
+        assert_eq!(endpoints.url, "https://orch.example/base");
+        assert_eq!(endpoints.enroll_url, "https://orch.example:8443/v1/enroll");
+    }
+
+    #[test]
+    fn without_a_public_url_both_urls_are_the_bound_address() {
+        let bound: SocketAddr = "127.0.0.1:9000".parse().unwrap();
+        let endpoints = endpoints_of(&settings("127.0.0.1", None), Some(bound));
+        assert_eq!(endpoints.url, "https://127.0.0.1:9000");
+        assert_eq!(endpoints.enroll_url, "https://127.0.0.1:9000/v1/enroll");
+    }
+
+    #[test]
+    fn an_ipv6_host_is_bracketed_in_the_enrollment_url() {
+        let bound: SocketAddr = "[::]:8443".parse().unwrap();
+        let endpoints = endpoints_of(&settings("::1", None), Some(bound));
+        assert_eq!(endpoints.enroll_url, "https://[::1]:8443/v1/enroll");
+    }
+
+    #[test]
+    fn an_unbound_listener_names_the_host_alone() {
+        let endpoints = endpoints_of(&settings("orch.example", None), None);
+        assert_eq!(endpoints.enroll_url, "https://orch.example/v1/enroll");
+    }
 }

@@ -19,7 +19,12 @@ import {
   type ReviewMark,
   type Clock,
   type ConnectionOptions,
+  type CertState,
   type DaemonDetail,
+  type EnrollmentToken,
+  type EnrollmentTokenCreated,
+  type EnrollmentTokenRequest,
+  type EnrollmentTokenState,
   type DaemonSettings,
   type DaemonStartup,
   type DaemonEnvAllowlist,
@@ -404,8 +409,53 @@ export class RealOrchestratorApi implements OrchestratorApi {
       protocolVersion: r.protocol_version,
       ...(r.last_seen > 0 ? { lastSeen: r.last_seen } : {}),
       capabilities: r.capabilities,
+      ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
     }));
+  }
+
+  async createEnrollmentToken(request: EnrollmentTokenRequest = {}): Promise<EnrollmentTokenCreated> {
+    const reply = await this.request({
+      type: "create_enrollment_token",
+      ...(request.ttlSeconds !== undefined ? { ttl_seconds: request.ttlSeconds } : {}),
+      ...(request.label !== undefined ? { label: request.label } : {}),
+      ...(request.boundDaemonId !== undefined ? { bound_daemon_id: request.boundDaemonId } : {}),
+    });
+    if (reply.type !== "enrollment_token_created") throw new ApiError("internal");
+    return {
+      tokenId: reply.token_id,
+      token: reply.token,
+      expiresAt: reply.expires_at,
+      url: reply.url,
+      enrollUrl: reply.enroll_url,
+      caSha256: reply.ca_sha256,
+      command: reply.command,
+      configLine: reply.config_line,
+    };
+  }
+
+  async listEnrollmentTokens(): Promise<EnrollmentToken[]> {
+    const reply = await this.request({ type: "list_enrollment_tokens" });
+    if (reply.type !== "enrollment_tokens") throw new ApiError("internal");
+    return reply.tokens.map((t) => ({
+      tokenId: t.token_id,
+      state: t.state as EnrollmentTokenState,
+      ...(t.created_by != null ? { createdBy: t.created_by } : {}),
+      createdAt: t.created_at,
+      expiresAt: t.expires_at,
+      ...(t.label != null ? { label: t.label } : {}),
+      ...(t.used_by_daemon != null ? { usedByDaemon: daemonId(t.used_by_daemon) } : {}),
+    }));
+  }
+
+  async revokeEnrollmentToken(tokenId: string): Promise<void> {
+    const reply = await this.request({ type: "revoke_enrollment_token", token_id: tokenId });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async revokeDaemon(daemon: DaemonId, reason: string): Promise<void> {
+    const reply = await this.request({ type: "revoke_daemon", daemon_id: daemon, reason });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async forgetDaemon(daemon: DaemonId): Promise<void> {
