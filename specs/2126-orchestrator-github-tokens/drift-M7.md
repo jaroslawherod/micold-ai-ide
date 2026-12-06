@@ -2,7 +2,7 @@
 
 Files beyond the task lines (T058 to T061):
 
-- `crates/micold-e2e/src/fake_github.rs`, `src/bin/micold-fake-github.rs`: `--seed`, `--seed-private`
+- `crates/micold-e2e/src/fake_github.rs`, `crates/micold-e2e/src/bin/micold-fake-github.rs`: `--seed`, `--seed-private`
   (a marker file in the bare repository makes git need a `fake-good*` token), `git_token`.
 - `crates/micold-daemon/src/e2e_link.rs`: `register --protocol-version --capabilities`;
   `crates/micold-e2e/src/cluster.rs`: `Cluster::hold_announcing`.
