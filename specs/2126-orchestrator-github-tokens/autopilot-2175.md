@@ -10,21 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: M15 reviews CLEAN, CI and merge pending
-- **Next step**: wait for CI on #2185, mark ready, squash-merge (needs jaro's merge approval for #2175); then M16 in a fresh thread.
+- **Phase**: M15 merged
+- **Next step**: M16 (credential relay, T110–T119, T112a, T115a, T116a) in a fresh thread with `/speckit-autopilot resume`; jaro approved merging every #2175 PR on green (2026-12-06).
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
-| #2185 | M15 session env allowlist (draft) | open, reviews A and B owed, CI pending | |
+| #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | implemented, reviews owed |
+| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
 | M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | | planned |
 | M17 | T120–T122 | full | e2e on kind with fakes | | planned |
 
@@ -68,8 +68,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+M15 merged as #2185 (3c57cab) after a main merge that moved the protocol to 105 (#2174 took 104) and an e2e fix for the Settings page (#2174 made it a page; the project allowlist sits under Tokens). Next: M16. Playwright runs locally in chromium via a browsers-path symlink (project memory cloud-playwright-browsers).
 
 ## Open escalation
 
