@@ -1,27 +1,13 @@
 // #2061 M6c (T238): the default prompt template in a daemon's settings: shown with its placeholder
 // help, saved as written, and a refused save says why and leaves what the daemon holds.
-import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings } from "../support/settings";
 
 jest.setTimeout(20_000);
 
-async function openSettings(mock = createMockApi()) {
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 
 describe("default prompt template (#2061 M6c)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
