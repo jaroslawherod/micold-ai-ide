@@ -1,7 +1,7 @@
 // Starts and stops `scripts/local-stack.sh` (process mode) for the stack spec (#1732, T038). The
 // stack runs in its own process group (`detached`), so a stop reaches all three processes.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
@@ -13,6 +13,14 @@ const ROOT = resolve(__dirname, "../../../..");
 export interface Stack {
   dir: string;
   stop(opts: { removeDir: boolean }): Promise<void>;
+  /** The daemon's log as written so far. */
+  daemonLog(): string;
+  /** The `client attached to daemon` lines in the daemon's log, as `{ line, build }` in order. */
+  attaches(): { line: string; build: string }[];
+  /** Stops the daemon alone (needs `daemonOptional`) and waits until it is gone. */
+  stopDaemon(): Promise<void>;
+  /** Starts a daemon again on the stack's directory (after `stopDaemon`); it is stopped with the stack. */
+  startDaemon(): void;
 }
 
 function need(name: string): string {
@@ -85,9 +93,52 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
   child.stderr?.on("data", (d) => (out += d));
   const exited = new Promise<void>((r) => child.once("exit", () => r()));
   await stackUp(child, () => out);
+  let restarted: ChildProcess | undefined;
+  const daemonPid = () => Number(readFileSync(join(dir, "daemon.pid"), "utf8").trim());
+  const daemonLog = () => {
+    try {
+      return readFileSync(join(dir, "daemon", "micold-daemon.log"), "utf8");
+    } catch {
+      return "";
+    }
+  };
   return {
     dir,
+    daemonLog,
+    attaches: () =>
+      daemonLog()
+        .split("\n")
+        .filter((line) => line.includes("client attached to daemon"))
+        .map((line) => ({ line, build: /client_build=(\S+)/.exec(line)?.[1] ?? "" })),
+    async stopDaemon() {
+      const pid = restarted?.pid ?? daemonPid();
+      process.kill(pid, "SIGTERM");
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error(`the daemon (pid ${pid}) did not stop in 15 s`);
+    },
+    startDaemon() {
+      restarted = spawn(need("MICOLD_LOCAL_DAEMON_BIN"), ["--config", join(dir, "daemon.toml")], {
+        detached: true,
+        stdio: "ignore",
+        env: { ...process.env, XDG_RUNTIME_DIR: join(dir, "run"), ...(options.pathFirst ? { PATH: `${options.pathFirst}${delimiter}${process.env.PATH ?? ""}` } : {}) },
+      });
+    },
     async stop({ removeDir }) {
+      if (restarted?.pid && restarted.exitCode === null) {
+        try {
+          process.kill(restarted.pid, "SIGTERM");
+        } catch {
+          // already gone
+        }
+      }
       if (child.exitCode === null && child.pid) {
         try {
           process.kill(-child.pid, "SIGTERM");

@@ -50,6 +50,7 @@ pub mod tokens;
 pub mod transcript;
 pub mod upstreams;
 pub mod view;
+pub mod watch;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};
@@ -242,6 +243,14 @@ impl Shared {
         if let Some(snapshot) = snapshot {
             self.saves.offer(snapshot);
             self.changed.notify_one();
+        }
+    }
+
+    /// [`Self::save`] without waking the client API's feed: for a change no client lists (the
+    /// last-seen second, BUG-2213).
+    pub(crate) fn save_quietly(&self, snapshot: Option<Snapshot>) {
+        if let Some(snapshot) = snapshot {
+            self.saves.offer(snapshot);
         }
     }
 
@@ -917,6 +926,22 @@ mod tests {
         let result = saved.recv_timeout(Duration::from_secs(2));
         drop(open);
         assert!(result.is_ok(), "save blocked on the store's write");
+    }
+
+    /// BUG-2213: a quiet save keeps the snapshot but leaves the feed asleep; a plain one wakes it.
+    #[tokio::test]
+    async fn a_quiet_save_does_not_wake_the_feed() {
+        let (store, open) = gated();
+        drop(open);
+        let (_saving, saves) = SaveWorker::start(store).unwrap();
+        let shared = Shared::new(Arc::new(SystemClock), Registry::default(), saves);
+        shared.save_quietly(Some(snapshot(1)));
+        let asleep = tokio::time::timeout(Duration::from_millis(50), shared.changed()).await;
+        assert!(asleep.is_err(), "a last-seen change woke the feed");
+        shared.save(Some(snapshot(2)));
+        tokio::time::timeout(Duration::from_secs(2), shared.changed())
+            .await
+            .expect("a health, link or record change wakes the feed");
     }
 
     #[test]

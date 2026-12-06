@@ -125,10 +125,19 @@ Added 2026-11-17. Tests first; nothing here needs a cluster except T052.
 - [x] T059 [BUG-2093] Tests that need a session opt in: `apps/client/e2e/stack/stackProcess.ts` and `scripts/local-stack-kind-live.sh` set `MICOLD_LOCAL_DEMO=1`; `mise.toml` descriptions drop "seeded".
 - [x] T060 [P] [BUG-2093] Docs: `docs/user-guide/web-client.md` (no demo project; how tests opt in), `specs/2071-persistent-local-kind-stack/data-model.md`, and the seeded-session references in this spec (user story 3, SC-008), plan.md, quickstart.md and research.md.
 
+## Phase 8: Bugfix BUG-2213 (the feed attaches to every daemon each second at idle)
+
+- [x] T061 [BUG-2213] Regression tests, failing first. `crates/micold-daemon/tests/orchestrator/ws_idle.rs` (add `mod ws_idle;` to `tests/orchestrator/main.rs`; pattern of `ws_changes.rs`, fake daemon of `support.rs` counting `Hello` frames, tokio paused time): a subscribed feed idle for 30 s opens at most one conversation per daemon (red: ~1 per second); a pushed `CatalogChanged` reaches the subscriber with no poll; a dropped watch reopens after delays that grow 1 s, 2 s, 4 s (red: no watch); a daemon with no link, or while the feed does not poll, still lists through the one-shot ask; a watch the daemon keeps ending with the link up is reopened after 1 s, 2 s, 4 s and the feed asks at most once per step (unit tests in `watch.rs` on paused time with a fake link). `micold-core` registry unit test and a `Shared` test: `answered` that only moves `last_seen` saves but `changed()` does not resolve (red: it does).
+- [x] T062 [BUG-2213] `crates/micold-core/src/orchestrator/registry.rs` `answered` and `crates/micold-daemon/src/orchestrator/{mod.rs,link.rs}`: a `last_seen`-only change is saved without `changed.notify_one()`; health, link and record changes still notify (makes the T061 registry tests pass).
+- [x] T063 [BUG-2213] `crates/micold-daemon/src/orchestrator/watch.rs` (new): per online daemon one `Conversation::open_as(.., "orchestrator-watch")`; rows from its `Welcome`, each `DaemonMsg::CatalogChanged` and each `DaemonMsg::SessionChanged` (applied to the held summary); every other message drained; the feed woken when the rows change; a watch that ends (link drop, `StreamEnded`, slow consumer, refusal) is reopened with backoff 1 s doubling to 30 s, reset after a healthy period, and stops when the daemon goes offline.
+- [x] T064 [BUG-2213] `crates/micold-daemon/src/orchestrator/{directory.rs,feed.rs,list.rs}`: `InProcess::list` takes rows from the watches and opens no conversation per pass, falling back to `list::ask` only for a daemon with no link or while the feed does not poll (at most once per backoff step while a watch with its link up is down); the feed starts watches under its lock and ends them under it; `changed()` also resolves on a watch's row change; update the `feed.rs` module doc (makes the rest of T061 pass). SC-006 holds through the watch alone: `ws_idle.rs` sets the feed's poll to one hour and proves a session create, worktree, rename, end and a new project each reach a subscriber within 2 s; the poll reads held rows and costs no attach.
+- [x] T065 [BUG-2213] E2E, `apps/client/e2e/stack/idle.spec.ts` (+ `stackProcess.ts` helpers for the daemon log and a daemon-only restart via `MICOLD_LOCAL_DAEMON_OPTIONAL`): the page open and idle for 25 s leaves at most 3 `client attached to daemon` lines in the daemon log (red on main: ~25+); after the daemon is restarted the watch reattaches with delays that grow, and the page shows fresh data with no reload. Runs in Chromium, Firefox and WebKit through `client-e2e-stack`.
+
 ## Dependencies and order
 
 Phase 1 -> Phase 2 (T003/T004 first) -> Phase 3 (tests T012-T015 before T016-T018) -> Phase 4 (independent of Phase 3 except the types it generates) -> Phase 5 (needs Phases 3 and 4) -> Phase 5b (M5) -> Phase 6.
 Phase 5b: T043 first; T044-T046, T053, T054 together; T047 -> T048; T049 after T046; T055 after T053/T054; T050 after T044, T048 and T055; T052 last.
+Phase 8: T061 first; T062 and T063 together; T064 after T063; T065 after T064.
 Parallel: T005-T009 and T011 after T001; T012-T015 together; T020, T024, T026 (T025 after T024); T027-T030; T038 with T040.
 
 ## Implementation Strategy
@@ -191,4 +200,15 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US1–3 end to end; FR-016–018; SC-001, SC-002, SC-006
 - **Verify**: `mise run client-e2e-stack`; quickstart Part B
 - **Depends on**: M5
+- **Tier**: full
+
+**Bugfix**: 2026-12-06 — BUG-2213 Updated from bugfix patch: Phase 8 (T061–T065), milestone M7.
+
+### M7 — BUG-2213: the feed watches daemons instead of polling them
+
+- **Tasks**: T061–T065
+- **Deliverable**: with a client subscribed and nothing changing, each daemon sees one watch attach, not one per second; a pushed catalogue change reaches the client within 2 s; a dropped watch reopens with backoff; a `last_seen`-only registry change does not wake the feed.
+- **Satisfies**: FR-003a, SC-009; keeps FR-003, SC-006
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator ws_idle` and `mise run client-e2e-stack`
+- **Depends on**: M6
 - **Tier**: full

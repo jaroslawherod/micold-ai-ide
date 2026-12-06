@@ -403,20 +403,39 @@ impl Registry {
         now: Instant,
         wall_secs: u64,
     ) -> (LinkAction, Option<Snapshot>) {
+        let (action, snapshot, _) = self.answered_noting(link, now, wall_secs);
+        (action, snapshot)
+    }
+
+    /// [`Self::answered`], and whether the daemon's health changed. A change of the last-seen
+    /// second alone is saved but is nothing a client lists, so it wakes nobody (BUG-2213).
+    pub fn answered_noting(
+        &mut self,
+        link: LinkToken,
+        now: Instant,
+        wall_secs: u64,
+    ) -> (LinkAction, Option<Snapshot>, bool) {
         let Some(beat) = self.beats.get_mut(&link) else {
-            return (LinkAction::Stale, None);
+            return (LinkAction::Stale, None, false);
         };
         beat.answered(now);
         let record = self.record_of(link);
-        let changed = record.is_some_and(|record| {
+        let (changed, health_changed) = record.map_or((false, false), |record| {
             let before = (record.health, record.last_seen);
             if record.health == Health::Offline {
                 record.health = Health::Online;
             }
             record.last_seen = wall_secs;
-            before != (record.health, record.last_seen)
+            (
+                before != (record.health, record.last_seen),
+                before.0 != record.health,
+            )
         });
-        (LinkAction::Idle, changed.then(|| self.snapshot()))
+        (
+            LinkAction::Idle,
+            changed.then(|| self.snapshot()),
+            health_changed,
+        )
     }
 
     /// The link loop's timer fired at `now`: what is due. `Expired` turns an `online` record
@@ -742,6 +761,21 @@ mod tests {
         registry.answered(link, at(2), 102);
         assert_eq!(health(&registry, "a"), (Health::Online, 102));
         assert_eq!(registry.answered(link, at(2), 102).1, None);
+    }
+
+    /// BUG-2213: a frame that only moves the last-seen second is saved but changes no health, so
+    /// the client API's feed is not woken by it; a daemon coming back online is.
+    #[test]
+    fn only_a_health_change_is_noted_by_an_answer() {
+        let mut registry = Registry::new();
+        let link = online(&mut registry, "a", 100);
+        let (_, snapshot, health_changed) = registry.answered_noting(link, at(2), 102);
+        assert!(snapshot.is_some(), "last seen is still saved");
+        assert!(!health_changed);
+        registry.tick(link, at(30));
+        let (_, snapshot, health_changed) = registry.answered_noting(link, at(12), 112);
+        assert!(snapshot.is_some());
+        assert!(health_changed);
     }
 
     #[test]

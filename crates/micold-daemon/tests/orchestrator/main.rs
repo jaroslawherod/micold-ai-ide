@@ -49,6 +49,7 @@ mod ws_drive;
 mod ws_env_notice;
 mod ws_github;
 mod ws_github_api;
+mod ws_idle;
 mod ws_jira;
 mod ws_listener;
 mod ws_liveness;
