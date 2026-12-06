@@ -96,3 +96,20 @@ test("below 600 px the sections are a level of their own", async ({ page }) => {
   await page.getByTestId("settings-back").click();
   await expect(page.getByTestId("settings-section-account")).toBeVisible();
 });
+
+test("after the browser's Back to the list, a wide pick then the narrow Back stays in Settings", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await signIn(page);
+  await page.getByTestId("settings-open").click();
+  await page.getByTestId("settings-section-appearance").click();
+  await expect(page).toHaveURL(/section=appearance/);
+  await page.goBack();
+  await expect(page.getByTestId("settings-section-account")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId("settings-section-daemons").click();
+  await expect(page).toHaveURL(/section=daemons/);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByTestId("settings-back").click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByTestId("settings-section-account")).toBeVisible();
+});

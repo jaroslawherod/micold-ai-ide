@@ -1,7 +1,7 @@
 // The Settings page's route (2174 FR-013, research R6): `/settings?section=<id>`, its own address, so
 // the browser's Back leaves it. Under the app's top app bar, whose Go to opens the quick switcher here
 // too: a picked session opens on the home screen.
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { SessionId } from "@micold/protocol";
 import { QuickSwitcher, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
@@ -30,6 +30,11 @@ function SettingsRoute() {
   useSwitcherShortcut(showSwitcher);
   // Whether this page pushed the section's entry over the list's, so history's previous entry is the list.
   const pushed = useRef(false);
+  // On the list, by any route (the browser's Back included), nothing is pushed over it any more: a
+  // later wide pick replaces the list's own entry.
+  useEffect(() => {
+    if (section === undefined) pushed.current = false;
+  }, [section]);
   const onSection = useCallback(
     (next: SettingsSectionId | undefined) => {
       if (next === undefined) {
