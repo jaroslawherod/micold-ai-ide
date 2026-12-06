@@ -15,8 +15,8 @@ use micold_daemon::task_tokens::Answer;
 use serde_json::{json, Value};
 
 use crate::mcp::{git, init_repo};
-use crate::structured::fake_stream_cli;
-use crate::ws_clone_token::{add_org_token, daemon, stand, ORG_TOKEN};
+use crate::structured::{fake_stream_cli, stdin_lines, stream_script, structured_session};
+use crate::ws_clone_token::{add_org_token, daemon, daemon_holding, stand, ORG_TOKEN};
 use crate::ws_support::{fast, Api, Ws};
 
 const ACME_TOKEN: &str = "fake-good-token-for-acme";
@@ -154,6 +154,56 @@ async fn sessions_in_two_projects_hold_their_own_tokens_until_the_last_one_ends(
     .await;
     let left = std::fs::read_dir(d.state.task_tokens().dir()).map_or(0, Iterator::count);
     assert_eq!(left, 0, "no task socket directory is left");
+}
+
+/// BUG-2222: a daemon that restarted holds no task token (they live in memory only), and a prompt
+/// resumes its structured session (BUG-2216). The orchestrator hands the location's token over
+/// again before that prompt, so the resumed session's `gh` and git still get the project's token
+/// ("gh is no longer authenticated in this session").
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_that_resumes_a_session_hands_its_location_the_token_again() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let structured = structured_session(micold_core::session::SessionLocation::Default);
+    let id = structured.id.to_string();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    // Never started here, and no task held: as every session is after the daemon restarted.
+    let d = daemon_holding(&api, &s, false, vec![structured]).await;
+    stream_script(s.home.path(), "await-stdin\n");
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    assert_eq!(served(&d, &one), None, "nothing is held before the prompt");
+
+    let sent = ws
+        .ask(json!({"id":4,"type":"send_prompt","daemon":"d1","session":id,"text":"after the restart"}))
+        .await;
+    assert_eq!(sent["type"], "ok", "{sent}");
+    assert_eq!(
+        served(&d, &one).as_deref(),
+        Some(ORG_TOKEN),
+        "the resumed session's location holds the project's token"
+    );
+    crate::support::within("the resumed CLI gets the prompt", async {
+        while !stdin_lines(s.home.path())
+            .iter()
+            .any(|l| l.contains("after the restart"))
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    // A prompt to the running session hands nothing over again: the task is the same one.
+    let again = ws
+        .ask(json!({"id":5,"type":"send_prompt","daemon":"d1","session":id,"text":"once more"}))
+        .await;
+    assert_eq!(again["type"], "ok", "{again}");
+    assert_eq!(
+        d.state.task_tokens().held().len(),
+        1,
+        "one task for the location"
+    );
 }
 
 /// A daemon that does not take task tokens gets no location order: its sessions start as before

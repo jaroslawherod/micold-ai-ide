@@ -15,6 +15,8 @@
 #
 # BUG-2216: the structured session of #2205 is then prompted again after daemon-0 restarts: the prompt
 # must resume it (before the fix the daemon refused it, as nothing hosted it after the restart).
+# BUG-2222: before the restart and after the resume, that session's own `gh auth token` and `git
+# credential fill` (run with its process's environment) must give the project's token.
 #
 # #2199: the run first covers the flow the product is for, against the real daemon image: create a
 # worktree, start the REAL `claude` of the image in it (not yet unsigned-in: its own onboarding text
@@ -135,6 +137,39 @@ say(`cloned: ${location}`);
 
 const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
   `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
+/** Runs `script` with bash in the daemon's container and returns its standard output. */
+const inDaemonBash = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
+  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "bash", "-c", script], { encoding: "utf8" });
+/**
+ * BUG-2222: the GitHub credential a structured session's CLI got. In the working directory and with
+ * exactly the environment of the running structured `claude` (with `--resume` on its command line
+ * when `resumed`), runs the session's own `gh auth token` (the daemon's gh shim, which asks the task
+ * socket) and `git credential fill` for the project's repository. Undefined while no such process runs.
+ */
+const sessionCredentials = (resumed) => {
+  const out = inDaemonBash(String.raw`
+    pid=
+    for p in /proc/[0-9]*; do
+      if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e stream-json; then
+        if [ "${resumed ? "yes" : "no"}" = no ] || tr '\0' '\n' <$p/cmdline | grep -qx -e --resume; then pid=$p; break; fi
+      fi
+    done
+    if [ -z "$pid" ]; then echo none; exit 0; fi
+    cd "$(readlink $pid/cwd)"
+    set --
+    while IFS= read -r -d '' v; do set -- "$@" "$v"; done <$pid/environ
+    echo "gh=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth token 2>&1 | tail -n 1)"
+    echo "git=$(printf 'protocol=https\nhost=github.com\npath=octo/repo\n\n' | env -i "$@" GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')"
+  `);
+  if (out.trim() === "none") return undefined;
+  const field = (name) => new RegExp(`^${name}=(.*)$`, "m").exec(out)?.[1] ?? "";
+  return { gh: field("gh"), git: field("git") };
+};
+/** Fails unless the session's gh and git both get the project's token. */
+const assertCredentials = (creds, when) => {
+  if (creds.gh !== TOKEN) fail(`${when}, the session's gh is not authenticated with the project's token (gh auth token: ${JSON.stringify(creds.gh === TOKEN ? "<token>" : creds.gh.replaceAll(TOKEN, "<token>"))})`);
+  if (creds.git !== TOKEN) fail(`${when}, the session's git credential is not the project's token (got ${creds.git ? "another value" : "none"})`);
+};
 const terminalText = (session) => conn.frames.filter((f) => f.type === "terminal_output" && f.session === session)
   .map((f) => Buffer.from(f.data, "base64").toString("utf8")).join("");
 /** Terminal output as text: escape sequences gone (a cursor step right counts as a space). */
@@ -150,6 +185,9 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "issue-probe", from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
   const opened = ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript");
+  // BUG-2222: the baseline: the session the create started has the project's token in its gh and git.
+  assertCredentials(await until("the structured claude's process", async () => sessionCredentials(false)), "before the restart");
+  say("the structured session's gh and git get the project's token");
   const answer = await until("the real claude's answer in the structured transcript", async () => {
     const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
     const row = rows.find((r) => r.id === s.session);
@@ -183,6 +221,10 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   const lastSeq = Math.max(0, ...(reopened.entries ?? []).map((e) => e.seq));
   const sent = await conn.ask({ type: "send_prompt", daemon, session: s.session, text: "Reply with the single word OK again." });
   if (sent.type === "error") fail(`a prompt to a session from before the daemon restart was refused: ${sent.code}: ${sent.reason ?? ""} ${sent.message}`);
+  // BUG-2222: the resumed CLI must still get the project's token: the daemon held it in memory only,
+  // so before the fix the resumed session said "gh is no longer authenticated in this session".
+  assertCredentials(await until("the resumed claude's process", async () => sessionCredentials(true)), "after the daemon restart");
+  say("after the daemon restart the resumed session's gh and git still get the project's token");
   const again = await until("the real claude's answer after the restart", async () => {
     const entries = [...(reopened.entries ?? []), ...conn.frames.slice(mark).filter((f) => f.type === "transcript_entries" && f.session === s.session)
       .flatMap((f) => f.entries).filter((e) => e.seq > lastSeq)];

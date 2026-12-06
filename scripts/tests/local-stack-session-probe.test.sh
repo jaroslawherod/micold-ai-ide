@@ -7,7 +7,8 @@
 # screen ("Claude Code") in a session there before the stand-in CLI is planted, a scripted session in
 # the same worktree that pushes, and the assertions on the fake GitHub's record of the push (branch,
 # commit, token) and on the worktree (clean, ahead 0). BUG-2216: daemon-0 is restarted and the structured
-# session prompted again; a refused prompt fails the probe. The probe stops there (MICOLD_PROBE_STOP_AFTER).
+# session prompted again; a refused prompt fails the probe. BUG-2222: the resumed session's own gh and
+# git must still get the project's token. The probe stops there (MICOLD_PROBE_STOP_AFTER).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -22,7 +23,12 @@ mkdir "$tmp/bin"
 cat >"$tmp/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
+T=fake-good-probe-push-token
 case "$*" in
+  # BUG-2222: the structured session's own gh and git credential, before the restart ("no" = no) and
+  # from the resumed CLI ("yes" = no); STUB_RESUMED_GH / STUB_RESUMED_GIT replace the resumed ones.
+  *"-- bash -c"*stream-json*'"yes" = no'*) printf 'gh=%s\ngit=%s\n' "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" ;;
+  *"-- bash -c"*stream-json*) printf 'gh=%s\ngit=%s\n' "$T" "$T" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
   *'HOME is not set'*) [ -z "${STUB_RO_HOME:-}" ] || { echo "touch: Read-only file system" >&2; exit 1; } ;;
   *"get --raw"*"/__pushes") printf '%s\n' "${STUB_PUSHES:-[]}" ;;
@@ -152,6 +158,8 @@ grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude
 flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
 flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
 flow "fails when a prompt after the daemon restart is refused (BUG-2216)" "a prompt to a session from before the daemon restart was refused" STUB_PROMPT_REFUSED=1
+flow "fails when the resumed session's gh is not authenticated (BUG-2222)" "after the daemon restart, the session's gh is not authenticated" STUB_RESUMED_GH="no oauth token found for github.com"
+flow "fails when the resumed session's git gets no credential (BUG-2222)" "after the daemon restart, the session's git credential is not the project's token" STUB_RESUMED_GIT=
 grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 before prompting again (BUG-2216)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
