@@ -154,7 +154,12 @@ await until("Claude Code's own screen in the terminal", async () => {
   const text = plain(terminalText(real.session));
   if (/command not found|No such file or directory/.test(text)) fail(`the session did not start claude: ${text.slice(0, 300)}`);
   // Thrown, not undefined: until() reports the last error, so a timeout shows what was on screen.
-  if (!text.includes("Claude Code")) throw new Error(`screen so far: ${JSON.stringify(text.slice(-500))}`);
+  // Claude Code draws with cursor moves, not spaces, so compare with whitespace removed. Not signed
+  // in, its first screen is the onboarding theme picker (seen in CI, 2.1.337: "Syntax theme",
+  // "Dark mode"); a later version may open on its "Claude Code" banner instead. Either is Claude
+  // Code's own screen, which a shell or a missing binary never draws.
+  const squeezed = text.replace(/\s+/g, "");
+  if (!/ClaudeCode|Syntaxtheme:|Darkmode\(colorblind-friendly\)/.test(squeezed)) throw new Error(`screen so far: ${JSON.stringify(text.slice(-500))}`);
   return true;
 });
 say('the real claude drew its own screen ("Claude Code") in the worktree session');
