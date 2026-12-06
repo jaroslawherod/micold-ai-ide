@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2174
 - **Worktree branch**: claude/project-thread-rxqud6
 - **Started**: 2026-12-05
-- **Phase**: milestone
-- **Next step**: M4b PR (orchestrator opens it from the scratchpad pr-title/pr-body); review B M4b not run (no Agent tool here; orchestrator may dispatch it); then close
+- **Phase**: close
+- **Next step**: close unit; a fresh thread runs `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -24,6 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
 | #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
 | #2189 | M4a | merged (squash) | 4e241b222a22875c719141fd404793a7bae7aa04 |
+| #2193 | M4b | merged (squash) | a40d7223b63c8ad3d70f1de30f25963331cc1977 |
 
 ## Milestones
 
@@ -35,7 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | merged 4e241b222 |
-| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | implemented, in review |
+| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | #2193 | merged a40d7223b |
 
 ## Decisions
 
@@ -112,7 +113,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+Close starts from a40d7223b (PR #2193, M4b squash). All seven milestones merged; Review B ran on M4b (MINOR-ONLY, in Follow-ups), not on M4a. Close unit next.
 
 ## Open escalation
 
