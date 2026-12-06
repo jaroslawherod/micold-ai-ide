@@ -509,8 +509,7 @@ async fn row_in_mode(ws: &mut Ws, session: &str, mode: &str) -> Value {
     .await
 }
 
-/// #2206 T012 (FR-001, FR-003, SC-004): an explicit `permission_mode` is kept on create, an absent
-/// one is still Default in M1, and `set_permission_mode` reaches every attached client's row.
+/// #2206 T012 (FR-001, FR-003, SC-004): an explicit `permission_mode` is kept on create and `set_permission_mode` reaches every attached client's row.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_explicit_permission_mode_is_kept_and_a_switch_reaches_every_client() {
     fake_stream_cli();
@@ -538,10 +537,15 @@ async fn an_explicit_permission_mode_is_kept_and_a_switch_reaches_every_client()
 
     // The session this one's CLI is to switch answers the control request.
     stream_script(dir.path(), "control success\n");
-    let absent = ws
-        .ask(create_structured(8, &project, &root, json!({})))
+    let named = ws
+        .ask(create_structured(
+            8,
+            &project,
+            &root,
+            json!({"permission_mode":"default"}),
+        ))
         .await;
-    let session = absent["session"].as_str().unwrap().to_owned();
+    let session = named["session"].as_str().unwrap().to_owned();
     row_in_mode(&mut ws, &session, "default").await;
 
     let set = ws
@@ -550,6 +554,59 @@ async fn an_explicit_permission_mode_is_kept_and_a_switch_reaches_every_client()
     assert_eq!(set["type"], "ok", "{set}");
     row_in_mode(&mut ws, &session, "auto").await;
     row_in_mode(&mut other, &session, "auto").await;
+}
+
+/// #2206 T023 (FR-005, US1 s1): a structured Claude create that names no mode starts in Auto on a
+/// daemon announcing `permission-auto/1`; a structured session of another provider stays Default.
+#[tokio::test(flavor = "multi_thread")]
+async fn default_mode_of_a_create_naming_none_is_auto_for_structured_claude_on_a_capable_daemon() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let created = ws
+        .ask(create_structured(2, &project, &root, json!({})))
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let session = created["session"].as_str().unwrap().to_owned();
+    row_in_mode(&mut ws, &session, "auto").await;
+    // An explicit Default is kept, not read as "none".
+    let explicit = ws
+        .ask(create_structured(
+            4,
+            &project,
+            &root,
+            json!({"permission_mode":"default"}),
+        ))
+        .await;
+    let session = explicit["session"].as_str().unwrap().to_owned();
+    row_in_mode(&mut ws, &session, "default").await;
+}
+
+/// #2206 T023 (FR-005, FR-011): on a daemon that did not announce `permission-auto/1` the same
+/// create starts in Default, and is not refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn default_mode_of_a_create_naming_none_is_default_on_a_daemon_without_the_capability() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api
+        .daemon_lacking(
+            "d1",
+            catalog(dir.path(), vec![]),
+            micold_core::work_order::CAP_PERMISSION_AUTO,
+        )
+        .await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let created = ws
+        .ask(create_structured(2, &project, &root, json!({})))
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let session = created["session"].as_str().unwrap().to_owned();
+    row_in_mode(&mut ws, &session, "default").await;
 }
 
 /// #2206 T012 (FR-007): a `permission_mode` on a terminal or non-structured create is refused with

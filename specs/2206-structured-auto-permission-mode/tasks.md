@@ -32,13 +32,13 @@
 
 ## Phase 4: Web client and the default (M2)
 
-- [ ] T019 [US2] Test first (`apps/client/tests`): `permissionModes` module order in new `apps/client/tests/session/permissionModes.test.ts`, i18n keys, Bypass flag; `NewSessionDialog.test.tsx` (Auto pre-selected, choice sent, Bypass confirm, control hidden for terminal, never defaults to Bypass); new `apps/client/tests/transcript/modeChip.test.tsx` (next to `composerLayout.test.tsx`) (chip shows mode, change sends `set_permission_mode`, Bypass confirm, notice when `auto_unavailable`); `i18n/catalog.test.ts` parity
-- [ ] T020 [P] [US2] Create `apps/client/src/features/session/permissionModes.ts` (the shared `PermissionModeChoice` data: modes, order, i18n keys, Bypass flag) and add strings to `apps/client/src/i18n/en.json` and `pl.json` (FR-014)
-- [ ] T021 [US2] Mode control in `apps/client/src/features/session/NewSessionDialog.tsx` (shared `Choice`, Auto pre-selected, always sends its choice, Bypass confirmation)
-- [ ] T022 [US2] [US3] `ModeChip` beside `EffortChip` in `apps/client/src/features/transcript/Composer.tsx` (+ `TranscriptView.tsx` props), the `auto_unavailable` notice, Bypass confirmation reused
-- [ ] T023 [US1] Test first: orchestrator ws tests (`crates/micold-daemon/tests/orchestrator/`, every test name containing `default_mode`): absent mode creates Auto for a structured Claude session on a daemon with `permission-auto/1` and Default on one without; then flip the absent-mode default at `crates/micold-daemon/src/orchestrator/directory.rs:~1109`
-- [ ] T024 [US5] Probe in `scripts/local-stack-session-probe.sh`: create with no mode asserts `--permission-mode auto` (fails on a build whose default is Default); `docs/development/kube-e2e.md` updated
-- [ ] T025 [US2] [US1] User guide `docs/user-guide/web-client.md`: Auto default, mode control, chip, Bypass confirmation, unavailable notice, Polish strings named (FR-018, Constitution VII)
+- [x] T019 [US2] Test first (`apps/client/tests`): `permissionModes` module order in new `apps/client/tests/session/permissionModes.test.ts`, i18n keys, Bypass flag; `NewSessionDialog.test.tsx` (Auto pre-selected, choice sent, Bypass confirm, control hidden for terminal, never defaults to Bypass); new `apps/client/tests/transcript/modeChip.test.tsx` (next to `composerLayout.test.tsx`) (chip shows mode, change sends `set_permission_mode`, Bypass confirm, notice when `auto_unavailable`); `i18n/catalog.test.ts` parity
+- [x] T020 [P] [US2] Create `apps/client/src/features/session/permissionModes.ts` (the shared `PermissionModeChoice` data: modes, order, i18n keys, Bypass flag) and add strings to `apps/client/src/i18n/en.json` and `pl.json` (FR-014)
+- [x] T021 [US2] Mode control in `apps/client/src/features/session/NewSessionDialog.tsx` (shared `Choice`, Auto pre-selected, always sends its choice, Bypass confirmation)
+- [x] T022 [US2] [US3] `ModeChip` beside `EffortChip` in `apps/client/src/features/transcript/Composer.tsx` (+ `TranscriptView.tsx` props), the `auto_unavailable` notice, Bypass confirmation reused
+- [x] T023 [US1] Test first: orchestrator ws tests (`crates/micold-daemon/tests/orchestrator/`, every test name containing `default_mode`): absent mode creates Auto for a structured Claude session on a daemon with `permission-auto/1` and Default on one without; then flip the absent-mode default at `crates/micold-daemon/src/orchestrator/directory.rs:~1109`
+- [x] T024 [US5] Probe in `scripts/local-stack-session-probe.sh`: create with no mode asserts `--permission-mode auto` (fails on a build whose default is Default); `docs/development/kube-e2e.md` updated
+- [x] T025 [US2] [US1] User guide `docs/user-guide/web-client.md`: Auto default, mode control, chip, Bypass confirmation, unavailable notice, Polish strings named (FR-018, Constitution VII)
 
 ## Dependencies and order
 

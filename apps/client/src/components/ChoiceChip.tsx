@@ -16,13 +16,15 @@ export interface ChoiceChipProps {
   label: string;
   value: string;
   options: readonly ChoiceChipOption[];
-  /** Called with a picked option other than the current one. */
+  /** Called with a picked option other than the current one (any picked option when `repick`). */
   onChange(value: string): void;
+  /** Also call onChange for the current option: a pick that re-sends what the chip already shows. */
+  repick?: boolean;
   disabled?: boolean;
   testID?: string;
 }
 
-export function ChoiceChip({ label, value, options, onChange, disabled = false, testID }: ChoiceChipProps) {
+export function ChoiceChip({ label, value, options, onChange, repick = false, disabled = false, testID }: ChoiceChipProps) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const [open, setOpen] = useState(false);
@@ -52,7 +54,7 @@ export function ChoiceChip({ label, value, options, onChange, disabled = false, 
   }, [open, disabled]);
   const pick = (next: string) => {
     setOpen(false);
-    if (next !== value) onChange(next);
+    if (repick || next !== value) onChange(next);
   };
   const chip = (
     <Chip ref={chipRef} testID={testID} compact disabled={disabled} onPress={() => setOpen(true)} onFocus={ring.onFocus} onBlur={ring.onBlur} style={ring.style} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open, disabled }}>
