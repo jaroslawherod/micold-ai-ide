@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: M15 round-1 review fixes pushed, round 2 owed
-- **Next step**: the orchestrator runs round 2 of reviews A and B (sonnet) on the fix diff (`review-snapshot.sh diff` from the round-1 snapshot), then CI, then merges M15; M16 follows.
+- **Phase**: M15 reviews CLEAN, CI and merge pending
+- **Next step**: wait for CI on #2185, mark ready, squash-merge (needs jaro's merge approval for #2175); then M16 in a fresh thread.
 
 ## Pull requests
 
@@ -41,7 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec review (sub-epic E) | 1 | E spec | 57bc168 | b61ddb7952d41a1e1679f30b956e0b7f0c2cde78:ab1cbaca8a27b0e8fc1e198850e769949e180853 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
@@ -50,6 +50,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
 | M15 review A (code-review, opus) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: A-F1 MAJOR (notice lost on orchestrator restart) fixed: stored in the registry DB (migration 0007) before the ack, dismissed by `dismiss_env_notice`, test through a restart seen red then green; A-F2 MAJOR declined (Linux only); A-F3 fixed (respawn records, removals drop `env_received`); A-F4 fixed; A-F5 fixed (warning naming the project). Round 2 owed (orchestrator, sonnet, on the fix diff) |
 | M15 review B (conformance, sonnet) | 1 | M15 diff | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: B-F1 MAJOR fixed (daemon-wide default shown and edited in the client, `get/set_daemon_env_allowlist`, daemon writes `session.env_allowlist`, en/pl, jest; cut removed from drift-M15.md); B-F2 fixed (cycle-log M15 section, honest about code-with-tests); B-F3 fixed (path-by-path list in drift-M15.md; `scripts/api-types.sh` was run, generated files not hand-edited); B-F4 fixed (notice kept durably, local-mode note and client test); B-F5 setup test added, structured spawn test not feasible (needs a provider CLI); B-F6 Playwright not runnable here, CI runs it. Round 2 owed |
+| M15 review A (code-review, sonnet) | 2 | M15 | d4e1507a9bb129d632f7831489b860f47fa03a12 | 70746ecd49d971cb6e396f84907a4817a6c585ea:d4e1507a9bb129d632f7831489b860f47fa03a12 | CLEAN: round-1 fixes hold |
+| M15 review B (conformance, sonnet) | 2 | M15 | d4e1507a9bb129d632f7831489b860f47fa03a12 | 70746ecd49d971cb6e396f84907a4817a6c585ea:d4e1507a9bb129d632f7831489b860f47fa03a12 | CLEAN: Verify green, plan-drift no MISSING |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
 
