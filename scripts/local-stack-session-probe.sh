@@ -330,6 +330,18 @@ const autoRow = await until("the Auto session's mode", async () => {
 });
 say(`API: an Auto session launched --permission-mode auto; shown ${autoRow.permission_mode}${autoRow.auto_unavailable ? " (the real CLI fell back: auto_unavailable)" : ""}`);
 
+// A create that names no mode starts in Auto too (FR-005, FR-016, US5 s1): this fails on a build whose
+// absent-mode default is still Default. The real CLI's own fallback is accepted as for the explicit Auto.
+const none = await launch({ ...structured });
+expect(modeFlag(none.argv) === "auto", `a create naming no mode was launched with ${JSON.stringify(none.argv)}, not --permission-mode auto`);
+const noneRow = await until("the no-mode session's mode", async () => {
+  const row = await rowOf(none.session);
+  const kept = row?.permission_mode === "auto" && !row.auto_unavailable;
+  const fellBack = row?.permission_mode === "default" && row.auto_unavailable === true;
+  return kept || fellBack ? row : undefined;
+});
+say(`API: a create naming no mode launched --permission-mode auto; shown ${noneRow.permission_mode}${noneRow.auto_unavailable ? " (the real CLI fell back: auto_unavailable)" : ""}`);
+
 const dflt = await launch({ ...structured, permission_mode: "default" });
 expect(modeFlag(dflt.argv) === null, `a Default session was launched with ${JSON.stringify(dflt.argv)}`);
 expect((await rowOf(dflt.session))?.permission_mode === "default", `the Default row: ${JSON.stringify(await rowOf(dflt.session))}`);
@@ -352,7 +364,7 @@ expect(modeFlag(terminal.argv) === null, `a terminal session was launched with $
 const modeOnTerminal = await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" }, permission_mode: "plan" });
 expect(modeOnTerminal.type === "error" && modeOnTerminal.reason === "not_structured", `a mode on a terminal create answered ${JSON.stringify(modeOnTerminal)}`);
 say("API: a terminal create launches no --permission-mode and refuses a permission_mode");
-for (const s of [auto, dflt, plan, terminal]) await call({ type: "end_session", daemon, session: s.session });
+for (const s of [auto, none, dflt, plan, terminal]) await call({ type: "end_session", daemon, session: s.session });
 
 ok(await conn.ask({ type: "end_session", daemon, session }), "end_session");
 conn.close();

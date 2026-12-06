@@ -149,7 +149,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.effort ? { effort: session.effort } : {})} {...(session.agents ? { agents: session.agents } : {})} />
+          <TranscriptView key={sessionId} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

@@ -188,7 +188,8 @@ project is cloned and the fake `claude` session runs:
   the daemon built. The probe reads each command line from the daemon container and asserts: a
   structured create in `auto` launches `--permission-mode auto` with the prompt tool, the real process
   stays up, and the row shows `auto` (or, when the real CLI falls back, `default` with
-  `auto_unavailable`); `default` launches no `--permission-mode` and `plan` launches `--permission-mode
+  `auto_unavailable`); a create that names **no** mode launches `--permission-mode auto` too (the
+  absent-mode default since #2206 M2, FR-005); `default` launches no `--permission-mode` and `plan` launches `--permission-mode
   plan`, each with its row; `set_permission_mode default` on the Auto session is answered `ok` by the
   real CLI; a terminal create launches no `--permission-mode` and a `permission_mode` on it is refused
   `not_structured`. Offline the real CLI reaches `system/init` with the requested mode before its

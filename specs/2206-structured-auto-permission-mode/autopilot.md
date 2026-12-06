@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: implement (M1)
-- **Next step**: round-1 findings fixed; review A round 2 (sonnet, /tmp/scratch-2206/m1-reviewA-r2-prompt.txt) dispatched by the orchestrator; then record its verdict, push (PR body /tmp/scratch-2206/m1-pr-body.md)
+- **Phase**: implement (M2)
+- **Next step**: M2 implemented locally (T019-T025); review A and B prompts in /tmp/scratch-2206/m2-review{A,B}-prompt.txt run by the orchestrator; then fix, record verdicts, push, PR (title /tmp/scratch-2206/m2-pr-title.txt, body m2-pr-body.md)
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | implemented, in review |
-| M2 | T019–T025 | full | web control and Auto default | | pending |
+| M2 | T019–T025 | full | web control and Auto default | | implemented, in review |
 
 ## Decisions
 
@@ -58,6 +58,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Milestone M1 A | 1 | M1 | 668271e756635f236026998f879847e3b48b7096 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | CHANGES (1 MAJOR fixed, F2/F3 fixed, F4 declined) |
 | Milestone M1 B | 1 | M1 | 668271e756635f236026998f879847e3b48b7096 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | CLEAN (2 MINOR fixed) |
 | Milestone M1 A | 2 | M1 | 668271e756635f236026998f879847e3b48b7096 | 08e0a41fb88c463fd5bfceee15d40a43889c1861:668271e756635f236026998f879847e3b48b7096 | pending |
+| Milestone M1 A | 2 | M1 | 668271e756635f236026998f879847e3b48b7096 | 08e0a41fb88c463fd5bfceee15d40a43889c1861:668271e756635f236026998f879847e3b48b7096 | CLEAN (sonnet) |
+| Milestone M2 A | 1 | M2 | c08cd080f9f7b374d064f2b27014b96fb174d960 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | pending |
+| Milestone M2 B | 1 | M2 | c08cd080f9f7b374d064f2b27014b96fb174d960 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | pending |
 
 ## Declined review findings
 

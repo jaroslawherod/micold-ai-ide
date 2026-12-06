@@ -1162,9 +1162,18 @@ impl InProcess {
             } else {
                 micold_core::session::SessionKind::Terminal
             },
-            // #2206: an explicit mode is kept; absent stays Default until the web client chooses
-            // (M2).
-            permission_mode: permission_mode.map(Into::into).unwrap_or_default(),
+            // #2206 FR-005: an explicit mode is kept; a structured Claude session that named none
+            // starts in Auto when its daemon announces `permission-auto/1`, else in Default.
+            permission_mode: permission_mode.map(Into::into).unwrap_or_else(|| {
+                if structured
+                    && provider == AiCli::ClaudeCode
+                    && self.announced(daemon, CAP_PERMISSION_AUTO)
+                {
+                    micold_core::session::PermissionMode::Auto
+                } else {
+                    micold_core::session::PermissionMode::default()
+                }
+            }),
             // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
             first_prompt,
         };
