@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
-- **Phase**: milestone M1 (reviews A r2 CLEAN, B r3 CLEAN; CI and merge)
-- **Next step**: M1 round 2 reviews A and B (scoped, sonnet; prompts /tmp/scratch-2198/m1-review-*-r2-prompt.txt), then mark #2201 ready
+- **Phase**: M1 merged; next milestone M2
+- **Next step**: Milestone M2 (T010–T019) in a fresh thread with `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -21,7 +21,7 @@
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | reviews A r2 CLEAN, B r3 CLEAN (#2201) |
+| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | merged #2201 e3c2f6d52 |
 | M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | pending |
 | M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
@@ -63,7 +63,7 @@
 
 ## Handover
 
-None.
+- 2026-12-06: M1 merged #2201 e3c2f6d52 (CI green; review A r2 CLEAN, B r3 CLEAN). jaro approved merging every #2198 PR on green (decision card). Next: M2 (T010–T019) in a fresh thread with `/speckit-autopilot resume`. Cloud: units return REVIEW-NEEDED with prompt paths in /tmp/scratch-2198 (lost with the container; regenerate); orchestrator opens PRs via REST and squash-merges after `ccr/ready_for_review`. Pushing a commit cancels the running CI.
 
 ## Open escalation
 
