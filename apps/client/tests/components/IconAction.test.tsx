@@ -58,4 +58,11 @@ describe("IconAction", () => {
     await act(async () => fireEvent(button, "hoverIn"));
     expect(screen.getByTestId("tooltip")).toHaveTextContent("Settings — No daemon is online");
   });
+
+  it("names its shortcut in the tooltip, not in its accessible name (FR-032)", async () => {
+    await show({ label: "Go to", shortcut: "switcher" });
+    expect(screen.getByRole("button", { name: "Go to" })).toBeTruthy();
+    await act(async () => fireEvent(screen.getByTestId("action"), "hoverIn"));
+    expect(screen.getByTestId("tooltip")).toHaveTextContent(/^Go to \((Ctrl|Cmd)\+K\)$/);
+  });
 });
