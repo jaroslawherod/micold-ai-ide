@@ -1,13 +1,10 @@
 // #2126 T030 (US3, FR-005, SC-001): the orchestrator's project registry in Settings: each project
 // shows its token, the user maps it to a named token or to none, and edits its placements; with no
 // daemon connected. Every string in en and pl.
-import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings as openSections } from "../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
@@ -17,15 +14,7 @@ const APP = "remote:github.com/acme-org/app";
 async function openSettings(mock = createMockApi()) {
   await mock.api.orchestrator.addGithubToken("a", "github_pat_a", null);
   await mock.api.orchestrator.addGithubToken("b", "github_pat_b", null);
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
+  return openSections(mock);
 }
 
 describe("orchestrator project registry (#2126 M4)", () => {

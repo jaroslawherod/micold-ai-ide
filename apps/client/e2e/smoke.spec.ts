@@ -3,7 +3,7 @@
 // web storage, the keyboard path, accessibility, narrow and zoomed widths, and reduced motion.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { pushChange, signIn } from "./helpers";
+import { openSettings, pushChange, signIn } from "./helpers";
 
 const rowNames = (page: Page) => page.getByTestId("session-row").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
 
@@ -47,12 +47,14 @@ test("a state change reaches the indicator within 100 ms and keeps every row in 
 
 test("the locale switches at runtime and persists across a reload", async ({ page }) => {
   await signIn(page);
+  await openSettings(page, "appearance");
   await page.getByRole("radio", { name: "Polski" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
   await expect(page.getByRole("radio", { name: "Polski" })).toBeChecked();
   await page.reload();
   // The session is in memory only, so the reload signs out; the locale stays.
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
+  await page.getByRole("button", { name: /GitHub/ }).click();
   await expect(page.getByRole("radio", { name: "Polski" })).toBeChecked();
 });
 
@@ -65,7 +67,7 @@ test("web storage and cookies hold no token after sign-in", async ({ page, conte
   for (const entry of [...stored, ...cookies]) expect(entry).not.toMatch(/token/i);
 });
 
-test("the keyboard reaches sign-in, the locale control and the sidebar with a visible focus", async ({ page, browserName }) => {
+test("the keyboard reaches sign-in, the locale control in Settings and the sidebar with a visible focus", async ({ page, browserName }) => {
   // WebKit on macOS moves Tab focus to links and fields only (Option+Tab reaches every control); on
   // Linux, where CI runs, and with the explicit tabindex react-native-web sets, Tab reaches them.
   const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
@@ -89,9 +91,17 @@ test("the keyboard reaches sign-in, the locale control and the sidebar with a vi
   expect(ring).toBe(true);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("sidebar")).toBeVisible();
-  await focusTo(/Polski/);
+  // The language control is in Settings › Appearance (2174 FR-014), reached from the top app bar.
+  await focusTo(/^Settings$/);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("settings-page")).toBeVisible();
+  await focusTo(/^Appearance$/);
+  await page.keyboard.press("Enter");
+  await focusTo(/^Polski$/);
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
+  while (new URL(page.url()).pathname.startsWith("/settings")) await page.goBack();
+  await expect(page.getByTestId("sidebar")).toBeVisible();
   await focusTo(/^main,/);
 });
 
@@ -103,12 +113,17 @@ test("the sign-in and home screens have no axe violations", async ({ page }) => 
   await page.getByRole("button", { name: /GitHub/ }).click();
   await expect(page.getByTestId("sidebar")).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
-  // The settings dialog (#2061 M5d), with the Jira token and label mapping fields shown.
-  await page.getByTestId("settings-open").click();
+  // The Settings page (#2061 M5d, 2174 FR-013), with the Jira token and label mapping fields shown.
+  await openSettings(page, "integrations");
   await page.getByRole("switch", { name: "Jira" }).first().click();
   await expect(page.getByLabel(/^Jira API token for /).first()).toBeVisible();
-  await expect(page.getByLabel("GitHub token").first()).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
+  for (const section of ["account", "appearance", "daemons", "tokens"]) {
+    await page.getByTestId(`settings-section-${section}`).click();
+    await expect(page.getByTestId(`settings-body-${section}`)).toBeVisible();
+    if (section === "tokens") await expect(page.getByLabel("GitHub token").first()).toBeVisible();
+    expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
+  }
 });
 
 for (const [what, width] of [

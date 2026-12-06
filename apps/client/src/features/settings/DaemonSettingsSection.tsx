@@ -1,9 +1,11 @@
-// One daemon's settings (#2061 M5d): the switches read from the daemon, each saved as it is flipped;
-// the switch shows what the daemon answered, so a refused save (`io_failed`) leaves it where it was.
-import React, { useEffect, useState } from "react";
+// Each daemon's settings (#2061 M5d), split by Settings section (2174 R6): the switches read from the
+// daemon, each saved as it is flipped; a switch shows what the daemon answered, so a refused save
+// (`io_failed`) leaves it where it was. Every switch belongs to one section, Daemons or Integrations,
+// and the settings are read once per daemon for the whole page (DaemonSettingsProvider).
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
-import type { Daemon, DaemonSettings, Project, SettingsChange } from "@micold/protocol";
+import type { Daemon, DaemonId, DaemonSettings, Project, SettingsChange } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -18,37 +20,85 @@ import { PromptTemplateField } from "./PromptTemplateField";
 import { StartupScript } from "./StartupScript";
 
 type Switches = Exclude<keyof SettingsChange, "defaultPromptTemplate" | "envIncludeEnabled" | "envIncludeScriptPath" | "envIncludeTimeoutSecs">;
-const SWITCHES: readonly (readonly [Switches, MessageId])[] = [
-  ["pullRequests", "settings.pullRequests"],
-  ["githubIssues", "settings.githubIssues"],
-  ["jira", "settings.jira"],
-  ["worktreeGuard", "settings.worktreeGuard"],
-  ["notifications", "settings.notifications"],
-  ["saveTerminalHistory", "settings.saveTerminalHistory"],
+type SwitchSection = "daemons" | "integrations";
+export const SWITCHES: readonly (readonly [Switches, MessageId, SwitchSection])[] = [
+  ["pullRequests", "settings.pullRequests", "integrations"],
+  ["githubIssues", "settings.githubIssues", "integrations"],
+  ["jira", "settings.jira", "integrations"],
+  ["worktreeGuard", "settings.worktreeGuard", "daemons"],
+  ["notifications", "settings.notifications", "daemons"],
+  ["saveTerminalHistory", "settings.saveTerminalHistory", "daemons"],
 ];
 
-export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; projects: Project[] }) {
-  const t = useT();
-  const theme = useTheme();
+interface Loaded {
+  settings?: DaemonSettings;
+  loadFailure?: MessageId;
+}
+
+interface DaemonSettingsContext {
+  loaded: Readonly<Record<string, Loaded>>;
+  save(daemon: DaemonId, settings: DaemonSettings): void;
+}
+
+const Context = createContext<DaemonSettingsContext | null>(null);
+
+/** Reads each listed daemon's settings once, for every section of the page below it; again after a
+ * failed read, or when the daemon left the list and came back. */
+export function DaemonSettingsProvider({ daemons, children }: { daemons: readonly DaemonId[]; children: ReactNode }) {
   const { orchestrator } = useApi();
-  const [settings, setSettings] = useState<DaemonSettings | undefined>();
-  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
-  const { busy, failure, run } = useRequest();
+  const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
+  const asked = useRef(new Map<string, object>());
+  const mounted = useRef(true);
   useEffect(() => {
-    let current = true;
-    setSettings(undefined);
-    setLoadFailure(null);
-    orchestrator.getSettings(daemon.id).then(
-      (s) => current && setSettings(s),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
+    mounted.current = true;
     return () => {
-      current = false;
+      mounted.current = false;
     };
-  }, [orchestrator, daemon.id]);
-  const flip = (key: Switches, value: boolean) => run(() => orchestrator.updateSettings(daemon.id, { [key]: value }), setSettings);
+  }, []);
+  const key = daemons.join("|");
+  useEffect(() => {
+    // A daemon that left the list (went offline) is read again when it comes back.
+    const listed = new Set<string>(daemons);
+    const gone = [...asked.current.keys()].filter((id) => !listed.has(id));
+    if (gone.length > 0) {
+      for (const id of gone) asked.current.delete(id);
+      setLoaded((all) => Object.fromEntries(Object.entries(all).filter(([id]) => listed.has(id))));
+    }
+    for (const id of daemons) {
+      if (asked.current.has(id)) continue;
+      const token = {};
+      asked.current.set(id, token);
+      // Only the latest read of a daemon still listed lands; a failed one is asked again on the next change.
+      const current = () => mounted.current && asked.current.get(id) === token;
+      orchestrator.getSettings(id).then(
+        (settings) => current() && setLoaded((all) => ({ ...all, [id]: { settings } })),
+        (err: unknown) => {
+          if (!current()) return;
+          asked.current.delete(id);
+          setLoaded((all) => ({ ...all, [id]: { loadFailure: errorKeyOf(err) } }));
+        },
+      );
+    }
+    // `key` names the daemons; the array itself is new on every render.
+  }, [orchestrator, key]);
+  const save = useCallback((daemon: DaemonId, settings: DaemonSettings) => setLoaded((all) => ({ ...all, [daemon]: { settings } })), []);
+  const value = useMemo(() => ({ loaded, save }), [loaded, save]);
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+function useDaemonSettings(daemon: DaemonId): Loaded & { onSaved(settings: DaemonSettings): void } {
+  const context = useContext(Context);
+  if (!context) throw new Error("useDaemonSettings needs a DaemonSettingsProvider above it");
+  const { save } = context;
+  const onSaved = useCallback((s: DaemonSettings) => save(daemon, s), [save, daemon]);
+  return { ...context.loaded[daemon], onSaved };
+}
+
+/** The daemon's name as the heading of its part of a section, and why its settings are missing. */
+function DaemonHeading({ daemon, loadFailure }: { daemon: Daemon; loadFailure?: MessageId }) {
+  const t = useT();
   return (
-    <View testID={`settings-daemon-${daemon.id}`} style={{ gap: spacing.sm }}>
+    <>
       <Text variant="titleMedium" accessibilityRole="header">
         {daemon.name}
       </Text>
@@ -57,35 +107,80 @@ export function DaemonSettingsSection({ daemon, projects }: { daemon: Daemon; pr
           {t("settings.loadFailed", { reason: t(loadFailure) })}
         </Text>
       ) : null}
-      {settings ? (
-        <>
-          {SWITCHES.map(([key, label]) => (
-            <View key={key} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-              <Text variant="bodyMedium" style={{ flex: 1 }}>
-                {t(label)}
-              </Text>
-              {key === "pullRequests" && !settings.pullRequests ? (
-                <Text testID="settings-pr-off" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                  {t("review.prOff")}
-                </Text>
-              ) : null}
-              <Switch value={settings[key]} disabled={busy} onValueChange={(v) => flip(key, v)} accessibilityLabel={t(label)} />
-            </View>
-          ))}
-          <Text variant="bodySmall">{t("settings.defaultProvider", { provider: settings.defaultProvider })}</Text>
-          {failure ? (
-            <Text accessibilityRole="alert" variant="bodySmall">
-              {t("settings.saveFailed", { reason: t(failure) })}
+    </>
+  );
+}
+
+/** The switches of one section, each saved as it is flipped. */
+function SectionSwitches({ daemon, section, settings, onSaved }: { daemon: DaemonId; section: SwitchSection; settings: DaemonSettings; onSaved(s: DaemonSettings): void }) {
+  const t = useT();
+  const theme = useTheme();
+  const { orchestrator } = useApi();
+  const { busy, failure, run } = useRequest();
+  const flip = (key: Switches, value: boolean) => run(() => orchestrator.updateSettings(daemon, { [key]: value }), onSaved);
+  return (
+    <>
+      {SWITCHES.filter(([, , home]) => home === section).map(([key, label]) => (
+        <View key={key} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Text variant="bodyMedium" style={{ flex: 1 }}>
+            {t(label)}
+          </Text>
+          {key === "pullRequests" && !settings.pullRequests ? (
+            <Text testID="settings-pr-off" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+              {t("review.prOff")}
             </Text>
           ) : null}
+          <Switch value={settings[key]} disabled={busy} onValueChange={(v) => flip(key, v)} accessibilityLabel={t(label)} />
+        </View>
+      ))}
+      {failure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t("settings.saveFailed", { reason: t(failure) })}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+/** Settings › Daemons, one daemon: its switches, default provider, prompt template, environment include and start script. */
+export function DaemonsSettings({ daemon }: { daemon: Daemon }) {
+  const t = useT();
+  const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
+  return (
+    <View testID={`settings-daemons-${daemon.id}`} style={{ gap: spacing.sm }}>
+      <DaemonHeading daemon={daemon} loadFailure={loadFailure} />
+      {settings ? (
+        <>
+          <SectionSwitches daemon={daemon.id} section="daemons" settings={settings} onSaved={onSaved} />
+          <Text variant="bodySmall">{t("settings.defaultProvider", { provider: settings.defaultProvider })}</Text>
+          <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={onSaved} />
+          <EnvIncludeSettings daemon={daemon.id} settings={settings} onSaved={onSaved} />
         </>
       ) : null}
-      {settings ? <PromptTemplateField daemon={daemon.id} saved={settings.defaultPromptTemplate} onSaved={setSettings} /> : null}
-      {settings ? <EnvIncludeSettings daemon={daemon.id} settings={settings} onSaved={setSettings} /> : null}
       <StartupScript key={daemon.id} daemon={daemon.id} />
-      <GithubTokens daemon={daemon.id} />
+    </View>
+  );
+}
+
+/** Settings › Integrations, one daemon: its integration switches, issue label mapping and Jira tokens. */
+export function IntegrationsSettings({ daemon, projects }: { daemon: Daemon; projects: Project[] }) {
+  const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
+  return (
+    <View testID={`settings-integrations-${daemon.id}`} style={{ gap: spacing.sm }}>
+      <DaemonHeading daemon={daemon} loadFailure={loadFailure} />
+      {settings ? <SectionSwitches daemon={daemon.id} section="integrations" settings={settings} onSaved={onSaved} /> : null}
       <LabelMappingEditor daemon={daemon.id} />
       {settings?.jira ? <JiraTokens daemon={daemon.id} projects={projects} /> : null}
+    </View>
+  );
+}
+
+/** Settings › Tokens, one daemon: its GitHub token. */
+export function DaemonTokens({ daemon }: { daemon: Daemon }) {
+  return (
+    <View testID={`settings-tokens-${daemon.id}`} style={{ gap: spacing.sm }}>
+      <DaemonHeading daemon={daemon} />
+      <GithubTokens daemon={daemon.id} />
     </View>
   );
 }
