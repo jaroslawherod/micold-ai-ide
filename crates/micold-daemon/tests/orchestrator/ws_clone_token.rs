@@ -44,6 +44,17 @@ pub(crate) fn stand() -> Stand {
 /// A daemon `d1` whose clones go under the stand's root, from its fake GitHub, with the built
 /// `micold-daemon` as the credential helper of a task's git.
 pub(crate) async fn daemon(api: &Api, s: &Stand, older: bool) -> crate::linked_daemon::Daemon {
+    daemon_holding(api, s, older, vec![]).await
+}
+
+/// [`daemon`] whose catalog already holds `sessions` in the stand's home project, none of them
+/// started: as a daemon has them on record after a restart.
+pub(crate) async fn daemon_holding(
+    api: &Api,
+    s: &Stand,
+    older: bool,
+    sessions: Vec<micold_core::session::Session>,
+) -> crate::linked_daemon::Daemon {
     let (root, base): (&Path, String) = (s.root.path(), s.forge.base.clone());
     let setup = move |state: &micold_daemon::state::DaemonState| {
         state.recover_clones(None, Some(root));
@@ -52,7 +63,7 @@ pub(crate) async fn daemon(api: &Api, s: &Stand, older: bool) -> crate::linked_d
             clones.set_helper(env!("CARGO_BIN_EXE_micold-daemon").into());
         });
     };
-    let catalog = catalog(s.home.path(), vec![]);
+    let catalog = catalog(s.home.path(), sessions);
     if older {
         api.older_daemon_with("d1", catalog, setup).await
     } else {

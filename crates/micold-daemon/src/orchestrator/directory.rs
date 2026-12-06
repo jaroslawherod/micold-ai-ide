@@ -809,6 +809,34 @@ fn find_session<'c>(
     })
 }
 
+fn no_session(session: &str) -> ApiError {
+    ApiError::new(ErrorCode::NotFound, format!("no session {session}"))
+}
+
+/// [`find_session`], refusing a terminal session `not_structured`.
+fn structured_session<'c>(
+    catalog: &'c CatalogSnapshot,
+    session: &str,
+) -> Result<(&'c ProjectSnapshot, &'c SessionSummary), ApiError> {
+    let found = find_session(catalog, session).ok_or_else(|| no_session(session))?;
+    if found.1.kind.is_terminal() {
+        return Err(ApiError::refused(
+            "not_structured",
+            "a terminal session takes no prompt or permission answer; open_terminal streams its input",
+        ));
+    }
+    Ok(found)
+}
+
+/// Whether a process hosts the session, or is being started for it: its CLI already has its
+/// environment, the location's token included.
+fn summary_is_hosted(lifecycle: &WireLifecycle) -> bool {
+    matches!(
+        lifecycle,
+        WireLifecycle::Running | WireLifecycle::Starting | WireLifecycle::Restarting { .. }
+    )
+}
+
 /// One project's setup lock (#2061 M6a2b).
 type SetupLock = Arc<tokio::sync::Mutex<()>>;
 
@@ -1546,20 +1574,24 @@ impl InProcess {
         images: Vec<ImageAttachment>,
     ) -> Result<(), ApiError> {
         // A session nothing hosts is resumed first (BUG-2216): allow for its start.
-        self.operate_with(
-            daemon,
-            session,
-            true,
-            CREATE_DEADLINE,
-            prompt_refusal,
-            |session| ClientMsg::SessionUserMessage {
-                req: REQ,
-                session,
-                text: text.to_owned(),
-                images,
-            },
-        )
-        .await
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (found, summary) = structured_session(&catalog, session)?;
+        // BUG-2222: the daemon holds a location's token in memory only, so after a restart the
+        // session this prompt resumes would start with no GitHub credential. Hand it over again,
+        // as a create does, before the prompt starts the CLI; a running session already has it.
+        if !summary_is_hosted(&summary.lifecycle) {
+            let dir = summary.worktree_dir.as_deref().unwrap_or("");
+            self.hold_location(&mut conversation, daemon, &project_id(found), found, dir)
+                .await?;
+        }
+        let request = ClientMsg::SessionUserMessage {
+            req: REQ,
+            session: summary.id,
+            text: text.to_owned(),
+            images,
+        };
+        Self::operation_with(&mut conversation, &request, CREATE_DEADLINE, prompt_refusal).await?;
+        Ok(())
     }
 
     async fn permission(
@@ -1673,14 +1705,11 @@ impl InProcess {
         request: impl FnOnce(SessionId) -> ClientMsg,
     ) -> Result<(), ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (_, summary) = find_session(&catalog, session)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
-        if structured_only && summary.kind.is_terminal() {
-            return Err(ApiError::refused(
-                "not_structured",
-                "a terminal session takes no prompt or permission answer; open_terminal streams its input",
-            ));
-        }
+        let (_, summary) = if structured_only {
+            structured_session(&catalog, session)?
+        } else {
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?
+        };
         Self::operation_with(&mut conversation, &request(summary.id), deadline, reason).await?;
         Ok(())
     }
