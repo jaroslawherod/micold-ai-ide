@@ -1,7 +1,7 @@
 // The Settings page's route (2174 FR-013, research R6): `/settings?section=<id>`, its own address, so
 // the browser's Back leaves it. Under the app's top app bar, whose Go to opens the quick switcher here
 // too: a picked session opens on the home screen.
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { SessionId } from "@micold/protocol";
 import { QuickSwitcher, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
@@ -28,12 +28,16 @@ function SettingsRoute() {
   const [switcher, setSwitcher] = useState(false);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
+  // Whether this page pushed the section's entry over the list's, so history's previous entry is the list.
+  const pushed = useRef(false);
   const onSection = useCallback(
     (next: SettingsSectionId | undefined) => {
       if (next === undefined) {
-        // Below 600 px: back to the list, the level the section was opened from.
-        if (router.canGoBack()) router.back();
+        // Below 600 px: back to the list, the level the section was opened from. A section picked
+        // while wide replaced the entry, so history's previous one may be another page.
+        if (pushed.current && router.canGoBack()) router.back();
         else router.replace("/settings" as never);
+        pushed.current = false;
         return;
       }
       // Wide, the list stays beside the content: a pick replaces the entry. Narrow, the section is a
@@ -41,6 +45,7 @@ function SettingsRoute() {
       const href = { pathname: "/settings", params: { section: next } } as never;
       if (wide) router.replace(href);
       else router.push(href);
+      if (!wide) pushed.current = true;
     },
     [router, wide],
   );

@@ -89,6 +89,8 @@ function Home() {
   // Content scrolled under the top app bar gives it the scrolled-under tone (FR-041).
   const [scrolled, setScrolled] = useState(false);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => setScrolled(e.nativeEvent.contentOffset.y > 0), []);
+  // Opening a session, or closing it, replaces the scrolling view: the new one starts at its top.
+  useEffect(() => setScrolled(false), [open]);
   const pad = spacing.lg;
   const sidebar = !sidebarShown ? null : (
     <View testID="sidebar-pane" style={wide ? { width: SIDEBAR_WIDTH, flexShrink: 0 } : { alignSelf: "stretch" }}>

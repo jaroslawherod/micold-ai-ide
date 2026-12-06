@@ -42,11 +42,12 @@ interface DaemonSettingsContext {
 
 const Context = createContext<DaemonSettingsContext | null>(null);
 
-/** Reads each listed daemon's settings once, for every section of the page below it. */
+/** Reads each listed daemon's settings once, for every section of the page below it; again after a
+ * failed read, or when the daemon left the list and came back. */
 export function DaemonSettingsProvider({ daemons, children }: { daemons: readonly DaemonId[]; children: ReactNode }) {
   const { orchestrator } = useApi();
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
-  const asked = useRef(new Set<string>());
+  const asked = useRef(new Map<string, object>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -56,12 +57,26 @@ export function DaemonSettingsProvider({ daemons, children }: { daemons: readonl
   }, []);
   const key = daemons.join("|");
   useEffect(() => {
+    // A daemon that left the list (went offline) is read again when it comes back.
+    const listed = new Set<string>(daemons);
+    const gone = [...asked.current.keys()].filter((id) => !listed.has(id));
+    if (gone.length > 0) {
+      for (const id of gone) asked.current.delete(id);
+      setLoaded((all) => Object.fromEntries(Object.entries(all).filter(([id]) => listed.has(id))));
+    }
     for (const id of daemons) {
       if (asked.current.has(id)) continue;
-      asked.current.add(id);
+      const token = {};
+      asked.current.set(id, token);
+      // Only the latest read of a daemon still listed lands; a failed one is asked again on the next change.
+      const current = () => mounted.current && asked.current.get(id) === token;
       orchestrator.getSettings(id).then(
-        (settings) => mounted.current && setLoaded((all) => ({ ...all, [id]: { settings } })),
-        (err: unknown) => mounted.current && setLoaded((all) => ({ ...all, [id]: { loadFailure: errorKeyOf(err) } })),
+        (settings) => current() && setLoaded((all) => ({ ...all, [id]: { settings } })),
+        (err: unknown) => {
+          if (!current()) return;
+          asked.current.delete(id);
+          setLoaded((all) => ({ ...all, [id]: { loadFailure: errorKeyOf(err) } }));
+        },
       );
     }
     // `key` names the daemons; the array itself is new on every render.
