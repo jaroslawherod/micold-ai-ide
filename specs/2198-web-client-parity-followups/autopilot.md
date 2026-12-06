@@ -19,7 +19,7 @@
 | #2204 | M2 terminals kept across switches | merged | 3b64344ae |
 | #2212 | M3 settings drawer, issue body prefill, shortcuts | merged | eaca04415 |
 | #2221 | M4 transcript accuracy | merged | b7fba2a5e |
-| close | close the spec | open (draft) | |
+| #2224 | close the spec | open (draft) | |
 
 ## Milestones
 
