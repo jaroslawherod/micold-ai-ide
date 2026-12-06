@@ -148,20 +148,22 @@ pub fn online_daemon(api: &Api, ws: &mut Ws) -> String {
     })
 }
 
-/// The id of the project cloned from `https://github.com/octo/repo` (added here unless an earlier
-/// test of the suite did), once its clone is done.
+/// The id of the project cloned from `https://github.com/octo/repo` on `daemon` (added here unless
+/// an earlier test of the suite did), once its clone is done.
 pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
-    let existing = |api: &Api| -> Option<Value> {
+    let row_of = |api: &Api, matches: &dyn Fn(&str) -> bool| -> Option<Value> {
         // One subscribe per connection: a fresh one each time.
         let mut sub = api.connect();
         let reply = sub.ask(json!({"type":"subscribe"})).ok()?;
         reply["snapshot"]["projects"]
             .as_array()?
             .iter()
-            .find(|p| p["id"].as_str().is_some_and(|id| id.contains("octo/repo")))
+            .find(|p| p["id"].as_str().is_some_and(matches))
             .cloned()
     };
-    let project = match existing(api) {
+    let of_daemon =
+        |id: &str| id.starts_with(daemon) && id.ends_with(":remote:github.com/octo/repo");
+    let project = match row_of(api, &of_daemon) {
         Some(row) => row["id"].as_str().expect("a project id").to_owned(),
         None => {
             let added = ok(
@@ -174,7 +176,7 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
         }
     };
     api.until("the clone to finish", Duration::from_secs(120), || {
-        let row = existing(api)?;
+        let row = row_of(api, &|id| id == project)?;
         assert_ne!(row["clone"]["state"], "failed", "the clone failed: {row}");
         row["clone"].is_null().then_some(())
     });

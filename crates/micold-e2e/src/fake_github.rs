@@ -44,6 +44,9 @@ pub struct Seen {
     pub credential: String,
     /// The status the fake upstream answered; 0 for any other request.
     pub upstream_status: u16,
+    /// The JSON-RPC `id` of the fake upstream call's body, null when there was none or it was no
+    /// JSON-RPC request, so a test can tell its own calls from a client's.
+    pub rpc_id: Value,
 }
 
 struct Request {
@@ -55,10 +58,7 @@ struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        crate::cluster::find_header(&self.headers, name)
     }
 
     fn path(&self) -> &str {
@@ -148,7 +148,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
             .iter()
             .map(|s| {
                 json!({"method": s.method, "path": s.path, "authorization": s.authorization,
-                    "credential": s.credential, "status": s.upstream_status})
+                    "credential": s.credential, "status": s.upstream_status,
+                    "rpc_id": s.rpc_id})
             })
             .collect();
         Reply::json(200, &Value::Array(rows))
@@ -170,6 +171,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 authorization: authorization.clone(),
                 credential: credential.to_owned(),
                 upstream_status: answered.status,
+                rpc_id: serde_json::from_slice::<Value>(&request.body)
+                    .map_or(Value::Null, |call| call["id"].clone()),
             });
         eprintln!(
             "fake-upstream: {} {} credential={} status={}",
@@ -200,6 +203,7 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 authorization: authorization.clone(),
                 credential: String::new(),
                 upstream_status: 0,
+                rpc_id: Value::Null,
             });
         // The value is never printed: the pod's log is scanned for secrets.
         eprintln!(

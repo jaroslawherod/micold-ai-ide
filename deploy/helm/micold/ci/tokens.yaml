@@ -30,3 +30,5 @@ daemons:
       value: https://github.com/
     - name: SECRET_PROBE
       value: probe-value
+    - name: LANG
+      value: C.UTF-8

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-23o613
 - **Started**: 2026-12-05
-- **Phase**: M17 implemented (T120-T122), scoped checks green, review A owed (prompt at /tmp/scratch-2175/review-a-prompt.txt), CI (kind e2e) not yet run
-- **Next step**: review A on origin/main...HEAD, fix, gate, push, CI rounds for the kind job (relay test is blind-written: no kind here); then the orchestrator opens the M17 PR from /tmp/scratch-2175/pr-title.txt and pr-body.txt.
+- **Phase**: M17 review round 1 fixed (pushed), round 2 reviews owed (prompts /tmp/scratch-2175/review-{a,b}-r2-prompt.txt), CI (kind e2e) not yet run
+- **Next step**: round 2 reviews on the fix diff (sonnet), CI rounds for the kind job on PR #2202 (relay test is blind-written: no kind here; needs #2191 for the Claude Code image).
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
 | M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | merged (95685c8) |
-| M17 | T120–T122 | full | e2e on kind with fakes | | implemented, in review |
+| M17 | T120–T122 | full | e2e on kind with fakes | #2202 | implemented, review round 1 fixed, round 2 owed |
 
 ## Decisions
 
@@ -47,7 +47,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
-| Review A / B (M17 diff) | 1 | M17 T120-T122 | uncommitted + bc4e509 | fb4d09f8b411532a282e8bdbff1ce48c80c17cc4:bc4e50948398a3fa84a8ec842011160c3feca38a | owed: prompts in /tmp/scratch-2175/review-{a,b}-prompt.txt |
+| M17 review A (code-review, opus) | 1 | M17 diff | 182b65927 | c388b940eeeaa80298cb29f43db65758d42b99d7:182b65927e3db3f4a28ea075e3f41a22001411b4 | CHANGES: A-F1 MAJOR fixed (tokenless location order no longer points git at a task socket; unit test red then green); A-F2 MAJOR declined (refusal is the design, FR-043); A-F3 MAJOR fixed (refusals counted after they settle); A-F4 MAJOR fixed (rows counted by JSON-RPC id of the test's own calls); A-F5 fixed (capability checked before the token is handed over, hand-over noted after the order is sent; test red then green); A-F6, F7, F8 fixed. Round 2 owed (orchestrator, sonnet, on the fix diff) |
+| M17 review B (conformance, sonnet) | 1 | M17 diff | 182b65927 | c388b940eeeaa80298cb29f43db65758d42b99d7:182b65927e3db3f4a28ea075e3f41a22001411b4 | CHANGES: B-F1 MAJOR fixed (process scan while session 1 lives); B-F2 MAJOR fixed by reading SC-019 as stale-vs-new task, recorded in drift-M17.md (a second live task needs a second worktree); B-F3 MAJOR fixed (PATH, HOME, TERM, LANG asserted in session and setup output); B-F4, F5, F6 fixed. Round 2 owed (sonnet) |
 | Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
 | Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
 | M15 review A (code-review, opus) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: A-F1 MAJOR (notice lost on orchestrator restart) fixed: stored in the registry DB (migration 0007) before the ack, dismissed by `dismiss_env_notice`, test through a restart seen red then green; A-F2 MAJOR declined (Linux only); A-F3 fixed (respawn records, removals drop `env_received`); A-F4 fixed; A-F5 fixed (warning naming the project). Round 2 owed (orchestrator, sonnet, on the fix diff) |
@@ -65,6 +66,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
+| M17 | A round 1 | A-F2 MAJOR: a daemon without `mcp-relay/1` refuses `create_session` for a project with upstreams mapped (rolling upgrade) | Refusal with `upstream_unsupported` is the specified behaviour (plan, FR-043: the client shows it), kept equal to the worktree order's; starting a session without the credentials it was mapped would be the silent degradation the plan forbids. Recorded in drift-M17.md. |
 | M15 | A round 1 | A-F2 MAJOR: case-insensitive `PATH` on Windows | Micold is Linux only (jaro, #1897); no Windows handling is added. The Windows basics the first user-guide text listed were removed (prose fix, `daemon-configuration.md`). |
 |---|---|---|---|
 

@@ -26,10 +26,36 @@ What M17 built differs from tasks.md T120 to T122 and from drift-M16.md; later r
   Upstream URLs are `http://fake-github.<namespace>.svc:8080/mcp/<name>` (`.svc` is allowed by
   `UpstreamUrl`).
 - **Probe variable.** `SECRET_PROBE=probe-value` is in `daemons.env` of `ci/tokens.yaml`.
-- **SC-019 "S1's token for S2's upstream".** Sessions of one location share one task and so one token per
-  upstream, so the cross-case is one upstream's token presented for another upstream of the same task
-  (`403`, upstream log empty), an invented token (`403`), and the first session's token after it ended
-  (`403`, nothing forwarded).
+- **SC-019 "S1's token for S2's upstream" (round 1, B F2).** Two live tasks need two worktrees, which
+  the suite does not make (sessions of one location share one task and one token per upstream). So: one
+  upstream's token presented for another upstream of the same task (`403`), an invented token (`403`),
+  and, after the first session ended and a second one began (a new task with its own tokens), the
+  first session's token presented at the second's upstream (`403`; its own token `200`). Nothing is
+  forwarded in any of them; a refused call never has a row on the fake upstream. T121/SC-019 is read
+  that way: the first session's token is stale when the second's exists, not concurrent.
+- **Counting rows (round 1, A F4, B F6).** The real Claude Code also connects to every server in its
+  binding file at start-up, so the fake upstream's log has rows the test did not make. Every call of
+  the test carries a JSON-RPC id of 1000 or more (`rpc`), the log carries each call's `rpc_id`, and
+  the test counts only those. One `tools/call` was added: three rows for `metrics` (initialize,
+  tools/list, tools/call).
+- **Refusals are read after they settle (round 1, A F3, B F5).** A removed credential and an ended
+  session are refused once the daemon heard of it, so the test polls for the first refusal, then makes
+  one more call and checks the status (`502` naming `upstream credential other`; `403` for the ended
+  token) and that nothing was forwarded since.
+- **Order of the secret scan (round 1, B F1).** The scan of every process's command line and
+  environment runs while the first session is alive, after the credential was replaced and another
+  removed; the logs are scanned after it ended.
+- **Basics (round 1, B F3).** The session's and the setup script's environments are checked for
+  `PATH`, `HOME`, `TERM` (set by the daemon for each session) and `LANG`; `ci/tokens.yaml` gives the
+  daemon `LANG=C.UTF-8` so that one is the daemon's own to pass on.
+- **Product fixes (round 1, A F1, F2, F5).** A location order with upstreams but no token is held
+  without pointing the sessions' git at the task's socket (their own git credentials keep applying,
+  red test `a_tokenless_location_order_leaves_the_sessions_git_alone`). The capability check
+  (`upstream_unsupported`) runs before the project's token is handed over, and the hand-over is noted
+  once the daemon has the order (red test `a_refused_session_hands_over_no_token_first`). A daemon
+  without `mcp-relay/1` still refuses a project with credentials mapped at `create_session`: that is
+  the design (plan, FR-043: "the client shows `upstream_unsupported`"), not silently starting without
+  them; declined as F2.
 - **Setup script.** The project's setup command is `env | sort`, run by `run_setup` while a session holds
   the location's task, so it gets the task's allowlist; `open_setup` returns its lines.
 - **Not in the e2e (still manual or covered below the e2e):** quickstart §E steps 6 (daemon restart, the

@@ -398,3 +398,46 @@ async fn a_session_holds_its_projects_upstream_credentials_with_its_location_tas
     );
     assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
 }
+
+/// Review A F5 (#2175 M17): a daemon without `mcp-relay/1` refuses a session of a project with
+/// credentials mapped before the project's GitHub token is handed over: no hand-over is audited
+/// and nothing is held there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_session_hands_over_no_token_first() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = api
+        .daemon_lacking(
+            "d1",
+            crate::history::catalog(s.home.path(), vec![]),
+            micold_core::work_order::CAP_MCP_RELAY,
+        )
+        .await;
+    let mut ws = api.client().await;
+    let one = project_of(&mut ws, "max-speed/max-speed").await;
+    add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let added = ws
+        .ask(
+            json!({"id":3,"type":"add_upstream_credential","name":"metrics",
+            "url":"https://mcp.example.com/mcp",
+            "auth":{"header":"Authorization","scheme":"Bearer"},"value":"upstream-secret-ONE111"}),
+        )
+        .await;
+    assert_eq!(added["type"], "upstream_credential_list", "{added}");
+    let mapped = ws
+        .ask(json!({"id":4,"type":"map_project_upstreams",
+            "project":"remote:github.com/max-speed/max-speed","names":["metrics"]}))
+        .await;
+    assert_eq!(mapped["type"], "upstream_credential_list", "{mapped}");
+
+    let refused = ws.ask(create(5, &one)).await;
+    assert_eq!(refused["reason"], "upstream_unsupported", "{refused}");
+    assert!(d.state.task_tokens().held().is_empty());
+    let handed: Vec<_> = crate::ws_upstreams::audit_rows(api.orchestrator.dir.path())
+        .into_iter()
+        .filter(|r| r.action == "token.handed")
+        .collect();
+    assert!(handed.is_empty(), "the token was handed first: {handed:?}");
+}

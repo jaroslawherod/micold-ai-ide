@@ -7,6 +7,7 @@
 //! agent's MCP client would make with them, and reads the fake upstream's log (`/mcp/<name>` on the
 //! fake GitHub's listener, `micold_e2e::fake_upstream`) for the header the daemon added.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use micold_e2e::cluster::{http_post, Cluster, HttpReply};
@@ -23,6 +24,11 @@ const METRICS: &str = "fake-upstream-good-metrics-0123456789";
 const REPLACED: &str = "fake-upstream-good-replaced-9876543210";
 const OTHER: &str = "fake-upstream-good-other-5555555555";
 const DAEMON: &str = "daemon-0";
+/// What `ci/tokens.yaml` puts in the daemon's environment as `LANG`.
+const LANG_VALUE: &str = "C.UTF-8";
+/// The first JSON-RPC id this test sends. The real Claude Code also talks to every upstream in its
+/// binding file at start-up, with small ids of its own; the test reads only the rows of its calls.
+const FIRST_TEST_ID: u64 = 1000;
 
 /// Runs `script` in the daemon's container and returns its standard output.
 fn in_daemon(cluster: &Cluster, script: &str) -> String {
@@ -43,12 +49,15 @@ fn binding_files(cluster: &Cluster) -> Vec<String> {
     let script = format!(
         "{EACH_SESSION_CLI}tr '\\0' '\\n' <$p/cmdline | grep -x -A1 -e '--mcp-config' | tail -n1; fi; done"
     );
-    in_daemon(cluster, &script)
+    let mut files: Vec<String> = in_daemon(cluster, &script)
         .lines()
         .map(str::trim)
         .filter(|l| l.starts_with('/'))
         .map(str::to_owned)
-        .collect()
+        .collect();
+    files.sort();
+    files.dedup();
+    files
 }
 
 /// The environments of the AI CLIs in the daemon's container, one `NAME=value` per line.
@@ -146,7 +155,10 @@ fn entry_of(binding: &str, name: &str) -> Entry {
     }
 }
 
-fn rpc(id: u64, method: &str) -> String {
+/// A JSON-RPC request with an id no other call of this test has (see [`FIRST_TEST_ID`]).
+fn rpc(method: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(FIRST_TEST_ID);
+    let id = NEXT.fetch_add(1, Ordering::SeqCst);
     json!({"jsonrpc":"2.0","id":id,"method":method,"params":{}}).to_string()
 }
 
@@ -164,19 +176,49 @@ fn call(
     http_post(addr, path, &headers, body).expect("the relay answers")
 }
 
+/// The calls of this test that reached the fake upstream at `path`: the real CLI's own start-up
+/// calls (small ids) are not among them, so a count is the test's and nothing else's.
 fn upstream_rows(api: &Api, path: &str) -> Vec<Value> {
     api.fake_rows()
         .into_iter()
-        .filter(|r| r["path"] == json!(path))
+        .filter(|r| r["path"] == json!(path) && r["rpc_id"].as_u64() >= Some(FIRST_TEST_ID))
         .collect()
 }
 
-/// Polls until the relay answers `status` to a call with `entry`'s token, or panics.
-fn until_status(api: &Api, addr: std::net::SocketAddr, entry: &Entry, status: u16, what: &str) {
+/// Polls until the relay refuses a call with `entry`'s token (not `200`), then makes one more and
+/// checks it is refused with `status` and that nothing was forwarded after the first refusal: a
+/// call racing the change may still have been forwarded before it, so the count is taken after.
+fn assert_refused_for_good(
+    api: &Api,
+    addr: std::net::SocketAddr,
+    entry: &Entry,
+    status: u16,
+    what: &str,
+) -> HttpReply {
     api.until(what, Duration::from_secs(30), || {
-        let reply = call(addr, &entry.path, &entry.token, &rpc(9, "tools/list"), &[]);
-        (reply.status == status).then_some(())
+        let reply = call(addr, &entry.path, &entry.token, &rpc("tools/list"), &[]);
+        (reply.status != 200).then_some(())
     });
+    let upstream = format!("/mcp{}", entry.path.trim_start_matches("/u"));
+    let forwarded = upstream_rows(api, &upstream).len();
+    let again = call(addr, &entry.path, &entry.token, &rpc("tools/list"), &[]);
+    assert_eq!(again.status, status, "{what}: {again:?}");
+    assert_eq!(
+        upstream_rows(api, &upstream).len(),
+        forwarded,
+        "{what}: a call was forwarded after the refusal"
+    );
+    again
+}
+
+/// SC-020: the basics the daemon gives every child are there.
+fn assert_basics(environment: &str, what: &str) {
+    for basic in ["PATH=", "HOME=", "TERM=", &format!("LANG={LANG_VALUE}")] {
+        assert!(
+            environment.contains(basic),
+            "{what} lacks {basic}: {environment:?}"
+        );
+    }
 }
 
 #[test]
@@ -268,13 +310,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     let (_forward, addr) = api.pod_port(metrics.port);
 
     // SC-018: the call reaches the upstream with the real header; the agent's own is dropped.
-    let init = call(
-        addr,
-        &metrics.path,
-        &metrics.token,
-        &rpc(1, "initialize"),
-        &[],
-    );
+    let init = call(addr, &metrics.path, &metrics.token, &rpc("initialize"), &[]);
     assert_eq!(init.status, 200, "initialize through the relay: {init:?}");
     let upstream_session = init
         .header("mcp-session-id")
@@ -284,7 +320,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         addr,
         &metrics.path,
         &metrics.token,
-        &rpc(2, "tools/list"),
+        &rpc("tools/list"),
         &[("Mcp-Session-Id", upstream_session.as_str())],
     );
     assert_eq!(
@@ -295,8 +331,17 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         listed.body.contains("ping"),
         "the upstream's reply is unchanged: {listed:?}"
     );
+    let called = call(
+        addr,
+        &metrics.path,
+        &metrics.token,
+        &rpc("tools/call"),
+        &[("Mcp-Session-Id", upstream_session.as_str())],
+    );
+    assert_eq!(called.status, 200, "a tool call: {called:?}");
+    assert!(called.body.contains("pong"), "{called:?}");
     let seen = upstream_rows(&api, "/mcp/metrics");
-    assert_eq!(seen.len(), 2, "the upstream saw both calls: {seen:?}");
+    assert_eq!(seen.len(), 3, "the upstream saw the three calls: {seen:?}");
     for row in &seen {
         assert_eq!(
             row["credential"], METRICS,
@@ -310,19 +355,13 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     }
 
     // SC-019: one upstream's token for another, and a made-up one, are refused; nothing is forwarded.
-    let crossed = call(
-        addr,
-        &other.path,
-        &metrics.token,
-        &rpc(3, "initialize"),
-        &[],
-    );
+    let crossed = call(addr, &other.path, &metrics.token, &rpc("initialize"), &[]);
     assert_eq!(crossed.status, 403, "{crossed:?}");
     let invented = call(
         addr,
         &metrics.path,
         "not-a-relay-token",
-        &rpc(4, "initialize"),
+        &rpc("initialize"),
         &[],
     );
     assert_eq!(invented.status, 403, "{invented:?}");
@@ -330,13 +369,15 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         upstream_rows(&api, "/mcp/other").is_empty(),
         "the upstream saw nothing for `other`"
     );
+    assert_eq!(
+        upstream_rows(&api, "/mcp/metrics").len(),
+        3,
+        "a refused call reached `metrics`"
+    );
 
     // SC-020 and SC-018: the session's environment has the basics and none of the probe or values.
     let environment = session_environments(&cluster);
-    assert!(
-        environment.contains("PATH="),
-        "the scan reached the session: {environment:?}"
-    );
+    assert_basics(&environment, "the session's environment");
     assert!(
         !environment.contains(PROBE_NAME),
         "the probe variable reached the session"
@@ -346,7 +387,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         "nothing allowlisted was received"
     );
     let setup = run_setup(&api, &mut ws, &daemon, &project, &location);
-    assert!(setup.contains("PATH="), "the setup script ran: {setup:?}");
+    assert_basics(&setup, "the setup script's environment");
     assert!(
         !setup.contains(PROBE_NAME),
         "the probe variable reached the setup script"
@@ -362,13 +403,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         "the replaced value to reach the upstream",
         Duration::from_secs(30),
         || {
-            let reply = call(
-                addr,
-                &metrics.path,
-                &metrics.token,
-                &rpc(5, "initialize"),
-                &[],
-            );
+            let reply = call(addr, &metrics.path, &metrics.token, &rpc("initialize"), &[]);
             let rows = upstream_rows(&api, "/mcp/metrics");
             (reply.status == 200 && rows.last()?["credential"] == REPLACED).then_some(())
         },
@@ -378,22 +413,28 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
             .expect("remove"),
         "remove_upstream_credential",
     );
-    let gone = api.until(
+    let gone = assert_refused_for_good(
+        &api,
+        addr,
+        &other,
+        502,
         "the removed credential to be refused",
-        Duration::from_secs(30),
-        || {
-            let reply = call(addr, &other.path, &other.token, &rpc(6, "initialize"), &[]);
-            (reply.status != 200).then_some(reply)
-        },
     );
     assert!(
-        gone.status == 403 || gone.body.contains("other"),
-        "a refusal that names the credential, or none: {gone:?}"
+        gone.body.contains("upstream credential other"),
+        "the refusal names the credential: {gone:?}"
     );
-    assert!(
-        upstream_rows(&api, "/mcp/other").is_empty(),
-        "still nothing reached `other`"
-    );
+
+    // SC-018: no upstream value in any process's command line or environment while the session
+    // lives (it is the session that could read them), nor in the logs after it.
+    let everything = every_process(&cluster);
+    assert!(everything.contains("PATH="), "the scan reached something");
+    for value in [METRICS, REPLACED, OTHER] {
+        assert!(
+            !everything.contains(value),
+            "a process holds an upstream value"
+        );
+    }
 
     // US12 scenario 3: the session ends, its token is refused.
     ok(
@@ -401,25 +442,15 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
             .expect("end"),
         "end_session",
     );
-    let forwarded = upstream_rows(&api, "/mcp/metrics").len();
-    until_status(
+    assert_refused_for_good(
         &api,
         addr,
         &metrics,
         403,
         "the ended session's token to be refused",
     );
-    assert_eq!(
-        upstream_rows(&api, "/mcp/metrics").len(),
-        forwarded,
-        "an ended session forwards nothing"
-    );
 
-    // SC-018: no upstream value anywhere the session could have read it, or in the logs.
-    let everything = every_process(&cluster);
-    assert!(everything.contains("PATH="), "the scan reached something");
     let logs = [
-        ("every process", everything),
         ("daemon log", cluster.logs(DAEMON, false).expect("log")),
         (
             "orchestrator log",
@@ -461,7 +492,41 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         },
     );
     assert_eq!(env_received(&mut ws, &second), [PROBE_NAME]);
+    assert_basics(
+        &session_environments(&cluster),
+        "the second session's environment",
+    );
+
+    // SC-019: the first session's token is no key to the second's upstream. The second session
+    // is a new task (the first one ended), so its relay token for the same upstream is another;
+    // a second live task would need a second worktree, which this suite does not make.
+    let theirs = api.until(
+        "the second session's binding file",
+        Duration::from_secs(60),
+        || {
+            binding_files(&cluster).iter().find_map(|file| {
+                let text = in_daemon(&cluster, &format!("cat {file}"));
+                let document: Value = serde_json::from_str(&text).ok()?;
+                document["mcpServers"]["micold-metrics"].as_object()?;
+                let entry = entry_of(&text, "metrics");
+                (entry.token != metrics.token).then_some(entry)
+            })
+        },
+    );
+    let (_forward2, addr2) = api.pod_port(theirs.port);
+    let before = upstream_rows(&api, "/mcp/metrics").len();
+    let stolen = call(addr2, &theirs.path, &metrics.token, &rpc("initialize"), &[]);
+    assert_eq!(stolen.status, 403, "{stolen:?}");
+    assert_eq!(
+        upstream_rows(&api, "/mcp/metrics").len(),
+        before,
+        "the first session's token reached the second's upstream"
+    );
+    let own = call(addr2, &theirs.path, &theirs.token, &rpc("initialize"), &[]);
+    assert_eq!(own.status, 200, "the second session's own token: {own:?}");
+
     let setup = run_setup(&api, &mut ws, &daemon, &project, &location);
+    assert_basics(&setup, "the second setup run's environment");
     assert!(
         setup.contains(&format!("{PROBE_NAME}={PROBE_VALUE}")),
         "an allowlisted variable reaches the setup script: {setup:?}"
