@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: clarify
-- **Next step**: plan unit (clarify round 1 found no critical ambiguities)
+- **Phase**: plan
+- **Next step**: fresh opus review of the plan (prompt /tmp/scratch-2206/plan-review-prompt.txt), then tasks unit
 
 ## Pull requests
 
@@ -37,6 +37,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2206 | 1 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | 5cdfba2dad85a6e33d5bbc176f9be2e0088711cf:3b64344aee37720722fa19968f9b427f23e13976 | CHANGES (F1-F3 MAJOR, F4-F6 MINOR; all fixed) |
 | Spec 2206 | 2 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | pending |
 | Spec 2206 | 2 | spec.md | c499754f76999c868efecafde9afec8a2918eb8c | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | CLEAN (F1-F2 MINOR, fixed) |
+| Plan 2206 | 1 | design | 7bb1ca41225de3a9c640cf5ee492316dd826f305 | fa71fc2eaa79f5e8e6abbd295cae4a1ea645f671:7bb1ca41225de3a9c640cf5ee492316dd826f305 | pending |
 
 ## Declined review findings
 
