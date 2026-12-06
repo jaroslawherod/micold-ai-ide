@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-rxqud6
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M4b PR (orchestrator opens it from the scratchpad pr-title/pr-body), then close
+- **Next step**: M4b PR (orchestrator opens it from the scratchpad pr-title/pr-body); review B M4b not run (no Agent tool here; orchestrator may dispatch it); then close
 
 ## Pull requests
 
@@ -95,8 +95,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M3b (code-review high) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-A-M3b-r2.md (sonnet) |
 | Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F3 MAJOR, F4 MINOR; red evidence C3/C4, drift rows, slide added in c6f0b0c2e) |
 | Review B M3b (conformance, sonnet) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-B-M3b-r2.md (sonnet) |
+| Review A M4b | 1 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 3757cd4f7d7c773e8599a8727616ffc20be43aec:80cdb4d5bf7967836922ea5f925d12f97141fffc | CHANGES (forked code-review skill, high; 1 important, 7 nit). F1 rail New session used a worktree selected in the hidden tree: fixed (ea894a898, e2e drawer.spec "hidden tree", red proved); F2 same session after the Overview not re-revealed: fixed; F3 modified arrows on the resize handle: fixed; F4, F5, F6, F7, F8 declined (see Declined) |
+| Review A M4b | 2 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | f3f94730a7827fd92fc8f908f7abcd97284af883:ae5f6c58e2db252d84044e1642f96243fe3e5397 | CHANGES (forked code-review, medium, scoped; 1 important, 3 nit). F1 r1's unmount cleanup cleared a phone's modal-drawer pick: moved to the home screen on collapse (b3504187d); F3 comment fixed; F4 e2e finds the row by name; F2 (`nativeEvent.key` fallback) declined: react-native-web passes `key` at the top level, e2e keyboard resize green |
+| Review A M4b | 3 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 414ff0587d954c5a01bd06619eb4be06dd1d05d0:b3504187df8836a4f330313e2ad0791b11711298 | MINOR-ONLY (forked code-review, medium, scoped). F1 "important": a selection kept when the window narrows below 600 px; the same on origin/main (no cleanup there), so not a defect of this diff, yet fixed (b181503d4, e2e drawer.spec "narrows"); F2-F4 nits fixed (comment, effect block body, e2e asserts the row is selected). Round limit reached; no further round |
 
 ## Declined review findings
+
+- Review A M4b r1 F4 [nit] (Alt+N on Dvorak matches the physical N): declined, FR-033 and the clarification require `code === "KeyN"`. F5 [nit] (pane width estimate lags during a drag): kept, it reflows on release. F6 [nit] (shortcut in tooltips on native): the guard broke the native-rendered components jest project and the client ships to the web only; reverted (ae5f6c58e). F7 [nit] (sheet lists shortcuts with no handler on Settings): declined, SC-010 asks for 100% of shortcuts. F8 [nit] (`clamp` beside `clampWidth`): kept, the handle is generic over its bounds.
 
 - Review A M1a r1 F6 [MINOR] (dialogStack: `defaultPrevented` can never be true in the window capture listener, so inner widgets cannot take Escape first): comment corrected (3858b50); behaviour kept. The capture phase is required because react-native-web's TextInput stops Escape from bubbling (research R4), and no M1a widget inside a dialog needs Escape for itself. The check still covers another capture listener on `window` that ran first.
 - Review B M1a r1 F3 [MINOR] (latency.test.tsx rewritten): the reviewer asked for no fix; the change narrows the query to the tree's rows only, reason in drift-M1a.md.
