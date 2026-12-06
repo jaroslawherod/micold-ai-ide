@@ -772,7 +772,7 @@ mod tests {
         let (_, snapshot, health_changed) = registry.answered_noting(link, at(2), 102);
         assert!(snapshot.is_some(), "last seen is still saved");
         assert!(!health_changed);
-        registry.tick(link, at(9));
+        registry.tick(link, at(30));
         let (_, snapshot, health_changed) = registry.answered_noting(link, at(12), 112);
         assert!(snapshot.is_some());
         assert!(health_changed);

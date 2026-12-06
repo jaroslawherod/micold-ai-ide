@@ -7,8 +7,8 @@
 //!
 //! A watch that ends (link drop, `StreamEnded`, slow consumer, refusal) is reopened after a delay
 //! that doubles from 1 s to 30 s and starts again after a healthy period, while the daemon stays
-//! online; it stops when the daemon is not online. A daemon with no live watch and no rows ever
-//! seen is listed by the one-shot ask, as before.
+//! online; it stops when the daemon is not online. A daemon with no live watch is listed by the
+//! one-shot ask, as before: its rows are never served from a watch that is down.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -43,7 +43,7 @@ enum Phase {
     Opening,
     /// The rows are the daemon's current truth.
     Live,
-    /// The conversation ended: the rows (if any) are the last it gave.
+    /// The conversation ended: it holds no rows.
     Down,
 }
 
@@ -98,8 +98,8 @@ impl Watches {
     }
 
     /// `daemon`'s project rows from its watch, starting the watch if there is none. Waits for the
-    /// first `Welcome` of a new watch. `None` when the watch has never had rows (it is not up and
-    /// was not): the caller asks once instead.
+    /// first `Welcome` of a new watch. `None` when the watch is not up: the caller asks once
+    /// instead.
     pub async fn rows(&self, daemon: &WireDaemonId) -> Option<Vec<ProjectSnapshot>> {
         let mut seen = {
             let mut entries = self.entries();
@@ -115,8 +115,10 @@ impl Watches {
         };
         // A closed channel (the watch ended with the daemon) still holds the last thing it saw.
         let _ = seen.wait_for(|s| s.phase != Phase::Opening).await;
+        // A lost link parks the watch's route for the resume window instead of ending it: its rows
+        // are not current while there is no link, and the daemon is listed as the ask finds it.
         let rows = seen.borrow().rows.clone();
-        rows
+        rows.filter(|_| self.shared.hub().has_link(daemon))
     }
 
     fn start(&self, daemon: &WireDaemonId) -> Entry {
@@ -169,13 +171,13 @@ async fn run(
             // No link to open on costs the daemon nothing: look again soon, so a daemon that
             // dials back is watched at once.
             Err(_) => {
-                settle(&seen);
+                settle(&seen, &changed);
                 tokio::time::sleep(BACKOFF_MIN).await;
             }
             Ok(conversation) => {
                 let opened = Instant::now();
                 read(conversation, &seen, &changed).await;
-                settle(&seen);
+                settle(&seen, &changed);
                 let lived = opened.elapsed();
                 if lived >= HEALTHY {
                     delay = BACKOFF_MIN;
@@ -185,12 +187,20 @@ async fn run(
             }
         }
     }
-    settle(&seen);
+    settle(&seen, &changed);
 }
 
-/// The conversation is not up: keep the rows, drop the claim that they are current.
-fn settle(seen: &watch::Sender<Seen>) {
-    seen.send_modify(|s| s.phase = Phase::Down);
+/// The conversation is not up: its rows are no longer the daemon's truth. The feed lists at once,
+/// so the daemon's rows show as unreachable within the bound of SC-006.
+fn settle(seen: &watch::Sender<Seen>, changed: &Notify) {
+    let was_live = seen.borrow().phase == Phase::Live;
+    seen.send_modify(|s| {
+        s.phase = Phase::Down;
+        s.rows = None;
+    });
+    if was_live {
+        changed.notify_one();
+    }
 }
 
 /// Read `conversation` until it ends: rows from the `Welcome` and each `CatalogChanged`; the rest

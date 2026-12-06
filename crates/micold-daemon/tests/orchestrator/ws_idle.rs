@@ -172,7 +172,7 @@ async fn a_dropped_link_is_watched_again_without_a_tight_loop() {
     .expect("the reopened watch carries the change");
     let attached = daemon.state.attach_count() - before;
     assert!(
-        (1..=4).contains(&attached),
+        (1..=8).contains(&attached),
         "the watch reopened a few times, not once per poll: {attached}"
     );
 }

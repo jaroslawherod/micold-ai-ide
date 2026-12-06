@@ -155,6 +155,11 @@ impl Hub {
         true
     }
 
+    /// Whether `daemon` has a registered link now (a lost link parks its routes but is not one).
+    pub fn has_link(&self, daemon: &WireDaemonId) -> bool {
+        self.lock().links.contains_key(daemon)
+    }
+
     /// The link of `daemon` is gone (or silent): park its routes (#1730 FR-008). Clients keep
     /// their routes and may go on sending: frames wait in each route's backlog. `unhook` is `Some`
     /// to also unhook the link, only when it is still the registered one. Returns the token the
