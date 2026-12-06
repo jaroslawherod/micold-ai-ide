@@ -82,12 +82,7 @@ fn serve_one(mut stream: TcpStream, key: &str, n: &AtomicUsize, log: &Mutex<Vec<
         }
         "/mcp/call" => reply(&mut stream, "200 OK", "", "{\"result\":\"called\"}"),
         "/mcp/echo" => reply(&mut stream, "200 OK", "", &head),
-        "/mcp/redirect" => reply(
-            &mut stream,
-            "302 Found",
-            "Location: http://127.0.0.1:1/x\r\n",
-            "",
-        ),
+        "/mcp/redirect" => reply(&mut stream, "302 Found", "Location: /mcp/echo\r\n", ""),
         "/mcp/events" => {
             let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
             for i in 0..4 {
@@ -116,6 +111,10 @@ struct Rig {
 }
 
 async fn rig(fake_port: u16, idle: Duration) -> Rig {
+    rig_leased(fake_port, idle, Duration::from_secs(60)).await
+}
+
+async fn rig_leased(fake_port: u16, idle: Duration, lease: Duration) -> Rig {
     let holdings = Arc::new(UpstreamHoldings::default());
     let grant = UpstreamGrant {
         credential: UpstreamCredential {
@@ -126,7 +125,7 @@ async fn rig(fake_port: u16, idle: Duration) -> Rig {
         value: SecretToken::new(SECRET),
     };
     let task = TaskId::new("task-1");
-    let entries = holdings.hold(&task, "proj", &[grant], Duration::from_secs(60));
+    let entries = holdings.hold(&task, "proj", &[grant], lease);
     let (relay, listener) = Relay::bind(Arc::clone(&holdings)).await.unwrap();
     let relay = Arc::new(relay.with_idle(idle));
     tokio::spawn(mcp_relay::serve(listener, Arc::clone(&relay)));
@@ -359,6 +358,39 @@ async fn an_unreachable_upstream_is_502_naming_the_credential_and_never_the_valu
         "{reply}"
     );
     assert!(!reply.contains(SECRET));
+}
+
+/// A holding whose lease ran out (the daemon lost its orchestrator) fails naming the lease, never
+/// reaching the upstream; hearing from the orchestrator again renews it.
+#[tokio::test]
+async fn a_lapsed_lease_fails_naming_it_until_the_orchestrator_is_heard_from() {
+    let fake = fake_upstream(SECRET);
+    let rig = rig_leased(
+        fake.port,
+        Duration::from_secs(5),
+        Duration::from_millis(200),
+    )
+    .await;
+    let get = || async {
+        call(
+            &rig.addr,
+            "GET",
+            "/u/metrics/echo",
+            &[("Authorization", &bearer(&rig))],
+            "",
+        )
+        .await
+    };
+    assert!(status(&get().await).contains("200"));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let lapsed = get().await;
+    assert!(
+        status(&lapsed).contains("502") && lapsed.contains("lease"),
+        "{lapsed}"
+    );
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 1, "never reached");
+    rig.holdings.renew();
+    assert!(status(&get().await).contains("200"));
 }
 
 #[tokio::test]
