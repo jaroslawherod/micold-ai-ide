@@ -19,7 +19,7 @@ const DAEMON_TOKENS: [&str; 2] = ["fake-good-daemon-zero-111", "fake-good-daemon
 
 /// The daemon's GitHub token directory: the chart keeps each daemon's data under its own directory.
 fn dir(index: usize) -> String {
-    format!("/var/lib/micold-daemons/daemon-{index}/github")
+    format!("/var/lib/micold-daemons/daemon-{index}/daemon/github")
 }
 
 fn file_exists(api: &Api, index: usize, name: &str) -> bool {

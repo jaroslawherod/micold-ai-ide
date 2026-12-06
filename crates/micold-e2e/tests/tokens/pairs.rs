@@ -75,7 +75,7 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     assert_eq!(work["capabilities"], json!(["work-order/1"]), "{work}");
 
     // Below the range: listed as needing an update, never online, and no session is routed to it.
-    let _ = cluster.hold_announcing("too-old", 96, &[]);
+    let _too_old = cluster.hold_announcing("too-old", 96, &[]);
     let too_old = row(&api, "too-old");
     assert_eq!(too_old["status"], "needs_update", "{too_old}");
     let id = too_old["id"].as_str().expect("an id");

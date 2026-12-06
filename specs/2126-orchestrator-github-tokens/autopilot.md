@@ -139,7 +139,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M7 part 3: the git base blocker is fixed in this commit (`MICOLD_GITHUB_GIT_URL` daemon knob, `forge_base` in project_clone.rs, `git_env_for_task` adds the `insteadOf` for a non-GitHub base, `ci/tokens.yaml` sets it, drift-M7.md notes it). Scoped gate green (fmt, clippy core+daemon, core git_env and daemon lib tests). Next: read the kind job on the pushed head ("orchestrator end to end on kind", ~35 min); remaining untested on kind: pairs (96 `needs_update`/`hold_announcing`, `list_daemon_details`), migration (token file, `kill -TERM 1` restart, `migration-1.confirmed`). Reviews A and B still owed (no Agent tool); snapshot `git diff 94e158c1a^..HEAD`.
+M7 part 3 (round at 5bfb3868a): knob fixed, clone on kind works. Kind failures then: b_flow (re-add does not fetch: assertion fixed), pairs (too-old HeldDaemon dropped at once: bound), migration (data dir is `daemon-<i>/daemon/github`: fixed). Also failed in that job, probably unrelated to M7 or a flake: `endpoints::an_unknown_path...`/`smoke::healthz...` (port-forward connection refused on 9090 right after a pod restart; check if the suite order lets the orchestrator pod recover). Next: read the kind job on the new head. Untested still: migration beyond the first wait, `kill -TERM 1` restart. Reviews A and B owed (no Agent tool); snapshot `git diff 94e158c1a^..HEAD`.
 
 ## Follow-ups not done
 

@@ -69,14 +69,14 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     let acme_clone = only_own(&api, "acme/lib", ACME, 1);
     let globex_clone = only_own(&api, "globex/app", GLOBEX, 1);
 
-    // Fetch: forgetting a project leaves its clone, and adding it again fetches into it.
+    // Forgetting a project leaves its clone, and adding it again finds it there: git is not asked.
     api.check(
         ws.ask(json!({"type":"forget_project","daemon":daemon,"project":acme}))
             .expect("forget_project"),
         "forget_project",
     );
     let acme = cloned_project(&api, &mut ws, daemon, ACME_URL);
-    only_own(&api, "acme/lib", ACME, acme_clone + 1);
+    only_own(&api, "acme/lib", ACME, acme_clone);
     only_own(&api, "globex/app", GLOBEX, globex_clone);
 
     // A worktree from an issue's branch, and a terminal in each of three locations.
@@ -128,7 +128,7 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
         1,
         "{rows:?}"
     );
-    only_own(&api, "acme/lib", ACME, acme_clone + 1);
+    only_own(&api, "acme/lib", ACME, acme_clone);
 
     // SC-003: no reply, log, argv or environment held a value.
     let mut haystacks: Vec<(String, String)> = ws
