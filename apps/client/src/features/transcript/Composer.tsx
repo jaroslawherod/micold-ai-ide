@@ -47,25 +47,47 @@ const EFFORT_LABEL: Record<(typeof EFFORT_LEVELS)[number] | typeof DEFAULT_EFFOR
   max: "effort.max",
 };
 
-/** A structured session's reasoning effort (#2061 T057, FR-030) as a chip: the agent's default or one
- * of Claude Code's levels. The chip names the session row's choice; a refused change says so. */
-function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }) {
-  const t = useT();
-  const { orchestrator } = useApi();
+/** One chip's request to the orchestrator: busy while it runs, and the reason a refusal gave (cleared by the
+ * next request or by `clear`). */
+function useChipRequest() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
-  const current = effort ?? DEFAULT_EFFORT;
-  const choose = (value: string) => {
-    if (busy) return;
+  const run = (request: () => Promise<void>) => {
     setBusy(true);
     setFailure(null);
-    orchestrator.setEffort({ daemon, session: sessionId }, value === DEFAULT_EFFORT ? null : value).then(
+    request().then(
       () => setBusy(false),
       (err: unknown) => {
         setBusy(false);
         setFailure(errorKeyOf(err));
       },
     );
+  };
+  return { busy, failure, run, clear: () => setFailure(null) };
+}
+
+/** A refused chip change: what was not changed, then why. */
+function ChipFailure({ title, failure }: { title: MessageId; failure: MessageId | null }) {
+  const t = useT();
+  if (!failure) return null;
+  return (
+    <View accessible accessibilityRole="alert">
+      <Text variant="bodySmall">{t(title)}</Text>
+      <Text variant="bodySmall">{t(failure)}</Text>
+    </View>
+  );
+}
+
+/** A structured session's reasoning effort (#2061 T057, FR-030) as a chip: the agent's default or one
+ * of Claude Code's levels. The chip names the session row's choice; a refused change says so. */
+function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }) {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const { busy, failure, run } = useChipRequest();
+  const current = effort ?? DEFAULT_EFFORT;
+  const choose = (value: string) => {
+    if (busy) return;
+    run(() => orchestrator.setEffort({ daemon, session: sessionId }, value === DEFAULT_EFFORT ? null : value));
   };
   // A level a later CLI reports, outside the known list, is shown by its own name.
   const known: readonly string[] = [DEFAULT_EFFORT, ...EFFORT_LEVELS];
@@ -74,37 +96,24 @@ function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; 
   return (
     <>
       <ChoiceChip testID="effort-chip" label={t("effort.current", { level: label(current) })} value={current} options={values.map((v) => ({ value: v, label: label(v) }))} onChange={choose} disabled={!enabled || busy} />
-      {failure ? (
-        <View accessible accessibilityRole="alert">
-          <Text variant="bodySmall">{t("effort.failed")}</Text>
-          <Text variant="bodySmall">{t(failure)}</Text>
-        </View>
-      ) : null}
+      <ChipFailure title="effort.failed" failure={failure} />
     </>
   );
 }
 
 /** A structured session's permission mode (#2206 FR-013) as a chip beside the effort chip: the mode it
  * is in, changed at any time; Bypass only after its confirmation. A refused change says so and the
- * chip keeps showing the session row's mode. */
-function ModeChip({ daemon, sessionId, mode, enabled }: { daemon: DaemonId; sessionId: SessionId; mode: PermissionMode | undefined; enabled: boolean }) {
+ * chip keeps showing the session row's mode. While the Auto-unavailable notice shows, picking the mode
+ * it already has is sent again: the daemon clears the notice on a mode request, not on a changed value. */
+function ModeChip({ daemon, sessionId, mode, autoUnavailable, enabled }: { daemon: DaemonId; sessionId: SessionId; mode: PermissionMode | undefined; autoUnavailable: boolean; enabled: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MessageId | null>(null);
+  const { busy, failure, run, clear } = useChipRequest();
   const [confirming, setConfirming] = useState(false);
   const current = mode ?? ROW_DEFAULT_MODE;
-  const send = (value: PermissionMode) => {
-    setBusy(true);
-    setFailure(null);
-    orchestrator.setPermissionMode({ daemon, session: sessionId }, value).then(
-      () => setBusy(false),
-      (err: unknown) => {
-        setBusy(false);
-        setFailure(errorKeyOf(err));
-      },
-    );
-  };
+  // A failure belongs to the mode it was shown for: a change from elsewhere drops it.
+  useEffect(clear, [mode]);
+  const send = (value: PermissionMode) => run(() => orchestrator.setPermissionMode({ daemon, session: sessionId }, value));
   const choose = (value: string) => {
     if (busy) return;
     const picked = PERMISSION_MODES.find((m) => m.value === value);
@@ -120,6 +129,7 @@ function ModeChip({ daemon, sessionId, mode, enabled }: { daemon: DaemonId; sess
         value={current}
         options={PERMISSION_MODES.map((m) => ({ value: m.value, label: t(m.label) }))}
         onChange={choose}
+        repick={autoUnavailable}
         disabled={!enabled || busy}
       />
       {confirming ? (
@@ -131,12 +141,7 @@ function ModeChip({ daemon, sessionId, mode, enabled }: { daemon: DaemonId; sess
           onCancel={() => setConfirming(false)}
         />
       ) : null}
-      {failure ? (
-        <View accessible accessibilityRole="alert">
-          <Text variant="bodySmall">{t("mode.failed")}</Text>
-          <Text variant="bodySmall">{t(failure)}</Text>
-        </View>
-      ) : null}
+      <ChipFailure title="mode.failed" failure={failure} />
     </>
   );
 }
@@ -344,8 +349,8 @@ export function Composer({ daemon, sessionId, effort, permissionMode, autoUnavai
             {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
           </Text>
         ) : null}
-        <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} enabled={connected} />
-        <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
+        <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} />
+        <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} />
         <Button testID="composer-send" mode="contained" onPress={send} disabled={!canSend} accessibilityLabel={t("composer.send")}>
           {t("composer.send")}
         </Button>

@@ -85,6 +85,38 @@ describe("mode chip", () => {
     expect(screen.queryByTestId("mode-auto-unavailable")).toBeNull();
   });
 
+  it("sends the mode again when picked while the Auto-unavailable notice shows", async () => {
+    const { modes } = await show({ permissionMode: "default", autoUnavailable: true });
+    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await act(async () => fireEvent.press(screen.getByTestId("mode-chip-default")));
+    expect(modes).toEqual(["default"]);
+  });
+
+  it("does not send the mode it already has when no notice shows", async () => {
+    const { modes } = await show({ permissionMode: "default" });
+    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await act(async () => fireEvent.press(screen.getByTestId("mode-chip-default")));
+    expect(modes).toEqual([]);
+  });
+
+  it("drops a refusal once the session's mode changes, and the notice once the CLI no longer fell back", async () => {
+    const mock = createMockApi();
+    mock.api.orchestrator.openTranscript = () => ({ close: () => undefined, onEvent: () => () => undefined });
+    mock.api.orchestrator.setPermissionMode = async () => {
+      throw new ApiError("refused", "daemon_needs_upgrade");
+    };
+    const el = (props: { permissionMode: PermissionMode; autoUnavailable: boolean }) => <TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...props} />;
+    const { view, rerender } = renderWithApi(el({ permissionMode: "default", autoUnavailable: true }), mock);
+    await view;
+    await act(async () => {});
+    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await act(async () => fireEvent.press(screen.getByText("Auto")));
+    expect(screen.getByText("The mode was not changed.")).toBeTruthy();
+    await act(async () => rerender(el({ permissionMode: "plan", autoUnavailable: false })));
+    expect(screen.queryByText("The mode was not changed.")).toBeNull();
+    expect(screen.queryByTestId("mode-auto-unavailable")).toBeNull();
+  });
+
   it("shows the Auto-unavailable notice in English and in Polish", async () => {
     await show({ permissionMode: "default", autoUnavailable: true });
     expect(screen.getByTestId("mode-auto-unavailable")).toHaveTextContent(/Auto is not available for this session.*as in Default/);
