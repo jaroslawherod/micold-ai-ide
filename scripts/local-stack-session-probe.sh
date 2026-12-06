@@ -154,7 +154,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
     const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
     const row = rows.find((r) => r.id === s.session);
     if (row?.state === "error") fail(`the structured session did not start: ${row.start_failure ?? "(no start_failure: the client would show only Error)"}`);
-    const entries = [...(opened.entries ?? []), ...conn.frames.slice(mark).filter((f) => f.type === "transcript_entries" && f.session === s.session).flatMap((f) => f.entries)];
+    const entries = [...(opened.entries ?? []), ...conn.frames.filter((f) => f.type === "transcript_entries" && f.session === s.session).flatMap((f) => f.entries)];
     return entries.find((e) => e.role === "assistant" && e.kind === "text");
   });
   if (/not logged in/i.test(answer.text) && !answer.sign_in_needed) fail(`the signed-out answer lacks sign_in_needed: ${JSON.stringify(answer)}`);
