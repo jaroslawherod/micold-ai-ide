@@ -4,6 +4,8 @@ import { useCallback } from "react";
 import { useRouter } from "expo-router";
 import { useApi } from "../../api/ApiProvider";
 import { useSession } from "../../auth/SessionProvider";
+import { resetKeptTerminals } from "../session/keptTerminals";
+import { resetSidebarState } from "../sidebar/sidebarState";
 
 export function useSignOut(): () => Promise<void> {
   const { auth } = useApi();
@@ -16,6 +18,8 @@ export function useSignOut(): () => Promise<void> {
       // signed out here all the same
     } finally {
       clear();
+      resetSidebarState();
+      resetKeptTerminals();
       router.replace("/sign-in" as never);
     }
   }, [auth, clear, router]);

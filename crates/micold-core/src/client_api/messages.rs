@@ -42,6 +42,36 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// Create a one-time enrollment token; answered `enrollment_token_created`, the only reply
+    /// that carries the secret (#1729 FR-019). Owner only.
+    CreateEnrollmentToken {
+        /// Seconds it stays valid, 300 to 86400; 3600 when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_seconds: Option<u64>,
+        /// A note shown beside the token.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        /// The daemon id the token enrolls, when the Owner fixes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bound_daemon_id: Option<String>,
+    },
+    /// Every enrollment token, newest first, never with its secret; answered `enrollment_tokens`
+    /// (#1729 FR-019). Owner only.
+    ListEnrollmentTokens,
+    /// Revoke a pending enrollment token; answered `ok`, or refused `not_pending` when it was
+    /// redeemed, revoked or expired (#1729 FR-019). Owner only.
+    RevokeEnrollmentToken {
+        /// The token's public id.
+        token_id: String,
+    },
+    /// Revoke an enrolled daemon for good and close its links; answered `ok` (#1729 FR-019).
+    /// Owner only.
+    RevokeDaemon {
+        /// The daemon's id.
+        daemon_id: String,
+        /// Why, kept in the audit trail.
+        reason: String,
+    },
     /// Every session across all daemons; answered `sessions`.
     ListSessions,
     /// One structured session's content; answered `session_content`.
@@ -530,6 +560,52 @@ pub enum RequestBody {
         project: String,
         /// The token's id; `null` clears the mapping.
         token: Option<String>,
+    },
+    /// The orchestrator's upstream credentials for the MCP relay, never a value; answered
+    /// `upstream_credential_list` (#2175 M16, FR-037).
+    ListUpstreamCredentials,
+    /// Store a new upstream credential; answered `upstream_credential_list`, or refused
+    /// `upstream_name_taken`, `invalid_upstream_name`, `invalid_upstream_url`,
+    /// `invalid_upstream_auth` or `invalid_upstream_value` (#2175 M16). Owner only.
+    AddUpstreamCredential {
+        /// The unique name; also the segment of its relay URL.
+        name: String,
+        /// The upstream's base URL.
+        url: String,
+        /// How the value is sent.
+        auth: UpstreamAuthSpec,
+        /// The value; never sent back.
+        value: crate::protocol::messages::SecretText,
+    },
+    /// Change an upstream credential's value, URL or auth, keeping its name; an absent field is
+    /// kept. Answered `upstream_credential_list`; running work is told the new value (#2175 M16).
+    /// Owner only.
+    ReplaceUpstreamCredential {
+        /// The credential's name.
+        name: String,
+        /// The new value; never sent back.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<crate::protocol::messages::SecretText>,
+        /// The new URL.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        /// The new auth.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<UpstreamAuthSpec>,
+    },
+    /// Remove an upstream credential and its mappings; answered `upstream_credential_list`.
+    /// Running work that holds it is told to drop it (#2175 M16). Owner only.
+    RemoveUpstreamCredential {
+        /// The credential's name.
+        name: String,
+    },
+    /// Make exactly `names` the upstream credentials of a project (zero or more); answered
+    /// `upstream_credential_list` (#2175 M16). Owner only.
+    MapProjectUpstreams {
+        /// The project's identity.
+        project: String,
+        /// The credentials' names.
+        names: Vec<String>,
     },
     /// The orchestrator's project registry, in identity order; answered `project_registry`
     /// (#2126 M4, FR-023).
@@ -1323,13 +1399,22 @@ impl RequestBody {
             | Self::OpenSetup { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::ReportView { daemon, .. } => daemon.as_deref(),
-            Self::ListGithubTokens
+            Self::ListUpstreamCredentials
+            | Self::AddUpstreamCredential { .. }
+            | Self::ReplaceUpstreamCredential { .. }
+            | Self::RemoveUpstreamCredential { .. }
+            | Self::MapProjectUpstreams { .. }
+            | Self::ListGithubTokens
             | Self::AddGithubToken { .. }
             | Self::ReplaceGithubToken { .. }
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
             | Self::UpdateProject { .. }
+            | Self::CreateEnrollmentToken { .. }
+            | Self::ListEnrollmentTokens
+            | Self::RevokeEnrollmentToken { .. }
+            | Self::RevokeDaemon { .. }
             | Self::Ping
             | Self::ListDaemons
             | Self::ListDaemonDetails
@@ -1429,6 +1514,13 @@ pub enum ServerBody {
     DaemonDetails {
         /// In the registry's order (by id).
         rows: Vec<DaemonDetail>,
+    },
+    /// The answer to `create_enrollment_token`: the secret, once (#1729 FR-019).
+    EnrollmentTokenCreated(CreatedEnrollmentToken),
+    /// The answer to `list_enrollment_tokens`: newest first, never a secret.
+    EnrollmentTokens {
+        /// The tokens.
+        tokens: Vec<EnrollmentTokenRow>,
     },
     /// The answer to `list_sessions`.
     Sessions {
@@ -1748,6 +1840,11 @@ pub enum ServerBody {
         /// The tokens.
         tokens: Vec<GithubTokenRow>,
     },
+    /// The orchestrator's upstream credentials, in name order (#2175 M16). Never a value.
+    UpstreamCredentialList {
+        /// The credentials.
+        upstreams: Vec<UpstreamCredentialRow>,
+    },
     /// The orchestrator's project registry, in identity order (#2126 M4, FR-023).
     ProjectRegistry {
         /// The projects.
@@ -1875,6 +1972,45 @@ pub enum ErrorCode {
     EnvReserved,
     /// An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).
     EnvNameInvalid,
+    /// An upstream credential of this name exists (#2175 M16).
+    UpstreamNameTaken,
+    /// An upstream credential name is not 1 to 64 of letters, digits, `.`, `_` and `-` (#2175).
+    InvalidUpstreamName,
+    /// An upstream URL is not https (http for localhost), or has userinfo, a query or a fragment.
+    InvalidUpstreamUrl,
+    /// An upstream auth header is not an HTTP header name with an optional scheme.
+    InvalidUpstreamAuth,
+    /// An upstream value is blank or has whitespace inside.
+    InvalidUpstreamValue,
+    /// The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer
+    /// daemon (#2175 M16, contracts/client-api.md).
+    UpstreamUnsupported,
+}
+
+/// How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
+/// is one (#2175 M16, FR-038).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UpstreamAuthSpec {
+    /// The header's name, such as `Authorization` or `X-Api-Key`.
+    pub header: String,
+    /// The scheme before the value, such as `Bearer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+}
+
+/// One upstream credential as a client sees it: never its value (#2175 M16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UpstreamCredentialRow {
+    /// Its unique name.
+    pub name: String,
+    /// The upstream's base URL.
+    pub url: String,
+    /// How the value is sent.
+    pub auth: UpstreamAuthSpec,
+    /// Its value is stored (false: the row lost its file and is never handed over).
+    pub saved: bool,
+    /// The identities of the projects mapped to it.
+    pub mapped_projects: Vec<String>,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -2014,6 +2150,73 @@ pub struct DaemonDetail {
     /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_notice: Vec<String>,
+    /// Its certificate, when it enrolled with one (#1729 FR-022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert: Option<DaemonCert>,
+}
+
+/// A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).
+/// Its `Debug` hides the secret.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CreatedEnrollmentToken {
+    /// The public id.
+    pub token_id: String,
+    /// The secret, `mce_...`: this reply is the only place it appears.
+    pub token: String,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// The orchestrator's public base URL; empty when it has none.
+    pub url: String,
+    /// The full enrollment URL a daemon posts to.
+    pub enroll_url: String,
+    /// SHA-256 of the CA certificate, lower-case hex: the pin a daemon checks.
+    pub ca_sha256: String,
+    /// The `micold-daemon enroll` command for this token.
+    pub command: String,
+    /// The TOML keys for the same enrollment.
+    pub config_line: String,
+}
+
+impl std::fmt::Debug for CreatedEnrollmentToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedEnrollmentToken")
+            .field("token_id", &self.token_id)
+            .field("token", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An enrollment token as the list shows it: no secret, not even a hash (#1729 FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EnrollmentTokenRow {
+    /// The public id.
+    pub token_id: String,
+    /// `pending`, `redeemed`, `revoked` or `expired`.
+    pub state: String,
+    /// Who created it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// The note, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The daemon that redeemed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_by_daemon: Option<String>,
+}
+
+/// An enrolled daemon's certificate as the Daemons list shows it (#1729 FR-022).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DaemonCert {
+    /// `valid`, `expired` or `revoked`.
+    pub state: String,
+    /// Unix seconds its newest certificate expires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
 }
 
 /// A daemon's link state.

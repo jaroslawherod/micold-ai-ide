@@ -25,6 +25,12 @@ pub fn may_write_settings(role: Role) -> bool {
     role == Role::Owner
 }
 
+/// Whether a user of `role` may create and revoke enrollment tokens, revoke a daemon and read the
+/// token list (#1729, FR-019). Owner only.
+pub fn may_manage_enrollment(role: Role) -> bool {
+    role == Role::Owner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,6 +42,13 @@ mod tests {
         assert!(!may_write_settings(Role::Viewer));
     }
     use micold_core::client_api::messages::DaemonStatus;
+
+    #[test]
+    fn only_an_owner_may_manage_enrollment() {
+        assert!(may_manage_enrollment(Role::Owner));
+        assert!(!may_manage_enrollment(Role::Operator));
+        assert!(!may_manage_enrollment(Role::Viewer));
+    }
 
     fn daemon(id: &str, status: DaemonStatus) -> Daemon {
         Daemon {

@@ -50,6 +50,14 @@ export interface OrchestratorApi {
   forgetDaemon(daemon: DaemonId): Promise<void>;
   /** Ends a daemon's link so it dials again; nothing for an offline daemon (#2061 M5g3a). */
   reconnectDaemon(daemon: DaemonId): Promise<void>;
+  /** Creates a one-time enrollment token; the reply is the only place its secret appears. Owner only: `forbidden` otherwise (#1729 FR-019). */
+  createEnrollmentToken(request?: EnrollmentTokenRequest): Promise<EnrollmentTokenCreated>;
+  /** Every enrollment token, newest first, never with its secret. Owner only (#1729 FR-019). */
+  listEnrollmentTokens(): Promise<EnrollmentToken[]>;
+  /** Revokes a pending token; a used, revoked or expired one is refused `not_pending`. Owner only (#1729 FR-019). */
+  revokeEnrollmentToken(tokenId: string): Promise<void>;
+  /** Revokes an enrolled daemon for good and closes its links; `reason` is kept in the audit trail. Owner only (#1729 FR-019). */
+  revokeDaemon(daemon: DaemonId, reason: string): Promise<void>;
   /** The owner has seen the daemon's one-time upgrade notice (`DaemonDetail.envNotice`): the orchestrator forgets it and `listDaemonDetails` no longer carries it (#2175, FR-046). */
   dismissEnvNotice(daemon: DaemonId): Promise<void>;
   /** The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and whether it may be changed (#2175, FR-045). */
@@ -118,6 +126,16 @@ export interface OrchestratorApi {
   replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
   /** Removes a token; without `confirm`, a token projects are mapped to is kept and the answer names them. */
   removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval>;
+  /** The orchestrator's upstream credentials for the MCP relay, in name order; a value is never read back (#2175). */
+  listUpstreamCredentials(): Promise<UpstreamEntry[]>;
+  /** Stores a new upstream credential; refused `upstream_name_taken`, `invalid_upstream_name`, `invalid_upstream_url`, `invalid_upstream_auth`, `invalid_upstream_value` or `forbidden`. */
+  addUpstreamCredential(input: UpstreamInput): Promise<UpstreamEntry[]>;
+  /** Changes a credential's value, URL or auth, keeping its name; an absent field is kept. */
+  replaceUpstreamCredential(name: string, patch: UpstreamPatch): Promise<UpstreamEntry[]>;
+  /** Removes a credential and its mappings; work in hand loses it. */
+  removeUpstreamCredential(name: string): Promise<UpstreamEntry[]>;
+  /** Makes exactly `names` the upstream credentials of a project (zero or more). */
+  mapProjectUpstreams(project: string, names: string[]): Promise<UpstreamEntry[]>;
   /** A project's setup command as the orchestrator holds it, `null` when it has none (#2061 M6a2). */
   getProjectSetup(daemon: DaemonId, project: ProjectId): Promise<string | null>;
   /** Sets a project's setup command, or clears it with `null` or blank text; resolves with what is kept. Never starts a run. */
@@ -164,6 +182,38 @@ export interface GithubTokenEntry {
   saved: boolean;
   /** The identities of the projects mapped to it. */
   mappedProjects: string[];
+}
+
+/** How an upstream credential's value is sent: in `header`, after `scheme` and a space when there is one (#2175). */
+export interface UpstreamAuth {
+  header: string;
+  scheme: string | null;
+}
+
+/** One of the orchestrator's upstream credentials (#2175): never its value. */
+export interface UpstreamEntry {
+  name: string;
+  url: string;
+  auth: UpstreamAuth;
+  /** Its value is stored. */
+  saved: boolean;
+  /** The identities of the projects mapped to it. */
+  mappedProjects: string[];
+}
+
+/** A new upstream credential. */
+export interface UpstreamInput {
+  name: string;
+  url: string;
+  auth: UpstreamAuth;
+  value: string;
+}
+
+/** What changes of an upstream credential; an absent field is kept. */
+export interface UpstreamPatch {
+  value?: string;
+  url?: string;
+  auth?: UpstreamAuth;
 }
 
 /** What a removal did: removed, or kept until the user confirms that these projects lose their token. */
@@ -502,6 +552,54 @@ export interface DaemonDetail {
   capabilities: string[];
   /** The names of the variables it no longer passes on to sessions (#2175, FR-046): its one-time upgrade notice; absent when none. */
   envNotice?: string[];
+  /** Its certificate, for a daemon that enrolled with one (#1729 FR-022). */
+  cert?: DaemonCert;
+}
+
+/** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
+export type CertState = "valid" | "expired" | "revoked";
+export interface DaemonCert {
+  state: CertState;
+  /** Unix seconds its newest certificate expires. */
+  expiresAt?: number;
+}
+
+/** What an Owner asks of `createEnrollmentToken` (#1729 FR-019). */
+export interface EnrollmentTokenRequest {
+  /** Seconds the token stays valid, 300 to 86400; the orchestrator's default (1 hour) when absent. */
+  ttlSeconds?: number;
+  label?: string;
+  /** The daemon id the token enrolls. */
+  boundDaemonId?: string;
+}
+
+/** A created token with what a new daemon needs to use it. */
+export interface EnrollmentTokenCreated {
+  tokenId: string;
+  /** The secret, `mce_...`: shown once, never listed. */
+  token: string;
+  /** Unix seconds after which it cannot be redeemed. */
+  expiresAt: number;
+  /** The orchestrator's public base URL; empty when it has none. */
+  url: string;
+  enrollUrl: string;
+  /** SHA-256 of the CA certificate, hex: the pin a daemon checks. */
+  caSha256: string;
+  command: string;
+  configLine: string;
+}
+
+export type EnrollmentTokenState = "pending" | "redeemed" | "revoked" | "expired";
+
+/** A token as the list shows it: never the secret (#1729 FR-019). Times are Unix seconds. */
+export interface EnrollmentToken {
+  tokenId: string;
+  state: EnrollmentTokenState;
+  createdBy?: string;
+  createdAt: number;
+  expiresAt: number;
+  label?: string;
+  usedByDaemon?: DaemonId;
 }
 
 /** One branch of a project (#2061 M4b): `remote` absent for a local one; `blocked` when checked out somewhere. */

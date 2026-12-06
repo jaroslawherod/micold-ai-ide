@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -39,6 +39,12 @@ export interface MockControl {
   setEnvNotice(daemon: DaemonId, names: string[]): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
+  /** Makes the signed-in user a non-Owner: every enrollment request is refused `forbidden` (#1729 FR-019). */
+  setOwner(owner: boolean): void;
+  /** Marks a fixture daemon's certificate as expiring at `expiresAt` (Unix seconds), or revoked (#1729 FR-022). */
+  setDaemonCert(daemon: DaemonId, cert: DaemonCert | null): void;
+  /** Redeems a pending token as a new daemon `daemon`, as `micold-daemon enroll` does, and links it (#1729 SC-001). */
+  enrollDaemon(tokenId: string, daemon: DaemonId): void;
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -50,8 +56,12 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 106;
+export const MOCK_PROTOCOL_VERSION = 107;
 const MOCK_LAST_SEEN = 1_700_000_000;
+/** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
+const MOCK_NOW = 1_700_000_000;
+const MOCK_ENROLL_BASE = "https://orchestrator.example:8443";
+const MOCK_CA_SHA256 = "3f1c9a5e7d2b84c6a0e91f35d7b2c48e6a1f0d93b5c7e2a84d6f1b30c9e5a712";
 /** The names the mock refuses on an allowlist, as the orchestrator does (core `session_env::is_reserved_env_name`). */
 /** The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused. */
 function mockEnvNames(raw: readonly string[]): string[] {
@@ -145,6 +155,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let tokenStore: GithubTokenEntry[] = [];
   let tokenSerial = 0;
   const tokenCopy = () => tokenStore.map((t) => ({ ...t, mappedProjects: [...t.mappedProjects] }));
+  // The orchestrator's upstream credentials (#2175): values are dropped, only "saved" is kept.
+  let upstreamStore: UpstreamEntry[] = [];
+  const upstreamCopy = () => upstreamStore.map((u) => ({ ...u, auth: { ...u.auth }, mappedProjects: [...u.mappedProjects] }));
+  const upstreamChecked = (name: string | undefined, url: string | undefined, auth: UpstreamAuth | undefined, value: string | undefined) => {
+    if (name !== undefined && !/^[A-Za-z0-9._-]{1,64}$/.test(name)) throw new ApiError("invalid_upstream_name");
+    if (url !== undefined && !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])[^\s?#@]+$/.test(url)) throw new ApiError("invalid_upstream_url");
+    if (auth !== undefined && !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(auth.header)) throw new ApiError("invalid_upstream_auth");
+    if (value !== undefined && (value.trim() === "" || /\s/.test(value.trim()))) throw new ApiError("invalid_upstream_value");
+  };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
     { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], placements: [] },
@@ -176,6 +195,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
   });
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
+  // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
+  let isOwner = true;
+  let enrollSerial = 0;
+  let enrollTokens: EnrollmentToken[] = [];
+  const daemonCerts = new Map<DaemonId, DaemonCert>(buildFixture().daemons.map((d) => [d.id, { state: "valid", expiresAt: MOCK_NOW + 86_400 }]));
   const planUsage = new Map<DaemonId, PlanUsage>();
   const startups = new Map<DaemonId, DaemonStartup>();
   const startupScripts = new Map<DaemonId, StartupScript>();
@@ -455,7 +479,46 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}) }));
+      },
+      // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
+      async createEnrollmentToken(request = {}) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const ttl = request.ttlSeconds ?? 3600;
+        if (ttl < 300 || ttl > 86_400) throw new ApiError("refused", "ttl_out_of_range");
+        enrollSerial += 1;
+        const tokenId = `tok${enrollSerial}`;
+        const token = `mce_mock${enrollSerial}`;
+        const expiresAt = MOCK_NOW + ttl;
+        enrollTokens = [{ tokenId, state: "pending", createdBy: "client:owner", createdAt: MOCK_NOW, expiresAt, ...(request.label ? { label: request.label } : {}) }, ...enrollTokens];
+        const enrollUrl = `${MOCK_ENROLL_BASE}/v1/enroll`;
+        return {
+          tokenId,
+          token,
+          expiresAt,
+          url: MOCK_ENROLL_BASE,
+          enrollUrl,
+          caSha256: MOCK_CA_SHA256,
+          command: `micold-daemon enroll --enroll-url ${enrollUrl} --ca-sha256 ${MOCK_CA_SHA256} --token-file ~/enroll.token`,
+          configLine: `[orchestrator]\nurl = "${MOCK_ENROLL_BASE}"\nenroll_url = "${enrollUrl}"\nca_sha256 = "${MOCK_CA_SHA256}"\nenrollment_token_file = "/path/to/enroll.token"`,
+        };
+      },
+      async listEnrollmentTokens() {
+        if (!isOwner) throw new ApiError("forbidden");
+        return enrollTokens.map((t) => ({ ...t }));
+      },
+      async revokeEnrollmentToken(tokenId) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const found = enrollTokens.find((t) => t.tokenId === tokenId);
+        if (!found) throw new ApiError("not_found");
+        if (found.state !== "pending") throw new ApiError("refused", "not_pending");
+        found.state = "revoked";
+      },
+      async revokeDaemon(daemon) {
+        if (!isOwner) throw new ApiError("forbidden");
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("not_found");
+        daemonCerts.set(daemon, { state: "revoked", expiresAt: MOCK_NOW + 3600 });
+        pushBatch([{ kind: "daemon-status", daemonId: daemon, status: "offline" } as never]);
       },
       async forgetDaemon(daemon) {
         const found = snap.daemons.find((d) => d.id === daemon);
@@ -729,6 +792,40 @@ export function createMockApi(): { api: Api; control: MockControl } {
         for (const p of registry) if (p.token === token) p.token = null;
         return { kind: "removed", tokens: tokenCopy() };
       },
+      async listUpstreamCredentials() {
+        return upstreamCopy();
+      },
+      async addUpstreamCredential(input) {
+        const name = input.name.trim();
+        upstreamChecked(name, input.url.trim(), input.auth, input.value);
+        if (upstreamStore.some((u) => u.name === name)) throw new ApiError("upstream_name_taken");
+        const scheme = input.auth.scheme?.trim();
+        upstreamStore = [...upstreamStore, { name, url: input.url.trim(), auth: { header: input.auth.header, scheme: scheme ? scheme : null }, saved: true, mappedProjects: [] }].sort((a, b) => a.name.localeCompare(b.name));
+        return upstreamCopy();
+      },
+      async replaceUpstreamCredential(name, patch) {
+        const found = upstreamStore.find((u) => u.name === name);
+        if (!found) throw new ApiError("not_found");
+        upstreamChecked(undefined, patch.url?.trim(), patch.auth, patch.value);
+        if (patch.url !== undefined) found.url = patch.url.trim();
+        if (patch.auth !== undefined) found.auth = { header: patch.auth.header, scheme: patch.auth.scheme?.trim() || null };
+        if (patch.value !== undefined) found.saved = true;
+        return upstreamCopy();
+      },
+      async removeUpstreamCredential(name) {
+        if (!upstreamStore.some((u) => u.name === name)) throw new ApiError("not_found");
+        upstreamStore = upstreamStore.filter((u) => u.name !== name);
+        return upstreamCopy();
+      },
+      async mapProjectUpstreams(project, names) {
+        if (!/^(remote|override|local):.+/.test(project.trim())) throw new ApiError("not_found");
+        if (names.some((n) => !upstreamStore.some((u) => u.name === n))) throw new ApiError("not_found");
+        for (const u of upstreamStore) {
+          u.mappedProjects = u.mappedProjects.filter((p) => p !== project.trim());
+          if (names.includes(u.name)) u.mappedProjects = [...u.mappedProjects, project.trim()].sort();
+        }
+        return upstreamCopy();
+      },
       async listProjectRegistry() {
         return registryCopy();
       },
@@ -824,6 +921,21 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setStartupEditable: (daemon, editable) => {
       if (editable) readOnlyStartups.delete(daemon);
       else readOnlyStartups.add(daemon);
+    },
+    setOwner: (owner) => {
+      isOwner = owner;
+    },
+    setDaemonCert: (daemon, cert) => {
+      if (cert) daemonCerts.set(daemon, cert);
+      else daemonCerts.delete(daemon);
+    },
+    enrollDaemon: (tokenId, daemon) => {
+      const found = enrollTokens.find((t) => t.tokenId === tokenId);
+      if (found?.state !== "pending") return;
+      found.state = "redeemed";
+      found.usedByDaemon = daemon;
+      daemonCerts.set(daemon, { state: "valid", expiresAt: MOCK_NOW + 86_400 });
+      pushBatch([{ kind: "upsert", entity: { type: "daemon", value: { id: daemon, name: daemon, status: "online" } } }]);
     },
     setHeldTokens: (daemon, tokens) => {
       if (tokens) heldTokens.set(daemon, tokens);

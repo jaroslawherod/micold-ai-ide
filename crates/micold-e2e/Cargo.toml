@@ -21,6 +21,9 @@ base64 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [[test]]
 name = "ops"
 path = "tests/ops/main.rs"

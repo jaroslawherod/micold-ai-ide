@@ -75,6 +75,6 @@ describe("screens under the pseudo-locale", () => {
     localeStore.getState().setLocale("pl");
     await renderWithApi(<Index />).view;
     await act(async () => {});
-    expect(screen.getAllByTestId("overview-card")[0]!.props.accessibilityLabel).toBe("project-11: main, 2 sesje");
+    expect(screen.getAllByTestId("overview-card")[0]!.props.accessibilityLabel).toBe("project-11: domyślny worktree, 2 sesje");
   });
 });

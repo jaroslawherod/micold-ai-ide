@@ -4,7 +4,7 @@
 // session FAB, the detail level a session or a worktree's Changes alone, and the navigation icon opens
 // the drawer's contents in a modal drawer. What the pane shows is in the address (history.ts).
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { LocationId, SessionId } from "@micold/protocol";
+import type { SessionId } from "@micold/protocol";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Drawer } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
@@ -22,6 +22,7 @@ import { AppShell } from "../../src/features/shell/AppShell";
 import type { LocationRowModel } from "../../src/features/sidebar/store";
 import { Notice, Sidebar, SidebarFilter } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
+import { seenSessions, usePickedWorktree } from "../../src/features/sidebar/sidebarState";
 import { useT } from "../../src/i18n/IntlProvider";
 import { useTitle } from "../../src/i18n/useTitle";
 import { usePreferences } from "../../src/platform/preferences";
@@ -73,9 +74,9 @@ function Home() {
     [history.openChanges, leaveList],
   );
   // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
-  const listed = useRef(new Set<SessionId>());
-  for (const s of snapshot?.sessions ?? []) listed.current.add(s.id);
-  const gone = history.open !== undefined && open === undefined && listed.current.has(history.open);
+  // The set outlives the page's remount for each `?session=` entry (2198 FR-004).
+  for (const s of snapshot?.sessions ?? []) seenSessions.add(s.id);
+  const gone = history.open !== undefined && open === undefined && seenSessions.has(history.open);
   // The phone says why its session went away (FR-005): ended elsewhere, in another window.
   const [endedNotice, setEndedNotice] = useState(false);
   // Its entry is replaced, so Back skips a session that has ended.
@@ -100,21 +101,26 @@ function Home() {
   // New session from the FAB or the Overview's empty state, Add project from that empty state (2174 T007).
   const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
-  // The FAB's New session opens on the worktree selected in the tree (2174 FR-010).
-  const [selectedLocation, setSelectedLocation] = useState<LocationId | undefined>(undefined);
+  // The FAB's New session opens on the worktree picked in the tree (2174 FR-010), kept after the modal drawer closes (2198 FR-003).
+  const selectedLocation = usePickedWorktree((s) => s.location);
   // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
   const [filter, setFilter] = useState("");
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   // Collapsed to the rail, or narrowed below 600 px, the tree and its selection are out of sight: New
-  // session falls back to the open session's worktree (FR-010). Runs on those changes only, not on a
-  // pick in the phone's modal drawer.
+  // session falls back to the open session's worktree (FR-010). Runs on that change only, not at mount (a
+  // remount keeps a pick) and not on a pick in the phone's modal drawer (2198 FR-003).
+  const hiddenBefore = useRef(!wide || collapsed);
   useEffect(() => {
-    if (!wide || collapsed) setSelectedLocation(undefined);
+    const hidden = !wide || collapsed;
+    if (hidden && !hiddenBefore.current) usePickedWorktree.getState().pick(undefined);
+    hiddenBefore.current = hidden;
   }, [wide, collapsed]);
   const openSession = useCallback(
     (id: SessionId) => {
       setOverviewDialog(null);
       setEndedNotice(false);
+      // A session opened elsewhere ends the pick (FR-003).
+      usePickedWorktree.getState().pick(undefined);
       leaveList();
       setOpen(id);
     },
@@ -198,7 +204,7 @@ function Home() {
     ),
     body: (
       <View testID="sidebar-pane">
-        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} onSelectLocation={setSelectedLocation} filter={filter} />
+        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} filter={filter} />
       </View>
     ),
     modalOpen: history.drawer && !wide,

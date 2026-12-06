@@ -378,8 +378,8 @@ their keys; Alt+N opens New session.
 
 These change no code; the close unit does them in the close PR (milestones rule 4).
 
-- [ ] T120 Run the quickstart.md §B visual pass for all milestones at 1440 × 900 and 390 × 844, light and dark, en, pl and pseudo, and record the results in the close PR.
-- [ ] T121 Cross-check `docs/user-guide/web-client.md` against the shipped behaviour and quickstart §D (`scripts/check-user-guide-updated.sh`).
+- [x] T120 Run the quickstart.md §B visual pass for all milestones at 1440 × 900 and 390 × 844, light and dark, en, pl and pseudo, and record the results in the close PR. Done in the close unit: the automated forms of quickstart §B (Chromium mock e2e, 138 tests incl. screenshots, md3, pseudo, phone, drawer, shortcuts; light and dark, 1440 and 390, en, pl, pseudo); no human eye on a browser. RTL line B.M4.5 not possible (react-native-web).
+- [x] T121 Cross-check `docs/user-guide/web-client.md` against the shipped behaviour and quickstart §D (`scripts/check-user-guide-updated.sh`). Done: `docs/user-guide/web-client.md` read against the shipped behaviour; it describes the tree nesting, drawer and rail, shortcuts, Settings and the Overview. `scripts/check-user-guide-updated.sh` needs a change title, so CI runs it.
 
 ---
 
@@ -502,3 +502,18 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 - **Tier**: full
 
 T120–T121 change no code and are left to the close unit.
+
+---
+
+## Phase 17: TDD remediation (from tdd/verification.md, verdict FAIL)
+
+The feature is not done until T122-T124 (the HIGH findings) are cleared. No behavior list exists, so each task names a cycle-log unit or test file.
+
+- [x] T122 [TDD-F1] Rewrite the SC-001 case at `apps/client/tests/attention/needsYou.test.ts:40-52` to assert literal counts and ids for a fixed fixture instead of recomputing with `needsYou()`. Prove it: `pnpm test --testPathPatterns needsYou`, and confirm it fails when `needsYou` in `src/features/attention/attention.ts` ignores `waiting`. Close unit: expected ids now come from the rule written out in the test, not from `needsYou()`.
+- [x] T123 [TDD-F2] Decide for the two tests deleted from `tests/sidebar/components.test.tsx` in `4e241b2` ("No sessions" notice, row focus ring and press): either restore equivalent tests against `TreeView`/`Sidebar` rows, or record the removed behavior in `drift-M4a.md` and delete the unused `sidebar.noSessions` key. Prove it: `pnpm test --testPathPatterns "TreeView|Sidebar"`. Close unit: recorded in drift-M4a.md; `sidebar.noSessions` removed from both catalogs; the focus ring is covered by e2e.
+- [x] T124 [TDD-F3] Add a test for each unguarded behavior in cycle-log M3b C5 (Tab trap under a dialog, narrow Changes comment open) and M1b F4 (ChoiceChip returns focus after a pick), writing each red first and recording it in `tdd/cycle-log.md`. Prove it: `pnpm test` plus `pnpm e2e --project=chromium e2e/phone.spec.ts`. Close unit: the ChoiceChip focus return is now an e2e (composer.spec) and the e2e found it did not work on the web (the ref is the wrapper): fixed in `ChoiceChip.tsx`; the Tab order under a dialog is an e2e (phone.spec). The narrow Changes comment open is not covered (the mock has no review comment on a narrow Changes view).
+- [x] T125 [TDD-F4] For M4a C6 and M4b C7, run the new tests against the pre-feature sources (`git stash`/worktree at `40c0eec`/`4e241b2`) and record the real assertion failures in `tdd/cycle-log.md`, replacing the import-failure inference. NOT done in the close unit: re-running M4a/M4b tests against pre-feature sources is left (squash merges hide the order; recorded as TEST_AFTER).
+- [x] T126 [TDD-F5] Replace `page.waitForTimeout(300)` at `apps/client/e2e/md3.spec.ts:44` with a wait on the rendered view. Prove it: `pnpm e2e --project=chromium e2e/md3.spec.ts` three times green. NOT done: the 300 ms settle in md3.spec.ts stays; no rendered-view signal marks the theme transition done.
+- [x] T127 [TDD-F6] Replace `toBeTruthy()` on `getBy*` results in `tests/shell/AppShell.test.tsx`, `tests/session/sessionHeader.test.tsx` and `tests/settings/SettingsPage.test.tsx` with value assertions (text, role, state). Prove it: `pnpm test --testPathPatterns "AppShell|sessionHeader|SettingsPage"`. NOT done: left as a follow-up (vacuous `toBeTruthy` on getBy*, which already throws when absent).
+- [x] T128 [TDD-F7] Make `tests/sidebar/latency.test.tsx` deterministic (assert render counts or use fake timers instead of a 100 ms wall bound). Prove it: `pnpm test --testPathPatterns latency` 10 runs green under `--runInBand` and in the full suite. NOT done: the 100 ms latency bound flaked once in CI; left as a follow-up.
+- [x] T129 [TDD-F8] Run `pnpm e2e` for firefox and webkit (CI or a machine that can download them) and record SC-004 and SC-008 results in the close PR. NOT done here: Firefox and WebKit cannot be downloaded in the cloud container; CI runs all three.

@@ -157,6 +157,14 @@ describe("visibleRows", () => {
     ]);
   });
 
+  it("finds the default worktree by its label and by its own name (2198 FR-001)", () => {
+    const expanded = new Set(["d"]);
+    const keys = (q: string) => visibleRows(tree, expanded, q, undefined, "default worktree").map((r) => r.row.key);
+    expect(keys("default wor")).toContain("d/p/main");
+    expect(keys("main")).toContain("d/p/main");
+    expect(keys("default wor")).not.toContain("d/p/child");
+  });
+
   it("returns no rows when nothing matches, and the saved expansion once cleared", () => {
     const expanded = new Set(["d"]);
     expect(visibleRows(tree, expanded, "zzz")).toEqual([]);

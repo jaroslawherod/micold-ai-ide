@@ -23,6 +23,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { monoFamily } from "../../platform/fonts";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
+import { locationTitle } from "../sidebar/worktreeLabel";
 import { useRequest } from "../projects/useRequest";
 import { useSetupRun } from "./useSetupRun";
 
@@ -184,7 +185,8 @@ function SetupLocation({
   const state = view.run?.state;
   const running = state === "running";
   const live = view.connection === "live";
-  const values = { location: location.name };
+  const title = locationTitle(location, t);
+  const values = { location: title };
   return (
     <View testID={`setup-location-${location.id}`} style={{ gap: spacing.xs }}>
       <View
@@ -200,7 +202,7 @@ function SetupLocation({
           numberOfLines={1}
           style={{ flex: 1, minWidth: 0 }}
         >
-          {location.name}
+          {title}
         </Text>
         <Text
           testID={`setup-state-${location.id}`}

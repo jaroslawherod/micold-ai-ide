@@ -1,0 +1,82 @@
+# Autopilot ledger — #2198 web-client-parity-followups
+
+- **Input**: Issue #2198 "Web client: finish desktop parity follow-ups"; owner: "proceed with webclient parity"; labels: none
+- **Kind**: feature
+- **Effort**: low
+- **Supervised**: no
+- **Issue**: #2198
+- **Worktree branch**: claude/project-thread-yb6u8z
+- **Started**: 2026-12-06
+- **Phase**: M2 reviews done (A r2 CLEAN, B r2 drift row fixed); PR open
+- **Next step**: Merge the M2 PR on green, then M3 (T020–T028) in a fresh thread with `/speckit-autopilot resume`
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+| #2200 | design (spec, plan, tasks) | merged | f28ed2bcac0a74e06cb385853291b040ec052832 |
+| #2201 | M1 worktree to session flow | merged | e3c2f6d52 |
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | merged #2201 e3c2f6d52 |
+| M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | implemented, reviews pending |
+| M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
+| M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | Default-label scope | all places naming the default worktree | agent-resolved | spec.md#Clarifications |
+| D2 | plan | Hidden terminal streams | Keep scrollback visible, resume from `next` via a terminal registry outside the page; hidden sockets closed. FR-005 redefined (no "without reconnecting") | agent-resolved | TerminalView.web.tsx:57 closes hidden streams on purpose; remount per `?session=` (2061 autopilot.md:420) |
+| D3 | plan | Needs-update refusal | Client only, from snapshot daemon status `needs-update`; no Rust change. FR-007 reworded | agent-resolved | directory.rs `missing()` sends `refused` with `reason: None`; SessionContent.tsx:157 precedent |
+| D4 | plan | Transcript mixing (F5) | No defect visible in code (`key={sessionId}`, per-view state, stale handles ignored); M2 ships a guard e2e, no store; if it fails the cause becomes a task | agent-resolved | SessionContent.tsx:155, TranscriptView.tsx:152-187 |
+| D5 | plan | `attentionSessions` (F6) | Dropped: already deleted in 2174 M4a | agent-resolved | drift-M4a.md:10 |
+| D6 | tasks | speckit-analyze | Forked skill needs an Agent (absent in cloud): consistency checked by hand. FR-001..011 each map to a task, a user-guide task sits in every milestone, all four tiers `full`. Round 2 fix: the orchestrator issue list has no body and the daemon renders the template, so T025 carries `{issue_body}` through the wire (GithubIssue.body, RenderPromptTemplate.issue_body), Api and dialogs; T020 mock fills it; all-offline fixture mode is a `?mock-daemons=offline` URL param (no `__micoldMock` hook). Tests precede code after tasks review round 1 fixes: M1 starts with the failing e2e (T001) and Jest (T002), then i18n and stores (T003-T004); M2-M4 each add a mock-fixture task (T010, T020, T029) before their e2e | agent-resolved | tasks.md |
+| D7 | tasks | Review cap | Round 3 (last allowed) returned only doc-consistency MAJORs (plan.md vs T025; M3 Verify). Fixed without a 4th review; M3's milestone reviews A/B are the check | agent-resolved | tasks.md, plan.md |
+| D8 | M1 | `?session=` drop (F3) | Not reproduced: the late-listed-session e2e passes on origin/main code (sign-in and push keep it); it stays as a guard. Failing cases found and fixed instead: a remount forgot `listed` (an ended session stayed in the address on Back) and the sidebar's opened/closed state, now module stores. Round 1 fix (orchestrator): the default row reads "default worktree" everywhere the user sees or types it: sidebar, Overview card, picker, breadcrumb, switcher, Changes title and button, setup notification; filters (sidebar, picker, switcher) match the label, the sidebar and picker also the worktree's own name | agent-resolved | e2e/worktree-session.spec.ts, /tmp/scratch-2198/red4.log |
+| D9 | M2 | T010 fixture | No fixture change: the mock hook `pushChange` already sets a daemon to `needs-update` (`e2e/terminal.spec.ts` uses it), and a third daemon changed 16 count assertions in 11 suites. The isolation guard uses two existing transcript sessions (their canned content names their id) | agent-resolved | pnpm test: 11 suites red with a d3 fixture |
+| D10 | M2 | FR-006 dialog stacking, T016, T017 | Not reproduced in Chromium: a hit-test over the terminal frame with a dialog open finds the backdrop on top before the change, and `terminal-view` and `terminal-frame` are their own stacking contexts (z=0), so xterm's z-indexes stay inside. The e2e stays as a guard and `AppDialog.tsx` is untouched; if Firefox or WebKit fail it in CI, T016 becomes the fix. Isolation guard (D4) passes too: no defect found, no transcript change | agent-resolved | tdd/logs/red-m2-e2e.txt |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| spec | 1 | spec.md (opus) | a40d722 | 529d81cdd91c4a0f59aca12b8e9d62567c036bd0:a40d7223b63c8ad3d70f1de30f25963331cc1977 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed) |
+| spec | 2 | spec.md fixes (sonnet) | 9baec22 | 9baec22c34ff5f99038f5e0dd3a05d465b94259a:1767d9ab977ec558f484b062e3dd30c2fe9568f6 | CLEAN (1 MINOR: FR-003 lifetime; fixed in clarify) |
+| plan | 1 | plan.md, research.md, data-model.md (opus) | 1ed83d213a93f0222f365b5de905655cbe79f8e9 | 337696050bebfb6489112d04b40f5d042bb540cf:5a60ef21fc9c1fa3eacbbd57b50c80d2bee1c315 | CHANGES (F1-F5 MAJOR, F6-F8 MINOR; all fixed) |
+| plan | 2 | plan fixes (sonnet) | 930e152aa | 3f1bd4cd1ed430a1f3ef46ca671f6355897aa616:930e152aacfc0c183a8fbb93550a45b821836967 | CLEAN (3 MINOR F1-F3: needs-update status path via SessionContent/TerminalPanes, Jest row, index.tsx path + sign-out reset; fixed, prose only) |
+| tasks | 1 | tasks.md, milestones (opus) | e293a655c | c3d74aeb4fb85c8282b8ef030cce163d701e3b5e:13b15ac8fd701466bb49a623aea22c2bd1d1319d | CHANGES (F1-F2 MAJOR, F3-F5 MINOR; all fixed) |
+| tasks | 2 | tasks.md fixes (sonnet) | 29dad4768ee42179a55f786056acbff2e8aedc3b | 5f195afbfb04caf0286242d7195df9bdd6bb4d10:e293a655c3aeb9c683f64641fd46bd7d2defc0b8 | CHANGES (F1-F2 MAJOR: {issue_body} not carried by Api/wire, offline daemon not "no daemon online"; F3-F4 MINOR; all fixed in the next commit) |
+| tasks | 3 | tasks.md round 2 fixes (sonnet, scoped) | 076ed292dfec18a4164e9a9063506678ff4439da | 69316c8ae332bc08d946b0a1c1688a6ebd99e48f:076ed292dfec18a4164e9a9063506678ff4439da | CHANGES (F1-F2 MAJOR: plan.md not reflecting additive Rust/protocol change; M3 Verify/T028 lacking api-types, test-core, gate; F3-F4 MINOR: daemon prefill test, T020/T025 api.ts dependency; all fixed, no 4th review) |
+| review A | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR default label missing on Changes button and SetupTag; F2-F3 MINOR lost-session reset, test reset; all fixed) |
+| review B | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR plan drift undocumented; F2-F3 MINOR filter/switcher label, cycle-log; all fixed) |
+| review A | 2 | M1 round 1 fixes (sonnet) | cd7646211f9f86173d37051451474e5357363bf1 | 9e98048b8b81369d9ffe5bbc809d0e73ef15a2b8:cd7646211f9f86173d37051451474e5357363bf1 | CLEAN (1 MINOR: ProjectSetupDialog rows used location.name; fixed with a Jest assert) |
+| review B | 2 | M1 round 1 fixes (sonnet) | cd7646211f9f86173d37051451474e5357363bf1 | 9e98048b8b81369d9ffe5bbc809d0e73ef15a2b8:cd7646211f9f86173d37051451474e5357363bf1 | CHANGES (F1 MAJOR drift-M1.md not in the form plan-drift.sh accepts; F2 MINOR cycle-log red log uncited; fixed: full-path lines, red logs in tdd/logs) |
+| B | 3 | M1 | b3932c4f32d75dc6899ae82c5da16528bb774d16 | b3932c4f32d75dc6899ae82c5da16528bb774d16 | CLEAN |
+| review A | 1 | M2 | 373ace4ce | e3c2f6d52:373ace4ce | CHANGES (F1 MAJOR kept terminal kept its old daemon; F2-F5 MINOR disposed-xterm writes after sign-out, prune only while SessionContent mounted, needs-update wording, stale comments; all fixed) |
+| review B | 1 | M2 | 373ace4ce | e3c2f6d52:373ace4ce | CLEAN (1 MINOR F1: T010/T016 ticked with no change; annotated in tasks.md) |
+| review A | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CLEAN |
+| review B | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CHANGES (F1 MAJOR SnapshotProvider.tsx missing from drift-M2.md; fixed by the orchestrator, plan-drift exit 0) |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+- 2026-12-06 M2: implemented on claude/project-thread-yb6u8z (T010-T019). Local: typecheck, lint, client Jest 1203 passed, Chromium mock e2e 152 passed (new M2 tests red before: tdd/logs/red-m2-e2e.txt). Firefox/WebKit e2e and the real-stack e2e (kind) cannot run in cloud: left to CI. No Agent tool: reviews A and B left to the orchestrator.
+
+- 2026-12-06: M1 merged #2201 e3c2f6d52 (CI green; review A r2 CLEAN, B r3 CLEAN). jaro approved merging every #2198 PR on green (decision card). Next: M2 (T010–T019) in a fresh thread with `/speckit-autopilot resume`. Cloud: units return REVIEW-NEEDED with prompt paths in /tmp/scratch-2198 (lost with the container; regenerate); orchestrator opens PRs via REST and squash-merges after `ccr/ready_for_review`. Pushing a commit cancels the running CI.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- Keys typed while a returning terminal is in `opening` are dropped without a note (predates M2, but every switch-back now passes through `opening`).

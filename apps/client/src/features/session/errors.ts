@@ -23,6 +23,12 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   invalid_token: "error.invalidToken",
   env_reserved: "error.envReserved",
   env_name_invalid: "error.envNameInvalid",
+  upstream_name_taken: "error.upstreamNameTaken",
+  invalid_upstream_name: "error.invalidUpstreamName",
+  invalid_upstream_url: "error.invalidUpstreamUrl",
+  invalid_upstream_auth: "error.invalidUpstreamAuth",
+  invalid_upstream_value: "error.invalidUpstreamValue",
+  upstream_unsupported: "error.upstreamUnsupported",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {
@@ -97,6 +103,13 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   diff_too_large: "refusal.diffTooLarge",
   // Daemon connections (#2061 M5g3a).
   daemon_online: "refusal.daemonOnline",
+  // Enrollment tokens (#1729 FR-019, contracts/client-api.md).
+  not_pending: "refusal.notPending",
+  ttl_out_of_range: "refusal.ttlOutOfRange",
+  invalid_label: "refusal.invalidLabel",
+  invalid_daemon_id: "refusal.invalidDaemonId",
+  daemon_enrolled: "refusal.daemonEnrolled",
+  enroll_not_configured: "refusal.enrollNotConfigured",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

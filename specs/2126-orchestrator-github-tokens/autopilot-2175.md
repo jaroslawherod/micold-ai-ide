@@ -10,22 +10,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: M15 reviews CLEAN, CI and merge pending
-- **Next step**: wait for CI on #2185, mark ready, squash-merge (needs jaro's merge approval for #2175); then M16 in a fresh thread.
+- **Phase**: M16 PR #2195 open (draft), main merged (protocol 106 and migration 0008 are main's held-tokens/migration; M16 renumbered to protocol 107, migration 0009), awaiting CI and review B
+- **Next step**: M16 (credential relay, T110–T119, T112a, T115a, T116a) in a fresh thread with `/speckit-autopilot resume`; jaro approved merging every #2175 PR on green (2026-12-06).
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
-| #2185 | M15 session env allowlist (draft) | open, reviews A and B owed, CI pending | |
+| #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
+| #2195 | M16 credential relay | draft, CI pending | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | implemented, reviews owed |
-| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | | planned |
+| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
+| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | in review (draft) |
 | M17 | T120–T122 | full | e2e on kind with fakes | | planned |
 
 ## Decisions
@@ -68,8 +69,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-None. <or, when a unit handed over: what is done, the next step, open findings with their review
-snapshots. The next unit sets it back to None.>
+None.
 
 ## Open escalation
 
@@ -107,3 +107,5 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 - Plan additions beyond the spec to check in review: capability `session-env/1`; `DaemonMsg::EnvNotice`; `env_received` in SessionSummary; error codes `env_reserved`, `upstream_unsupported`.
 - Plan review round 1 owed (orchestrator runs it; no Agent tool here). Snapshot: bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 (opus, plan rubric).
 - Tasks unit: appended Sub-epic E phase (T101–T122) and M15–M17 to tasks.md, Dependencies line updated; no other milestone touched. `tdd/` holds only `cycle-log.md` (no test-list.md), so no test-list entries were added; red-test tasks lead each milestone instead. Provisional clarify answers are seams, noted at the head of the phase. M16 has 10 tasks and stays whole (one acceptance path). Tasks review round 1 owed (orchestrator runs it, opus, tasks rubric); `speckit-analyze`, checklist closing, gate and PR are also owed to the orchestrator (no Agent tool here).
+
+- M16 review B round 1 fixes (part 3): added ws test a_task_holding_a_credential_sees_its_replacement_and_removal (UpstreamUpdate/Revoke via a blocking post-checkout hook; `UpstreamHoldings::value_of` accessor), asserted the `upstream.handed` audit row, recorded the M16 deferrals in spec FR-043, tasks T112a/T113/T115a and drift-M16.md. Finding 6 ignored (merge noise).

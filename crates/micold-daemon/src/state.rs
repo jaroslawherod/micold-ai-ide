@@ -169,6 +169,8 @@ pub struct DaemonState {
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
     tool_server: std::sync::OnceLock<crate::mcp::server::ToolServer>,
+    /// The credential relay of #2175 (M16), once bound.
+    relay: std::sync::OnceLock<Arc<crate::mcp_relay::Relay>>,
     /// How long `create_session` waits for a new session to be ready for its first prompt,
     /// counted from the request (feature 034, FR-017). [`FIRST_PROMPT_BOUND`] outside tests.
     first_prompt_bound: Mutex<std::time::Duration>,
@@ -1392,6 +1394,7 @@ impl DaemonState {
             config: std::sync::OnceLock::new(),
             guards: Mutex::new(HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
+            relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
             details_bound: Mutex::new(micold_core::issue_details::DETAILS_BOUND),
             prompt_lookup_bound: Mutex::new(PROMPT_LOOKUP_BOUND),
@@ -2248,6 +2251,16 @@ impl DaemonState {
         let _ = self.tool_server.set(server);
     }
 
+    /// Record the credential relay at startup (#2175 M16). A no-op if already set.
+    pub fn set_relay(&self, relay: Arc<crate::mcp_relay::Relay>) {
+        let _ = self.relay.set(relay);
+    }
+
+    /// The credential relay, if one is bound.
+    pub fn relay(&self) -> Option<&Arc<crate::mcp_relay::Relay>> {
+        self.relay.get()
+    }
+
     /// The tool server, if one is running.
     pub fn tool_server(&self) -> Option<&crate::mcp::server::ToolServer> {
         self.tool_server.get()
@@ -2428,10 +2441,43 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
+        let plan = self.with_relay_servers(spec, support, plan);
         server
             .write_binding(id, plan.file_contents.as_bytes())
             .map_err(|e| SkipReason::WriteFailed(e.to_string()))?;
         Ok(plan.args)
+    }
+
+    /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040):
+    /// the relay address and per-upstream token only. A task with upstreams but no bound relay
+    /// logs why and starts without them.
+    fn with_relay_servers(
+        &self,
+        spec: &LaunchSpec,
+        support: ToolServerSupport,
+        plan: mcp_binding::BindingPlan,
+    ) -> mcp_binding::BindingPlan {
+        let Some(task) = self.task_at(&spec.cwd) else {
+            return plan;
+        };
+        let entries = self.task_tokens.upstreams().entries_of(&task);
+        if entries.is_empty() {
+            return plan;
+        }
+        let Some(relay) = self.relay() else {
+            let names: Vec<String> = entries.iter().map(|e| e.name.as_str().to_owned()).collect();
+            tracing::warn!("{}", SkipReason::RelayUnavailable(names));
+            return plan;
+        };
+        let servers: Vec<mcp_binding::RelayServer> = entries
+            .iter()
+            .map(|e| mcp_binding::RelayServer {
+                name: e.name.as_str().to_owned(),
+                url: relay.url_for(&e.name),
+                token: e.token.clone(),
+            })
+            .collect();
+        mcp_binding::plan_relay(support, plan, &servers, mcp_binding::TOOL_TIMEOUT_MS)
     }
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
@@ -2808,6 +2854,7 @@ impl DaemonState {
         project: &str,
         token: Option<&micold_core::work_order::HandedToken>,
         env_allowlist: &[String],
+        upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
         cwd: &Path,
     ) -> std::io::Result<()> {
         let mut sessions = self
@@ -2828,6 +2875,12 @@ impl DaemonState {
             Some(held) => held,
             None => self.task_tokens.hold(task, project, token)?,
         };
+        let lease = std::time::Duration::from_secs(
+            token.map_or(micold_core::work_order::LEASE_SECS, |t| t.lease_secs),
+        );
+        self.task_tokens
+            .upstreams()
+            .hold(task, project, upstreams, lease);
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
         // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
@@ -2860,6 +2913,7 @@ impl DaemonState {
     /// so the last session leaving the location meanwhile does not end the task under it. The wait
     /// is set first: a vacancy check that runs between the two sees it and keeps the task, and one
     /// that ran before it holds `task_session_env` until its end is done, so the task begins after.
+    #[allow(clippy::too_many_arguments)] // the order's own fields plus the waiting client
     pub fn begin_location_task(
         &self,
         client: ClientId,
@@ -2867,6 +2921,7 @@ impl DaemonState {
         project: &str,
         token: Option<&micold_core::work_order::HandedToken>,
         env_allowlist: &[String],
+        upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
         cwd: &Path,
     ) -> std::io::Result<()> {
         let until = Instant::now() + LOCATION_WAIT;
@@ -2876,7 +2931,7 @@ impl DaemonState {
             .entry(cwd.to_path_buf())
             .or_default()
             .push((client, until));
-        let begun = self.begin_session_task(task, project, token, env_allowlist, cwd);
+        let begun = self.begin_session_task(task, project, token, env_allowlist, upstreams, cwd);
         if begun.is_err() {
             let mut first = true;
             self.drop_location_waits(|at, c, u| {
@@ -7766,13 +7821,27 @@ impl DaemonState {
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
                 let image = image_reference();
-                let reason = micold_core::cli_reason::start_refusal(
-                    plan.provider,
-                    resolved.env,
-                    place(&image),
-                    AttemptDir::Dir(&plan.cwd),
-                    launch,
-                );
+                // In an image or a pod the startup script is not where a CLI comes from: the
+                // image provides it or nothing does, so a missing script is not the cause (#2190).
+                // On a host or SSH daemon a missing script may be exactly why the CLI is not on
+                // the PATH (a minimal service PATH, the CLI in ~/.local/bin), so it keeps that
+                // wording.
+                let in_sandbox = !image.is_empty() || self.ai_cli_secrets_base().is_some();
+                let reason = if resolved.env == SpawnEnv::ScriptNotFound && in_sandbox {
+                    micold_core::cli_reason::start_refusal_not_installed(
+                        plan.provider,
+                        place(&image),
+                        launch,
+                    )
+                } else {
+                    micold_core::cli_reason::start_refusal(
+                        plan.provider,
+                        resolved.env,
+                        place(&image),
+                        AttemptDir::Dir(&plan.cwd),
+                        launch,
+                    )
+                };
                 tracing::warn!(
                     session = %id.0,
                     cli = provider.command(),
@@ -10816,10 +10885,10 @@ mod offered_tests {
         );
         let token = HandedToken::new("org", SecretToken::new("ghp_shell_test"));
         state
-            .begin_session_task(&TaskId::new("a"), "p", Some(&token), &[], with.path())
+            .begin_session_task(&TaskId::new("a"), "p", Some(&token), &[], &[], with.path())
             .unwrap();
         state
-            .begin_session_task(&TaskId::new("b"), "q", None, &[], without.path())
+            .begin_session_task(&TaskId::new("b"), "q", None, &[], &[], without.path())
             .unwrap();
         let has = |env: &[(String, String)], name: &str| env.iter().any(|(k, _)| k == name);
         let rewrites = |env: &[(String, String)]| {
@@ -11481,7 +11550,7 @@ mod location_wait_tests {
         std::fs::create_dir_all(&cwd).unwrap();
         let task = TaskId::for_location("p#");
         state
-            .begin_location_task(client, &task, "github.com/o/r", None, &[], &cwd)
+            .begin_location_task(client, &task, "github.com/o/r", None, &[], &[], &cwd)
             .unwrap();
         state.end_task_asked(&task);
         assert_eq!(state.task_at(&cwd), Some(task.clone()), "the wait keeps it");
@@ -11533,7 +11602,7 @@ mod location_wait_tests {
         let task = TaskId::for_location("p#");
         let names = ["M6_MERGE_PROBE".to_owned()];
         state
-            .begin_location_task(7, &task, "github.com/o/r", None, &names, &cwd)
+            .begin_location_task(7, &task, "github.com/o/r", None, &names, &[], &cwd)
             .unwrap();
         assert!(state.env_allowlist_for(&cwd).contains(&names[0]));
         state.end_task_asked(&task);

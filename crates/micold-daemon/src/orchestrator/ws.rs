@@ -37,6 +37,7 @@ use super::authz;
 use super::directory::{
     ApiError, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest, ReviewedFile,
 };
+use super::enroll_api;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
@@ -44,7 +45,7 @@ use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
-use micold_core::client_api::messages::{GithubTokenRow, RegistryProject};
+use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
 use micold_core::orchestrator::Role;
 use micold_core::session::SessionId;
 
@@ -437,6 +438,58 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::CreateEnrollmentToken {
+                ttl_seconds,
+                label,
+                bound_daemon_id,
+            } => {
+                let service = self.enrollment(id)?;
+                let created = enroll_api::create(
+                    service,
+                    &self.actor(),
+                    enroll_api::NewToken {
+                        ttl_seconds,
+                        label,
+                        bound_daemon_id,
+                    },
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::EnrollmentTokenCreated(created)
+            }
+            RequestBody::ListEnrollmentTokens => {
+                let service = self.enrollment(id)?;
+                let tokens = enroll_api::list(service, self.directory.enrollment_now())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::EnrollmentTokens { tokens }
+            }
+            RequestBody::RevokeEnrollmentToken { token_id } => {
+                let service = self.enrollment(id)?;
+                enroll_api::revoke_token(
+                    service,
+                    &self.actor(),
+                    token_id,
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RevokeDaemon { daemon_id, reason } => {
+                let service = self.enrollment(id)?;
+                enroll_api::revoke_daemon(
+                    service,
+                    &self.actor(),
+                    &daemon_id,
+                    reason,
+                    self.directory.enrollment_now(),
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::ListSessions => {
                 let Ok(snapshot) = self.list().await else {
                     return Ok(Err(()));
@@ -811,6 +864,74 @@ impl Connection {
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();
                 self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
+                    .await?
+            }
+            RequestBody::ListUpstreamCredentials => {
+                self.upstreams(id, |s| s.upstreams.list()).await?
+            }
+            RequestBody::AddUpstreamCredential {
+                name,
+                url,
+                auth,
+                value,
+            } => {
+                let actor = self.actor();
+                self.upstreams(id, move |s| {
+                    s.upstreams.add(&actor, &name, &url, &auth, &value)
+                })
+                .await?
+            }
+            RequestBody::ReplaceUpstreamCredential {
+                name,
+                value,
+                url,
+                auth,
+            } => {
+                let actor = self.actor();
+                let moved = url.is_some() || auth.is_some();
+                let (changed, new_value) = (
+                    name.clone(),
+                    value.as_ref().map(|v| {
+                        micold_core::scoped_credential::SecretToken::new(v.expose().trim())
+                    }),
+                );
+                let body = self
+                    .upstreams(id, move |s| {
+                        s.upstreams.replace(
+                            &actor,
+                            &name,
+                            value.as_ref(),
+                            url.as_deref(),
+                            auth.as_ref(),
+                        )
+                    })
+                    .await?;
+                // Work in hand holds the old value: it gets the new one before its next call
+                // (#2175 M16, FR-042).
+                // A new URL or auth is not pushed to work in hand: its next call fails naming the
+                // credential rather than send the new value to the old host.
+                if moved {
+                    self.directory.upstream_changed(&changed, None).await;
+                } else if let Some(new_value) = new_value {
+                    self.directory
+                        .upstream_changed(&changed, Some(new_value))
+                        .await;
+                }
+                body
+            }
+            RequestBody::RemoveUpstreamCredential { name } => {
+                let actor = self.actor();
+                let changed = name.clone();
+                let body = self
+                    .upstreams(id, move |s| s.upstreams.remove(&actor, &name))
+                    .await?;
+                // Work in hand loses it: its next call fails naming the credential.
+                self.directory.upstream_changed(&changed, None).await;
+                body
+            }
+            RequestBody::MapProjectUpstreams { project, names } => {
+                let actor = self.actor();
+                self.upstreams(id, move |s| s.upstreams.map(&actor, &project, &names))
                     .await?
             }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
@@ -1197,6 +1318,28 @@ impl Connection {
         }))
     }
 
+    /// The enrollment service for request `id`, when this connection's role may manage
+    /// enrollment and this orchestrator has a CA (#1729, FR-019).
+    fn enrollment(
+        &self,
+        id: u64,
+    ) -> Result<Arc<micold_core::orchestrator::enroll::EnrollmentService>, Box<ServerMessage>> {
+        if !authz::may_manage_enrollment(self.role) {
+            return Err(Box::new(ServerMessage::error(
+                Some(id),
+                ErrorCode::Forbidden,
+                "only the orchestrator's owner manages enrollment",
+            )));
+        }
+        self.directory.enrollment_service().ok_or_else(|| {
+            Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator has no enrollment CA: start it with --enroll-listen",
+            ))
+        })
+    }
+
     /// Who the audit trail names for this connection's changes: its role, until sign-in names a
     /// user (#2126, FR-016).
     fn actor(&self) -> String {
@@ -1212,6 +1355,21 @@ impl Connection {
     ) -> Result<ServerBody, Box<ServerMessage>> {
         self.token_store(id, move |s| {
             call(s).map(|tokens| ServerBody::GithubTokenList { tokens })
+        })
+        .await
+    }
+
+    /// An upstream credential request (#2175 M16) on the store, answered
+    /// `upstream_credential_list`.
+    async fn upstreams(
+        &self,
+        id: u64,
+        call: impl FnOnce(&TokenService) -> Result<Vec<UpstreamCredentialRow>, TokenFailure>
+            + Send
+            + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        self.token_store(id, move |s| {
+            call(s).map(|upstreams| ServerBody::UpstreamCredentialList { upstreams })
         })
         .await
     }

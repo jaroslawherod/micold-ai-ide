@@ -9,6 +9,7 @@ import type { SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { sessionLabel } from "../session/label";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { locationTitle } from "../sidebar/worktreeLabel";
 import { filterEntries, switcherEntries } from "./matches";
 
 /** Rows shown at once; the window follows the pick, so every match is reachable by keyboard. */
@@ -26,7 +27,7 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
   const snapshot = useSnapshot((s) => s.snapshot);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
-  const entries = useMemo(() => (snapshot ? switcherEntries(snapshot, (s) => sessionLabel(s, t)) : []), [snapshot, t]);
+  const entries = useMemo(() => (snapshot ? switcherEntries(snapshot, (s) => sessionLabel(s, t), (l) => locationTitle(l, t)) : []), [snapshot, t]);
   const shown = useMemo(() => filterEntries(entries, query), [entries, query]);
   useEffect(() => {
     if (visible) {

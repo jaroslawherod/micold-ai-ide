@@ -50,6 +50,7 @@ const CAPABILITIES: &[&str] = &[
     micold_core::migration::CAP_MIGRATION_1,
     crate::startup_edit::CAPABILITY,
     micold_core::work_order::CAP_SESSION_ENV,
+    micold_core::work_order::CAP_MCP_RELAY,
 ];
 
 /// Kind e2e only (#2126 M7, SC-012): a comma list that replaces the capabilities this daemon

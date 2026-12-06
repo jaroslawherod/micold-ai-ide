@@ -115,6 +115,7 @@ pub mod tokens;
 pub mod tooltip;
 pub mod typeahead;
 pub mod unix_time;
+pub mod upstream_credentials;
 pub mod work_order;
 pub mod workspace;
 pub mod worktree;

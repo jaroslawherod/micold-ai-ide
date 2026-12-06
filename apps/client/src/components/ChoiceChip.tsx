@@ -46,7 +46,9 @@ export function ChoiceChip({ label, value, options, onChange, disabled = false, 
     refocus.current = false;
     const active = typeof document === "undefined" ? null : document.activeElement;
     if (active && active !== document.body) return;
-    (chipRef.current as { focus?: () => void } | null)?.focus?.();
+    // On the web the ref is the chip's wrapper; the focusable element is the button inside it.
+    const node = chipRef.current as { focus?: () => void; querySelector?: (selector: string) => { focus?: () => void } | null } | null;
+    (node?.querySelector?.("button, [tabindex]") ?? node)?.focus?.();
   }, [open, disabled]);
   const pick = (next: string) => {
     setOpen(false);

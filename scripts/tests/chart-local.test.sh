@@ -94,6 +94,10 @@ seed = next(c for c in spec["initContainers"] if c["name"] == "seed-0")
 cfg = side["command"][-1]
 assert cfg.endswith("/daemon.toml") and cfg.startswith("/var/lib/micold-daemons/daemon-0/"), cfg
 assert seed["command"][-1] == cfg.rsplit("/", 1)[0], seed["command"]
+# #2190: the sidecar's HOME is a directory on that same volume (the seed creates it), so Claude Code's
+# ~/.claude is writable on a read-only root and persists across restarts.
+home = {e["name"]: e.get("value") for e in side["env"]}["HOME"]
+assert home == cfg.rsplit("/", 1)[0] + "/home", home
 for c in (side, seed):
     m = next(m for m in c["volumeMounts"] if cfg.startswith(m["mountPath"] + "/") or m["mountPath"] == cfg.rsplit("/", 1)[0])
     assert v[m["name"]].get("persistentVolumeClaim"), (c["name"], v[m["name"]])

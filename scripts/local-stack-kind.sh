@@ -194,6 +194,8 @@ fi
 
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
+# #2190: every binary the daemon starts (git, gh, claude) is in the image the sidecars run.
+MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/image-smoke.sh" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
 kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
 kind_load_image "$CLUSTER" micold-web:local 9>&-
@@ -248,5 +250,8 @@ forwards+=("$!")
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
 say "data          $DATA"
 say "web client    http://127.0.0.1:$WEB_PORT  (Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
+# #2190: Claude Code in the daemon image is not signed in until the user does it once; the sign-in
+# is kept in the daemon's HOME on the data volume.
+say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-0 -- claude   (then /login, once)"
 wait -n || true
 say "a port-forward exited; stopping"

@@ -1,4 +1,5 @@
 import React from "react";
+import { seenSessions, usePickedWorktree } from "../../src/features/sidebar/sidebarState";
 import { act, render, screen } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { createMockApi } from "@micold/protocol/mock";
@@ -75,6 +76,17 @@ describe("AuthGate", () => {
     expect(screen.queryByText("in")).toBeNull();
     expect(screen.queryByText("out")).toBeNull();
     expect(mockReplace).toHaveBeenCalledWith("/sign-in?returnTo=%2Fsessions%2Fs2");
+  });
+
+  it("forgets the sidebar's state when the session is lost, as a sign-out does (2198 M1)", async () => {
+    const { mock, view } = mount();
+    await view;
+    await act(async () => setSession!((await mock.api.auth.signIn("github")) as never));
+    usePickedWorktree.getState().pick("l1" as never);
+    seenSessions.add("s1" as never);
+    await act(async () => mock.control.expireSession());
+    expect(usePickedWorktree.getState().location).toBeUndefined();
+    expect(seenSessions.size).toBe(0);
   });
 });
 

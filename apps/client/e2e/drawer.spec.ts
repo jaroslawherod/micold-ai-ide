@@ -137,20 +137,20 @@ for (const scheme of ["light", "dark"] as const) {
 test("New session from the rail starts on the open session's worktree, not one selected in the hidden tree", async ({ page }) => {
   await signIn(page);
   await page.keyboard.press("Control+k");
-  await page.getByTestId("quick-switcher-field").fill("project-11 main");
+  await page.getByTestId("quick-switcher-field").fill("project-11 default");
   await page.keyboard.press("Enter");
   // Selected after the session opened: a new history entry would start the page afresh.
   const picked = page.getByTestId("location-row").filter({ hasText: "feature-5" }).first();
   await picked.click();
   await expect(page.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^feature-5, /);
-  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
   const project = (await page.getByTestId("breadcrumb-project").textContent()) ?? "";
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("rail").getByTestId("new-session-fab").click();
   await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb-project")).toHaveText(project);
-  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
 });
 
 // Review A M4b r3 F1: narrowing the window below 600 px hides the tree, and its selection with it.
@@ -162,5 +162,5 @@ test("a worktree selected in the wide drawer is not used once the window narrows
   await page.getByTestId("new-session-fab").click();
   await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
-  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
 });

@@ -242,9 +242,16 @@ report their own session.
 - **Dropping files**: unlike the desktop app, dropping a file onto a terminal does not paste its
   path, because a browser does not tell the page where a dropped file lives. Paste a path as text
   instead.
-- **Switching sessions**: choosing another session in the list shows it at once; a session you
-  return to continues from where it was, with no output repeated. The last eight terminals you
-  viewed are kept ready; an older one is opened again from the daemon's retained output.
+- **Switching sessions**: choosing another session in the list shows it at once; a terminal you
+  return to is the same one, with its screen and scrollback as you left it, and its output
+  continues from where it stopped, with none repeated or lost. The last eight terminals you
+  viewed are kept this way, also when you open the Overview or Settings in between; an older one is
+  opened again from the daemon's retained output. Signing out, ending the session or a change of
+  daemon clears a kept terminal.
+- **Daemon needs an update**: a terminal whose daemon needs an update says so, instead of "Connection
+  lost", and opens once the daemon is updated.
+- **Dialogs**: a dialog (such as **End session**) always sits above the terminal, with no terminal
+  text drawn over it.
 - **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
   sessions in the same worktree share it, as on the desktop. A session at the project root cannot
@@ -314,6 +321,14 @@ project added by path keeps its files. A private repository needs the daemon's o
 Creating a worktree can take a few minutes when the repository runs setup scripts or has
 submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
 new worktree already chosen.
+
+In the sidebar, in the Overview and in the New session dialog a project's own (first) worktree reads
+**default worktree**, not the project's name. The worktree of the session you have open, or have just
+started, is expanded with that session selected; the other worktrees keep how you left them, and a
+worktree you close by hand stays closed until you open a session elsewhere. On a phone, the worktree
+you pick in the navigation drawer is still the one **New session** opens on after the drawer closes,
+until you open a session in another worktree or reload. A link `?session=…` to a session the sidebar
+has not listed yet is kept, and the session opens once it appears.
 
 When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
 default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
