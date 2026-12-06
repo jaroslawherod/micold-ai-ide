@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-pd3vp2
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: orchestrator: review B on the PR head, CI, merge; then M4b
+- **Next step**: milestone M4b, tier per Milestones table; a fresh thread runs `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -34,7 +34,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
-| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | open (draft); review A done, review B pending |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | merged 4e241b222 |
 | M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
 
 ## Decisions
@@ -102,6 +102,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - Review A M4a r1 F8 [nit] (`buildTree` duplicates `sidebarTree`'s grouping): kept both. `sidebarTree` feeds the Overview's triage, the Setup dialog's project group and the old row model; folding it into `buildTree` reshapes those callers for no behaviour change, outside M4a's tasks. Both are memoised per snapshot.
 
 ## Handover
+
+M4b starts from 4e241b222 (PR #2189 merge). Review B on M4a: 3 MINOR (pseudo-locale over sidebar tree, sticky filter/FAB test, TDD drift) recorded as follow-ups.
 
 None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
 
