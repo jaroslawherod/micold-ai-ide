@@ -332,6 +332,11 @@ struct StoredSession {
     /// record is written exactly as before, and no `schema_version` bump is needed.
     #[serde(default, skip_serializing_if = "PermissionMode::is_default")]
     permission_mode: PermissionMode,
+    /// The CLI fell back from Auto to Default at launch (#2206, FR-009). Additive and defaulted,
+    /// and not written when false, so a record from before the feature loads false and is written
+    /// exactly as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    auto_unavailable: bool,
     /// The session's model choice (#943, FR-017). Additive and defaulted, and not written for
     /// `Default`, so an older record loads `Default` and no `schema_version` bump is needed.
     #[serde(default, skip_serializing_if = "ModelChoice::is_default")]
@@ -482,6 +487,7 @@ impl StoredSession {
             main: session.main,
             kind: session.kind,
             permission_mode: session.permission_mode,
+            auto_unavailable: session.auto_unavailable,
             model: session.model.clone(),
             effort: session.effort.clone(),
             conversation: session.conversation,
@@ -523,6 +529,7 @@ impl StoredSession {
         crate::agent_run::stop_running(&mut session.agents);
         session.main = self.main;
         session.permission_mode = self.permission_mode;
+        session.auto_unavailable = self.auto_unavailable;
         session.model = self.model;
         session.effort = self.effort;
         session.conversation = self.conversation;

@@ -1001,3 +1001,36 @@ async fn a_cleared_terminal_conversation_is_no_second_session() {
     let listed: Vec<_> = rig.state.sessions_for(dir).iter().map(|s| s.id).collect();
     assert_eq!(listed, [id]);
 }
+
+/// #2206 research R3 (FR-006, FR-007): a saved terminal session converted to structured keeps
+/// Default, and its structured launch passes no `--permission-mode`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_session_converted_to_structured_stays_default_with_no_mode_flag() {
+    let rig = Rig::claude(SessionKind::Terminal);
+    let (id, dir) = (rig.ids[0], rig.dir(0));
+    let mut window = Window::connect(&rig.state).await;
+    rig.next_run(0, &answering());
+    assert_ok(
+        &window
+            .request(switch(1, id, SessionKind::Structured, None), 1)
+            .await,
+    );
+    let launched = argv(dir);
+    assert!(is_structured(&launched), "{launched:?}");
+    assert_eq!(
+        value_of(&launched, "--permission-mode"),
+        None,
+        "{launched:?}"
+    );
+    assert_eq!(rig.kind(0), SessionKind::Structured);
+    let listed = rig
+        .state
+        .catalog_snapshot()
+        .projects
+        .iter()
+        .flat_map(|p| p.sessions.clone())
+        .find(|s| s.id == id)
+        .expect("listed");
+    assert_eq!(listed.permission_mode, PermissionMode::Default);
+    assert!(!listed.auto_unavailable);
+}

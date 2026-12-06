@@ -242,6 +242,30 @@ started with `--allow-dangerously-skip-permissions` but without the prompt tool,
 before. Only the daemon's tests turn them on (`DaemonState::set_permission_prompts`); the switch is
 never saved.
 
+**Auto mode (#2206).** A structured Claude session can run in **Auto**, the CLI's own permission
+mode `auto`, where its classifier approves routine requests and hands the rest to the prompt tool, so
+they reach you as the permission cards above. Auto is one more value of the session's permission mode
+(Default, Accept edits, Plan, Bypass, Auto): it is chosen when the session is created (the orchestrator's
+`create_session` takes `permission_mode`), or switched to at any time with `set_permission_mode`, which
+asks the running CLI and keeps the mode only when the CLI accepts it, as for every mode. Every launch
+of an Auto session (first start, restart, resume, daemon restart) passes `--permission-mode auto`
+beside `--allow-dangerously-skip-permissions` and the prompt tool; Default still passes no mode. A
+session recorded before Auto keeps its stored mode: nothing rewrites a Default to Auto.
+
+- **Fallback to Default.** The account, the organisation's settings or the model may not allow Auto, and
+  the CLI then starts in Default. When the `init` of a launch in Auto reports `default`, the daemon
+  follows it (stored and shown mode Default), sets the session's `auto_unavailable` flag, which the
+  session summary and the client API's session row carry, and logs it. The session asks as in Default,
+  and later launches carry no `--permission-mode` until the user switches to Auto again. Choosing
+  any mode clears the flag. A `default` from a later `status` line, and a switch the CLI refuses or
+  answers with `default`, are not a fallback: the answer and the shown mode are the feedback.
+- **Reports.** The CLI's report `auto` maps to Auto and is followed like any mode; `dontAsk`,
+  `manual` and unknown names change nothing and are logged once per session.
+- **Terminals and old daemons.** A terminal session cannot be given Auto (or any non-Default mode):
+  its create is refused with the permission-mode sentence of #942 and writes no record. A daemon that
+  does not announce the capability `permission-auto/1` (protocol 108) is never sent Auto: the
+  orchestrator refuses an explicit Auto create or switch for it with `daemon_needs_upgrade`.
+
 #### Slash commands of structured sessions (#943, in progress)
 
 Each time the daemon starts a structured Claude session's CLI, the first line it writes to the

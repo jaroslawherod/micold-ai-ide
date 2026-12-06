@@ -44,6 +44,11 @@ pub const CAP_SESSION_ENV: &str = "session-env/1";
 /// over no `upstreams` and the client says per-project upstream credentials need a newer daemon.
 pub const CAP_MCP_RELAY: &str = "mcp-relay/1";
 
+/// The daemon's capability: it reads `PermissionMode::Auto` on the wire and launches a structured
+/// session with `--permission-mode auto` (#2206, FR-011). The orchestrator sends no `Auto` to a
+/// daemon without it; an explicit Auto create or switch is refused with `daemon_needs_upgrade`.
+pub const CAP_PERMISSION_AUTO: &str = "permission-auto/1";
+
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
 
