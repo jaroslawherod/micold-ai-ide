@@ -82,6 +82,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M3a (code-review high) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CHANGES (opus; 1 MAJOR, 2 MINOR); F1 (provider never re-read a returning or failed daemon) fixed test-first in 389ba5324, F2 (narrow Back went home after a wide pick) and F3 (scrolled tone kept on a new view) fixed there too |
 | Review B M3a (conformance, sonnet) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CLEAN (sonnet; Verify: lint 0, typecheck 0, jest 1063; Chromium topbar, settings, settings-tokens, screenshots, pseudo 33 passed; drift UNPLANNED lines explained in drift-M3a.md); no re-run: no fixes to its own findings |
 | Review A M3a (code-review high) | 2 | M3a | b4ced270e4481fae8ca138e5e44794a04e1f7270 | 345ff2f2a75b9461f49b9eb906397c5b473131b0:389ba53249262a70ad2218d599b20300c514ff49 | MINOR-ONLY (sonnet, scoped; F1 browser Back left the pushed flag set: fixed in b4ced270e, effect clears it on the list, e2e added; no new round). Client lint 0, typecheck 0, jest 1065, Chromium settings/topbar/settings-tokens 17 passed |
+| Review A M3b (code-review high) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | pending: prompt /tmp/scratch-2174/review-A-M3b-r1.md (opus) |
+| Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | pending: prompt /tmp/scratch-2174/review-B-M3b-r1.md (sonnet) |
 
 ## Declined review findings
 
@@ -98,6 +100,11 @@ None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
 None.
 
 ## Follow-ups not done
+
+- M3b unit: `scripts/gate.sh` (nextest shimmed to `cargo test`) at 3e2df01f: fmt and clippy green; one env-only failure, `micold-daemon session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no ssh-keygen signing here), GATE_EXIT=101, `scripts/tests/*.test.sh` not run. No Rust changed. Client jest 1097, lint 0, typecheck 0, Chromium mock e2e 105 passed; Firefox/WebKit left to CI.
+- M3b unit: the Settings route still has no drawer (its navigation icon writes `drawerCollapsed` only); the drawer's tree needs the home screen's navigation. Fits M4a/M4b (drift-M3b.md).
+- M3b unit: the modal drawer has no slide animation; `e2e/md3.spec.ts`'s filled/text-button counts are heuristics over computed styles (Paper exposes no button mode in the DOM): the filled count reads a `data-mode` attribute Paper does not set, so it always passes; a stronger check needs a marker on Paper buttons.
+- M3b unit: an unused catalog pair remains (`changes.close`, `changes.refresh` now only the labels are shown); the catalog tests did not object.
 
 - M3a unit (round-2 MINOR F1): the new e2e `after the browser's Back to the list, a wide pick then the narrow Back stays in Settings` passed in Chromium (mock build) with the fix stashed too, so it guards the behaviour but did not reproduce the stale flag; the fix (an effect clearing `pushed` on the list) is defensive.
 - M3a unit: the Settings route has the top app bar, but its navigation icon only writes `drawerCollapsed` (no sidebar on that page) until M3b makes the drawer app-wide (drift-M3a.md). IconAction has no `shortcut` prop until M4b's registry. A disabled IconAction's reason shows on hover and long press, not keyboard focus (it leaves the tab order).
