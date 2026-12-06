@@ -13,6 +13,9 @@
 # The requests this does not make are listed in docs/development/kube-e2e.md ("Web client API
 # coverage").
 #
+# BUG-2216: the structured session of #2205 is then prompted again after daemon-0 restarts: the prompt
+# must resume it (before the fix the daemon refused it, as nothing hosted it after the restart).
+#
 # #2199: the run first covers the flow the product is for, against the real daemon image: create a
 # worktree, start the REAL `claude` of the image in it (not yet unsigned-in: its own onboarding text
 # "Claude Code" must reach the terminal), then, in the same worktree, a scripted session (the
@@ -156,6 +159,37 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   });
   if (/not logged in/i.test(answer.text) && !answer.sign_in_needed) fail(`the signed-out answer lacks sign_in_needed: ${JSON.stringify(answer)}`);
   say(answer.sign_in_needed ? "the real claude, signed out, answered with sign_in_needed" : `the real claude answered: ${answer.text.slice(0, 80)}`);
+
+  // BUG-2216: restart the daemon, then prompt the same session. Before the fix the daemon refused it
+  // ("The daemon refused the request."): nothing hosted the session after the restart. Now the prompt
+  // resumes it, and the real claude answers again (signed out in CI: "Not logged in" once more).
+  const restarts = () => Number(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "pod",
+    "-l", "app.kubernetes.io/component=orchestrator", "-o", "jsonpath={.items[0].status.containerStatuses[?(@.name==\"daemon-0\")].restartCount}"],
+    { encoding: "utf8" }).trim() || "0");
+  const before = restarts();
+  // The daemon is the container's first process and stops on TERM; the kubelet starts it again.
+  // The exec's stream may end with the container: the restart count says whether it happened.
+  try { inDaemon("kill 1"); } catch { /* checked below */ }
+  await until("daemon-0 to restart", async () => (restarts() > before ? true : undefined));
+  await until("the restarted daemon to be online", async () => {
+    const r = ok(await conn.ask({ type: "list_daemons" }), "list_daemons");
+    return r.rows.find((d) => d.id === daemon && d.status === "online") ? true : undefined;
+  });
+  say("daemon-0 restarted and is online again");
+  // Frames from here on only: the relay before the restart numbered its entries afresh.
+  const mark = conn.frames.length;
+  const reopened = await until("the transcript after the restart", async () => ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript after the restart"));
+  const seen = (reopened.entries ?? []).filter((e) => e.role === "assistant" && e.kind === "text").length;
+  const lastSeq = Math.max(0, ...(reopened.entries ?? []).map((e) => e.seq));
+  const sent = await conn.ask({ type: "send_prompt", daemon, session: s.session, text: "Reply with the single word OK again." });
+  if (sent.type === "error") fail(`a prompt to a session from before the daemon restart was refused: ${sent.code}: ${sent.reason ?? ""} ${sent.message}`);
+  const again = await until("the real claude's answer after the restart", async () => {
+    const entries = [...(reopened.entries ?? []), ...conn.frames.slice(mark).filter((f) => f.type === "transcript_entries" && f.session === s.session)
+      .flatMap((f) => f.entries).filter((e) => e.seq > lastSeq)];
+    const answers = entries.filter((e) => e.role === "assistant" && e.kind === "text");
+    return answers.length > seen ? answers.at(-1) : undefined;
+  });
+  say(`after the daemon restart the prompt resumed the session and the real claude answered: ${again.text.slice(0, 80)}`);
   await conn.ask({ type: "end_session", daemon, session: s.session });
 }
 // A start that fails says why: the image has no Codex, so its session is `error` with the reason.

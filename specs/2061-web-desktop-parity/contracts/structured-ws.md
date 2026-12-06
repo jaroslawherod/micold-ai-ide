@@ -19,6 +19,12 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   and addresses only a transcript this socket opened, else `not_found`.
 - A terminal session is refused `terminal_not_supported` by `open_transcript` and `refused`
   (`reason` from the daemon) by `send_prompt`.
+- BUG-2216: `send_prompt` to a structured session that no process hosts (every session after a
+  restart of the daemon) resumes it and then delivers the prompt; the reply waits for the start
+  (up to 30 s). A refused prompt's `reason` says why: `session_not_started` (the resume failed; the
+  session row's `start_failure` says why), `start_blocked` (another session runs in the location),
+  `session_not_running` (a start or crash restart is in flight), `turn_in_progress`,
+  `blank_prompt`, `app_handled`, `needs_terminal`.
 
 ## Replies and pushes
 

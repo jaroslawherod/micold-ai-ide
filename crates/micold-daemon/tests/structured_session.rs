@@ -750,8 +750,7 @@ async fn a_user_message_is_one_line_and_its_answer_reaches_every_viewer() {
     state.stop_session(id);
 }
 
-/// FR-008: blank messages are refused with their sentence, as are messages to a stopped session
-/// and to a terminal session. Mid-turn and back-to-back messages are queued and each result
+/// FR-008: blank messages are refused with their sentence, as are messages to a terminal session. Mid-turn and back-to-back messages are queued and each result
 /// delivers one (#941 FR-018, FR-019, superseding #938's refusal).
 #[tokio::test(flavor = "multi_thread")]
 async fn messages_are_refused_while_blank_mid_turn_stopped_or_to_a_terminal() {
@@ -795,14 +794,92 @@ async fn messages_are_refused_while_blank_mid_turn_stopped_or_to_a_terminal() {
     events_until(&mut client, id, |got| got.iter().any(is_result)).await;
     delivered_is(project.path(), ["one", "two", "before the result"]).await;
 
-    state.stop_session(id);
-    let got = send_text(&mut client, 7, id, "stopped").await;
-    assert_refused(&got, UserMessageRefusal::NotRunning, "a stopped session");
+    // A stopped session is resumed by a message now (BUG-2216): see
+    // `a_message_to_a_session_nothing_hosts_resumes_it_then_goes_to_it`.
     let got = send_text(&mut client, 8, terminal_id, "terminal").await;
     assert_refused(
         &got,
         UserMessageRefusal::NotStructured,
         "a terminal session",
+    );
+}
+
+/// The refusal's name, `detail` of a refused message (BUG-2216), which the client words.
+fn refusal_detail(answer: &DaemonMsg) -> Option<&str> {
+    match answer {
+        DaemonMsg::OperationError { detail, .. } => detail.as_deref(),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// BUG-2216: after a restart of the daemon a structured session is on record with no process, and
+/// a message to it was refused "not running", so the web client could never send to it again. The
+/// message now resumes the session (`--resume`) and then goes to it; a refusal names itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_a_session_nothing_hosts_resumes_it_then_goes_to_it() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = started(project.path(), &(answering_turn(0) + &answering_turn(0)));
+    let mut client = viewer(&state, project.path(), id).await;
+    assert_ok(
+        &send_text(&mut client, 1, id, "first").await,
+        "the first message",
+    );
+    delivered_is(project.path(), ["first"]).await;
+    let got = send_text(&mut client, 2, id, " ").await;
+    assert_eq!(
+        refusal_detail(&got),
+        Some("blank"),
+        "a refusal names itself"
+    );
+
+    state.stop_session(id);
+    // Each result delivers the next queued message, as the daemon's input driver does.
+    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    // Two back to back: one resume, and both go out in the order sent (the second is queued
+    // behind the first's turn).
+    for (req, text) in [(3, "after the stop"), (4, "and then")] {
+        client
+            .send(Frame::Control(user_message(req, id, text)))
+            .await
+            .expect("sent");
+    }
+    assert_ok(&answer(&mut client, 4).await, "the second message");
+    started_times(project.path(), 2).await;
+    delivered_is(project.path(), ["first", "after the stop", "and then"]).await;
+    assert_eq!(structured::starts(project.path()), 2, "resumed once");
+    // The second start's arguments: each start writes the record anew.
+    let argv = record(project.path(), "argv-record");
+    assert!(
+        argv.lines().any(|a| a == "--resume"),
+        "the session was resumed, not started afresh: {argv}"
+    );
+    state.stop_session(id);
+}
+
+/// BUG-2216: a message whose session cannot be resumed is refused `not_started`, with why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_whose_session_does_not_resume_says_why() {
+    fake_stream_cli();
+    let project = tempfile::tempdir().unwrap();
+    mcp::init_repo(project.path());
+    let dir = mcp::add_worktree(project.path(), "gone");
+    let session = structured_session(SessionLocation::Worktree("gone".into()));
+    let id = session.id;
+    let state = service(project.path(), vec![session]);
+    stream_script(&dir, &answering_turn(0));
+    state.start_session(id, LaunchMode::Fresh).expect("starts");
+    let mut client = viewer(&state, project.path(), id).await;
+    state.stop_session(id);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let got = send_text(&mut client, 1, id, "nowhere to run").await;
+    assert_eq!(refusal_detail(&got), Some("not_started"), "{got:?}");
+    let DaemonMsg::OperationError { message, .. } = &got else {
+        unreachable!()
+    };
+    assert!(
+        message.contains("folder no longer exists"),
+        "says why: {message}"
     );
 }
 

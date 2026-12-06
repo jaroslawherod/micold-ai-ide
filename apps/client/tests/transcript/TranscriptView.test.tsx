@@ -244,6 +244,20 @@ describe("TranscriptView", () => {
     expect(screen.getByLabelText("Prompt").props.value).toBe("late");
   });
 
+  it("says why a prompt was refused when its session did not start (BUG-2216)", async () => {
+    const { mock, send } = scripted();
+    mock.api.orchestrator.sendPrompt = async () => {
+      throw new ApiError("refused", "session_not_started");
+    };
+    await show(mock);
+    await send({ type: "opened", entries: [] });
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "after the restart"));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    await settle();
+    expect(screen.getByText("The session did not start, so the prompt was not sent. The session shows why.")).toBeTruthy();
+    expect(screen.queryByText("The daemon refused the request.")).toBeNull();
+  });
+
   it("sends through the mock agent and shows its echo (the mock API end to end)", async () => {
     const mock = createMockApi();
     const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;

@@ -143,7 +143,9 @@ probe adds a project by that URL over `/api/ws`, waits for the clone and reads a
 terminal session's output. Before it writes the stand-in (#2205), it starts a structured
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
-carry `sign_in_needed`; and a `codex` session (not in the image) must show `state: error` with a
+carry `sign_in_needed`. Then (#2216) it restarts daemon-0 (`kill 1` in its container), prompts the same
+session again and requires a new answer: a prompt to a session from before a daemon restart resumes
+it. And a `codex` session (not in the image) must show `state: error` with a
 `start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
 stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
