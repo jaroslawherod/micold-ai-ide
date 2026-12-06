@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-m0mrz9
 - **Started**: 2026-12-06
-- **Phase**: M4 merged; next close
-- **Next step**: Close unit in a fresh thread with `/speckit-autopilot resume`
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -19,7 +19,7 @@
 | #2204 | M2 terminals kept across switches | merged | 3b64344ae |
 | #2212 | M3 settings drawer, issue body prefill, shortcuts | merged | eaca04415 |
 | #2221 | M4 transcript accuracy | merged | b7fba2a5e |
-| #2221 | M4 transcript accuracy | open (draft) | |
+| close | close the spec | open (draft) | |
 
 ## Milestones
 
@@ -80,6 +80,7 @@
 
 ## Handover
 
+- 2026-12-06 close: previous PR #2221 merge SHA b7fba2a5e. plan-drift M1-M4 run with base `<merge>^`: M1, M2 clean; M3 `apps/client/app/(app)/index.tsx` is recorded in drift-M3.md (the script's regex does not escape parentheses); M4 `packages/protocol/tests/mock.test.ts` added to drift-M4.md. Spec status Closed. No Agent tool in this unit: `speckit-tdd-verify` and the close diff review are left to the orchestrator.
 - 2026-12-06: M4 merged #2221 b7fba2a5e (CI green after a diff-coverage fix; review A r1 fixes, B CLEAN). Next: close unit in a fresh thread with `/speckit-autopilot resume`; merge this handover branch in first.
 - 2026-12-06 M4: base eaca04415 (#2212). Implemented T029-T035 on claude/project-thread-m0mrz9. Root cause of the crash item: `content.rs` dropped `TurnEndedWithoutResult`, so the web never saw a CLI exit; it is now a status entry with `turn_end` and a new additive `cli_exited` field (client note `transcript.cliExited`). `spawnTree` keeps a `run_in_background` run going until a second tool result names it, and ends every run on `cli_exited`. Prefill: no composer path exists; the daemon already sends the first prompt once, the e2e case is a regression guard (drift-M4.md). `attentionSessions` no longer exists. Red: tdd/logs/red-m4-e2e.txt, red-m4-jest.txt. Local: tsc, eslint, client Jest 1251, protocol Jest 225, Chromium e2e green; Firefox/WebKit left to CI. Review A r1 ran (code-review skill, high) and was fixed. No Agent tool, so review B is left to the orchestrator. Gate raw steps: fmt, clippy and api-types are green; the workspace tests fail only on the known environment tests; autopilot.test.sh failed once under load and passed alone.
 - 2026-12-06: M3 merged #2212 eaca04415 (CI green incl. web e2e on all browsers and kind real-stack e2e; A r2 and B r2 CLEAN). The mcp_relay fake-upstream race (#2175 test) failed CI twice; main landed the same fix in #2215. The merge needed jaro's card in this thread (classifier blocked the PUT before it). Next: M4 (T029–T035) in a fresh thread with `/speckit-autopilot resume`; merge this handover branch in first.
@@ -95,5 +96,5 @@ None.
 
 ## Follow-ups not done
 
-- M4: end a background subagent when the CLI exits while idle (daemon exit marker outside a turn), and when its only result is an error (carry `is_error` on `ContentEntry`).
+- M4 known edge cases, a background subagent can show as running when it is not: (a) the CLI exits while idle (no daemon exit marker outside a turn, so `spawnTree` never sees `cli_exited`); (b) a background call is refused with an error (its only result is an error; carry `is_error` on `ContentEntry` and end the run on it).
 - Keys typed while a returning terminal is in `opening` are dropped without a note (predates M2, but every switch-back now passes through `opening`).

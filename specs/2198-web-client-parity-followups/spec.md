@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-06
 
-**Status**: Draft
+**Status**: Closed 2026-12-06 — shipped in PRs #2200, #2201, #2204, #2212, #2221
 
 **Input**: Issue #2198 (follow-ups of #2061 and #2174, *Follow-ups not done* in
 `specs/2061-web-desktop-parity/autopilot.md` and `specs/2174-web-client-usability/autopilot.md`).

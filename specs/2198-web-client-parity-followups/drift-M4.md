@@ -12,5 +12,6 @@ One line per changed file the tasks of M4 do not name. Paths are repo-relative.
 | `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json` | T032: `transcript.cliExited`, the note under a `cli_exited` outcome. |
 | `apps/client/tests/transcript/spawnTree.test.tsx`, `apps/client/tests/transcript/TranscriptView.test.tsx`, `apps/client/tests/support/entries.ts` | T031: crash and background reducer cases, the exit note, and the `exited` fixture. |
 | `docs/user-guide/web-client.md` | T034: named in tasks.md. |
+| `packages/protocol/tests/mock.test.ts` | T029, T030: mock cases for the crash prompt (`cli_exited` turn, no subagent result) and the background run's second result; recorded at close. |
 
 T033: `Composer.tsx` is unchanged. The web composer has no prefill path: a first prompt goes from the New session dialog with `createSession` and the daemon delivers it once (`ws_prompt_prefill.rs` `a_created_sessions_prompt_reaches_its_cli` already asserts "sent once"). The e2e case "a first prompt identical to the template text shows exactly once" is a regression guard: it passes with the T029 mock fixture, which models that delivery. No `prefill.test.ts` is added. `attentionSessions` (issue #2198) no longer exists in the tree.
