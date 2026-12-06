@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-05
 
-**Status**: Draft
+**Status**: Closed 2026-12-06 — shipped in PRs #2177, #2181, #2182, #2183, #2187, #2188, #2189, #2193
 
 **Input**: User description: "Issue #2174 — Web client: usability improvements from the layout
 review of 2026-12-05 (main at 2b79c52, mock API, 1440 and 390 px, light and dark). Quick wins
