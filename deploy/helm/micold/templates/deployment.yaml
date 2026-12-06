@@ -183,7 +183,9 @@ spec:
             {{- include "micold.daemonMount" (list $ $i) | nindent 12 }}
             - name: run
               mountPath: /run/micold
-            - name: tmp
+            # Its own /tmp: the daemon's endpoint socket lives there, so two sidecars sharing one
+            # would see "another daemon already owns the endpoint" and exit (#2126 M7).
+            - name: tmp-daemon-{{ $i }}
               mountPath: /tmp
         {{- end }}
         {{- if .Values.testDaemon.enabled }}
@@ -215,6 +217,10 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        {{- range $i, $_ := until (int .Values.daemons.count) }}
+        - name: tmp-daemon-{{ $i }}
+          emptyDir: {}
+        {{- end }}
         {{- if eq .Values.state.mode "postgres" }}
         - name: config
           configMap:

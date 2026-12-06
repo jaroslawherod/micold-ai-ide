@@ -12,16 +12,24 @@ use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ready, Api, DAEMONS};
 
-const DIR: &str = "/var/lib/micold-daemon/github";
 const URL: &str = "https://github.com/initech/core";
 const IDENTITY: &str = "remote:github.com/initech/core";
 const OWN: &str = "fake-good-initech-0123456789";
 const DAEMON_TOKENS: [&str; 2] = ["fake-good-daemon-zero-111", "fake-good-daemon-one-222"];
 
+/// The daemon's GitHub token directory: the chart keeps each daemon's data under its own directory.
+fn dir(index: usize) -> String {
+    format!("/var/lib/micold-daemons/daemon-{index}/github")
+}
+
 fn file_exists(api: &Api, index: usize, name: &str) -> bool {
     api.exec_daemon(
         index,
-        &["sh", "-c", &format!("test -e {DIR}/{name} && echo yes")],
+        &[
+            "sh",
+            "-c",
+            &format!("test -e {}/{name} && echo yes", dir(index)),
+        ],
     )
     .trim()
         == "yes"
@@ -29,9 +37,10 @@ fn file_exists(api: &Api, index: usize, name: &str) -> bool {
 
 /// Puts the daemon's own token and a fresh (or given) marker where an upgraded daemon finds them.
 fn seed(api: &Api, index: usize, value: &str, marker: Option<&str>) {
+    let dir = dir(index);
     let marker = marker.map_or_else(
-        || format!("rm -f {DIR}/migration.pending"),
-        |id| format!("printf %s {id} > {DIR}/migration.pending"),
+        || format!("rm -f {dir}/migration.pending"),
+        |id| format!("printf %s {id} > {dir}/migration.pending"),
     );
     api.exec_daemon(
         index,
@@ -39,7 +48,7 @@ fn seed(api: &Api, index: usize, value: &str, marker: Option<&str>) {
             "sh",
             "-c",
             &format!(
-                "mkdir -p {DIR} && rm -f {DIR}/migration-1.confirmed && {marker} && printf %s {value} > {DIR}/token && chmod 600 {DIR}/token"
+                "mkdir -p {dir} && rm -f {dir}/migration-1.confirmed && {marker} && printf %s {value} > {dir}/token && chmod 600 {dir}/token"
             ),
         ],
     );
@@ -172,7 +181,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
     // Interrupted: the daemon lost its confirmation (the record of the last step) and has its
     // token and the same marker again, as after a cut link. Restarted, it asks again with the
     // same id and the orchestrator answers from its record: nothing is duplicated (SC-010).
-    let id = api.exec_daemon(0, &["cat", &format!("{DIR}/migration-1.confirmed")]);
+    let id = api.exec_daemon(0, &["cat", &format!("{}/migration-1.confirmed", dir(0))]);
     let id = id.trim();
     let marker =
         (!id.is_empty() && id.len() < 80 && !id.contains(char::is_whitespace)).then_some(id);

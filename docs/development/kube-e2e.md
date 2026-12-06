@@ -182,7 +182,7 @@ against the fake.
 ## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
 
 `ci/tokens.yaml` runs two daemon sidecars (`local-0`, `local-1`; containers `daemon-0`, `daemon-1`;
-data dir `/var/lib/micold-daemon`) in the real daemon image. The suite never starts a fake `claude`:
+data dir `/var/lib/micold-daemons/daemon-<i>`, each with its own `/tmp`) in the real daemon image. The suite never starts a fake `claude`:
 sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
 `--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
 `deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`), and the suite reads

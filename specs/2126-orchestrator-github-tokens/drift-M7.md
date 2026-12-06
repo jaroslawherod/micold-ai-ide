@@ -7,7 +7,7 @@ Files beyond the task lines (T058 to T061):
 - `crates/micold-daemon/src/e2e_link.rs`: `register --protocol-version --capabilities`;
   `crates/micold-e2e/src/cluster.rs`: `Cluster::hold_announcing`.
 - `deploy/e2e/fake-github.yaml` (private repositories `acme/lib`, `globex/app`, `initech/core`),
-  `deploy/helm/micold/ci/tokens.yaml` (`daemons.count: 2`), `tests/tokens/support.rs` (shared helpers,
+  `deploy/helm/micold/ci/tokens.yaml` (`daemons.count: 2`; the chart gives each sidecar its own `/tmp`, as they would share one endpoint socket), `tests/tokens/support.rs` (shared helpers,
   `Api::git_tokens`, `check`, `scan_processes`), `tests/tokens/flow.rs` (picks `local-0` by id).
 - `docs/development/kube-e2e.md`, `quickstart.md` (§B mapped to the tests).
 
@@ -29,3 +29,4 @@ Full paths of the test files, for plan-drift: `crates/micold-e2e/tests/tokens/b_
 `crates/micold-e2e/tests/tokens/migration.rs`, `crates/micold-e2e/tests/tokens/pairs.rs`,
 `crates/micold-e2e/tests/tokens/support.rs`, `crates/micold-e2e/tests/tokens/main.rs`.
 `crates/micold-e2e/tests/tokens/flow.rs`
+- `deploy/helm/micold/templates/deployment.yaml`: a `/tmp` emptyDir per daemon sidecar (two sidecars sharing one exited with "another daemon already owns the endpoint"); found by the first kind run.
