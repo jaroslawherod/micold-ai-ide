@@ -722,6 +722,21 @@ fn refusal_reason(kind: ErrorKind) -> String {
     snake(&format!("{kind:?}"))
 }
 
+/// A refused prompt's reason (BUG-2216): the daemon's own name for why (`detail`), so the client
+/// can say it, else the refusal's kind.
+fn prompt_refusal(kind: ErrorKind, detail: Option<String>) -> String {
+    match detail.as_deref() {
+        Some("not_running") => "session_not_running".into(),
+        Some("not_started") => "session_not_started".into(),
+        Some("start_blocked") => "start_blocked".into(),
+        Some("turn_in_progress") => "turn_in_progress".into(),
+        Some("blank") => "blank_prompt".into(),
+        Some("app_handled") => "app_handled".into(),
+        Some("needs_terminal") => "needs_terminal".into(),
+        _ => refusal_reason(kind),
+    }
+}
+
 fn snake(name: &str) -> String {
     let mut out = String::new();
     for (i, c) in name.chars().enumerate() {
@@ -1470,14 +1485,20 @@ impl InProcess {
         text: &str,
         images: Vec<ImageAttachment>,
     ) -> Result<(), ApiError> {
-        self.operate(daemon, session, true, LIST_DEADLINE, |session| {
-            ClientMsg::SessionUserMessage {
+        // A session nothing hosts is resumed first (BUG-2216): allow for its start.
+        self.operate_with(
+            daemon,
+            session,
+            true,
+            CREATE_DEADLINE,
+            prompt_refusal,
+            |session| ClientMsg::SessionUserMessage {
                 req: REQ,
                 session,
                 text: text.to_owned(),
                 images,
-            }
-        })
+            },
+        )
         .await
     }
 
@@ -1533,6 +1554,27 @@ impl InProcess {
         deadline: std::time::Duration,
         request: impl FnOnce(SessionId) -> ClientMsg,
     ) -> Result<(), ApiError> {
+        self.operate_with(
+            daemon,
+            session,
+            structured_only,
+            deadline,
+            |kind, _| refusal_reason(kind),
+            request,
+        )
+        .await
+    }
+
+    /// [`Self::operate`], naming a refusal with `reason` (its kind and its `detail`).
+    async fn operate_with(
+        &self,
+        daemon: &str,
+        session: &str,
+        structured_only: bool,
+        deadline: std::time::Duration,
+        reason: fn(ErrorKind, Option<String>) -> String,
+        request: impl FnOnce(SessionId) -> ClientMsg,
+    ) -> Result<(), ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (_, summary) = find_session(&catalog, session)
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
@@ -1542,7 +1584,7 @@ impl InProcess {
                 "a terminal session takes no prompt or permission answer; open_terminal streams its input",
             ));
         }
-        Self::operation(&mut conversation, &request(summary.id), deadline).await?;
+        Self::operation_with(&mut conversation, &request(summary.id), deadline, reason).await?;
         Ok(())
     }
 

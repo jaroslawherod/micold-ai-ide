@@ -33,6 +33,23 @@ pub enum UserMessageRefusal {
     NeedsTerminal(String),
 }
 
+impl UserMessageRefusal {
+    /// The refusal's name on the wire (`OperationError.detail`, BUG-2216): a client words it
+    /// itself rather than show the daemon's sentence.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Blank => "blank",
+            Self::NotRunning => "not_running",
+            Self::TurnInProgress => "turn_in_progress",
+            Self::NotStructured => "not_structured",
+            Self::ModelIsTheApps | Self::EffortIsTheApps | Self::ShortcutsIsTheApps => {
+                "app_handled"
+            }
+            Self::NeedsTerminal(_) => "needs_terminal",
+        }
+    }
+}
+
 impl fmt::Display for UserMessageRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

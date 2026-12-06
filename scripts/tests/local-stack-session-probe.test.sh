@@ -6,7 +6,8 @@
 # #2199: then the flow against a stub kubectl and a stub /api/ws: a worktree, the REAL claude's own
 # screen ("Claude Code") in a session there before the stand-in CLI is planted, a scripted session in
 # the same worktree that pushes, and the assertions on the fake GitHub's record of the push (branch,
-# commit, token) and on the worktree (clean, ahead 0). The probe stops there (MICOLD_PROBE_STOP_AFTER).
+# commit, token) and on the worktree (clean, ahead 0). BUG-2216: daemon-0 is restarted and the structured
+# session prompted again; a refused prompt fails the probe. The probe stops there (MICOLD_PROBE_STOP_AFTER).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -31,6 +32,9 @@ case "$*" in
   *"git status --porcelain"*) printf '%s' "${STUB_STATUS:-}" ;;
   *"git rev-list --count"*) echo "${STUB_AHEAD:-0}" ;;
   *"rm -f /tmp/fake-bin/claude"*) ;;
+  # BUG-2216: daemon-0's restart count, and the restart itself, which adds one.
+  *"get pod"*"restartCount"*) cat "$STUB_LOG.restarts" 2>/dev/null || echo 0 ;;
+  *"-c kill 1") echo $(( $(cat "$STUB_LOG.restarts" 2>/dev/null || echo 0) + 1 )) >"$STUB_LOG.restarts" ;;
   *) echo "stub kubectl: unexpected $*" >&2; exit 42 ;;
 esac
 STUB
@@ -94,6 +98,11 @@ srv.on("upgrade", (req, sock) => {
         const data = Buffer.from(text[Number(r.session.slice(1)) - 1]).toString("base64");
         return send({ type: "terminal_output", session: r.session, data });
       }
+      // BUG-2216: the prompt after the daemon restart; a resumed session answers again.
+      case "send_prompt":
+        if (process.env.STUB_PROMPT_REFUSED) return reply({ type: "error", code: "refused", reason: "refused", message: "The session is not running: start it to send a message" });
+        reply({ type: "ok" });
+        return send({ type: "transcript_entries", session: r.session, entries: [{ seq: 4, role: "assistant", kind: "text", text: "Not logged in · Please run /login", truncated: false, sign_in_needed: true }] });
       case "end_session": return reply({ type: "ok" });
       default: return reply({ type: "error", code: "stub", message: `the stub does not know ${r.type}` });
     }
@@ -142,6 +151,8 @@ grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude
 
 flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
 flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
+flow "fails when a prompt after the daemon restart is refused (BUG-2216)" "a prompt to a session from before the daemon restart was refused" STUB_PROMPT_REFUSED=1
+grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 before prompting again (BUG-2216)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'

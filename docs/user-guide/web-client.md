@@ -151,7 +151,9 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
   it, and the transcript follows the newest reply until you scroll up to read (scroll back down, or send,
   to follow again). This holds in a window 600 px or wider whose session pane is 600 px or taller; in a
   narrower window, or a shorter pane, the page scrolls as a whole. The box empties once the daemon took
-  the prompt; if it was refused, the text stays and the client says why.
+  the prompt; if it was refused, the text stays and the client says why. A session that is not running,
+  as every session is after the daemon restarts, is resumed by the prompt you send it; if it does not
+  start, the client says so and the session shows why.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.

@@ -480,6 +480,88 @@ fn switch_answer(req: u64, outcome: Result<(), crate::state::SwitchRefusal>) -> 
 }
 
 /// `OperationOk` for `req`, or `OperationError` with the refusal's sentence.
+/// The answer to a user message `submit_user_message` took or refused (feature 938, FR-008): a
+/// refusal names itself in `detail` (BUG-2216); a delivery is written off the connection loop, as the
+/// write to the CLI's stdin may block on a full pipe, and answered once written. The text and
+/// pictures are never logged.
+fn answer_submitted(
+    state: &Arc<DaemonState>,
+    client: crate::state::ClientId,
+    req: u64,
+    submitted: Result<Option<crate::state::Delivery>, micold_core::structured::UserMessageRefusal>,
+) {
+    match submitted {
+        Err(why) => state.send(client, refused_message(req, &why)),
+        Ok(None) => state.send(client, ack_or_refused(req, Ok(()))),
+        Ok(Some(delivery)) => {
+            let state = Arc::clone(state);
+            tokio::task::spawn_blocking(move || {
+                let answer = match state.deliver(delivery) {
+                    Ok(()) => ack_or_refused(req, Ok(())),
+                    Err(err) => DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::IoFailed,
+                        message: crate::structured::UserMessageUndelivered::WriteFailed(err)
+                            .to_string(),
+                        detail: None,
+                    },
+                };
+                state.send(client, answer);
+            });
+        }
+    }
+}
+
+/// A refused user message: `Refused`, with the refusal's name in `detail` (BUG-2216).
+fn refused_message(req: u64, why: &micold_core::structured::UserMessageRefusal) -> DaemonMsg {
+    DaemonMsg::OperationError {
+        req,
+        kind: ErrorKind::Refused,
+        message: why.to_string(),
+        detail: Some(why.code().to_owned()),
+    }
+}
+
+/// Resume `session` (BUG-2216: nothing hosts it, as after a restart of the daemon), then submit
+/// `message` to it. A start the location's occupancy blocks is refused `start_blocked`, one that
+/// fails `not_started`, each with the daemon's reason; the session's catalog row shows the failure
+/// too, as any failed start's.
+fn resume_then_submit(
+    state: &Arc<DaemonState>,
+    client: crate::state::ClientId,
+    req: u64,
+    session: micold_core::session::SessionId,
+    message: micold_core::structured::input::Message,
+) {
+    let additional = micold_core::occupancy::Additional::No;
+    if let Some(why) = state.start_refusal(session, additional) {
+        state.send(client, start_refused(req, "start_blocked", why));
+        return;
+    }
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        if !ops::start_announced(&state, session, LaunchMode::Resume, additional).await {
+            let why = state
+                .start_failure(session)
+                .unwrap_or_else(|| "the session's process did not start".to_owned());
+            state.send(client, start_refused(req, "not_started", why));
+            return;
+        }
+        let submitted = state.submit_user_message(client, session, message);
+        answer_submitted(&state, client, req, submitted);
+    });
+}
+
+/// A user message refused because its session could not be resumed: `detail` names why.
+fn start_refused(req: u64, detail: &str, why: String) -> DaemonMsg {
+    DaemonMsg::OperationError {
+        req,
+        kind: ErrorKind::Refused,
+        message: format!("The session did not start, so the message was not sent: {why}"),
+        detail: Some(detail.to_owned()),
+    }
+}
+
 fn ack_or_refused(req: u64, outcome: Result<(), String>) -> DaemonMsg {
     match outcome {
         Ok(()) => DaemonMsg::OperationOk {
@@ -1452,33 +1534,20 @@ where
                 text,
                 images,
             } => {
-                let submitted = micold_core::structured::attachment::check_images(&images)
-                    .map_err(|why| why.to_string())
-                    .and_then(|()| {
-                        let message = micold_core::structured::input::Message { text, images };
-                        state
-                            .submit_user_message(id, session, message)
-                            .map_err(|why| why.to_string())
-                    });
-                match submitted {
-                    Err(why) => state.send(id, ack_or_refused(req, Err(why))),
-                    Ok(None) => state.send(id, ack_or_refused(req, Ok(()))),
-                    Ok(Some(delivery)) => {
-                        let state = Arc::clone(state);
-                        tokio::task::spawn_blocking(move || {
-                            let answer = match state.deliver(delivery) {
-                                Ok(()) => ack_or_refused(req, Ok(())),
-                                Err(err) => DaemonMsg::OperationError {
-                                    req,
-                                    kind: ErrorKind::IoFailed,
-                                    message:
-                                        crate::structured::UserMessageUndelivered::WriteFailed(err)
-                                            .to_string(),
-                                    detail: None,
-                                },
-                            };
-                            state.send(id, answer);
-                        });
+                if let Err(why) = micold_core::structured::attachment::check_images(&images) {
+                    state.send(id, ack_or_refused(req, Err(why.to_string())));
+                } else {
+                    let message = micold_core::structured::input::Message { text, images };
+                    let submitted = state.submit_user_message(id, session, message.clone());
+                    match submitted {
+                        // BUG-2216: a session no process hosts, as every one after a restart of
+                        // the daemon, is resumed by the message, which then goes to it.
+                        Err(micold_core::structured::UserMessageRefusal::NotRunning)
+                            if state.resumes_on_message(session) =>
+                        {
+                            resume_then_submit(state, id, req, session, message);
+                        }
+                        submitted => answer_submitted(state, id, req, submitted),
                     }
                 }
             }

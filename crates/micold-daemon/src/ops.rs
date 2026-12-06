@@ -759,7 +759,7 @@ pub async fn start_with_prompt(
 
 /// Start `session` as [`start_session`] does, with every window told it is starting first; whether
 /// it is running.
-async fn start_announced(
+pub async fn start_announced(
     state: &Arc<DaemonState>,
     session: SessionId,
     launch: LaunchMode,
