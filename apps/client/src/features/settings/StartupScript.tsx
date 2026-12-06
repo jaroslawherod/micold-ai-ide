@@ -49,21 +49,32 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
       current = false;
     };
   }, [orchestrator, daemon]);
+  // A failed read leaves Edit offered: pressing it reads again and says why it cannot (#2198 FR-008).
+  const checkEditable = useCallback(() => {
+    let current = true;
+    orchestrator.getStartupScript(daemon).then(
+      (s) => current && setEditable(s.editable),
+      () => current && setEditable(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [orchestrator, daemon]);
+  const refresh = () => {
+    load();
+    checkEditable();
+  };
   useEffect(() => {
     setStartup(undefined);
     setEditing(null);
     setEditable(undefined);
-    let current = true;
-    orchestrator.getStartupScript(daemon).then(
-      (s) => current && setEditable(s.editable),
-      () => undefined,
-    );
+    const stopCheck = checkEditable();
     const stop = load();
     return () => {
-      current = false;
+      stopCheck();
       stop();
     };
-  }, [load, orchestrator, daemon]);
+  }, [load, checkEditable]);
   // The section keys this group by daemon, so an answer for another daemon never lands here.
   const edit = () =>
     opening.run(
@@ -127,7 +138,7 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
         <StartupScriptForm daemon={daemon} initial={editing.script} onDone={saved} onCancel={() => setEditing(null)} />
       ) : (
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.xs }}>
-          <Button compact onPress={load} accessibilityLabel={t("settings.startup.refresh")}>
+          <Button compact onPress={refresh} accessibilityLabel={t("settings.startup.refresh")}>
             {t("settings.startup.refresh")}
           </Button>
           {editable === true ? (

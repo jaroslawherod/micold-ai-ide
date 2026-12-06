@@ -96,6 +96,21 @@ describe("editing the start script (#2061 M6a3b)", () => {
     await waitFor(() => expect(group().getByLabelText("Edit start script")).toBeTruthy());
   });
 
+  it("still offers Edit when the editability read failed, and Refresh reads it again (#2198)", async () => {
+    const mock = createMockApi();
+    mock.control.setStartupEditable(d1, false);
+    const orch = mock.api.orchestrator;
+    const real = orch.getStartupScript.bind(orch);
+    let reads = 0;
+    orch.getStartupScript = (d) => (reads++ === 0 ? Promise.reject(new Error("offline")) : real(d));
+    await openSettings(mock);
+    // The failed read says nothing: Edit stays offered, and pressing it reads again and learns the truth.
+    await waitFor(() => expect(group().getByLabelText("Edit start script")).toBeTruthy());
+    await press(group().getByLabelText("Edit start script"));
+    await waitFor(() => expect(group().getByTestId("startup-read-only-d1")).toBeTruthy());
+    expect(group().queryByLabelText("Edit start script")).toBeNull();
+  });
+
   it("writes an inline script, then says it runs at the next start", async () => {
     const mock = await openSettings();
     await press(group().getByLabelText("Edit start script"));

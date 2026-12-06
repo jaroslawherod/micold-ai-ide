@@ -2,13 +2,7 @@
 // Edit waiting for the daemon's editability, `{issue_body}` in the first-prompt prefill, the Alt+N
 // toast with no daemon online, and `?` / Alt+N reaching a focused terminal.
 import { expect, test } from "@playwright/test";
-import { openSettings, signIn } from "./helpers";
-
-type Mock = { storePromptTemplate(daemon: string, text: string): void; setStartupEditable(daemon: string, editable: boolean): void };
-const mock = (page: import("@playwright/test").Page) => ({
-  template: (text: string) => page.evaluate((t) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.storePromptTemplate("d1", t), text),
-  editable: (editable: boolean) => page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable),
-});
+import { openSettings, setStartupEditable, signIn, storePromptTemplate } from "./helpers";
 
 test("below 600 px a drawer button opens the settings sections and picks one", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
@@ -20,6 +14,19 @@ test("below 600 px a drawer button opens the settings sections and picks one", a
   await expect(drawer).toBeVisible();
   await drawer.getByTestId("settings-section-daemons").click();
   await expect(page.getByTestId("settings-body-daemons")).toBeVisible();
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+});
+
+test("the settings drawer does not stay open when the page widens and narrows again", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await signIn(page);
+  await openSettings(page, "appearance");
+  await page.getByTestId("settings-drawer-open").click();
+  await expect(page.getByTestId("modal-drawer")).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(page.getByTestId("settings-drawer-open")).toHaveCount(0);
+  await page.setViewportSize({ width: 400, height: 800 });
+  await expect(page.getByTestId("settings-page")).toBeVisible();
   await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
 });
 
@@ -42,7 +49,7 @@ test("Edit on the start script shows once the daemon says it is editable", async
 
 test("Edit on the start script never shows for a read-only daemon", async ({ page }) => {
   await signIn(page);
-  await mock(page).editable(false);
+  await setStartupEditable(page, false);
   await openSettings(page, "daemons");
   const group = page.getByTestId("settings-startup-d1");
   await expect(group.getByTestId("startup-read-only-d1")).toBeVisible();
@@ -51,7 +58,7 @@ test("Edit on the start script never shows for a read-only daemon", async ({ pag
 
 test("a worktree made from an issue prefills the issue body into the first prompt", async ({ page }) => {
   await signIn(page);
-  await mock(page).template("Fix {issue_title}: {issue_body}");
+  await storePromptTemplate(page, "Fix {issue_title}: {issue_body}");
   await page.getByTestId("new-worktree-action").first().click();
   const dialog = page.getByTestId("new-worktree-dialog");
   await dialog.getByRole("radio", { name: "From a GitHub issue" }).click();
@@ -71,6 +78,7 @@ test("Alt+N with no daemon online opens no dialog and shows a toast", async ({ p
   await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
 });
 
+// A regression guard: `?` and Alt+N already reached a focused terminal (`keptByTarget`) before M3.
 test("? and Alt+N typed in a focused terminal reach it and open no overlay", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").nth(1).click();

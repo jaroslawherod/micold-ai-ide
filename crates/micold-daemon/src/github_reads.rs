@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use micold_core::git::{parse_remote_list, Git, GitCli};
 use micold_core::github::{
-    choose_remote, load_listing, GithubRepo, Issue, IssueLoadError, IssueLookupError, IssueSource,
-    RemoteChoice,
+    choose_remote, describe_listed, load_listing, next_description_cursor, GithubRepo, Issue,
+    IssueLoadError, IssueLookupError, IssueSource, RemoteChoice,
 };
 use micold_core::protocol::messages::{
     CatalogSnapshot, ChangeFileDiff, ChecksState, ClientMsg, IssueRow, IssueState, OperationResult,
@@ -108,6 +108,24 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|e| Err(GithubRefusal::new("github_failed", e.to_string())))
 }
 
+/// The second pass of the listing (038 FR-024): the list query leaves the bodies out, so read them
+/// page by page and put each on its issue, for the default prompt's `{issue_body}` (#2198). A
+/// failed page ends the pass: the issues keep what they hold and the list is still answered.
+fn describe_issues(source: &dyn IssueSource, repo: &GithubRepo, issues: &mut [Issue]) {
+    let (mut cursor, mut pages_read) = (None::<String>, 0);
+    loop {
+        let Ok(page) = source.describe_open(repo, cursor.as_deref()) else {
+            return;
+        };
+        pages_read += 1;
+        describe_listed(issues, &page);
+        match next_description_cursor(cursor.as_deref(), &page, pages_read) {
+            Some(next) => cursor = Some(next),
+            None => return,
+        }
+    }
+}
+
 fn issue_row(issue: &Issue) -> IssueRow {
     IssueRow {
         number: issue.number(),
@@ -193,8 +211,9 @@ impl Reads<'_> {
                 (hits, held, false)
             }
             None => {
-                let listing =
+                let mut listing =
                     load_listing(source.as_ref(), &repo).map_err(|e| issue_refusal(&e))?;
+                describe_issues(source.as_ref(), &repo, &mut listing.issues);
                 (listing.issues, listing.total_open, listing.complete)
             }
         };

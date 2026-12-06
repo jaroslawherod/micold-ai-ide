@@ -2,7 +2,7 @@
 // Integrations and Tokens, the shown one named by `?section=`. Wide, the list of sections sits beside
 // the content; below 600 px the list is a level of its own and a section opens over it, with a way
 // back. Each online daemon's settings are read once for the page, whichever sections show them.
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { Button, Divider, Text, useTheme } from "react-native-paper";
 import { useApi } from "../../api/ApiProvider";
@@ -56,6 +56,10 @@ export function SettingsPage({ section, onSection }: SettingsPageProps) {
   // Wide, a page with no section shows Account; narrow, it shows the list.
   const shown = section ?? (wide ? "account" : undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // The drawer closes with the narrow section view it belongs to (Back, or widening past 600 px).
+  useEffect(() => {
+    if (!shown || wide) setDrawerOpen(false);
+  }, [shown, wide]);
   const menu = useRef<React.ComponentRef<typeof View>>(null);
   const list = <SectionList selected={shown} onSelect={onSection} />;
   const content = shown ? (

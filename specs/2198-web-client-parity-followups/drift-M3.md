@@ -14,5 +14,12 @@ One line per changed file the tasks of M3 do not name. Paths are repo-relative.
 | `packages/protocol/tests/real/promptPrefill.test.ts` | T022: `{issue_body}` request, listed-issue body mapping and mock render. |
 | `apps/client/src/components/Choice.tsx`, `apps/client/src/features/settings/SettingsPage.tsx`, `apps/client/src/features/settings/StartupScript.tsx`, `apps/client/src/features/projects/NewWorktreeDialog.tsx`, `apps/client/src/features/session/NewSessionDialog.tsx`, `apps/client/tests/components/choice.test.tsx` | T023, T024, T025, T022: named in tasks.md without the `apps/client/` prefix. |
 | `packages/protocol/src/api.ts`, `packages/protocol/src/mock/index.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/src/generated/client-api.ts` | T020, T025: named in tasks.md without the `packages/protocol/` prefix. |
+| `apps/client/e2e/settings-shortcuts.spec.ts`, `apps/client/e2e/helpers.ts` | T021: the M3 e2e cases (T021 names no file); the mock helpers `storePromptTemplate` and `setStartupEditable` live in `helpers.ts` beside `pushChange`. |
+| `packages/protocol/src/mock/index.ts` | T025: `MOCK_ISSUES` (not `mock/fixture.ts`) holds issue #42's body; `renderPromptTemplate` takes `issueBody`. |
+| `apps/client/src/features/shell/AppShell.tsx` | T026: `onNewSession` doc now says Alt+N may toast instead of opening. |
+| `crates/micold-daemon/src/github_reads.rs`, `crates/micold-daemon/tests/orchestrator/github_reads_local.rs`, `crates/micold-daemon/tests/orchestrator/ws_github.rs` | T025 (review A F1): the list query carries no bodies, so `issue_list` runs the description pass; tests with a list-mode source whose listed issues carry no body. |
+| `crates/micold-core/src/client_api/messages.rs`, `crates/micold-core/tests/client_api_issue_body.rs`, `crates/micold-core/tests/main.rs` | T022/T025: redacting `Debug` for `GithubIssue` and `IssueRow`; wire roundtrip of `body` and `issue_body`. |
+
+`shortcuts.ts` and `tests/navigation/shortcuts.test.ts` are unchanged: `isNewSessionKey` already had its KeyN cases, and the no-daemon toast lives in `app/(app)/index.tsx`, covered by the Alt+N e2e.
 
 T021: the terminal-key e2e passed on the pre-change code. `keptByTarget` already leaves `?` and Alt+N to `.xterm`, so no `shortcuts.ts` fix ships and the case stays as a regression guard (red log: `tdd/logs/red-m3-e2e.txt`, five of the seven cases fail without the change).

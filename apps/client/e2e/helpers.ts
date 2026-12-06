@@ -33,3 +33,15 @@ export async function pickLocale(page: Page, name: string): Promise<void> {
   while (new URL(page.url()).pathname.startsWith("/settings")) await page.goBack();
   await expect(page.getByTestId("overview-pane")).toBeVisible();
 }
+
+type Mock = { storePromptTemplate(daemon: string, text: string): void; setStartupEditable(daemon: string, editable: boolean): void };
+
+/** Stores daemon `d1`'s default prompt template in the mock (mock builds only). */
+export async function storePromptTemplate(page: Page, text: string): Promise<void> {
+  await page.evaluate((t) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.storePromptTemplate("d1", t), text);
+}
+
+/** Sets whether the mock's daemon `d1` lets its start script be edited (mock builds only). */
+export async function setStartupEditable(page: Page, editable: boolean): Promise<void> {
+  await page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable);
+}

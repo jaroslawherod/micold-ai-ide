@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-abvqin
 - **Started**: 2026-12-06
-- **Phase**: M3 implemented, gate running, reviews A and B pending (orchestrator)
-- **Next step**: dispatch review A and B from /tmp/scratch-2198 prompts, fix, push, orchestrator opens the PR
+- **Phase**: M3 round 1 fixes done, round 2 reviews A and B pending (orchestrator)
+- **Next step**: dispatch review A and B round 2 from /tmp/scratch-2198/A2-prompt.txt, B2-prompt.txt, then push and open the PR
 
 ## Pull requests
 
@@ -62,6 +62,8 @@
 | review B | 1 | M2 | 373ace4ce | e3c2f6d52:373ace4ce | CLEAN (1 MINOR F1: T010/T016 ticked with no change; annotated in tasks.md) |
 | review A | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CLEAN |
 | review B | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CHANGES (F1 MAJOR SnapshotProvider.tsx missing from drift-M2.md; fixed by the orchestrator, plan-drift exit 0) |
+| M3 diff A | 1 | M3 code diff (opus, high) | f54d0fe322c9c9941f2d04cec777c248b998b548 | 0bd4ebcc9c579e2afbfd8a0841e0e34b9d9c1db9:f54d0fe322c9c9941f2d04cec777c248b998b548 | CHANGES (F1-F3 MAJOR: `{issue_body}` empty against a real daemon, start-script editability failure swallowed, settings drawer state not reset; F4-F6 MINOR; all fixed) |
+| M3 diff B | 1 | M3 conformance (sonnet) | f54d0fe322c9c9941f2d04cec777c248b998b548 | 0bd4ebcc9c579e2afbfd8a0841e0e34b9d9c1db9:f54d0fe322c9c9941f2d04cec777c248b998b548 | CHANGES (F1-F2 MAJOR: T022 tests, drift record; F3 MINOR; fixed) |
 
 ## Declined review findings
 

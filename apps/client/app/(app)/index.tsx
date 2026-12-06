@@ -178,7 +178,8 @@ function Home() {
   const newSession = useCallback(() => setOverviewDialog("session"), []);
   // Alt+N with no daemon online opens no dialog and says why (#2198 FR-009).
   const [noDaemonToast, setNoDaemonToast] = useState(false);
-  const newSessionShortcut = online ? newSession : () => setNoDaemonToast(true);
+  // Before the first snapshot nothing is known: no toast then.
+  const newSessionShortcut = online ? newSession : () => snapshot && setNoDaemonToast(true);
   const fab = (variant: "extended" | "icon" | "floating") => (
     <NewSessionFab
       variant={variant}

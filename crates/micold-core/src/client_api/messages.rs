@@ -751,7 +751,7 @@ pub enum BranchSource {
 }
 
 /// One open GitHub issue (#2061 M4c1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct GithubIssue {
     /// Its number.
     pub number: u64,
@@ -766,6 +766,20 @@ pub struct GithubIssue {
     /// Its whole body as plain text, for the prompt's `{issue_body}` (#2198); empty when absent.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
+}
+
+/// The body is user text: it stays out of every log line and panic message (038 FR-025).
+impl std::fmt::Debug for GithubIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GithubIssue")
+            .field("number", &self.number)
+            .field("title", &self.title)
+            .field("labels", &self.labels)
+            .field("updated_at", &self.updated_at)
+            .field("author", &"<redacted>")
+            .field("body", &"<redacted>")
+            .finish()
+    }
 }
 
 /// A pull request's state (#2061 M4c1).
