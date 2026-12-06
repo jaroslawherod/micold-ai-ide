@@ -67,3 +67,11 @@ What M17 built differs from tasks.md T120 to T122 and from drift-M16.md; later r
 - **Deferred from drift-M16, still deferred** (each needs a daemon-to-orchestrator or client-API change,
   not cheap here): the `upstream.used` audit row, `HeldTokens.kind`, and a session notice for
   `RelayUnavailable`.
+
+## Worktree order ordering (close of #2175)
+
+Review A round 2 left one MINOR: a worktree order built the project's token before `require_relay` could
+refuse a daemon without `mcp-relay/1`. Fixed in the close: `require_relay` runs first in `work_order`
+(`directory.rs`), as for a location order (A-F5). Test `ws_upstreams::a_refused_worktree_order_hands_over_no_token_first`
+seen red (a `token.handed` row was audited) then green. It is a daemon-level test through the orchestrator's
+WebSocket, not a kind e2e: the kind stack's daemons all announce `mcp-relay/1`, so the refusal path is not reachable there.
