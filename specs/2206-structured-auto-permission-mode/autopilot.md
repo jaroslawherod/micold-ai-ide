@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
 - **Phase**: close
-- **Next step**: close PR open on the orchestrator's push; reviews of the close diff pending (prompt /tmp/scratch-2206/close-review-prompt.txt)
+- **Next step**: close review round 2 (sonnet, fix diff from snapshot daef1be…) then finish the ledger (Phase done, handoff) and push
 
 ## Pull requests
 
@@ -32,7 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Notes
 
 - During the main merge into M2 (`8e0022d`, `ed2756b`) the orchestrator resolved the #2207 conflicts (structured ticked by default) in `NewSessionDialog` and the `promptPrefill` tests; `89cb35b` then updated the prefill expectations to carry Auto.
-- Close: review B was CLEAN for M1 and M2, so `speckit-converge` was skipped; `drift-M1.md` and `drift-M2.md` hold the plan drift. `tdd/verification.md` is PASS_WITH_GAPS (quick audit, no mutation).
+- Close: review B was CLEAN for M1 and M2, so `speckit-converge` was skipped; `drift-M1.md` and `drift-M2.md` hold the plan drift. `tdd/verification.md` is PASS_WITH_GAPS (quick audit, no mutation). The orchestrator added `4d1f224` (Playwright stack e2e `structured.spec.ts` "#2206 US1" and the stack stand-in `fake-cli/claude` reporting the launched mode; 6/6 chromium locally), so the close PR touches test code. Main-break fix `2040163` on M2: #2207's new `SessionSummary` test initializer lacked M1's `auto_unavailable`, which broke main's clippy after M1 merged.
 
 ## Decisions
 
@@ -70,6 +70,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Milestone M2 B | 1 | M2 | c08cd080f9f7b374d064f2b27014b96fb174d960 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | pending |
 | Milestone M2 A | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CHANGES (4 MINOR, all fixed: F1 re-pick, F2 enabled, F3 stale failure, F4 useChipRequest) |
 | Milestone M2 B | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CLEAN (2 MINOR: F1 test added, F2 noted in PR body) |
+| Close 2206 | 1 | close | b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | pending |
 
 ## Declined review findings
 
@@ -91,4 +92,4 @@ None.
 - SC-002 (jaro): a real-account manual check that a structured session in Auto completes routine edits and commands with 0 permission cards from routine requests, and that a request the classifier hands over raises exactly one card. Cannot run in the cloud; record the result in the close PR.
 - SC-006: the one-off check that the kind probe fails on a build without the Auto default is not recorded.
 
-- Facts for plan: `PermissionMode` (crates/micold-core/src/session.rs) gets `Auto` last (postcard indices); `launch_args` in crates/micold-core/src/structured/permission/mod.rs; report mapping in crates/micold-daemon/src/state.rs (~8074); web create path crates/micold-daemon/src/orchestrator/directory.rs:1109 passes `PermissionMode::default()`; the web client (apps/client) has no mode control yet; e2e suite `ui` is a placeholder blocked on #1954, so the kind assertion likely extends scripts/local-stack-session-probe.sh (stand-in claude records argv).
+- Facts for plan: `PermissionMode` (crates/micold-core/src/session.rs) gets `Auto` last (postcard indices); `launch_args` in crates/micold-core/src/structured/permission/mod.rs; report mapping in crates/micold-daemon/src/state.rs (~8074); web create path crates/micold-daemon/src/orchestrator/directory.rs:1109 passes `PermissionMode::default()`; (historical, from design: the web client had no mode control and the `ui` suite was a placeholder, so the kind assertion extends scripts/local-stack-session-probe.sh; M2 added the control and `4d1f224` the Playwright stack e2e.)
