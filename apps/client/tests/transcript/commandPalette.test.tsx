@@ -125,6 +125,18 @@ describe("command palette", () => {
     expect(screen.getByLabelText("Prompt").props.value).not.toBe("/clear ");
   });
 
+  it("Alt+Enter after picking a command appends the new line at the end, not at a stale caret", async () => {
+    await open();
+    await type("/co");
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "selectionChange", { nativeEvent: { selection: { start: 1, end: 1 } } }));
+    await key("Tab");
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/compact ");
+    await act(async () =>
+      fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: false, altKey: true }, preventDefault: () => undefined }),
+    );
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/compact \n");
+  });
+
   it("refuses to send a terminal-only command and keeps the draft; any other slash text is sent as written", async () => {
     const sent = await open();
     await type("/login");

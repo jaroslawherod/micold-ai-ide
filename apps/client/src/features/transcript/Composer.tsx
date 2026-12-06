@@ -153,6 +153,7 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
       return;
     }
     edit(`/${c.name} `);
+    setSelection(null);
   };
 
   const send = () => {
@@ -171,6 +172,7 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
       () => {
         setBusy(false);
         setText((now) => (now === prompt ? "" : now));
+        setSelection(null);
         if (held.current === sent) held.current = [];
         setPictures((now) => (now === sent ? [] : now));
         setRefusal(null);
@@ -296,6 +298,7 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
           onCancel={() => setEditing(false)}
           onDone={(next) => {
             edit(next);
+            setSelection(null);
             setEditing(false);
           }}
         />

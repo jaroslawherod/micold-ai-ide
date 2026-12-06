@@ -286,7 +286,7 @@ transcript scrolls; open a new terminal session: "Connecting…" shows until the
 2. **Given** an agent session with a transcript taller than the pane, **When** the user scrolls the
    transcript, **Then** the composer stays pinned at the bottom of the pane. (Q9)
 3. **Given** the composer, **When** it renders, **Then** the effort level shows as a compact chip
-   beside Send that opens the effort choices, and a "Enter to send, Alt+Enter for a new line" hint is shown
+   beside Send that opens the effort choices, and the hint "Enter to send, Alt+Enter for a new line"
    (BUG-2208; the hint was "Ctrl+Enter to send"). (Q9)
 4. **Given** a terminal session with no output yet, **When** it renders, **Then** a framed surface
    shows "Connecting…" until the connection opens and "No output yet" once it is open but empty.
