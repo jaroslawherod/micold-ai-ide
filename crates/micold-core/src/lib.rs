@@ -96,6 +96,7 @@ pub mod scoped_credential;
 pub mod script_path_check;
 pub mod selector;
 pub mod session;
+pub mod session_env;
 pub mod settings;
 pub mod setup;
 pub mod sidebar_groups;

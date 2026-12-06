@@ -18,7 +18,6 @@ async function at(width: number) {
   await act(async () => {});
   return { mock, rerender };
 }
-const flat = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
 const cardWidths = () => screen.getAllByTestId("overview-card").map((c) => StyleSheet.flatten(c.props.style).width as number);
 
 describe("gridColumns", () => {
@@ -39,9 +38,9 @@ describe("home layout", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("puts the sidebar beside a multi-column grid at 1280 px", async () => {
+  it("puts the drawer beside a multi-column grid at 1280 px", async () => {
     await at(1280);
-    expect(flat("home-body").flexDirection).toBe("row");
+    expect(screen.getByTestId("drawer")).toBeTruthy();
     expect(screen.getAllByTestId("overview-card")).toHaveLength(30);
     const widths = cardWidths();
     expect(new Set(widths).size).toBe(1);
@@ -49,14 +48,14 @@ describe("home layout", () => {
     expect(widths[0]! * 3).toBeLessThan(1280 - 300);
   });
 
-  it("uses the wide arrangement at exactly 600 px and stacks at 599 px, sidebar above the grid", async () => {
+  it("uses the wide arrangement at exactly 600 px, and at 599 px the list level alone (2174 FR-005)", async () => {
     await at(600);
-    expect(flat("home-body").flexDirection).toBe("row");
+    expect(screen.getByTestId("drawer")).toBeTruthy();
     await screen.unmount();
     await at(599);
-    expect(flat("home-body").flexDirection).toBe("column");
-    const children = screen.getByTestId("home-body").children as { props: { testID?: string } }[];
-    expect(children.map((c) => c.props.testID)).toEqual(["sidebar-pane", "overview-pane"]);
+    expect(screen.queryByTestId("drawer")).toBeNull();
+    expect(screen.queryByTestId("sidebar-pane")).toBeNull();
+    expect(screen.getByTestId("overview-pane")).toBeTruthy();
   });
 
   it.each([599, 390, 319, 160])("keeps every card inside a %i px window with no horizontal scroll", async (width) => {
@@ -71,7 +70,7 @@ describe("home layout", () => {
     expect(cardWidths()[0]).toBe((592 - CARD_GAP) / 2);
     dims.mockReturnValue({ width: 500, height: 900, scale: 1, fontScale: 1 });
     await rerender(<Index />);
-    expect(flat("home-body").flexDirection).toBe("column");
+    expect(screen.queryByTestId("drawer")).toBeNull();
   });
 
   it("floors a fractional card width so the last card of a row never wraps", async () => {

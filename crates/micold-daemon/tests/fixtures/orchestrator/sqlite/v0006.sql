@@ -1,4 +1,4 @@
--- Schema version 6 seed (#2126 M6): version 5's rows plus one confirmed daemon migration.
+-- Schema version 6 seed (#2175): version 5's rows plus one project's environment allowlist.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -16,7 +16,6 @@ INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) VALUES ('de
 INSERT INTO imports VALUES ('default','registry.json','sha256:00',113);
 INSERT INTO github_tokens VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','acme','acme-org',114,'u1');
 INSERT INTO project_tokens VALUES ('default','remote:github.com/acme-org/app','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','u1');
-INSERT INTO project_registry VALUES ('default','remote:github.com/acme-org/tool','tool','https://github.com/acme-org/tool.git','main','Ada','ada@example.org','u1');
+INSERT INTO project_registry VALUES ('default','remote:github.com/acme-org/tool','tool','https://github.com/acme-org/tool.git','main','Ada','ada@example.org','u1','["SECRET_PROBE"]');
 INSERT INTO project_placements VALUES ('default','remote:github.com/acme-org/tool','d1','/srv/tool','u1');
 INSERT INTO project_setup VALUES ('default','d1','p1','mise install','u1');
-INSERT INTO migrations VALUES ('default','6b1f0c3e-2a4d-4e5f-8a9b-0c1d2e3f4a5b','d1','confirmed','["remote:github.com/acme-org/tool"]','daemon-d1',0,'u1');

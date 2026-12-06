@@ -50,7 +50,7 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - Capability `held-tokens/1` (not `work-order/1`) gates `get_held_tokens`: a daemon of M5a/M5b takes
   work orders but cannot answer `ClientMsg::HeldTokensList`. The answer is
   `OperationResult::HeldTokens { tokens: [HeldToken {name, project, task}] }` over the conversation
-  (the pattern of the other per-daemon reads), not a new `DaemonMsg`. Protocol 104 -> 105 (main took 104 for #2174 while M6 was open).
+  (the pattern of the other per-daemon reads), not a new `DaemonMsg`. Protocol 104 -> 105 (main took 104 for #2174 while M6 was open), then 105 -> 106 (main took 105 for #2175 M15).
 - The client asks `get_held_tokens` and shows the held list (with the "moved" note) when it answers;
   on `unsupported` it shows the old per-daemon block and a "needs a newer daemon" note; on any other
   failure the old block, which reports its own load failure. The client reads no capability.
@@ -67,7 +67,7 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: the per-daemon token on an older daemon; the refusal for a capable one.
 - `crates/micold-daemon/src/orchestrator_link/mod.rs`: announces `held-tokens/1`.
 - `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, `packages/protocol/tests/{api.test.ts,real/settings.test.ts}`: `getHeldTokens`, mock `setHeldTokens`.
-- `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 105 pins.
+- `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 106 pins.
 - `apps/client/src/features/settings/HeldTokens.tsx`: the daemon's held-tokens list (T052).
 - `apps/client/src/features/settings/DaemonSettingsSection.tsx`: shows `HeldTokens`, falls back to the per-daemon block on `unsupported`.
 - `apps/client/src/i18n/{en,pl}.json`: the held-tokens and `github_tokens_moved` strings.
@@ -75,12 +75,12 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-core/src/client_api/classify.rs`: classifies the new `get_held_tokens` request.
 - `crates/micold-daemon/src/orchestrator/ws.rs`: routes `get_held_tokens` to `Directory::held_tokens`.
 - `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`: `get_held_tokens` and `held_tokens` regenerated (`api-types.sh`).
-- `crates/micold-daemon/migrations/{sqlite,postgres}/0006_daemon_migrations.sql`: the `daemon_migrations` table migration step 1 records into (T050).
+- `crates/micold-daemon/migrations/{sqlite,postgres}/0008_daemon_migrations.sql`: the `daemon_migrations` table migration step 1 records into (T050).
 - Part 5 (review fixes): `crates/micold-core/src/scoped_credential/git_env.rs` (`git_env_for_task`), `crates/micold-core/src/work_order.rs` (`TaskId::is_location`), `crates/micold-daemon/src/{state.rs,server.rs,work_orders.rs}` (location waits and ends), `crates/micold-daemon/tests/orchestrator/ws_migration.rs` (running session, no task token).
 
 ## Migration step 1 (T050, T053, T057)
 
-- Orchestrator-driven over a conversation, in the unreleased protocol 105 (no second bump):
+- Orchestrator-driven over a conversation, in the unreleased protocol 106 (no second bump):
   `ClientMsg::MigrationStart` -> `OperationResult::MigrationUpload {upload}` (or `MigrationDone`
   once confirmed) -> `ClientMsg::MigrationAck {ack}` -> `OperationResult::MigrationComplete` ->
   `ClientMsg::MigrationConfirmed` -> `OperationOk(Ack)`; `ClientMsg::MigrationFailed {code}` keeps
@@ -94,8 +94,8 @@ What M6 built differs from plan.md and the contracts here; later milestones read
   `https://github.com/<owner>/<repo>` from `github_repo`, `default_branch` is not sent; a project
   still being cloned is left out.
 - The orchestrator imports under a per-service lock (two daemons on one repository extend the same
-  placements), records `migrations(imported)` then `confirmed` (migration 0006, both dialects,
-  seeds `v0006.sql`), audits `daemon.migrated`, and maps the token only to uploaded projects that
+  placements), records `migrations(imported)` then `confirmed` (migration 0008, both dialects,
+  seeds `v0008.sql`), audits `daemon.migrated`, and maps the token only to uploaded projects that
   have no mapping yet: a mapping the user chose is never replaced.
 - The watcher (`InProcess::migrate_linked`, spawned in `serve_all` with the token store) polls the
   registry every second rather than waiting on `shared.changed()`, whose `Notify` has one waiter
@@ -130,6 +130,35 @@ What M6 built differs from plan.md and the contracts here; later milestones read
   user. A token the user named `daemon-…` themselves is announced too, once.
 - Files: `apps/client/src/features/settings/MigrationNotice.tsx` (new),
   `OrchestratorGithubTokens.tsx`, `apps/client/src/i18n/{en,pl}.json`,
-  `apps/client/src/i18n/localeStore.ts` (`browserStorage` exported),
+  `apps/client/src/platform/storage.ts`'s `browserStorage` (main moved it there; M6 first exported it from `localeStore.ts`),
   `apps/client/tests/settings/migrationNotice.test.tsx`.
 - Docs (T056): `docs/user-guide/orchestrator-mode.md`, `docs/user-guide/daemon-configuration.md`.
+
+## Merge of main 4e241b222 (#2175 M15 session env allowlist, #2174 M3a/M3b/M4a)
+
+- Main took protocol 105 (M15) and migrations 0006, 0007 (`project_env_allowlist`,
+  `env_notices`). M6 moves to protocol 106 (`version.rs`, `schema_hash.rs`, `protocol_roundtrip.rs`,
+  `MOCK_PROTOCOL_VERSION`, `contracts/client-api.md`) and its migration to
+  `0008_daemon_migrations.sql`, both dialects. Fixtures: `v0006.sql` is main's; M6's seed row is
+  now `v0008.sql`, main's `v0007.sql` rows plus the confirmed migration.
+- Session task env with M15's explicit environment: the task's git environment (`GIT_CONFIG_*`
+  credential helper and SSH->HTTPS `insteadOf` with `pushInsteadOf`, `MICOLD_TASK_*`) reaches a
+  session, a shell and a setup script through `passed_env_for` as daemon-set variables, not through
+  the allowlist; those names are reserved (`GIT_CONFIG_*`, `MICOLD_*`, `GIT_SSH_COMMAND`,
+  `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`), so no allowlist entry can override or duplicate them.
+  M6's private `shell_env_for` (include vars + task env) was dropped for main's public one, which
+  adds the same task env plus the allowlisted variables.
+- A `location` order now carries its project's `env_allowlist` (`build_location_order`, as
+  `build_work_order` does; the clone order stays empty as on main), `begin_location_task` passes it
+  to `begin_session_task`, and the vacancy end of a location's task drops its `task_allowlist`
+  entry too, so an ended task's names do not reach a later session in that directory. Tests:
+  core `a_location_order_carries_the_projects_allowlist`, daemon
+  `state::location_wait_tests::a_locations_allowlist_lasts_as_long_as_its_task` (red without the
+  drop: "the ended task's allowlist outlived it").
+- Pushes stay on SSH, but under M15 a session no longer inherits `SSH_AUTH_SOCK`: an SSH push from
+  a session needs it in the daemon's or the project's allowlist. That is M15's policy, unchanged.
+- Client: main replaced the settings dialog with the Settings page (Daemons, Integrations, Tokens);
+  `DaemonGithubTokens` (held tokens) takes the place of `GithubTokens` in `DaemonTokens`. The
+  held-tokens and migration-notice tests render through `tests/support/settings.tsx`; the
+  `needsNewer` note is found under `settings-tokens-d1`. `MigrationNotice.tsx` imports
+  `browserStorage` from `platform/storage.ts`.

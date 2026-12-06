@@ -47,3 +47,17 @@ describe the exchange; where they differ, the note says which step.
    (SC-010). Sessions in flight keep running and keep their old files until step 4 of the last step.
 
 The user is told once (a notice row in the client) with the token name, the projects mapped and any rename.
+
+## Sub-epic E: the session environment (#2175, FR-046)
+
+An upgrade changes what sessions and setup scripts inherit, not what is stored. The registry gains
+`projects.env_allowlist` (migration `0006`, default `[]`), so every existing project has an empty
+allowlist and its sessions get the basics, the daemon-set variables and the daemon-wide
+`session.env_allowlist` (empty unless configured). Nothing is migrated from a daemon. The first start
+of the new daemon keeps the names of the variables it inherited that are no longer passed on in
+`<data_dir>/env-notice.pending` (names only), sends `DaemonMsg::EnvNotice` on every connect until
+`ClientMsg::EnvNoticeAck`, then writes `<data_dir>/env-notice`; the marker makes it once. A crash
+before the acknowledgement repeats the notice. The orchestrator keeps one item per daemon in its
+registry database (`env_notices`, migration `0007`: daemon id and a JSON array of names, never values),
+writes it before it acknowledges the daemon, and drops it when the owner dismisses it
+(`dismiss_env_notice`) or the daemon is forgotten, so a restart before the owner sees it loses nothing.

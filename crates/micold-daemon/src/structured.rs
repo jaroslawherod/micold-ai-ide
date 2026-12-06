@@ -33,7 +33,7 @@ use micold_core::terminal::{launch_args, LaunchSpec};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::supervision::ExitOutcome;
-use crate::supervisor::{apply_env_hygiene, ensure_cwd_exists, Supervised, SupervisedChild};
+use crate::supervisor::{apply_session_base, ensure_cwd_exists, Supervised, SupervisedChild};
 
 /// How many live events a viewer may fall behind before its receiver lags (R6).
 const LIVE_CAPACITY: usize = 1024;
@@ -590,7 +590,7 @@ impl StructuredSession {
         // ends (FR-036).
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        apply_env_hygiene(&mut cmd);
+        apply_session_base(&mut cmd);
         cmd.current_dir(&spec.cwd)
             .envs(provider.structured_env().iter().copied())
             .envs(spec.env.iter().map(|(k, v)| (k, v)))

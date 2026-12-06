@@ -446,7 +446,7 @@ const RESERVED_NAMES: &[&str] = &[
     "XDG_DATA_HOME",
 ];
 
-fn is_reserved(name: &str) -> bool {
+pub(crate) fn is_reserved(name: &str) -> bool {
     RESERVED_NAMES.contains(&name) || name.starts_with("GIT_CONFIG_") || name.starts_with("MICOLD_")
 }
 
@@ -957,6 +957,15 @@ impl Checker<'_, '_> {
                     "V16",
                     &format!("{table}.{name}"),
                     format!("`{name}` is reserved and cannot be set in `{table}`"),
+                );
+            }
+        }
+        for (index, name) in session.env_allowlist.iter().enumerate() {
+            if let Err(refusal) = crate::session_env::check_name(name) {
+                self.at(
+                    "V16",
+                    &format!("session.env_allowlist[{index}]"),
+                    refusal.to_string(),
                 );
             }
         }

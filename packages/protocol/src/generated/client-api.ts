@@ -623,6 +623,31 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_daemon_env_allowlist";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The names.
+       */
+      names: string[];
+      type: "set_daemon_env_allowlist";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "dismiss_env_notice";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The project's id.
        */
@@ -1509,6 +1534,18 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The daemon may change it: it started with a configuration file and is not a container
+       * or pod daemon.
+       */
+      editable: boolean;
+      /**
+       * The names, sorted.
+       */
+      names: string[];
+      type: "daemon_env_allowlist";
+    }
+  | {
+      /**
        * A token is stored for the project.
        */
       saved: boolean;
@@ -1932,7 +1969,9 @@ export type ErrorCode =
   | "duplicate_name"
   | "invalid_name"
   | "invalid_owner"
-  | "invalid_token";
+  | "invalid_token"
+  | "env_reserved"
+  | "env_name_invalid";
 
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
@@ -2045,6 +2084,11 @@ export interface ProjectPatch {
    */
   default_branch?: string | null;
   /**
+   * The environment allowlist, replacing the old one; a reserved or malformed name is refused
+   * `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
+   */
+  env_allowlist?: string[] | null;
+  /**
    * The git author; `null` clears it.
    */
   git_identity?: GitIdentity | null;
@@ -2121,6 +2165,11 @@ export interface DaemonDetail {
    */
   capabilities: string[];
   /**
+   * The names of the variables it no longer passes on to sessions, from its one-time upgrade
+   * notice (#2175, FR-046): names only; absent when it sent none or none is pending.
+   */
+  env_notice?: string[];
+  /**
    * Its id.
    */
   id: string;
@@ -2166,6 +2215,10 @@ export interface Session {
    * The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
    */
   effort?: string | null;
+  /**
+   * The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
+   */
+  env_received?: string[];
   /**
    * How its process ended, once it has (#2061, FR-007).
    */
@@ -2955,6 +3008,10 @@ export interface RegistryProject {
    * The default branch.
    */
   default_branch?: string | null;
+  /**
+   * The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).
+   */
+  env_allowlist?: string[];
   /**
    * The git author for its commits.
    */

@@ -8,7 +8,7 @@ import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
 import type { GithubTokenEntry } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
-import { browserStorage } from "../../i18n/localeStore";
+import { browserStorage } from "../../platform/storage";
 import { spacing } from "../../theme/tokens.generated";
 
 export const MIGRATION_NOTICES_KEY = "micold.migrationNoticesSeen";

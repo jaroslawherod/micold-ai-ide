@@ -1,14 +1,15 @@
 // #2126 T014 (US1, FR-002, FR-003, FR-014): the orchestrator's GitHub tokens section in a real
 // browser, on the mock build: the value field is a password field the browser does not autofill,
-// it is empty after saving and the value is nowhere on the page; the section fits the dialog.
+// it is empty after saving and the value is nowhere on the page; the section fits the page. Since
+// 2174 T067 the tokens live in Settings › Tokens, a page, not the settings dialog.
 import { expect, test } from "@playwright/test";
-import { signIn } from "./helpers";
+import { openSettings, signIn } from "./helpers";
 
 const VALUE = "github_pat_E2E_SECRET";
 
 test("adds a token through a password field that is cleared after saving", async ({ page }) => {
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "tokens");
   const section = page.getByTestId("settings-orchestrator-tokens");
   await section.scrollIntoViewIfNeeded();
   await expect(section.getByTestId("settings-orchestrator-tokens-security")).toBeVisible();
@@ -24,11 +25,11 @@ test("adds a token through a password field that is cleared after saving", async
   expect(await page.content()).not.toContain(VALUE);
 });
 
-test("the section stays inside the dialog at 300 px", async ({ page }) => {
+test("the section stays inside the page at 300 px", async ({ page }) => {
   await page.setViewportSize({ width: 300, height: 800 });
   await signIn(page);
-  await page.getByTestId("settings-open").click();
-  const dialog = await page.getByTestId("settings-dialog").boundingBox();
+  await openSettings(page, "tokens");
+  const dialog = await page.getByTestId("settings-content").boundingBox();
   const section = page.getByTestId("settings-orchestrator-tokens");
   await section.scrollIntoViewIfNeeded();
   const box = await section.boundingBox();
@@ -43,7 +44,7 @@ test("the section stays inside the dialog at 300 px", async ({ page }) => {
 // #2126 T030 (SC-001): a second token stored and a project mapped to it, with no daemon involved.
 test("maps a project to a second token", async ({ page }) => {
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "tokens");
   const section = page.getByTestId("settings-orchestrator-tokens");
   await section.scrollIntoViewIfNeeded();
   for (const name of ["first", "second"]) {

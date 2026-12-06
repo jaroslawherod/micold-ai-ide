@@ -2,9 +2,12 @@
 // session's terminal, under a header with the session's name and actions (a terminal's Paste among
 // them, 2174 FR-029).
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
-import type { DaemonId, SessionId } from "@micold/protocol";
+import { Pressable, View } from "react-native";
+import { Text, useTheme } from "react-native-paper";
+import { BACK_ICON, IconAction } from "../../components/IconAction";
+import { OverflowMenu } from "../../components/OverflowMenu";
+import { useFocusRing } from "../../platform/focusRing";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useViewReport } from "../attention/useViewReport";
@@ -18,58 +21,20 @@ import { sessionLabel } from "./label";
 import { RenameDialog } from "./RenameDialog";
 import { companionOf, SideBySideAction, sessionDaemon, TerminalPanes, usePanePair } from "./TerminalPanes";
 
-/** The session header's "End session" action and its confirmation (#2061 US1 scenario 6). */
-export function EndSessionAction({ daemon, sessionId, name, onEnded }: { daemon?: DaemonId; sessionId: SessionId; name: string; onEnded?: () => void }) {
-  const t = useT();
-  const [asking, setAsking] = useState(false);
-  if (!daemon) return null;
-  return (
-    <>
-      <Button testID="end-session-action" mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.end.action")}>
-        {t("session.end.action")}
-      </Button>
-      {asking ? (
-        <EndSessionDialog
-          visible
-          daemon={daemon}
-          session={sessionId}
-          name={name}
-          onDismiss={() => setAsking(false)}
-          onEnded={() => {
-            setAsking(false);
-            onEnded?.();
-          }}
-        />
-      ) : null}
-    </>
-  );
-}
-
-/** The session header's "Rename" action and its dialog (#2061 FR-013). */
-export function RenameAction({ daemon, sessionId, current }: { daemon?: DaemonId; sessionId: SessionId; current: string }) {
-  const t = useT();
-  const [asking, setAsking] = useState(false);
-  if (!daemon) return null;
-  return (
-    <>
-      <Button testID="rename-session-action" mode="outlined" compact onPress={() => setAsking(true)} accessibilityLabel={t("session.rename.action")}>
-        {t("session.rename.action")}
-      </Button>
-      {asking ? (
-        <RenameDialog visible daemon={daemon} session={sessionId} current={current} onDismiss={() => setAsking(false)} onRenamed={() => setAsking(false)} />
-      ) : null}
-    </>
-  );
-}
-
 export function SessionContent({
   sessionId,
   onEnded,
   onOpenSession,
+  onBack,
+  onOpenChanges,
   focus = true,
   wide = true,
 }: {
   sessionId: SessionId;
+  /** The header's back arrow, and the breadcrumb's project part: up to the list (2174 FR-006). */
+  onBack?: () => void;
+  /** The breadcrumb's worktree part: that worktree's Changes. */
+  onOpenChanges?: (location: LocationId) => void;
   onEnded?: () => void;
   /** Opens another session the usual way: the other of two panes, when it takes focus (M5g2). */
   onOpenSession?: (id: SessionId) => void;
@@ -82,6 +47,7 @@ export function SessionContent({
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since this view opened stay mounted, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
+  const [asking, setAsking] = useState<"end" | "rename" | null>(null);
   const [visited, setVisited] = useState<KeptTerminal[]>([]);
   // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
   const { pair, setPair } = usePanePair();
@@ -119,16 +85,23 @@ export function SessionContent({
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
 
   return (
-    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
-      {place ? (
-        <Text testID="session-breadcrumb" variant="labelMedium" numberOfLines={1} accessibilityLabel={t("session.breadcrumb", { path: place })} style={{ color: theme.colors.onSurfaceVariant }}>
-          {place}
-        </Text>
-      ) : null}
-      <View testID="session-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-          {session ? sessionLabel(session, t) : ""}
-        </Text>
+    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ flex: 1, minHeight: 0, gap: spacing.xs }}>
+      <View testID="session-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+        {onBack ? <IconAction icon={BACK_ICON} mirrored label={t("session.back")} onPress={onBack} testID="session-back" /> : null}
+        <View
+          testID="breadcrumb"
+          role="navigation"
+          accessibilityLabel={place ? t("session.breadcrumb", { path: place }) : undefined}
+          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs }}
+        >
+          {project ? <Crumb testID="breadcrumb-project" label={project.name} onPress={onBack} /> : null}
+          {project ? <Separator /> : null}
+          {location ? <Crumb testID="breadcrumb-worktree" label={location.name} onPress={onOpenChanges ? () => onOpenChanges(location.id) : undefined} /> : null}
+          {location ? <Separator /> : null}
+          <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1, minWidth: 0 }}>
+            {session ? sessionLabel(session, t) : ""}
+          </Text>
+        </View>
         {session?.reachable === false ? (
           <Text testID="session-unreachable" variant="labelMedium" style={{ color: theme.colors.error }}>
             {t("session.unreachable")}
@@ -136,9 +109,38 @@ export function SessionContent({
         ) : null}
         {terminal ? <TerminalPasteAction sessionId={sessionId} /> : null}
         {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
-        {location && !location.isDefault ? <RenameAction daemon={daemon} sessionId={sessionId} current={session?.displayName ?? ""} /> : null}
-        <EndSessionAction daemon={daemon} sessionId={sessionId} name={session ? sessionLabel(session, t) : ""} onEnded={onEnded} />
+        {daemon ? (
+          <OverflowMenu
+            label={t("session.menu")}
+            testID="session-menu"
+            items={[
+              ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),
+              { id: "end-session-action", label: t("session.end.action"), icon: "stop-circle-outline", destructive: true, onPress: () => setAsking("end") },
+            ]}
+          />
+        ) : null}
       </View>
+      {session?.envReceived?.length ? (
+        <Text testID="session-env-received" variant="labelSmall">
+          {t("session.envReceived", { names: session.envReceived.join(", ") })}
+        </Text>
+      ) : null}
+      {daemon && asking === "end" ? (
+        <EndSessionDialog
+          visible
+          daemon={daemon}
+          session={sessionId}
+          name={session ? sessionLabel(session, t) : ""}
+          onDismiss={() => setAsking(null)}
+          onEnded={() => {
+            setAsking(null);
+            onEnded?.();
+          }}
+        />
+      ) : null}
+      {daemon && asking === "rename" ? (
+        <RenameDialog visible daemon={daemon} session={sessionId} current={session?.displayName ?? ""} onDismiss={() => setAsking(null)} onRenamed={() => setAsking(null)} />
+      ) : null}
       <TerminalPanes
         kept={kept}
         active={terminal ? sessionId : undefined}
@@ -156,5 +158,34 @@ export function SessionContent({
         )
       ) : null}
     </View>
+  );
+}
+
+/** A breadcrumb part that opens what it names, as a link. */
+function Crumb({ label, onPress, testID }: { label: string; onPress?: () => void; testID: string }) {
+  const theme = useTheme();
+  const ring = useFocusRing(theme.colors.primary);
+  if (!onPress) {
+    return (
+      <Text testID={testID} variant="labelLarge" numberOfLines={1} style={{ flexShrink: 2, minWidth: 0, color: theme.colors.onSurfaceVariant }}>
+        {label}
+      </Text>
+    );
+  }
+  return (
+    <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={label} onPress={onPress} onFocus={ring.onFocus} onBlur={ring.onBlur} style={[{ flexShrink: 2, minWidth: 0, borderRadius: 4 }, ring.style]}>
+      <Text variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.primary }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Separator() {
+  const theme = useTheme();
+  return (
+    <Text variant="labelLarge" aria-hidden style={{ color: theme.colors.onSurfaceVariant }}>
+      ›
+    </Text>
   );
 }

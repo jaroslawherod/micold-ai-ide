@@ -49,6 +49,7 @@ const CAPABILITIES: &[&str] = &[
     // Step 1 of the migration of its projects and per-daemon token (#2126 M6, FR-024).
     micold_core::migration::CAP_MIGRATION_1,
     crate::startup_edit::CAPABILITY,
+    micold_core::work_order::CAP_SESSION_ENV,
 ];
 
 /// This process's boot id: one fresh value per daemon process, announced on every link.

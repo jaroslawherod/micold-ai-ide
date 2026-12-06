@@ -34,6 +34,11 @@ pub const CAP_TASK_TOKEN: &str = "task-token/1";
 /// The daemon's capability: it answers [`ClientMsg::HeldTokensList`] (#2126 M6, FR-017).
 pub const CAP_HELD_TOKENS: &str = "held-tokens/1";
 
+/// The daemon's capability: it starts a session and a setup script with an explicit environment
+/// and applies the allowlist of an order (#2175). Without it the client says the allowlist is not
+/// applied.
+pub const CAP_SESSION_ENV: &str = "session-env/1";
+
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
 
@@ -180,6 +185,10 @@ pub struct WorkOrder {
     /// and has work for the project (FR-008).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<HandedToken>,
+    /// The names of the daemon's variables this project's session and setup script also get
+    /// (#2175, FR-044): names only, never values, so an order cannot inject a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_allowlist: Vec<String>,
 }
 
 impl WorkOrder {
@@ -348,6 +357,7 @@ pub fn build_work_order(
             git_identity: entry.git_identity.clone(),
             session: request.session,
             token: None,
+            env_allowlist: entry.env_allowlist.clone(),
         },
         token,
     })
@@ -379,6 +389,7 @@ pub fn build_location_order(
     let token = chosen(choice)?;
     let mut order = bare_order(entry, task_id, WorkOrderKind::Location);
     order.dir_name = dir_name.to_owned();
+    order.env_allowlist = entry.env_allowlist.clone();
     Ok(BuiltOrder { order, token })
 }
 
@@ -405,6 +416,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         git_identity: entry.git_identity.clone(),
         session: None,
         token: None,
+        env_allowlist: Vec::new(),
     }
 }
 
@@ -441,6 +453,18 @@ mod tests {
             (checkout.token, checkout.order.location_dir()),
             (None, Ok(""))
         );
+    }
+
+    /// Merge of #2175 into M6: a location's order carries its project's allowlist, as a session
+    /// order does, so a session started in a location gets the same names.
+    #[test]
+    fn a_location_order_carries_the_projects_allowlist() {
+        let mut project = entry();
+        project.env_allowlist = vec!["AWS_PROFILE".to_owned()];
+        let task = TaskId::for_location("d1:remote:github.com/acme/app#fix-1");
+        let built =
+            build_location_order(&project, &ProjectTokenChoice::None, task, "fix-1").unwrap();
+        assert_eq!(built.order.env_allowlist, project.env_allowlist);
     }
 
     #[test]

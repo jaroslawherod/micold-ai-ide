@@ -121,6 +121,12 @@ pub struct DaemonState {
     /// that sent each and until when it waits (#2126 M6, review A F2). A location's task is not
     /// ended under a create on its way.
     location_waits: Mutex<HashMap<PathBuf, Vec<(ClientId, Instant)>>>,
+    /// The allowlist names of the work order that started the task running in each worktree,
+    /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
+    task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
+    /// The one-time upgrade notice of the explicit session environment, once the data directory
+    /// is known (#2175, FR-046).
+    env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -288,6 +294,9 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// The names of the allowlisted variables each running session received (#2175, FR-047):
+    /// names only, runtime-only, like `start_failures`.
+    env_received: HashMap<SessionId, Vec<String>>,
     /// Sessions whose current run was started by resuming a conversation (#1459). Only such a run
     /// that exits is asked whether the conversation is still there before it is restarted: a new
     /// conversation has not necessarily recorded anything yet.
@@ -1333,6 +1342,7 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                env_received: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
                 structured_inputs: HashMap::new(),
@@ -1368,6 +1378,8 @@ impl DaemonState {
             ),
             task_session_env: Mutex::default(),
             location_waits: Mutex::default(),
+            task_allowlist: Mutex::default(),
+            env_notice: std::sync::OnceLock::new(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -2189,6 +2201,42 @@ impl DaemonState {
         Ok((true, written))
     }
 
+    /// The daemon-wide environment allowlist as its configuration file names it now, and whether
+    /// this daemon may change it (#2175, FR-045). **Blocking**: the file is read.
+    pub fn env_allowlist(&self) -> (bool, Vec<String>) {
+        let Some(runtime) = self.config.get() else {
+            return (false, Vec::new());
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let file = crate::startup_edit::config_file(runtime.path());
+        crate::env_allowlist_edit::read(&file, &runtime.current())
+    }
+
+    /// Replace the daemon-wide environment allowlist in the configuration file, then look at the
+    /// file at once so sessions started next get it (#2175, FR-045). **Blocking.**
+    pub fn set_env_allowlist(
+        &self,
+        names: &[String],
+    ) -> Result<(bool, Vec<String>), (&'static str, String)> {
+        let Some(runtime) = self.config.get() else {
+            let refusal = crate::startup_edit::not_editable();
+            return Err((refusal.code, refusal.message));
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let config = runtime.current();
+        let file = crate::startup_edit::config_file(runtime.path());
+        let written = crate::env_allowlist_edit::write(&file, &config, names)
+            .map_err(|refusal| (refusal.code, refusal.message))?;
+        runtime.check(std::time::Instant::now());
+        Ok((true, written))
+    }
+
     /// The `config` section of the diagnostic (contract §5); `None` without a configuration file.
     pub fn config_status(&self) -> Option<micold_core::protocol::messages::ConfigStatus> {
         self.config.get().map(|runtime| runtime.status())
@@ -2619,16 +2667,95 @@ impl DaemonState {
             with_launch_env(self.env_include_vars_for(cwd), provider),
             provider,
         );
-        env.extend(self.task_env_for(cwd));
+        env.extend(self.passed_env_for(cwd));
         env
     }
 
-    /// A shell's environment in `cwd`: the included variables and, as for the session's AI CLI,
-    /// the git environment of the task a work order started there (#2126 M6), so a terminal's git
-    /// asks the task's socket too.
-    fn shell_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+    /// Work out the upgrade notice under `dir` at start (FR-046): the names this daemon inherited
+    /// that sessions no longer get, less its daemon-wide allowlist. A failure is logged, not fatal.
+    pub fn init_env_notice(&self, dir: &Path) {
+        let notice = crate::env_notice::EnvNotice::new(dir);
+        let allow = self
+            .config_current()
+            .map(|c| c.session.env_allowlist.clone())
+            .unwrap_or_default();
+        if let Err(e) = notice.prepare(&crate::supervisor::inherited_env(), &allow) {
+            tracing::warn!(error = %e, "could not record the session environment notice");
+        }
+        let _ = self.env_notice.set(notice);
+    }
+
+    /// The upgrade notice a connecting client is sent while it is pending (FR-046).
+    pub fn env_notice_pending(&self) -> Option<DaemonMsg> {
+        let names = self.env_notice.get()?.pending()?;
+        Some(DaemonMsg::EnvNotice { names })
+    }
+
+    /// A client showed the upgrade notice: it is over (FR-046).
+    pub fn acknowledge_env_notice(&self) {
+        if let Some(notice) = self.env_notice.get() {
+            if let Err(e) = notice.acknowledge() {
+                tracing::warn!(error = %e, "could not record the session environment notice");
+            }
+        }
+    }
+
+    /// The names a session or setup script in `cwd` also gets from the daemon's environment: the
+    /// daemon-wide `session.env_allowlist` and the allowlist of the task started there (#2175,
+    /// FR-044), without duplicates.
+    pub fn env_allowlist_for(&self, cwd: &Path) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .config_current()
+            .map(|c| c.session.env_allowlist.clone())
+            .unwrap_or_default();
+        if let Some((_, task)) = self
+            .task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+        {
+            names.extend(task.iter().cloned());
+        }
+        names.sort();
+        names.dedup();
+        names.retain(|n| !micold_core::session_env::is_reserved_env_name(n));
+        names
+    }
+
+    /// The allowlisted variables of `cwd` the daemon has, with its values (FR-047: a name the
+    /// daemon lacks is left unset).
+    fn allowlisted_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+        let names = self.env_allowlist_for(cwd);
+        crate::supervisor::inherited_env()
+            .into_iter()
+            .filter(|(k, _)| names.contains(k))
+            .collect()
+    }
+
+    /// The names of the allowlisted variables a session in `cwd` receives: the allowlist names
+    /// the daemon has, names only (FR-047).
+    pub fn env_received_for(&self, cwd: &Path) -> Vec<String> {
+        self.allowlisted_env_for(cwd)
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    /// What the daemon adds to the environment of a session or setup script in `cwd` beyond the
+    /// basics and the environment-include script: the task's git environment and the allowlisted
+    /// variables. The one place both are chosen, so a shell, a structured session and a setup
+    /// script cannot differ (#2175, #2126 M5b).
+    fn passed_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+        let mut env = self.task_env_for(cwd);
+        env.extend(self.allowlisted_env_for(cwd));
+        env
+    }
+
+    /// `env_include_vars_for(cwd)` with [`Self::passed_env_for`] added: what a shell or a setup
+    /// script in `cwd` starts with besides the basics.
+    pub fn shell_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
         let mut env = self.env_include_vars_for(cwd);
-        env.extend(self.task_env_for(cwd));
+        env.extend(self.passed_env_for(cwd));
         env
     }
 
@@ -2680,6 +2807,7 @@ impl DaemonState {
         task: &micold_core::work_order::TaskId,
         project: &str,
         token: Option<&micold_core::work_order::HandedToken>,
+        env_allowlist: &[String],
         cwd: &Path,
     ) -> std::io::Result<()> {
         let mut sessions = self
@@ -2720,6 +2848,10 @@ impl DaemonState {
             Vec::new()
         };
         sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
+        self.task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
         Ok(())
     }
 
@@ -2734,6 +2866,7 @@ impl DaemonState {
         task: &micold_core::work_order::TaskId,
         project: &str,
         token: Option<&micold_core::work_order::HandedToken>,
+        env_allowlist: &[String],
         cwd: &Path,
     ) -> std::io::Result<()> {
         let until = Instant::now() + LOCATION_WAIT;
@@ -2743,7 +2876,7 @@ impl DaemonState {
             .entry(cwd.to_path_buf())
             .or_default()
             .push((client, until));
-        let begun = self.begin_session_task(task, project, token, cwd);
+        let begun = self.begin_session_task(task, project, token, env_allowlist, cwd);
         if begun.is_err() {
             let mut first = true;
             self.drop_location_waits(|at, c, u| {
@@ -2845,6 +2978,10 @@ impl DaemonState {
             if !occupied.contains(&cwd) && !waiting.contains(&cwd) {
                 self.task_tokens.end(&task);
                 sessions.retain(|_, (id, _, _)| *id != task);
+                self.task_allowlist
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .retain(|_, (id, _)| *id != task);
             }
         }
     }
@@ -2867,6 +3004,10 @@ impl DaemonState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, (id, _, _)| id != task);
+        self.task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, (id, _)| id != task);
     }
 
     /// `env` with `which`'s configured `[[ai.cli]]` overlay added (`with_configured_env`), or
@@ -3382,6 +3523,11 @@ impl DaemonState {
                 summary.input_serial = live.input.expected();
                 summary.hook_activity =
                     (!live.hook_activity.is_empty()).then(|| live.hook_activity.clone());
+                summary.env_received = inner
+                    .env_received
+                    .get(&summary.id)
+                    .cloned()
+                    .unwrap_or_default();
                 // `012` FR-008/BUG-003: which shell instances exist is durable-ish client state,
                 // but which are *alive* is only knowable here. The client cannot infer it — no
                 // frames is a quiet shell as much as a dead one.
@@ -4811,7 +4957,7 @@ impl DaemonState {
     /// The environment a session spawned in `cwd` gets, and its `PATH`, for a setup run there
     /// (FR-011). May run the environment-include script: never call it under the state lock.
     pub(crate) fn setup_env_for(&self, cwd: &Path) -> (Vec<(String, String)>, std::ffi::OsString) {
-        let vars = self.env_include_vars_for(cwd);
+        let vars = self.shell_env_for(cwd);
         let path = session_path(&vars);
         (vars, path)
     }
@@ -7014,6 +7160,7 @@ impl DaemonState {
             // recorded size goes with it (FR-020a). A mere stop/kill does *not* come through here,
             // which is what keeps the size across a restart of the same session.
             inner.sizes.remove(&id);
+            inner.env_received.remove(&id);
             // Same reasoning for how it ended (BUG-018): an archived session has no row to badge.
             inner.ended.remove(&id);
             // And the history its last process left (feature 041, R4).
@@ -7732,7 +7879,7 @@ impl DaemonState {
             TerminalMode::Regular => PtySession::spawn_shell(
                 id,
                 &plan.cwd,
-                &self.env_include_vars_for(&plan.cwd),
+                &self.shell_env_for(&plan.cwd),
                 plan.scrollback,
                 size,
                 &self.terminal_colors,
@@ -7762,9 +7909,11 @@ impl DaemonState {
         log_container_home(id, &image_reference());
         // It started, so whatever was wrong before is no longer true, and the history it was
         // seeded with has been taken (R4).
+        let received = self.env_received_for(&cwd);
         {
             let mut inner = self.lock();
             inner.start_failures.remove(&id);
+            inner.env_received.insert(id, received);
             if launch == LaunchMode::Resume {
                 inner.resumed.insert(id);
             } else {
@@ -8424,6 +8573,7 @@ impl DaemonState {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).
             inner.views.forget_session(session);
+            inner.env_received.remove(&session);
             inner.sessions.remove(&session)
         };
         // Its hook token and status-line relay file go with it (feature 490); a later start
@@ -8629,6 +8779,7 @@ impl DaemonState {
                 let mut inner = self.lock();
                 // The grants of a session that is gone are not kept (feature 039).
                 inner.views.forget_session(id);
+                inner.env_received.remove(&id);
                 inner.sessions.remove(&id)
             };
             self.end_processes(id, removed, covered);
@@ -9362,6 +9513,8 @@ impl DaemonState {
         // session was last given, not at the seed (FR-020a, `006` SC-011).
         let size = self.desired_size(id);
         let mut seeded = None;
+        // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
+        let received = self.env_received_for(&cwd);
         let spawned = match mode {
             TerminalMode::AiCli => {
                 // The record as it is now: a model chosen since the last start is launched with.
@@ -9428,6 +9581,7 @@ impl DaemonState {
         };
         match spawned {
             Ok(session) => {
+                self.lock().env_received.insert(id, received);
                 // Swap in the fresh process; the old (dead) one is dropped off the lock. The session
                 // stays `Restarting { attempts }` (set by the policy) — it is NOT reset to `Running`
                 // here, so a process that crashes again right after respawn keeps advancing the
@@ -10662,10 +10816,10 @@ mod offered_tests {
         );
         let token = HandedToken::new("org", SecretToken::new("ghp_shell_test"));
         state
-            .begin_session_task(&TaskId::new("a"), "p", Some(&token), with.path())
+            .begin_session_task(&TaskId::new("a"), "p", Some(&token), &[], with.path())
             .unwrap();
         state
-            .begin_session_task(&TaskId::new("b"), "q", None, without.path())
+            .begin_session_task(&TaskId::new("b"), "q", None, &[], without.path())
             .unwrap();
         let has = |env: &[(String, String)], name: &str| env.iter().any(|(k, _)| k == name);
         let rewrites = |env: &[(String, String)]| {
@@ -11327,7 +11481,7 @@ mod location_wait_tests {
         std::fs::create_dir_all(&cwd).unwrap();
         let task = TaskId::for_location("p#");
         state
-            .begin_location_task(client, &task, "github.com/o/r", None, &cwd)
+            .begin_location_task(client, &task, "github.com/o/r", None, &[], &cwd)
             .unwrap();
         state.end_task_asked(&task);
         assert_eq!(state.task_at(&cwd), Some(task.clone()), "the wait keeps it");
@@ -11361,5 +11515,37 @@ mod location_wait_tests {
             Instant::now() + LOCATION_WAIT + std::time::Duration::from_secs(1),
         );
         assert_eq!(state.task_at(&cwd), None, "the expired wait kept the task");
+    }
+
+    /// Merge of #2175 into M6: a location's order brings its project's allowlist to the sessions
+    /// there, and the allowlist goes with the task when the last session leaves.
+    #[test]
+    fn a_locations_allowlist_lasts_as_long_as_its_task() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd) = (
+            DaemonState::new(Catalog::load(
+                Box::new(JsonFileStore::at(store.path().join("p.json"))),
+                Box::new(JsonFileSettingsStore::at(store.path().join("s.json"))),
+            )),
+            store.path().join("loc"),
+        );
+        std::fs::create_dir_all(&cwd).unwrap();
+        let task = TaskId::for_location("p#");
+        let names = ["M6_MERGE_PROBE".to_owned()];
+        state
+            .begin_location_task(7, &task, "github.com/o/r", None, &names, &cwd)
+            .unwrap();
+        assert!(state.env_allowlist_for(&cwd).contains(&names[0]));
+        state.end_task_asked(&task);
+        state.location_create_settled(7, &cwd);
+        assert_eq!(
+            state.task_at(&cwd),
+            None,
+            "the vacant location kept its task"
+        );
+        assert!(
+            !state.env_allowlist_for(&cwd).contains(&names[0]),
+            "the ended task's allowlist outlived it"
+        );
     }
 }

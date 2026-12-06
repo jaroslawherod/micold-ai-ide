@@ -201,3 +201,48 @@ async fn registry_mapping_and_placements_survive_an_orchestrator_restart() {
         json!([{"daemon":"d1","path":"/work/app"},{"daemon":"d2","path":"/srv/app"}])
     );
 }
+
+/// #2175 T104a (US13-4, FR-045): the allowlist is saved trimmed and survives a restart; a reserved
+/// or malformed name is refused with its own code and nothing is saved.
+#[tokio::test]
+async fn an_env_allowlist_is_saved_and_a_reserved_name_is_refused_saving_nothing() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    let saved = ws
+        .ask(json!({"id":1,"type":"update_project","project":APP,
+            "patch":{"env_allowlist":[" SECRET_PROBE ","","SECRET_PROBE","OTHER"]}}))
+        .await;
+    assert_eq!(
+        project(&saved, APP)["env_allowlist"],
+        json!(["SECRET_PROBE", "OTHER"])
+    );
+    for (n, name, code) in [
+        (2, "GH_TOKEN", "env_reserved"),
+        (3, "GIT_ASKPASS", "env_reserved"),
+        (4, "MICOLD_ORCHESTRATOR_SOCKET", "env_reserved"),
+        (5, "bad name", "env_name_invalid"),
+    ] {
+        let reply = ws
+            .ask(json!({"id":n,"type":"update_project","project":APP,
+                "patch":{"env_allowlist":["FINE", name]}}))
+            .await;
+        assert_eq!(reply["type"], "error", "{reply}");
+        assert_eq!(reply["code"], code, "{reply}");
+        assert!(reply["message"].as_str().unwrap().contains(name), "{reply}");
+    }
+    let list = ws.ask(json!({"id":6,"type":"list_project_registry"})).await;
+    assert_eq!(
+        project(&list, APP)["env_allowlist"],
+        json!(["SECRET_PROBE", "OTHER"]),
+        "a refused save changes nothing"
+    );
+    drop(ws);
+    let dir = api.stop().await;
+    let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    let after = ws.ask(json!({"id":1,"type":"list_project_registry"})).await;
+    assert_eq!(
+        project(&after, APP)["env_allowlist"],
+        json!(["SECRET_PROBE", "OTHER"])
+    );
+}

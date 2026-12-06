@@ -1,13 +1,10 @@
 // #2126 T055 (US4): a daemon's token moved into the orchestrator is announced once, with its name
 // and projects, in English and Polish; once dismissed it does not come back.
-import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import type { GithubTokenEntry } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings as openSections } from "../support/settings";
 
 jest.setTimeout(20_000);
 
@@ -17,15 +14,7 @@ const own: GithubTokenEntry = { id: "t2", name: "acme", owner: "acme", saved: tr
 async function openSettings(tokens: GithubTokenEntry[]) {
   const mock = createMockApi();
   jest.spyOn(mock.api.orchestrator, "listGithubTokens").mockResolvedValue(tokens);
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return view;
+  await openSections(mock);
 }
 
 describe("migration notice (#2126 T055)", () => {

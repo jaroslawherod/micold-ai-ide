@@ -34,9 +34,9 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   const name = basename(repo);
   const header = page.getByTestId("project-header").filter({ hasText: name });
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Add project" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("add-project-action")).toBeVisible({ timeout: 60_000 });
 
-  await page.getByRole("button", { name: "Add project" }).click();
+  await page.getByTestId("add-project-action").click();
   // #2081: the dialog opens on the URL field; this repository is a local path.
   await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
   await page.getByTestId("add-project-path").fill(repo);
@@ -73,7 +73,9 @@ test("US2: add a repository, create a worktree, start a session in it, forget th
   await page.keyboard.press("Enter");
   await expect(page.locator(".xterm-rows")).toContainText(".claude/worktrees/e2e-wt", { timeout: 10_000 });
 
-  await page.getByRole("button", { name: `Forget project ${name}` }).click();
+  // Forget is in the project row's overflow menu (2174 FR-023).
+  await page.getByRole("button", { name: `More actions for ${name}` }).click();
+  await page.getByTestId("forget-project-action").click();
   await expect(page.getByTestId("forget-project-dialog")).toContainText("Its running sessions stop");
   await page.getByTestId("forget-project-dialog").getByRole("button", { name: "Forget" }).click();
   await expect(header).toHaveCount(0, { timeout: 30_000 });

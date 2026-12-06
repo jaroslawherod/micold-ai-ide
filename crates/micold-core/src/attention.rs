@@ -505,6 +505,7 @@ mod tests {
             permission_mode: Default::default(),
             model: Default::default(),
             effort: Default::default(),
+            env_received: Vec::new(),
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: seq,

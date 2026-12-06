@@ -5,7 +5,7 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import type { Session, SessionId } from "@micold/protocol";
-import { attentionSessions, toNotify } from "../../src/features/attention/attention";
+import { needsYou, toNotify } from "../../src/features/attention/attention";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -16,7 +16,7 @@ const row = (id: string, attention = false): Session => ({ id: id as SessionId, 
 describe("attention (pure)", () => {
   it("lists flagged sessions except the one in view", () => {
     const sessions = [row("a", true), row("b"), row("c", true)];
-    expect(attentionSessions(sessions, "c" as SessionId).map((s) => s.id)).toEqual(["a"]);
+    expect(sessions.filter((s) => needsYou(s, "c" as SessionId)).map((s) => s.id)).toEqual(["a"]);
   });
 
   it("notifies a newly flagged session once, and the one in view only while the page is hidden", () => {

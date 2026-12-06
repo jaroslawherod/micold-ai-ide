@@ -73,6 +73,16 @@ pub async fn accept(
         refuse(state, id, req, message);
         return None;
     }
+    // The orchestrator refused a reserved name on save; the daemon refuses it again, so an older
+    // or other orchestrator cannot start a session with one (#2175, FR-045).
+    if let Some(refusal) = order
+        .env_allowlist
+        .iter()
+        .find_map(|name| micold_core::session_env::check_name(name).err())
+    {
+        refuse(state, id, req, format!("{}: {refusal}", refusal.code()));
+        return None;
+    }
     if order.kind == WorkOrderKind::Location {
         hold_location(state, id, req, project, &order);
         return None;
@@ -97,6 +107,7 @@ pub async fn accept(
             &order.task_id,
             &order.project_identity,
             order.token.as_ref(),
+            &order.env_allowlist,
             &cwd,
         ) {
             refuse(
@@ -154,6 +165,7 @@ fn hold_location(
         &order.task_id,
         &order.project_identity,
         order.token.as_ref(),
+        &order.env_allowlist,
         &cwd,
     ) {
         return refuse(

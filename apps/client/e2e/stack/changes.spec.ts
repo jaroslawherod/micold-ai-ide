@@ -48,13 +48,14 @@ async function openChanges(page: Page): Promise<number> {
   added = true;
   await expect(page.getByTestId("project-header").filter({ hasText: name })).toBeVisible({ timeout: 70_000 });
   // The demo project is listed too (MICOLD_LOCAL_DEMO=1): open Changes on the added project's root, not the first row on the page.
-  const section = page.getByTestId("project-section").filter({ has: page.getByTestId("project-header").filter({ hasText: name }) });
-  await section.getByTestId("location-changes").first().click();
+  // The tree's rows are flat siblings: the project row's next row is its `default` worktree (2174 FR-022).
+  const project = page.getByTestId("project-section").filter({ has: page.getByTestId("project-header").filter({ hasText: name }) });
+  await project.locator("xpath=following-sibling::*[1]").getByTestId("location-changes").click();
   return Date.now();
 }
 
 async function addProject(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Add project" }).click();
+  await page.getByTestId("add-project-action").click();
   await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
   await page.getByTestId("add-project-path").fill(repo);
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();

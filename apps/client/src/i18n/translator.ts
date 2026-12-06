@@ -1,7 +1,7 @@
 // The one way a component gets text (FR-014): `t(id, values)` formats the ICU message of the
 // chosen locale, falls back to English for a missing message and reports the gap (FR-015).
 import { createIntl, createIntlCache } from "@formatjs/intl";
-import { formatDateTime, formatRelativeTime, relativeParts, type RelativeUnit } from "../platform/intl";
+import { formatDateAndTime, formatDateTime, formatRelativeTime, relativeParts, type RelativeUnit } from "../platform/intl";
 import { PSEUDO_LOCALE, SOURCE_LOCALE, catalogs as defaultCatalogs, type Catalog, type MessageId } from "./catalog";
 import { pseudoCatalog } from "./pseudo";
 
@@ -14,6 +14,8 @@ export interface Translator {
   /** How long ago `then` was, seen from `now` (both epoch milliseconds), in the locale. */
   formatSince: (then: number, now: number) => string;
   formatDate: (date: Date) => string;
+  /** The date and the time of day, in the browser's time zone (a relative time's tooltip). */
+  formatDateTime: (date: Date) => string;
 }
 
 export interface TranslatorOptions {
@@ -50,5 +52,6 @@ export function createTranslator(locale: string, options: TranslatorOptions = {}
       return formatRelativeTime(formatLocale, value, unit);
     },
     formatDate: (date) => formatDateTime(formatLocale, date),
+    formatDateTime: (date) => formatDateAndTime(formatLocale, date),
   };
 }

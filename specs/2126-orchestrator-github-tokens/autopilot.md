@@ -14,7 +14,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-61txfj
 - **Started**: 2026-12-04
 - **Phase**: implement (M6 reviews clean; CI and merge of #2184)
-- **Next step**: merge #2184 on green; then M7 (kind e2e of B) in a fresh thread with `/speckit-autopilot resume`
+- **Next step**: scoped re-review of the merge of main 4e241b222 into #2184, then merge on green; then M7 (kind e2e of B) in a fresh thread with `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -126,6 +126,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 - M6 round 2 (run by the orchestrator on the part-5 fix diff, head 88cc6cc27): review A (sonnet) CHANGES, 2 MAJOR 1 MINOR; review B (sonnet, Verify re-run) CLEAN with 1 MINOR. Part 6 (6b8b243c1): A F1 the vacancy check holds `task_session_env` from snapshot to removal, reads `location_waits` before the catalog, and `begin_location_task` sets its wait before it begins the task (lock order `task_session_env`, `location_waits`, `inner`; no deterministic red for an interleaving); A F2 the create turned away by `refuse_not_ready` settles its wait, `deregister` drops the client's waits, the supervisor tick expires waits past their deadline (`expire_location_waits_at`), red first (`state::location_wait_tests`, tdd/cycle-log.md); A F3 (MINOR) accepted, see Follow-ups; B F1 (MINOR) drift-M6.md lists the ten files. Merge of origin/main (df9be23cc): main took protocol 104 for #2174, so M6's held tokens and migration step 1 move to 105 (version.rs, schema_hash.rs, protocol_roundtrip.rs, MOCK_PROTOCOL_VERSION, drift-M6.md, contracts/client-api.md).
 - M6 part 6 gate (scripts/gate.sh with `cargo test` for nextest, on df9be23cc): fmt and clippy `-D warnings` (core, workspace) green; `cargo test --workspace --no-fail-fast` green but the known `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen`) and `ws_migration::an_upgraded_pair_migrates_projects_and_token_and_keeps_the_projects_file`, a race in M6's own test (asserted the marker gone once the token file went; the daemon removes it last): fixed in the next commit, the test now waits for both, 3 + 1 green runs of `ws_migration`; doctests green. The gate stops at the first failure, so its tail ran by hand on the fixed tree: `api-types.sh --check` current; `scripts/tests/*.test.sh` green but `container-runtime` and `local-stack-kind` (container tooling: `rm` missing in shims, no docker/kind) and `autopilot.test.sh` 1 of 362 (`facts: caps the callers shown and flags truncation`, review-facts.py; the branch changes no script). No green full gate recorded a tree: CI validates.
+- M6 merge of main 4e241b222 (#2185 M15, #2174 M3a/M3b/M4a; 16 conflicted files): needs scoped re-review. Protocol 105 -> 106 and migration 0006 -> 0008 (fixture v0008.sql); location orders carry the project allowlist and their vacancy end drops it; settings tests moved to the Settings page helper. See drift-M6.md, *Merge of main 4e241b222*.
 
 ## Declined review findings
 

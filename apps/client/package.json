@@ -19,6 +19,7 @@
     "@expo-google-fonts/fira-mono": "^0.4.1",
     "@expo-google-fonts/roboto": "^0.4.3",
     "@expo/metro-runtime": "^58.0.17",
+    "@expo/vector-icons": "15.1.1",
     "@formatjs/icu-messageformat-parser": "^3.5.23",
     "@formatjs/intl": "^6.1.5",
     "@micold/protocol": "workspace:*",

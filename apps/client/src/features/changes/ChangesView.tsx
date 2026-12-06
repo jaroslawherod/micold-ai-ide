@@ -10,6 +10,7 @@ import { ScrollView, View } from "react-native";
 import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
 import type { ChangeList, Location, PrHead, Project, PullRequestBadge, ReviewComment } from "@micold/protocol";
 import { ChangedFileList } from "../../components/ChangedFileList";
+import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { DiffView } from "../../components/DiffView";
 import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
@@ -103,6 +104,10 @@ export interface ChangesViewProps {
    * pane of `BREAKPOINT` or more, so beside the sidebar the diff keeps a usable width (Review A
    * M1b F1). */
   width?: number;
+  /** Below `BREAKPOINT`, the file shown as its own level (`&file=`), the list when undefined (2174
+   * FR-030); with `onFile`, a tapped file opens there, and its back arrow calls `onFile(undefined)`. */
+  file?: string;
+  onFile?: (path: string | undefined) => void;
 }
 
 /** Working tree or Pull request #n: shown while the location's review row has a pull request. */
@@ -128,10 +133,12 @@ function SourceSwitch({ number, pr, onChange }: { number: number; pr: boolean; o
 /** The file list's width beside the diff, in a pane of `BREAKPOINT` or more. */
 const LIST_WIDTH = 320;
 
-export function ChangesView({ project, location, onClose, width }: ChangesViewProps) {
+export function ChangesView({ project, location, onClose, width, file, onFile }: ChangesViewProps) {
   const t = useT();
   const { width: windowWidth } = useLayout();
   const wide = isWide(width ?? windowWidth);
+  // Below the breakpoint the list and a file's diff are two levels (2174 FR-030): the address names the file.
+  const levels = !wide && onFile !== undefined;
   // The header's PR and CI badge, and the pull request the source switch offers; a Refresh
   // (`generation`) reads it again with the list.
   const [generation, setGeneration] = useState(0);
@@ -177,11 +184,13 @@ export function ChangesView({ project, location, onClose, width }: ChangesViewPr
     setWanted(undefined);
     if (file) {
       select(file);
+      // A narrow view shows the comment's file at its own level (review F3).
+      if (levels) onFile?.(file.path);
       setFocus(wanted);
     } else {
       setMissing(wanted.path);
     }
-  }, [wanted, list, location.id, pr, select]);
+  }, [wanted, list, location.id, pr, select, levels, onFile]);
   // Notes of one location or one opening of the drawer do not outlive it.
   useEffect(() => {
     setMissing(undefined);
@@ -196,6 +205,16 @@ export function ChangesView({ project, location, onClose, width }: ChangesViewPr
     },
     [location.id, pr],
   );
+  const filesNow = list.kind === "ready" ? list.list.files : undefined;
+  useEffect(() => {
+    if (!levels || file === undefined || !filesNow || selected?.path === file) return;
+    const named = filesNow.find((f) => f.path === file);
+    // A file the list does not hold (an old link) goes back to the list (review F4).
+    if (named) select(named);
+    else onFile?.(undefined);
+  }, [levels, file, filesNow, selected?.path, select, onFile]);
+  const showList = !levels || file === undefined;
+  const showDiff = !levels || file !== undefined;
   const entry = review.state.kind === "ready" ? review.state.entry : undefined;
   const marks = useMemo(() => (entry ? marksOf(entry, pr) : undefined), [entry, pr]);
   // The pull request as the open diff was read from it.
@@ -238,16 +257,12 @@ export function ChangesView({ project, location, onClose, width }: ChangesViewPr
   }, [entry, path, review, pr, anchor, focus, locationId]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <Button mode="text" compact testID="changes-close" onPress={onClose} accessibilityLabel={t("changes.closeLabel")}>
-          {t("changes.close")}
-        </Button>
+      <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
+        <IconAction icon={BACK_ICON} mirrored label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />
         <Text variant="titleMedium" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
           {t("changes.title", { name: location.name })}
         </Text>
-        <Button mode="outlined" compact testID="changes-refresh" onPress={refresh} loading={changes.refreshing} disabled={changes.refreshing} accessibilityLabel={t("changes.refreshLabel")}>
-          {t("changes.refresh")}
-        </Button>
+        <IconAction icon="refresh" label={t("changes.refreshLabel")} onPress={refresh} disabled={changes.refreshing} testID="changes-refresh" />
       </View>
       {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => {
             setWanted(undefined);
@@ -257,7 +272,7 @@ export function ChangesView({ project, location, onClose, width }: ChangesViewPr
       <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
       {entry ? (
         <View style={{ flexDirection: "row" }}>
-          <Button mode="outlined" compact testID="review-drawer-toggle" onPress={() => setDrawer((on) => !on)} accessibilityState={{ expanded: drawer }} accessibilityLabel={t("review.drawer.toggleLabel", { count: entry.comments.length })}>
+          <Button mode="text" compact testID="review-drawer-toggle" onPress={() => setDrawer((on) => !on)} accessibilityState={{ expanded: drawer }} accessibilityLabel={t("review.drawer.toggleLabel", { count: entry.comments.length })}>
             {t("review.drawer.toggle", { count: entry.comments.length })}
           </Button>
         </View>
@@ -278,13 +293,25 @@ export function ChangesView({ project, location, onClose, width }: ChangesViewPr
       {list.kind === "ready" && list.list.files.length === 0 ? <Notice id="changes.empty" /> : null}
       {list.kind === "ready" && list.list.files.length > 0 ? (
         <View testID="changes-body" style={wide ? { flexDirection: "row", alignItems: "flex-start", gap: spacing.md } : { gap: spacing.md }}>
-          <View testID="changes-list" style={wide ? { width: LIST_WIDTH, flexShrink: 0 } : undefined}>
-            <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={(file) => {
-                setWanted(undefined);
-                changes.select(file);
-              }} omitted={list.list.omitted} reviewed={marks} />
-          </View>
+          {showList ? (
+            <View testID="changes-list" style={wide ? { width: LIST_WIDTH, flexShrink: 0 } : undefined}>
+              <ChangedFileList files={list.list.files} selected={selected?.path} onSelect={(picked) => {
+                  setWanted(undefined);
+                  changes.select(picked);
+                  if (levels) onFile(picked.path);
+                }} omitted={list.list.omitted} reviewed={marks} />
+            </View>
+          ) : null}
+          {showDiff ? (
           <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={wide ? { flex: 1, minWidth: 0, gap: spacing.sm } : { gap: spacing.sm }}>
+            {levels ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                <IconAction icon={BACK_ICON} mirrored label={t("changes.file.back")} onPress={() => onFile(undefined)} testID="changes-file-back" />
+                <Text variant="titleSmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+                  {file}
+                </Text>
+              </View>
+            ) : null}
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
             {selected ? <MarkToggle review={review} path={selected.path} /> : null}
             {diff.kind === "loading" ? <Notice id="changes.diff.loading" /> : null}
@@ -296,6 +323,7 @@ export function ChangesView({ project, location, onClose, width }: ChangesViewPr
               </ScrollView>
             ) : null}
           </View>
+          ) : null}
         </View>
       ) : null}
     </View>

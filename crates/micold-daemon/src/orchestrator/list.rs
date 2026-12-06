@@ -195,6 +195,27 @@ impl Conversation {
                 DaemonMsg::StreamEnded { reason } => {
                     Err(MissingReason::Error(format!("ended: {reason:?}")))
                 }
+                // The daemon's one-time upgrade notice (#2175, FR-046): keep the names for the
+                // owner, once per daemon, and tell the daemon so it stops sending them.
+                DaemonMsg::EnvNotice { names } => {
+                    // Acknowledged only once kept: a notice the store could not take stays
+                    // pending on the daemon and comes again with the next conversation (FR-046).
+                    let shared = Arc::clone(&self.shared);
+                    let daemon = self.key.daemon.as_str().to_owned();
+                    let kept =
+                        tokio::task::spawn_blocking(move || shared.note_env_notice(&daemon, names))
+                            .await;
+                    match kept {
+                        Ok(Ok(())) => self.send(&ClientMsg::EnvNoticeAck)?,
+                        Ok(Err(e)) => {
+                            tracing::warn!(error = %e, "an environment notice could not be kept");
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "an environment notice could not be kept");
+                        }
+                    }
+                    continue;
+                }
                 other => Ok(other),
             };
         }

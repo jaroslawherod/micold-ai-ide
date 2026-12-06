@@ -1,11 +1,11 @@
-// Daemon connections against the mock (#2061 M5g3a): the settings dialog lists the daemons with their
+// Daemon connections against the mock (#2061 M5g3a): Settings › Daemons lists the daemons with their
 // details, reconnect takes one offline and back, and forget is for a daemon that is not linked.
 import { expect, test } from "@playwright/test";
-import { pushChange, signIn } from "./helpers";
+import { openSettings, pushChange, signIn, startInLocale } from "./helpers";
 
 test("lists the daemons, reconnects one and forgets an offline one", async ({ page }) => {
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   const daemons = page.getByTestId("settings-daemons");
   await expect(daemons.getByTestId("daemon-row-d1")).toContainText("host · protocol");
   await expect(daemons.getByTestId("daemon-row-d1").getByRole("button", { name: "Forget" })).toBeDisabled();
@@ -24,9 +24,9 @@ test("lists the daemons, reconnects one and forgets an offline one", async ({ pa
 });
 
 test("the daemons are in Polish after the locale changes", async ({ page }) => {
+  await startInLocale(page, "pl");
   await signIn(page);
-  await page.getByTestId("locale-pl").click();
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   await expect(page.getByTestId("settings-daemons")).toContainText("Demony");
   await expect(page.getByTestId("daemon-row-d1").getByRole("button", { name: "Połącz ponownie" })).toBeVisible();
 });

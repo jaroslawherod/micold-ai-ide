@@ -1,5 +1,5 @@
 //! Each daemon's migration into the registry over the SQL store (#2126 M6, FR-024, migration
-//! 0006), keyed by the daemon's own migration id: a retry after a cut finds the row and answers
+//! 0008), keyed by the daemon's own migration id: a retry after a cut finds the row and answers
 //! from it, so nothing is imported twice (SC-010).
 
 use std::sync::Arc;

@@ -22,6 +22,7 @@ import {
   type DaemonDetail,
   type DaemonSettings,
   type DaemonStartup,
+  type DaemonEnvAllowlist,
   type DaemonStartupScript,
   type StartupScript,
   type PlanUsage,
@@ -399,6 +400,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       protocolVersion: r.protocol_version,
       ...(r.last_seen > 0 ? { lastSeen: r.last_seen } : {}),
       capabilities: r.capabilities,
+      ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
     }));
   }
 
@@ -410,6 +412,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async reconnectDaemon(daemon: DaemonId): Promise<void> {
     const reply = await this.request({ type: "reconnect_daemon", daemon });
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async dismissEnvNotice(daemon: DaemonId): Promise<void> {
+    const reply = await this.request({ type: "dismiss_env_notice", daemon });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async getDaemonEnvAllowlist(daemon: DaemonId): Promise<DaemonEnvAllowlist> {
+    return envAllowlistFromWire(await this.request({ type: "get_daemon_env_allowlist", daemon }));
+  }
+
+  async setDaemonEnvAllowlist(daemon: DaemonId, names: string[]): Promise<DaemonEnvAllowlist> {
+    return envAllowlistFromWire(await this.request({ type: "set_daemon_env_allowlist", daemon, names }));
   }
 
   async forgetProject(daemon: DaemonId, project: ProjectId): Promise<void> {
@@ -685,6 +700,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.defaultBranch !== undefined) wire.default_branch = patch.defaultBranch;
     if (patch.gitIdentity !== undefined) wire.git_identity = patch.gitIdentity;
     if (patch.placements !== undefined) wire.placements = patch.placements.map((p) => ({ daemon: p.daemon, path: p.path }));
+    if (patch.envAllowlist !== undefined) wire.env_allowlist = [...patch.envAllowlist];
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1097,6 +1113,7 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     gitIdentity: row.git_identity ? { name: row.git_identity.name, email: row.git_identity.email } : null,
     token: row.token ?? null,
     tokenChoice: row.token_choice as RegistryProjectEntry["tokenChoice"],
+    envAllowlist: [...(row.env_allowlist ?? [])],
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
   };
 }
@@ -1116,6 +1133,12 @@ function startupScriptToWire(script: StartupScript): Wire.StartupScriptForm {
     run: script.run,
     export_env: script.exportEnv,
   };
+}
+
+/** The `daemon_env_allowlist` reply by the client's names (#2175, FR-045). */
+function envAllowlistFromWire(reply: Wire.ServerMessage): DaemonEnvAllowlist {
+  if (reply.type !== "daemon_env_allowlist") throw new ApiError("internal");
+  return { editable: reply.editable, names: [...reply.names] };
 }
 
 /** The `startup_script` reply by the client's names (#2061 M6a3b). */

@@ -2,13 +2,14 @@
 // it, a reconnect (the orchestrator ends the link and the daemon dials again) and, for one that is
 // not linked, forget (it leaves the registry; a daemon that still runs links again by itself).
 // Adding a daemon is M5g3b. The rows come from the feed; the details are read again whenever a
-// daemon appears, goes or changes status, because the last answer is not in the feed. The dialog
-// renders in a portal outside the snapshot's provider, so the daemons come in as a prop.
+// daemon appears, goes or changes status, because the last answer is not in the feed. The daemons
+// come in as a prop. The last-seen time is relative, the full time in its tooltip (2174 FR-017).
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
 import type { Daemon, DaemonDetail } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
+import { RelativeTime } from "../../components/RelativeTime";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -62,8 +63,9 @@ function DaemonRow({ daemon, detail }: { daemon: Daemon; detail: DaemonDetail | 
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
   const [confirming, setConfirming] = useState(false);
+  // The owner has dismissed the upgrade notice: the orchestrator forgot it, and this row stops showing it.
+  const [noticeSeen, setNoticeSeen] = useState(false);
   const online = daemon.status === "online";
-  const lastSeen = detail ? (detail.lastSeen ? t("settings.daemons.lastSeen", { time: new Date(detail.lastSeen * 1000).toLocaleString() }) : t("settings.daemons.neverSeen")) : null;
   return (
     <View testID={`daemon-row-${daemon.id}`} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
@@ -79,9 +81,29 @@ function DaemonRow({ daemon, detail }: { daemon: Daemon; detail: DaemonDetail | 
         </Button>
       </View>
       {detail ? (
-        <Text variant="bodySmall">
-          {t("settings.daemons.details", { kind: detail.kind, version: detail.protocolVersion })} · {lastSeen}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" }}>
+          <Text variant="bodySmall">{t("settings.daemons.details", { kind: detail.kind, version: detail.protocolVersion })} ·</Text>
+          {detail.lastSeen ? (
+            <>
+              <Text variant="bodySmall">{t("settings.daemons.lastSeen")}</Text>
+              <RelativeTime at={detail.lastSeen * 1000} testID={`daemon-last-seen-${daemon.id}`} />
+            </>
+          ) : (
+            <Text variant="bodySmall">{t("settings.daemons.neverSeen")}</Text>
+          )}
+        </View>
+      ) : null}
+      {detail?.envNotice?.length && !noticeSeen ? (
+        <View style={{ gap: spacing.xs }}>
+          <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">
+            {t("settings.daemons.envNotice", { names: detail.envNotice.join(", ") })}
+          </Text>
+          <View style={{ flexDirection: "row" }}>
+            <Button compact disabled={busy} onPress={() => run(() => orchestrator.dismissEnvNotice(daemon.id), () => setNoticeSeen(true))} accessibilityLabel={t("settings.daemons.envNoticeDismiss", { name: daemon.name })}>
+              {t("settings.daemons.envNoticeDismiss", { name: daemon.name })}
+            </Button>
+          </View>
+        </View>
       ) : null}
       {confirming ? (
         <View testID={`daemon-forget-confirm-${daemon.id}`} style={{ gap: spacing.xs }}>

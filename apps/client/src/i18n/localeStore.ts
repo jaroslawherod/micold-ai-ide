@@ -4,14 +4,12 @@
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import { browserLanguages, chooseLocale } from "../platform/intl";
+import { browserStorage, safeRead, safeWrite, type KeyValueStorage } from "../platform/storage";
 import { PSEUDO_LOCALE, REAL_LOCALES } from "./catalog";
 
-export const LOCALE_STORAGE_KEY = "micold.locale";
+export type { KeyValueStorage };
 
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+export const LOCALE_STORAGE_KEY = "micold.locale";
 
 export interface LocaleState {
   locale: string;
@@ -26,37 +24,17 @@ export interface LocaleStoreOptions {
   pseudo?: boolean;
 }
 
-function safeRead(storage: KeyValueStorage | undefined): string | undefined {
-  try {
-    return storage?.getItem(LOCALE_STORAGE_KEY) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function createLocaleStore({ storage, languages = browserLanguages, pseudo = false }: LocaleStoreOptions) {
   const available: readonly string[] = pseudo ? [...REAL_LOCALES, PSEUDO_LOCALE] : REAL_LOCALES;
   return createStore<LocaleState>((set) => ({
-    locale: chooseLocale(available, safeRead(storage), languages),
+    locale: chooseLocale(available, safeRead(storage, LOCALE_STORAGE_KEY), languages),
     available,
     setLocale: (locale) => {
       if (!available.includes(locale)) return;
       set({ locale });
-      try {
-        storage?.setItem(LOCALE_STORAGE_KEY, locale);
-      } catch {
-        // the choice lasts for this page only
-      }
+      safeWrite(storage, LOCALE_STORAGE_KEY, locale);
     },
   }));
-}
-
-export function browserStorage(): KeyValueStorage | undefined {
-  try {
-    return typeof window !== "undefined" ? window.localStorage : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Pseudo-locale on in dev and in mock builds, never in a production export. */

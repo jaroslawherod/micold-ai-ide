@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -35,6 +35,8 @@ export interface MockControl {
   storePromptTemplate(daemon: DaemonId, text: string): void;
   /** Sets the plan usage the mock daemon holds (`null`: none), as the status bar reads it (#2061 M6c2). */
   setPlanUsage(daemon: DaemonId, usage: PlanUsage | null): void;
+  /** Sets the names a daemon reported in its one-time upgrade notice (#2175, FR-046); none clears it. */
+  setEnvNotice(daemon: DaemonId, names: string[]): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
 }
@@ -48,8 +50,23 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 105;
+export const MOCK_PROTOCOL_VERSION = 106;
 const MOCK_LAST_SEEN = 1_700_000_000;
+/** The names the mock refuses on an allowlist, as the orchestrator does (core `session_env::is_reserved_env_name`). */
+/** The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused. */
+function mockEnvNames(raw: readonly string[]): string[] {
+  const names: string[] = [];
+  for (const item of raw) {
+    const name = item.trim();
+    if (name === "" || names.includes(name)) continue;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new ApiError("env_name_invalid");
+    if (MOCK_RESERVED_ENV.test(name)) throw new ApiError("env_reserved");
+    names.push(name);
+  }
+  return names;
+}
+
+const MOCK_RESERVED_ENV = /^(PATH|HOME|TERM|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|GIT_TERMINAL_PROMPT|GIT_SSH_COMMAND|GIT_CONFIG_.*|MICOLD_.*)$/;
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;
 
@@ -120,6 +137,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setupTell(location, { type: "changed", run: { ...held.run } });
   };
   const labelMappings = new Map<DaemonId, LabelType[]>();
+  const envNotices = new Map<DaemonId, string[]>();
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
@@ -129,7 +147,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const tokenCopy = () => tokenStore.map((t) => ({ ...t, mappedProjects: [...t.mappedProjects] }));
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
-    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", placements: [] },
+    { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], placements: [] },
   ];
   const registryCopy = () =>
     registry.map((p) => {
@@ -137,7 +155,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       const byOwner = tokenStore.filter((t) => owner !== undefined && t.owner?.toLowerCase() === owner);
       const mapped = p.token !== null && tokenStore.some((t) => t.id === p.token);
       const tokenChoice = mapped ? "mapped" : byOwner.length === 1 ? "by_owner" : byOwner.length > 1 ? "ambiguous" : "none";
-      return { ...p, tokenChoice, placements: p.placements.map((x) => ({ ...x })) } as RegistryProjectEntry;
+      return { ...p, tokenChoice, envAllowlist: [...p.envAllowlist], placements: p.placements.map((x) => ({ ...x })) } as RegistryProjectEntry;
     });
   const tokenValue = (value: string) => {
     if (value.trim() === "" || /\s/.test(value.trim())) throw new ApiError("invalid_token");
@@ -161,6 +179,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const planUsage = new Map<DaemonId, PlanUsage>();
   const startups = new Map<DaemonId, DaemonStartup>();
   const startupScripts = new Map<DaemonId, StartupScript>();
+  // The daemon-wide environment allowlists (#2175, FR-045), by daemon; a daemon without an entry has an empty one.
+  const daemonEnvAllowlists = new Map<DaemonId, string[]>();
   const readOnlyStartups = new Set<DaemonId>();
   const startupScriptOf = (daemon: DaemonId): DaemonStartupScript => {
     const script = startupScripts.get(daemon);
@@ -435,7 +455,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [] }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}) }));
       },
       async forgetDaemon(daemon) {
         const found = snap.daemons.find((d) => d.id === daemon);
@@ -609,6 +629,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
         settings.set(daemon, next);
         return { ...next };
       },
+      async dismissEnvNotice(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        envNotices.delete(daemon);
+      },
+      async getDaemonEnvAllowlist(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        return { editable: !readOnlyStartups.has(daemon), names: [...(daemonEnvAllowlists.get(daemon) ?? [])] } satisfies DaemonEnvAllowlist;
+      },
+      async setDaemonEnvAllowlist(daemon, names) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        if (readOnlyStartups.has(daemon)) throw new ApiError("refused", "not_editable");
+        const kept = mockEnvNames(names);
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        daemonEnvAllowlists.set(daemon, kept);
+        return { editable: true, names: [...kept] };
+      },
       async getStartup(daemon) {
         if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
         return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
@@ -703,7 +739,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         let entry = registry.find((p) => p.identity === identity);
         if (!entry) {
           const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", placements: [] };
+          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], placements: [] };
           registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
         }
         if (patch.token !== undefined) {
@@ -716,6 +752,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.repositoryUrl !== undefined) entry.repositoryUrl = patch.repositoryUrl;
         if (patch.defaultBranch !== undefined) entry.defaultBranch = patch.defaultBranch;
         if (patch.gitIdentity !== undefined) entry.gitIdentity = patch.gitIdentity;
+        if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }
@@ -760,6 +797,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const control: MockControl = {
     pushChange: (c) => pushBatch([c]),
     pushBatch,
+    setEnvNotice: (daemon, names) => {
+      envNotices.set(daemon, [...names]);
+    },
     setProviders: (next) => {
       providers = next.map((p) => ({ ...p }));
     },

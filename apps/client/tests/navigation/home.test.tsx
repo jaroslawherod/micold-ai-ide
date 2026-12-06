@@ -1,6 +1,7 @@
 // The quick switcher on the home screen (#2061 US4 scenario 2): the header button opens it, and the
 // picked session opens in the pane.
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -40,12 +41,14 @@ it("shows the breadcrumb, marks the open row and counts in the status bar", asyn
   expect(screen.getByTestId("need-you-jump")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.state === "waiting" || s.attention).length}`);
   await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
-  expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));
-  expect(screen.getAllByTestId("session-row")[0]).toHaveProp("accessibilityState", expect.objectContaining({ selected: true }));
-  expect(screen.getAllByTestId("session-row")[1]).toHaveProp("accessibilityState", expect.objectContaining({ selected: false }));
+  expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));
+  // The open session is the tree's current row, marked by its fill (2174 M4a); `aria-selected` stays the worktree's.
+  const fill = (i: number) => StyleSheet.flatten(screen.getAllByTestId("session-row")[i]!.props.style).backgroundColor;
+  expect(fill(0)).toBeDefined();
+  expect(fill(1)).toBeUndefined();
   await act(async () => localeStore.getState().setLocale("pl"));
   expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sesje: ${snap.sessions.length}`);
-  expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
+  expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
 });
 
 // Review B F2: connected but no snapshot yet, only the connection is shown, not zero counts.

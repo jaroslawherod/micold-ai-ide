@@ -304,6 +304,21 @@ pub trait LinkDirectory: Send + Sync {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
+    /// The owner has seen `daemon`'s one-time upgrade notice: forget it (#2175, FR-046).
+    fn dismiss_env_notice<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// `daemon`'s daemon-wide environment allowlist (`session.env_allowlist`) and whether it may
+    /// change it, after replacing it with `change` when given (#2175, FR-045).
+    fn daemon_env_allowlist<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: Option<&'a [String]>,
+    ) -> BoxFuture<'a, Result<(bool, Vec<String>), ApiError>> {
+        let _ = (daemon, change);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Remove `project` from its daemon's list; no file is touched (#2061 M4a).
     fn forget_project<'a>(
         &'a self,
@@ -1979,6 +1994,53 @@ impl InProcess {
         }
     }
 
+    /// Forget `daemon`'s upgrade notice, in the store when there is one (#2175, FR-046).
+    async fn dismiss_notice(&self, daemon: &str) -> Result<(), ApiError> {
+        let (shared, daemon) = (Arc::clone(&self.shared), daemon.to_owned());
+        kept_setup(move || shared.dismiss_env_notice(&daemon)).await
+    }
+
+    /// The daemon-wide environment allowlist of `daemon`, after replacing it when `change` is
+    /// `Some` (#2175, FR-045).
+    async fn env_allowlist_of(
+        &self,
+        daemon: &str,
+        change: Option<&[String]>,
+    ) -> Result<(bool, Vec<String>), ApiError> {
+        // The refusal is the project allowlist's, before any daemon is asked.
+        if let Some(names) = change {
+            micold_core::session_env::normalize_allowlist(names).map_err(|refusal| {
+                let code = match refusal {
+                    micold_core::session_env::NameRefusal::Reserved(_) => ErrorCode::EnvReserved,
+                    micold_core::session_env::NameRefusal::Invalid(_) => ErrorCode::EnvNameInvalid,
+                };
+                ApiError::new(code, refusal.to_string())
+            })?;
+        }
+        self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_SESSION_ENV) {
+            return Err(ApiError::refused(
+                "unsupported",
+                "this daemon is too old to edit its environment allowlist",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let ask = match change {
+            None => ClientMsg::EnvAllowlistGet { req: REQ },
+            Some(names) => ClientMsg::EnvAllowlistSet {
+                req: REQ,
+                names: names.to_vec(),
+            },
+        };
+        match Self::github(&mut conversation, &ask).await? {
+            OperationResult::EnvAllowlist { editable, names } => Ok((editable, names)),
+            _ => Err(ApiError::new(
+                ErrorCode::Internal,
+                "no environment allowlist",
+            )),
+        }
+    }
+
     /// The settings of online `daemon`, from a `Welcome` of its own.
     async fn settings(&self, daemon: &str) -> Result<Settings, ApiError> {
         let id = self.online(daemon)?;
@@ -2957,12 +3019,21 @@ impl LinkDirectory for InProcess {
 
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
         async move {
+            // The notices are in the store: read them off the runtime's thread.
+            let shared = Arc::clone(&self.shared);
+            let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
+                .await
+                .unwrap_or_default();
             Ok(self
                 .shared
                 .registry()
                 .list()
                 .iter()
-                .map(detail_of)
+                .map(|record| {
+                    let mut detail = detail_of(record);
+                    detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
+                    detail
+                })
                 .collect())
         }
         .boxed()
@@ -2976,6 +3047,9 @@ impl LinkDirectory for InProcess {
                     // Its parked routes end now, not at the resume window (#1730).
                     self.shared.hub().end_link(&id);
                     self.forget_setups(daemon).await;
+                    if let Err(e) = self.dismiss_notice(daemon).await {
+                        tracing::warn!(daemon, error = %e.message, "a forgotten daemon's environment notice was not forgotten");
+                    }
                     Ok(())
                 }
                 Forgotten::Unknown => Err(ApiError::new(
@@ -2989,6 +3063,22 @@ impl LinkDirectory for InProcess {
             }
         }
         .boxed()
+    }
+
+    fn dismiss_env_notice<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        async move {
+            self.known(daemon)?;
+            self.dismiss_notice(daemon).await
+        }
+        .boxed()
+    }
+
+    fn daemon_env_allowlist<'a>(
+        &'a self,
+        daemon: &'a str,
+        change: Option<&'a [String]>,
+    ) -> BoxFuture<'a, Result<(bool, Vec<String>), ApiError>> {
+        self.env_allowlist_of(daemon, change).boxed()
     }
 
     fn reconnect_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
@@ -3610,6 +3700,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         protocol_version: record.protocol_version,
         last_seen: record.last_seen,
         capabilities: record.capabilities.iter().cloned().collect(),
+        env_notice: Vec::new(),
     }
 }
 
@@ -3726,6 +3817,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             reachable: true,
             attention: session.unread,
             agents: agent_rows(&session.agents),
+            env_received: session.env_received.clone(),
         });
     }
 }

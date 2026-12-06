@@ -13,7 +13,6 @@ import { EndSessionDialog } from "../../src/features/session/EndSessionDialog";
 import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { RenameDialog } from "../../src/features/session/RenameDialog";
 import { SideBySideAction } from "../../src/features/session/TerminalPanes";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
 import { ProjectSetupDialog } from "../../src/features/setup/ProjectSetupDialog";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { LargeEditor } from "../../src/features/transcript/LargeEditor";
@@ -95,7 +94,6 @@ const cases: Case[] = [
   },
   { name: "LargeEditor", testID: "large-editor", ui: (dismiss) => <LargeEditor initial="draft" onDone={() => undefined} onCancel={dismiss} /> },
   { name: "QuickSwitcher", testID: "quick-switcher", ui: (dismiss) => <QuickSwitcher visible onDismiss={dismiss} onOpen={() => undefined} /> },
-  { name: "SettingsDialog", testID: "settings-dialog", ui: (dismiss) => <SettingsDialog visible onDismiss={dismiss} /> },
 ];
 
 async function show(c: Case) {

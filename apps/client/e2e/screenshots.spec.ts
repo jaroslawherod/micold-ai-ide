@@ -1,9 +1,27 @@
 // Screenshots for the visual pass (#1735, FR-021, SC-003, T057): the home route at 1280, 800 and
 // 390 px in light and dark, in Chromium, to e2e/screenshots-out/ (gitignored;
 // the committed e2e/screenshots/ are the recorded set of the visual pass). Also asserts the Overview's column
-// count: one column below the sidebar under 600 px, the sidebar beside it from 600 px.
+// count: one column under 600 px, the navigation drawer beside it from 600 px (2174 FR-005).
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
+
+// 2174 T061 (SC-007): the top app bar at 1440 x 900 is at most 48 px tall; the Settings page and the
+// sign-in card are recorded beside the home route.
+test("the top app bar is at most 48 px tall at 1440 x 900", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /GitHub/ })).toBeVisible();
+  await page.screenshot({ path: "e2e/screenshots-out/sign-in-1440.png" });
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  const bar = (await page.getByTestId("top-app-bar").boundingBox())!;
+  expect(bar.height).toBeLessThanOrEqual(48);
+  expect(bar.width).toBeGreaterThanOrEqual(1440 - 1);
+  await page.getByTestId("settings-open").click();
+  await page.getByTestId("settings-section-appearance").click();
+  await expect(page.getByTestId("theme-choice")).toBeVisible();
+  await page.screenshot({ path: "e2e/screenshots-out/settings-1440.png" });
+});
 
 for (const scheme of ["light", "dark"] as const) {
   for (const width of [1280, 800, 390]) {
@@ -12,20 +30,58 @@ for (const scheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 900 });
       await signIn(page);
       const columns = await page.getByTestId("overview-card").evaluateAll((cards) => new Set(cards.map((c) => Math.round(c.getBoundingClientRect().left))).size);
-      const sidebar = (await page.getByTestId("sidebar-pane").boundingBox())!;
       const overview = (await page.getByTestId("overview-pane").boundingBox())!;
       if (width < 600) {
         expect(columns).toBe(1);
-        expect(overview.y).toBeGreaterThanOrEqual(sidebar.y + sidebar.height - 1);
+        await expect(page.getByTestId("drawer")).toHaveCount(0);
+        await expect(page.getByTestId("new-session-fab")).toBeVisible();
       } else {
-        expect(overview.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width - 1);
+        const drawer = (await page.getByTestId("drawer").boundingBox())!;
+        expect(overview.x).toBeGreaterThanOrEqual(drawer.x + drawer.width - 1);
       }
+      // 2174 SC-007: the top app bar is at most 48 px tall.
+      const bar = (await page.getByTestId("top-app-bar").boundingBox())!;
+      expect(bar.height).toBeLessThanOrEqual(48);
       await page.screenshot({ path: `e2e/screenshots-out/home-${width}-${scheme}.png` });
       if (width < 600) {
-        // The Overview sits under the sidebar in the one scroll view: show where it starts.
-        await page.getByTestId("overview-pane").evaluate((el) => el.scrollIntoView());
-        await page.screenshot({ path: `e2e/screenshots-out/home-${width}-${scheme}-overview.png` });
+        // The phone's modal drawer over the list (2174 FR-005).
+        await page.getByTestId("nav-toggle").click();
+        await expect(page.getByTestId("modal-drawer")).toBeVisible();
+        await page.screenshot({ path: `e2e/screenshots-out/home-${width}-${scheme}-drawer.png` });
       }
     });
   }
 }
+
+// 2174 T089 (FR-042, SC-002, SC-011 drawer part): the session header at the top at 390 px; at 1440 x
+// 900 the content pane is at least 1100 px wide beside the 300 px drawer, and the chrome above an open
+// session's content at most 112 px.
+for (const scheme of ["light", "dark"] as const) {
+  test(`an open session at 1440 x 900 keeps the content pane wide and the chrome short, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page);
+    await page.getByTestId("session-row").first().click();
+    await expect(page.getByTestId("session-header")).toBeVisible();
+    const drawer = (await page.getByTestId("drawer").boundingBox())!;
+    const content = (await page.getByTestId("content-pane").boundingBox())!;
+    const header = (await page.getByTestId("session-header").boundingBox())!;
+    expect(Math.round(drawer.width)).toBe(300);
+    expect(content.width).toBeGreaterThanOrEqual(1100);
+    expect(header.y + header.height).toBeLessThanOrEqual(112);
+    await page.screenshot({ path: `e2e/screenshots-out/session-1440-${scheme}.png` });
+  });
+
+  test(`a session tapped at 390 px has its header at the top with no scrolling, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    await page.getByTestId("overview-session").first().click();
+    const header = (await page.getByTestId("session-header").boundingBox())!;
+    expect(header.y).toBeGreaterThanOrEqual(0);
+    expect(header.y + header.height).toBeLessThanOrEqual(112);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.screenshot({ path: `e2e/screenshots-out/session-390-${scheme}.png` });
+  });
+}
+

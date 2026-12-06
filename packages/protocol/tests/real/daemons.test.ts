@@ -54,3 +54,36 @@ describe("RealOrchestratorApi daemon connections (#2061 M5g3a)", () => {
     await expect(done).resolves.toBeUndefined();
   });
 });
+
+describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#2175)", () => {
+  it("carries a daemon's upgrade notice in its details, names only, and dismisses it", async () => {
+    const { api, transport, lastId } = await connected();
+    const rows = api.listDaemonDetails();
+    transport.deliver({
+      id: lastId(),
+      type: "daemon_details",
+      rows: [{ id: "d1", name: "box", status: "online", kind: "host", protocol_version: 105, last_seen: 1, capabilities: [], env_notice: ["AWS_SECRET"] }],
+    });
+    await expect(rows).resolves.toMatchObject([{ id: "d1", envNotice: ["AWS_SECRET"] }]);
+    const done = api.dismissEnvNotice(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "dismiss_env_notice", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it("reads and replaces the daemon-wide allowlist and passes a refusal through", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getDaemonEnvAllowlist(d1);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "get_daemon_env_allowlist", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "daemon_env_allowlist", editable: true, names: ["A_VAR"] });
+    await expect(read).resolves.toEqual({ editable: true, names: ["A_VAR"] });
+    const written = api.setDaemonEnvAllowlist(d1, ["A_VAR", "B_VAR"]);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_daemon_env_allowlist", daemon: "d1", names: ["A_VAR", "B_VAR"] });
+    transport.deliver({ id: lastId(), type: "daemon_env_allowlist", editable: true, names: ["A_VAR", "B_VAR"] });
+    await expect(written).resolves.toEqual({ editable: true, names: ["A_VAR", "B_VAR"] });
+    const refused = api.setDaemonEnvAllowlist(d1, ["GH_TOKEN"]);
+    transport.deliver({ id: lastId(), type: "error", code: "env_reserved", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("env_reserved"));
+  });
+});
+
