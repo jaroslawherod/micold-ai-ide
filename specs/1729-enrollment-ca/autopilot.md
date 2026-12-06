@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: high
 - **Supervised**: no
 - **Issue**: #1729
-- **Worktree branch**: claude/project-thread-sguqmg
+- **Worktree branch**: claude/project-thread-ohkv6k
 - **Started**: 2026-12-04
 - **Phase**: close
 - **Next step**: close unit (T040 quickstart walk-through), then the close PR
