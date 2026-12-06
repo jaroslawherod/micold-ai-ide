@@ -44,7 +44,7 @@
 | plan | 1 | plan.md, research.md, data-model.md (opus) | 1ed83d213a93f0222f365b5de905655cbe79f8e9 | 337696050bebfb6489112d04b40f5d042bb540cf:5a60ef21fc9c1fa3eacbbd57b50c80d2bee1c315 | CHANGES (F1-F5 MAJOR, F6-F8 MINOR; all fixed) |
 | plan | 2 | plan fixes (sonnet) | 930e152aa | 3f1bd4cd1ed430a1f3ef46ca671f6355897aa616:930e152aacfc0c183a8fbb93550a45b821836967 | CLEAN (3 MINOR F1-F3: needs-update status path via SessionContent/TerminalPanes, Jest row, index.tsx path + sign-out reset; fixed, prose only) |
 | tasks | 1 | tasks.md, milestones (opus) | e293a655c | c3d74aeb4fb85c8282b8ef030cce163d701e3b5e:13b15ac8fd701466bb49a623aea22c2bd1d1319d | CHANGES (F1-F2 MAJOR, F3-F5 MINOR; all fixed) |
-| tasks | 2 | tasks.md fixes (sonnet) | HEAD2 | 5f195afbfb04caf0286242d7195df9bdd6bb4d10:e293a655c3aeb9c683f64641fd46bd7d2defc0b8 | pending |
+| tasks | 2 | tasks.md fixes (sonnet) | 7cdf0c3da | 5f195afbfb04caf0286242d7195df9bdd6bb4d10:e293a655c3aeb9c683f64641fd46bd7d2defc0b8 | pending |
 
 ## Declined review findings
 
