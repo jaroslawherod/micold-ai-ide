@@ -68,7 +68,7 @@ test("a worktree picked in the modal drawer is where New session opens", async (
   await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
   await page.getByTestId("new-session-fab").click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
-  await expect(page.getByRole("radio", { name: /\/ feature-2$/, checked: true })).toHaveCount(1);
+  await expect(page.getByRole("radio", { name: "project-11 / feature-2" }).filter({ hasText: "◉" })).toHaveCount(1);
 });
 
 test("a ?session= id the first snapshot lacks is kept, then selected once listed", async ({ page }) => {

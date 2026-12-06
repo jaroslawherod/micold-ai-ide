@@ -7,6 +7,7 @@ import { Sidebar, SidebarFilter } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { neighbourSession } from "../../src/features/navigation/matches";
 import { localeStore } from "../../src/i18n/localeStore";
+import { resetSidebarState } from "../../src/features/sidebar/sidebarState";
 import { renderWithApi } from "../support/renderWithApi";
 
 function Harness({ onOpenChanges }: { onOpenChanges?: () => void }) {
@@ -28,17 +29,20 @@ async function shown(onOpenChanges?: () => void) {
 const names = (id: string) => screen.queryAllByTestId(id).map((r) => r.props.accessibilityLabel as string);
 
 describe("Sidebar tree", () => {
-  beforeEach(() => localeStore.getState().setLocale("en"));
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    resetSidebarState();
+  });
 
   it("nests worktrees under their parent: 3 and 4 under feature-2, the unlisted parent's 5 under main", async () => {
     await shown();
     // Default: daemons, projects and `default` rows open; feature-2 closed.
-    expect(names("location-row").slice(0, 3)).toEqual(["main, branch main", "feature-2, branch feature/2", "feature-5, branch feature/5"]);
+    expect(names("location-row").slice(0, 3)).toEqual(["default worktree, branch main", "feature-2, branch feature/2", "feature-5, branch feature/5"]);
     const f2 = screen.getAllByTestId("location-row")[1]!;
     expect(f2.props["aria-level"]).toBe(4);
     expect(screen.getAllByTestId("location-row")[2]!.props["aria-level"]).toBe(4);
     await act(async () => fireEvent(f2, "keyDown", { nativeEvent: { key: "ArrowRight" }, preventDefault: () => {} }));
-    expect(names("location-row").slice(0, 5)).toEqual(["main, branch main", "feature-2, branch feature/2", "feature-3, branch feature/3", "feature-4, branch feature/4", "feature-5, branch feature/5"]);
+    expect(names("location-row").slice(0, 5)).toEqual(["default worktree, branch main", "feature-2, branch feature/2", "feature-3, branch feature/3", "feature-4, branch feature/4", "feature-5, branch feature/5"]);
     expect(screen.getAllByTestId("location-row")[2]!.props["aria-level"]).toBe(5);
   });
 
@@ -46,7 +50,7 @@ describe("Sidebar tree", () => {
     await shown();
     const before = names("location-row");
     await act(async () => fireEvent.changeText(screen.getByTestId("sidebar-filter"), "FEATURE-3"));
-    expect(names("location-row")).toEqual(Array(6).fill(0).flatMap(() => ["main, branch main", "feature-2, branch feature/2", "feature-3, branch feature/3"]));
+    expect(names("location-row")).toEqual(Array(6).fill(0).flatMap(() => ["default worktree, branch main", "feature-2, branch feature/2", "feature-3, branch feature/3"]));
     expect(screen.getAllByTestId("project-header")).toHaveLength(6);
     await act(async () => fireEvent.changeText(screen.getByTestId("sidebar-filter"), "no such row"));
     expect(screen.getByText("No matches")).toBeTruthy();

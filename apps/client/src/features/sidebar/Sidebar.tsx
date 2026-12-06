@@ -25,6 +25,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useApi } from "../../api/ApiProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
+import { usePickedWorktree, useSidebarState } from "./sidebarState";
 import { isStale, locationModel, sidebarTree, type LocationRowModel, type ProjectGroup } from "./store";
 import { ancestorKeys, buildTree, defaultExpanded, visibleRows, worktreesInOrder, type DaemonTreeRow, type ProjectTreeRow, type TreeRow, type VisibleRow } from "./tree";
 
@@ -222,14 +223,11 @@ export function Sidebar({
   onOpenSession,
   open,
   onOpenChanges,
-  onSelectLocation,
   filter = "",
 }: {
   onOpenSession?: (id: SessionId) => void;
   open?: SessionId;
   onOpenChanges?: (row: LocationRowModel) => void;
-  /** The worktree selected in the tree, for the drawer's New session FAB (2174 FR-010). */
-  onSelectLocation?: (id: LocationId | undefined) => void;
   /** The filter box's text (2174 FR-020); the box itself is in the drawer's header. */
   filter?: string;
 } = {}) {
@@ -238,11 +236,12 @@ export function Sidebar({
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
   const updatedAt = useSnapshot((s) => s.updatedAt);
-  const [selected, setSelected] = useState<RowKey | undefined>(undefined);
+  // The worktree picked in the tree (also in the phone's modal drawer) is where New session opens (2174 FR-010; 2198 FR-003).
+  const pickedLocation = usePickedWorktree((s) => s.location);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
-  // The user's own openings and closings, over the default (daemons, projects, `default` rows).
-  const [opened, setOpened] = useState<ReadonlySet<RowKey>>(new Set());
-  const [closed, setClosed] = useState<ReadonlySet<RowKey>>(new Set());
+  // The user's own openings and closings, over the default (daemons, projects, `default` rows); a store, so they survive the page's remount.
+  const opened = useSidebarState((s) => s.opened);
+  const closed = useSidebarState((s) => s.closed);
   const [reviews, setReviews] = useState<ReadonlyMap<string, ReviewState>>(new Map());
   const onReading = useCallback((id: string, review: ReviewState | undefined) => {
     setReviews((m) => {
@@ -267,15 +266,15 @@ export function Sidebar({
   // The open session's worktree and those above it open each time a session is opened (from the
   // Overview or another session), so its row shows wherever it nests; closing one while that session
   // stays open sticks (M4b, open question of M4a).
-  const revealed = React.useRef<SessionId | undefined>(undefined);
   useEffect(() => {
-    if (open === undefined) revealed.current = undefined;
-    if (open === undefined || revealed.current === open) return;
+    const { revealedSession, reveal } = useSidebarState.getState();
+    if (open === undefined) {
+      if (revealedSession !== undefined) reveal(undefined);
+      return;
+    }
+    if (revealedSession === open) return;
     const keys = ancestorKeys(tree, open);
-    if (!keys) return;
-    revealed.current = open;
-    setOpened((s) => keys.reduce((acc, k) => toggled(acc, k, true), s));
-    setClosed((s) => keys.reduce((acc, k) => toggled(acc, k, false), s));
+    if (keys) reveal(open, keys);
   }, [open, tree]);
   const expanded = useMemo(() => {
     const keys = defaultExpanded(tree);
@@ -289,16 +288,13 @@ export function Sidebar({
   const onExpand = useCallback(
     (key: RowKey, on: boolean) => {
       if (filtering) return;
-      setOpened((s) => toggled(s, key, on));
-      setClosed((s) => toggled(s, key, !on));
+      useSidebarState.getState().setOpen(key, on);
     },
     [filtering],
   );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
-  const selectedLocation = snapshot && selected ? worktreesInOrder(snapshot).find((w) => w.row.key === selected)?.row.location.id : undefined;
-  useEffect(() => {
-    onSelectLocation?.(selectedLocation);
-  }, [selectedLocation, onSelectLocation]);
+  const selectedLocation = pickedLocation;
+  const selected = snapshot && pickedLocation ? worktreesInOrder(snapshot).find((w) => w.row.location.id === pickedLocation)?.row.key : undefined;
   const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
@@ -317,7 +313,7 @@ export function Sidebar({
   const onActivate = (item: VisibleRow) => {
     const { row } = item;
     if (row.kind === "session") onOpenSession?.(row.session.id);
-    else if (row.kind === "worktree") setSelected(row.key);
+    else if (row.kind === "worktree") usePickedWorktree.getState().pick(row.location.id);
     else if (item.expandable) onExpand(row.key, !item.expanded);
   };
   const renderItem = (item: VisibleRow) => {
@@ -469,12 +465,4 @@ function sameRow(a: VisibleRow, b: VisibleRow): boolean {
   if (x.kind === "project" && y.kind === "project") return x.project === y.project;
   if (x.kind === "worktree" && y.kind === "worktree") return x.location === y.location && x.project === y.project;
   return x.kind === "session" && y.kind === "session" && x.session === y.session;
-}
-
-function toggled(set: ReadonlySet<RowKey>, key: RowKey, on: boolean): ReadonlySet<RowKey> {
-  if (set.has(key) === on) return set;
-  const next = new Set(set);
-  if (on) next.add(key);
-  else next.delete(key);
-  return next;
 }

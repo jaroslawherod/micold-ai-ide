@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
-- **Phase**: tasks
-- **Next step**: open the design PR (title/body in /tmp/scratch-2198/pr-title.txt, pr-body.md); tasks review cap reached
+- **Phase**: milestone M1 (review A and B pending)
+- **Next step**: M1 reviews A and B (prompts in /tmp/scratch-2198/m1-review-*-r1-prompt.txt), then PR (title/body in /tmp/scratch-2198/m1-pr-*)
 
 ## Pull requests
 
@@ -19,7 +19,7 @@
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | | pending |
+| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | | implemented, in review |
 | M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | pending |
 | M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
@@ -35,6 +35,7 @@
 | D5 | plan | `attentionSessions` (F6) | Dropped: already deleted in 2174 M4a | agent-resolved | drift-M4a.md:10 |
 | D6 | tasks | speckit-analyze | Forked skill needs an Agent (absent in cloud): consistency checked by hand. FR-001..011 each map to a task, a user-guide task sits in every milestone, all four tiers `full`. Round 2 fix: the orchestrator issue list has no body and the daemon renders the template, so T025 carries `{issue_body}` through the wire (GithubIssue.body, RenderPromptTemplate.issue_body), Api and dialogs; T020 mock fills it; all-offline fixture mode is a `?mock-daemons=offline` URL param (no `__micoldMock` hook). Tests precede code after tasks review round 1 fixes: M1 starts with the failing e2e (T001) and Jest (T002), then i18n and stores (T003-T004); M2-M4 each add a mock-fixture task (T010, T020, T029) before their e2e | agent-resolved | tasks.md |
 | D7 | tasks | Review cap | Round 3 (last allowed) returned only doc-consistency MAJORs (plan.md vs T025; M3 Verify). Fixed without a 4th review; M3's milestone reviews A/B are the check | agent-resolved | tasks.md, plan.md |
+| D8 | M1 | `?session=` drop (F3) | Not reproduced: the late-listed-session e2e passes on origin/main code (sign-in and push keep it); it stays as a guard. Failing cases found and fixed instead: a remount forgot `listed` (an ended session stayed in the address on Back) and the sidebar's opened/closed state, now module stores. `tree.ts rowNames` (filter) and the breadcrumb still use the worktree's own name; only the sidebar, Overview card and New session picker show the label | agent-resolved | e2e/worktree-session.spec.ts, /tmp/scratch-2198/red4.log |
 
 ## Review rounds
 

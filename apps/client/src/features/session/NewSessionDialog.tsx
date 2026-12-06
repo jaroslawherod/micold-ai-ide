@@ -14,6 +14,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { isStale } from "../sidebar/store";
+import { locationTitle } from "../sidebar/worktreeLabel";
 
 const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
@@ -203,7 +204,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
                     key={location.id}
                     checked={location.id === choice?.location.id}
                     onPress={() => setPicked(location.id)}
-                    label={t("session.new.locationOption", { project: project.name, name: location.name })}
+                    label={t("session.new.locationOption", { project: project.name, name: locationTitle(location, t) })}
                   />
                 ))}
               </View>

@@ -31,10 +31,10 @@ test("one Tab enters the tree and one more leaves it; arrows, Home, End and Ente
   await page.keyboard.press("ArrowRight");
   await expect(tree.getByRole("treeitem", { name: "project-11" })).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("ArrowRight");
-  expect((await focused(page)).label).toBe("main, branch main");
+  expect((await focused(page)).label).toBe("default worktree, branch main");
   // main is open (a `default` row): Left closes it, a second Left goes to its parent.
   await page.keyboard.press("ArrowLeft");
-  await expect(tree.getByRole("treeitem", { name: "main, branch main" }).first()).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.getByRole("treeitem", { name: "default worktree, branch main" }).first()).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("ArrowLeft");
   expect((await focused(page)).label).toBe("project-11");
   await page.keyboard.press("ArrowRight");
@@ -59,7 +59,7 @@ test("one Tab enters the tree and one more leaves it; arrows, Home, End and Ente
 test("worktrees nest under their mock parents, the unlisted parent's under main", async ({ page }) => {
   await signIn(page);
   const row = (name: string) => page.getByTestId("sidebar-tree").getByRole("treeitem", { name: new RegExp(`^${name}, branch`) }).first();
-  await expect(row("main")).toHaveAttribute("aria-level", "3");
+  await expect(row("default worktree")).toHaveAttribute("aria-level", "3");
   await expect(row("feature-2")).toHaveAttribute("aria-level", "4");
   await expect(row("feature-5")).toHaveAttribute("aria-level", "4");
   // The chevron opens a row for the pointer (review A r1 F3).

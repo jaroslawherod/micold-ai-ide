@@ -135,7 +135,7 @@ describe("NewSessionDialog defaults and search", () => {
 
   it("preselects the first online location with neither", async () => {
     await open();
-    expect(checked("project-11 / main")).toBe(true);
+    expect(checked("project-11 / default worktree")).toBe(true);
   });
 
   it("preselects the daemon's default kind, and starts it with Start alone", async () => {
@@ -179,7 +179,7 @@ describe("NewSessionDialog defaults and search", () => {
     expect(locations()).toHaveLength(30);
     const search = screen.getByLabelText("Search locations");
     await act(async () => fireEvent.changeText(search, "PROJECT-12"));
-    expect(locations()).toEqual(["project-12 / main", "project-12 / feature-2", "project-12 / feature-3", "project-12 / feature-4", "project-12 / feature-5"]);
+    expect(locations()).toEqual(["project-12 / default worktree", "project-12 / feature-2", "project-12 / feature-3", "project-12 / feature-4", "project-12 / feature-5"]);
     await act(async () => fireEvent.changeText(search, "Feature-3"));
     expect(locations()).toHaveLength(6);
     await act(async () => fireEvent.changeText(search, "feature/4"));

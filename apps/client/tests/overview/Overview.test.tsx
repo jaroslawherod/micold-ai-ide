@@ -67,7 +67,7 @@ describe("Overview triage board", () => {
       expect(el.props.accessibilityLabel).toBeTruthy();
       expect(el.props.focusable).toBe(true);
     }
-    expect(screen.getAllByRole("button", { name: /^Open project-11 \/ main changes$/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Open project-11 \/ default worktree changes$/ })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Open session 1, Working" })).toBeTruthy();
   });
 
@@ -75,7 +75,7 @@ describe("Overview triage board", () => {
     const { mock } = await board();
     const snap = await mock.api.orchestrator.getSnapshot();
     // Worktree 1 holds session 1 (working) and session 2 (waiting): it starts in needs-you.
-    const label = "project-11: main, 2 sessions";
+    const label = "project-11: default worktree, 2 sessions";
     expect(order().indexOf(label)).toBeLessThan(order().indexOf("triage-group-errors"));
     const line = screen.getByRole("button", { name: "Open session 1, Working" });
     await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[1]!.id, state: "idle" }));
@@ -126,6 +126,6 @@ describe("Overview idle group", () => {
     ]);
     await board(mock);
     const now = order();
-    expect(now.slice(-2)).toEqual(["triage-group-idle", "project-11: main, 2 sessions"]);
+    expect(now.slice(-2)).toEqual(["triage-group-idle", "project-11: default worktree, 2 sessions"]);
   });
 });

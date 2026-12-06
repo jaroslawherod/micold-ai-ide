@@ -6,11 +6,15 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
 import { createMockApi } from "@micold/protocol/mock";
+import { resetSidebarState, seenSessions, usePickedWorktree } from "../../src/features/sidebar/sidebarState";
 import { loadPage, routerCalls } from "../support/mockRouter";
 import { renderWithApi } from "../support/renderWithApi";
 
 jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
-beforeEach(() => loadPage());
+beforeEach(() => {
+  loadPage();
+  resetSidebarState();
+});
 
 it("opens from the header and shows the picked session", async () => {
   localeStore.getState().setLocale("en");
@@ -87,4 +91,27 @@ it("closes the Changes view when the switcher opens a session", async () => {
   await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
   await act(async () => {});
   expect(screen.queryByTestId("changes-view")).toBeNull();
+});
+
+// 2198 M1 (FR-003): a worktree picked in the tree is kept until a session opens elsewhere.
+it("clears the picked worktree when a session is opened", async () => {
+  localeStore.getState().setLocale("en");
+  const { view } = renderWithApi(<Index />);
+  await view;
+  await act(async () => {});
+  await fireEvent.press(screen.getAllByTestId("location-row")[1]!);
+  expect(usePickedWorktree.getState().location).toBeDefined();
+  await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
+  await act(async () => {});
+  expect(usePickedWorktree.getState().location).toBeUndefined();
+});
+
+// 2198 M1 (FR-004): the ids the feed listed outlive the page, so a remount still knows a session ended.
+it("records the sessions the snapshot listed in the module set", async () => {
+  localeStore.getState().setLocale("en");
+  const { view, mock } = renderWithApi(<Index />);
+  await view;
+  await act(async () => {});
+  const snap = await mock.api.orchestrator.getSnapshot();
+  expect(seenSessions.has(snap.sessions[0]!.id)).toBe(true);
 });
