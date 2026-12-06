@@ -140,7 +140,9 @@ test("New session from the rail starts on the open session's worktree, not one s
   await page.getByTestId("quick-switcher-field").fill("project-11 main");
   await page.keyboard.press("Enter");
   // Selected after the session opened: a new history entry would start the page afresh.
-  await page.getByTestId("location-row").filter({ hasText: "feature-5" }).first().click();
+  const picked = page.getByTestId("location-row").filter({ hasText: "feature-5" }).first();
+  await picked.click();
+  await expect(page.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^feature-5, /);
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
   const project = (await page.getByTestId("breadcrumb-project").textContent()) ?? "";
   await page.getByTestId("nav-toggle").click();
@@ -148,5 +150,17 @@ test("New session from the rail starts on the open session's worktree, not one s
   await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb-project")).toHaveText(project);
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
+});
+
+// Review A M4b r3 F1: narrowing the window below 600 px hides the tree, and its selection with it.
+test("a worktree selected in the wide drawer is not used once the window narrows", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("location-row").filter({ hasText: "feature-5" }).first().click();
+  await expect(page.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^feature-5, /);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("new-session-fab").click();
+  await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
+  await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
 });

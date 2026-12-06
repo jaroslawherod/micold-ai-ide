@@ -296,7 +296,9 @@ export function Sidebar({
   );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = snapshot && selected ? worktreesInOrder(snapshot).find((w) => w.row.key === selected)?.row.location.id : undefined;
-  useEffect(() => onSelectLocation?.(selectedLocation), [selectedLocation, onSelectLocation]);
+  useEffect(() => {
+    onSelectLocation?.(selectedLocation);
+  }, [selectedLocation, onSelectLocation]);
   const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);

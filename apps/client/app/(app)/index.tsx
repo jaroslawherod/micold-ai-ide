@@ -105,10 +105,11 @@ function Home() {
   // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
   const [filter, setFilter] = useState("");
   const showSwitcher = useCallback(() => setSwitcher(true), []);
-  // Collapsed to the rail, the tree and its selection are out of sight: New session falls back to the
-  // open session's worktree (FR-010). The phone's modal drawer keeps it, since its FAB is outside it.
+  // Collapsed to the rail, or narrowed below 600 px, the tree and its selection are out of sight: New
+  // session falls back to the open session's worktree (FR-010). Runs on those changes only, not on a
+  // pick in the phone's modal drawer.
   useEffect(() => {
-    if (wide && collapsed) setSelectedLocation(undefined);
+    if (!wide || collapsed) setSelectedLocation(undefined);
   }, [wide, collapsed]);
   const openSession = useCallback(
     (id: SessionId) => {
