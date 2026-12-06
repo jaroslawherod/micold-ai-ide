@@ -1311,6 +1311,7 @@ async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
             cli: AiCli::Copilot,
             prompt: None,
             parent: None,
+            parameters: None,
         },
     )
     .await
@@ -1383,6 +1384,7 @@ async fn a_no_parent_create_with_a_session_survives_a_failed_link_write() {
             cli: AiCli::Copilot,
             prompt: None,
             parent: None,
+            parameters: None,
         },
     )
     .await
