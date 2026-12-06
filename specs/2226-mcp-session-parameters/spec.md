@@ -27,6 +27,9 @@ confirmation in the same call.
 - **Session-creating tools**: the MCP tools `create_session` and `create_worktree` (the latter
   creates a session with the worktree).
 - **Session parameters**: `model`, `effort`, `permission_mode`, plus the flag `confirm_bypass`.
+  The **structure-forcing / audited set** is `model`, `effort`, `permission_mode` only:
+  `confirm_bypass` alone triggers none of FR-006, FR-010 or FR-013 (it is a confirmation, not a
+  choice; FR-013 still marks a Bypass creation).
 - **Structured session**: a session run through Claude Code's structured (stream-json) mode; the
   only kind that has a model pick, an effort pick and a permission mode (features 938, 942, 943,
   1554).
@@ -175,7 +178,7 @@ has the same shape.
   MUST be refused as a client's model pick refuses them.
 - **FR-005**: `permission_mode: "bypass"` MUST be refused unless `confirm_bypass` is `true`; the
   refusal MUST name `confirm_bypass`.
-- **FR-006**: Any session parameter MUST make the created session structured; with a CLI that has
+- **FR-006**: Any of `model`, `effort`, `permission_mode` (not `confirm_bypass` alone) MUST make the created session structured; with a CLI that has
   no structured mode, the call MUST be refused with the existing
   structured-mode refusal and create nothing.
 - **FR-007**: Validation MUST complete before any worktree, session record or process is created;
@@ -188,13 +191,13 @@ has the same shape.
   the plan. A pick the daemon refuses MUST leave no session: it is rolled back or validated up
   front.
 - **FR-010**: The tools' reply MUST report the session's resulting permission mode, model and
-  effort when any parameter was given.
+  effort when any of `model`, `effort`, `permission_mode` was given.
 - **FR-011**: A call without any parameter MUST behave as before: no `--model` or `--effort` is
   launched, and a structured session gets the existing default mode Auto when no `permission_mode`
   is given, whether it is structured by default (#2225) or by a parameter.
 - **FR-012**: This feature MUST NOT change which kind a call without parameters creates (that is
   #2225's kind default only) and MUST work whether #2225 has landed or not.
-- **FR-013**: Every call with a parameter MUST be written to the MCP audit log with the parameter
+- **FR-013**: Every call with any of `model`, `effort`, `permission_mode` MUST be written to the MCP audit log with the parameter
   names and values (never the prompt), and a Bypass creation MUST be marked.
 - **FR-014**: An end-to-end test MUST create sessions through the MCP endpoint with each parameter
   and assert what the daemon received and the Claude Code launch arguments.

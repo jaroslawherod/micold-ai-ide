@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2226
 - **Worktree branch**: claude/project-thread-kkz7cd
 - **Started**: 2026-12-06
-- **Phase**: spec
-- **Next step**: orchestrator runs spec review round 2 (sonnet, fix diff), then the clarify unit
+- **Phase**: plan
+- **Next step**: plan review (orchestrator, fresh reviewer, plan rubric), then tasks unit
 
 ## Pull requests
 
@@ -36,6 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 
+| Spec review | 2 | spec | - | - | CLEAN after the round-2 finding: structure-forcing/audited set = model, effort, permission_mode; confirm_bypass alone triggers none of FR-006/010/013 (FR-013 still marks Bypass); fixed in spec.md |
+| Clarify | 1 | spec | - | - | CLEAN, no open questions |
 | Spec review | 1 | spec | - | c4334116948f02a08fc1ead6c444d360af2101a5:4b5a7ef8ec88fee8e94b58364a4bb7c99e597b63 | orchestrator-run (opus): 1 HIGH + 3 MEDIUM + 2 LOW, all fixed in spec.md (kind default vs Auto mode, terminal refusal dropped, FR-008/009 observable, create_worktree `start`, MCP-only edge, SC-001/004); effort levels verified against structured/effort.rs; round 2 by orchestrator |
 
 ## Declined review findings
@@ -54,4 +56,8 @@ None.
 
 ## Follow-ups not done
 
-None yet. Check #2225's work on main before plan: both touch MCP session creation kind.
+#2225 checked at plan (2026-12-06): not on main. Re-check before tasks/implement; if landed, only the no-parameter branch of `ops::create_session_with_prompt` is the merge point.
+
+## Plan
+
+One implementation milestone (M1: core parser, daemon create path, reply, audit, docs, e2e `mcp_session_parameters.rs`) plus close. Plan written in plan.md; plan review pending.
