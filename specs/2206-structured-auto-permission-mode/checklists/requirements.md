@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (one open: stored mode after a fallback from Auto; it becomes a clarify question)
+- [x] No [NEEDS CLARIFICATION] markers remain (fallback question resolved by the orchestrator, spec Clarifications)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic
@@ -24,6 +24,6 @@
 
 ## Feature Readiness
 
-- [x] All functional requirements have acceptance criteria (FR-001..FR-010 stories 1-4, FR-016 story 5)
+- [x] All functional requirements have acceptance criteria (FR-001..FR-010 stories 1-4, FR-016 story 5; FR-011 story 4 AS3, FR-012/013 story 2 AS1/AS3, FR-014/017 story 2 AS5, FR-018 story 2 AS6)
 - [x] User scenarios cover primary flows
-- [ ] No implementation details leak into the specification (FR-004, FR-016 name the prompt tool flag and the command line because the issue requires that assertion)
+- [ ] No implementation details leak into the specification (SCs are outcome terms; FR-004, FR-016 name the prompt tool flag and the command line because the issue requires that assertion)

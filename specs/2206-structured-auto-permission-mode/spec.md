@@ -49,9 +49,15 @@ touched. Bypass, which never asks, does not become a default.
 - Sessions persisted before this feature keep their persisted mode, `Default` included; nothing is
   migrated silently (FR-006). Reason: a mode the user never chose must not change under a session
   that is already running or resumable; a user who wants Auto sets it from the mode control.
-- The new default is chosen by the creator of a session (web client, daemon-side creators), not by
-  the wire's absent-field default, which stays `Default` so an older client's frame means what it
-  always meant (FR-005).
+- The new default is chosen by the creator of a session (web client, the orchestrator's client API,
+  daemon-side creators), not by the daemon wire's absent-field default, which stays `Default` so an
+  older client's frame means what it always meant (FR-005).
+- This **amends feature 942 FR-013** ("Default MUST be the mode of every structured session that
+  chose none"): a new structured Claude session that chose none starts in Auto; a session created
+  before this feature, and a wire `SessionCreate` that names no mode, stay Default (FR-005, FR-006).
+- When the CLI falls back from a requested Auto to Default, the stored and shown mode follow the
+  CLI's report (Default: the session really is in Manual), and the fallback is logged once and
+  shown to the user (FR-009). Resolved by the orchestrator.
 - Auto stays in the permission-prompt-tool configuration: the daemon keeps passing the prompt tool,
   so a request the classifier cannot settle reaches the user (FR-004).
 - Bypass is not a default anywhere and keeps its confirmation (feature 942 FR-014).
@@ -65,8 +71,8 @@ runs in Auto, so routine edits and commands proceed without a click.
 
 **Why this priority**: the point of the issue; without it nothing else matters.
 
-**Independent Test**: create a structured Claude session through the client API without choosing a
-mode; the CLI is launched with `--permission-mode auto`, and the session's reported and shown mode
+**Independent Test**: create a structured Claude session through the client API
+(`create_session`) without choosing a mode; the CLI is launched with `--permission-mode auto`, and the session's reported and shown mode
 is Auto.
 
 **Acceptance Scenarios**:
@@ -108,6 +114,12 @@ stored mode become Default.
    is stored and shown to every client attached to the session.
 4. **Given** a session whose mode the user set to Default, **When** it is restarted or resumed,
    **Then** the launch carries no `--permission-mode` (feature 938 FR-006a), as before.
+5. **Given** the client language is Polish, **When** the user opens the mode control, sees the
+   Auto-unavailable notice or a refusal, **Then** every string is Polish; in English, English; no
+   string is missing in either (FR-014, FR-017).
+6. **Given** the user guide, **When** a reader looks up permission modes, **Then** it describes Auto,
+   that it starts new structured sessions, how to pick another mode, the fallback to Manual and
+   that existing sessions keep their mode (FR-018).
 
 ---
 
@@ -151,6 +163,9 @@ without `--permission-mode`; the terminal session's command line is as before.
 2. **Given** a terminal Claude session, **When** it is created or launched, **Then** its command
    line has no `--permission-mode` from the app and creating it with a mode other than Default is
    refused as before (feature 942 FR-018).
+3. **Given** a daemon that predates this feature and a newer client that creates a session in Auto,
+   **When** the peers connect, **Then** the protocol version check refuses the connection and no
+   session is created or mis-read (FR-011).
 
 ---
 
@@ -174,17 +189,16 @@ session without `--permission-mode auto`.
 
 ### Edge Cases
 
-- **Empty input**: a create request without a mode (an older client, an absent field) means Default
-  on the wire, unchanged (FR-005); the web client always sends an explicit mode for a structured
-  session.
-- **CLI too old for Auto** (before v2.1.302), or reporting a mode name Micold does not set (`dontAsk`, `manual`):
-  the session's mode is left as it is and the event is logged once, as today (feature 942 FR-013); an
-  `auto` report is no longer in that class.
-- **Fallback to Manual at launch**: FR-009; persisted mode follows the report (feature 942 FR-016)
-  [NEEDS CLARIFICATION: when the CLI falls back from a requested Auto, should the stored mode become
-  Default (the report wins, so the next launch asks for nothing and the user never sees a flapping
-  launch) or stay Auto (the request wins, so a later model change or settings change gets Auto back
-  without the user acting)?]
+- **Empty input**: per layer. The daemon wire `SessionCreate` with no mode means Default, unchanged
+  (FR-005). The client API `create_session` for a structured Claude session with no mode means
+  Auto (the orchestrator is a creator under FR-005); the web client always sends an explicit mode.
+- **CLI too old for Auto** (before v2.1.302): it rejects `--permission-mode auto` at argument
+  parsing and fails at launch; the session shows the launch failure as any failed launch does.
+- **A reported mode name Micold does not set** (`dontAsk`, `manual`, unknown): the session's mode is
+  left as it is and the event is logged once (feature 942 FR-016); an `auto` report is no longer in
+  that class.
+- **Fallback to Manual at launch**: FR-009; the stored mode follows the report (feature 942
+  FR-016), so it becomes Default, the fallback is logged once and the user is told.
 - **Classifier fallback** (3 blocked in a row, 20 in total): the request goes to the prompt tool and
   shows as a permission card; nothing is auto-approved (FR-004).
 - **Concurrency (Principle II)**: two clients change one session's mode at once: the last change the
@@ -220,10 +234,13 @@ session without `--permission-mode auto`.
   `--allow-dangerously-skip-permissions` stays as it is (so a later switch to Bypass is
   reachable); the allowlist of environment variables a session's process receives (M15) is
   unchanged.
-- **FR-005**: A create request that names no mode MUST keep meaning Default (the wire's absent
-  value does not change). The creators that choose for the user (the web client's New session, and
-  every other client or daemon-side path that creates a structured Claude session without the user
-  naming a mode) MUST ask for Auto when the session is structured.
+- **FR-005**: The daemon wire's `SessionCreate` that names no mode MUST keep meaning Default (the
+  absent value does not change). The creators that choose for the user MUST ask for Auto when the
+  session is a structured Claude session: the web client's New session, the orchestrator's client
+  API `create_session` (which today passes `PermissionMode::default()` to the daemon), and every
+  other client or daemon-side path that creates one without the user naming a mode. This amends
+  feature 942 FR-013 (see Clarifications): a new session that chose none starts in Auto, sessions
+  created before stay Default.
 - **FR-006**: A session persisted before this feature MUST keep its stored mode. No start, upgrade
   or resume MUST rewrite a stored Default to Auto.
 - **FR-007**: A terminal session, or a session of a provider that cannot run structured mode, MUST
@@ -232,12 +249,12 @@ session without `--permission-mode auto`.
 - **FR-008**: The CLI's report of the mode `auto` (in its init and status events) MUST map to
   Auto and be followed as any other reported mode (feature 942 FR-016). The reports `dontAsk`,
   `manual` and any unknown name stay mapped to nothing, leave the stored mode unchanged and are
-  logged once per session. This replaces feature 942 FR-013's statement that `auto` is a mode
+  logged once per session. This replaces the statement in feature 942 research.md R6 that `auto` is a mode
   the app never sets.
 - **FR-009**: When a session launched in (or switched to) Auto is reported by the CLI to be in
   Default, the session's view MUST say that Auto is not available and that the session asks as in
-  Manual. What the stored mode becomes is [NEEDS CLARIFICATION: see Edge Cases, *Fallback to
-  Manual at launch*].
+  Manual. The stored and shown mode become Default, following the report (feature 942
+  FR-016), and the fallback is logged once per session.
 - **FR-010**: Bypass MUST NOT be pre-selected or chosen by any default, and choosing it keeps the
   confirmation naming its effect (feature 942 FR-014).
 
@@ -267,7 +284,7 @@ session without `--permission-mode auto`.
   switch (FR-003).
 - **FR-016**: An end-to-end test on a throwaway kind cluster with the real daemon image MUST create
   a structured Claude session through the web client API and assert that the launched process's
-  command line carries `--permission-mode auto` for a default create, none for Default and
+  command line carries `--permission-mode auto` for a create that names no mode, none for Default and
   `--permission-mode plan` for Plan, and that the session summary reports the mode. It MUST fail
   on a build without this feature. Where a real CLI is not available, a stand-in `claude` that
   records its argv is allowed only as the process being launched, never to stand in for the
@@ -290,19 +307,20 @@ session without `--permission-mode auto`.
 
 ### Measurable Outcomes
 
-- **SC-001**: A structured Claude session created with no mode chosen starts in Auto in 100% of
-  creations through the web client, shown by the session summary and the e2e's command-line
-  assertion.
+- **SC-001**: A new structured Claude session whose user chose no mode starts in Auto in 100% of
+  creations through the web client, and the session's view shows Auto.
 - **SC-002**: A structured session in Auto completes a task of routine edits and commands with 0
   permission cards raised by routine requests, while a request the classifier hands over still
-  raises exactly one card.
+  raises exactly one card. This is a manual check with a real account and the real classifier,
+  recorded in the PR; the stand-in CLI tests only the hand-over path (FR-015).
 - **SC-003**: 100% of sessions recorded before this feature keep their stored mode after the
-  upgrade (checked on a catalog fixture of each of the five modes).
+  upgrade (checked on a catalog fixture of each of the four modes that existed before this
+  feature).
 - **SC-004**: Changing a running session's mode takes effect for the next tool request, with the
   conversation intact, and every attached client shows the change within 2 seconds.
 - **SC-005**: Every new string exists in English and Polish; the client's i18n check passes.
-- **SC-006**: The kind e2e fails when the launch loses `--permission-mode auto` (mutation checked
-  once by removing it).
+- **SC-006**: The end-to-end check on the real daemon image fails on a build that starts new
+  sessions without Auto (checked once by removing the behaviour).
 
 ## Assumptions
 
