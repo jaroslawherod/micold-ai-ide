@@ -2,7 +2,7 @@
 // and two terminal sessions show side by side, the open one active; clicking into the other opens it.
 // 2174 T026 (US8 scenarios 4-5): a placeholder until the first output, and Paste in the header row.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { pushChange, signIn } from "./helpers";
 
 const title = (page: Page) => page.getByTestId("session-title");
 // The mock's second session of a location is a terminal session (fixture.ts).
@@ -93,4 +93,85 @@ test("a new terminal shows a placeholder until its first output, and Paste in th
   await expect(placeholder).toHaveCount(0);
 
   await expect(page.getByTestId("session-header").getByRole("button", { name: "Paste", exact: true })).toBeVisible();
+});
+
+// #2198 M2: a terminal survives switching sessions (FR-005), no terminal text draws above a dialog
+// (FR-006), a needs-update daemon says so (FR-007), and two transcripts never mix (FR-007).
+test("switching to another session and back keeps the terminal: same screen, shown once, typing still works", async ({ page }) => {
+  await signIn(page);
+  await openTerminal(page);
+  const first = (await title(page).textContent()) ?? "";
+  await page.locator(".xterm:visible").click();
+  await page.keyboard.type("kept-one");
+  const rows = page.locator(".xterm:visible .xterm-rows");
+  await expect(rows).toContainText("kept-one");
+  // Mark this xterm's own element: a terminal made anew on return would not carry the mark.
+  await page.locator(".xterm:visible").evaluate((el) => el.setAttribute("data-kept", "yes"));
+
+  // A real route push to the session beside it (a transcript), then back.
+  await page.getByTestId("session-row").nth(0).click();
+  await expect(title(page)).not.toHaveText(first);
+  await page.getByTestId("session-row").nth(1).click();
+  await expect(title(page)).toHaveText(first);
+
+  const xterm = page.locator(".xterm:visible");
+  await expect(xterm).toHaveAttribute("data-kept", "yes");
+  const text = (await rows.textContent()) ?? "";
+  expect(text.split("kept-one").length - 1).toBe(1);
+  await xterm.click();
+  await page.keyboard.type("two");
+  await expect(rows).toContainText("kept-onetwo");
+});
+
+test("no terminal text draws above a dialog's backdrop", async ({ page }) => {
+  await signIn(page);
+  await openTerminal(page);
+  await page.locator(".xterm:visible").click();
+  await page.keyboard.type("under-the-dialog");
+  await expect(page.locator(".xterm:visible .xterm-rows")).toContainText("under-the-dialog");
+  await page.getByTestId("session-menu").click();
+  await page.getByTestId("end-session-action").click();
+  await expect(page.getByTestId("end-session-dialog")).toBeVisible();
+  // Across the terminal's frame (its text, cursor and scrollbar), the topmost thing is never the terminal's.
+  const above = await page.evaluate(() => {
+    const r = (document.querySelector('[data-testid="terminal-frame"]') as HTMLElement).getBoundingClientRect();
+    for (let i = 0; i <= 8; i += 1) {
+      for (let j = 0; j <= 8; j += 1) {
+        const top = document.elementsFromPoint(r.x + (r.width - 1) * (i / 8), r.y + (r.height - 1) * (j / 8))[0];
+        if (top?.closest(".xterm")) return `${top.className} at ${i},${j}`;
+      }
+    }
+    return "other";
+  });
+  expect(above).toBe("other");
+});
+
+test("a terminal on a needs-update daemon says so, not that the connection was lost", async ({ page }) => {
+  await signIn(page);
+  await openTerminal(page);
+  await pushChange(page, { kind: "daemon-status", daemonId: "d1", status: "needs-update" });
+  const note = page.locator('[data-testid="terminal-status"]:visible');
+  await expect(note).toContainText("needs an update");
+  await expect(note).not.toContainText("Connection lost");
+  // A daemon that is merely offline still reads as a lost connection.
+  await pushChange(page, { kind: "daemon-status", daemonId: "d1", status: "offline" });
+  await expect(note).toContainText("Connection lost");
+});
+
+test("two transcripts never mix when switching between sessions", async ({ page }) => {
+  await signIn(page);
+  const rows = page.getByTestId("session-row");
+  const content = page.getByTestId("session-content");
+  // Each mock transcript greets with its own session id.
+  const shown = async () => ((await content.textContent()) ?? "").match(/Hello from (\S+?)(?=Assistant)/)?.[1];
+  await rows.nth(0).click();
+  await expect.poll(shown).toBeTruthy();
+  const a = (await shown())!;
+  await rows.nth(2).click();
+  await expect.poll(shown).not.toBe(a);
+  const b = (await shown())!;
+  await expect(content).not.toContainText(`Hello from ${a}`);
+  await rows.nth(0).click();
+  await expect.poll(shown).toBe(a);
+  await expect(content).not.toContainText(`Hello from ${b}`);
 });

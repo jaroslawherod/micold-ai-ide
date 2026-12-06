@@ -3,7 +3,7 @@
 import React from "react";
 import { View } from "react-native";
 import { Text } from "react-native-paper";
-import type { DaemonId, SessionId } from "@micold/protocol";
+import type { DaemonId, DaemonStatus, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 
@@ -12,9 +12,9 @@ export interface TerminalViewProps {
   sessionId: SessionId;
   /** False while another session is shown: the stream is closed and input refused (US1 scenario 7). */
   active?: boolean;
-  /** False while the session's daemon is not online: the stream is closed, and reopened from where it
-   * was when the daemon is back (M3e review). */
-  online?: boolean;
+  /** The session's daemon's status. Anything but `online` closes the stream, reopened from where it was
+   * when the daemon is back (M3e review); `needs-update` says so instead of "Connection lost" (#2198 FR-007). */
+  daemonStatus?: DaemonStatus;
   /** False when the session was reached by Back/Forward: keyboard focus stays with the app, not the
    * terminal (#2061 T088). */
   focus?: boolean;

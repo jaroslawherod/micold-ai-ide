@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-yb6u8z
 - **Started**: 2026-12-06
-- **Phase**: M1 merged; next milestone M2
-- **Next step**: Milestone M2 (T010–T019) in a fresh thread with `/speckit-autopilot resume`
+- **Phase**: M2 implemented, reviews pending
+- **Next step**: Orchestrator runs review A (code-review high) and B (conformance) on M2 from /tmp/scratch-2198 prompts, then opens the PR
 
 ## Pull requests
 
@@ -22,7 +22,7 @@
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | merged #2201 e3c2f6d52 |
-| M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | pending |
+| M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | implemented, reviews pending |
 | M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
 
@@ -38,6 +38,8 @@
 | D6 | tasks | speckit-analyze | Forked skill needs an Agent (absent in cloud): consistency checked by hand. FR-001..011 each map to a task, a user-guide task sits in every milestone, all four tiers `full`. Round 2 fix: the orchestrator issue list has no body and the daemon renders the template, so T025 carries `{issue_body}` through the wire (GithubIssue.body, RenderPromptTemplate.issue_body), Api and dialogs; T020 mock fills it; all-offline fixture mode is a `?mock-daemons=offline` URL param (no `__micoldMock` hook). Tests precede code after tasks review round 1 fixes: M1 starts with the failing e2e (T001) and Jest (T002), then i18n and stores (T003-T004); M2-M4 each add a mock-fixture task (T010, T020, T029) before their e2e | agent-resolved | tasks.md |
 | D7 | tasks | Review cap | Round 3 (last allowed) returned only doc-consistency MAJORs (plan.md vs T025; M3 Verify). Fixed without a 4th review; M3's milestone reviews A/B are the check | agent-resolved | tasks.md, plan.md |
 | D8 | M1 | `?session=` drop (F3) | Not reproduced: the late-listed-session e2e passes on origin/main code (sign-in and push keep it); it stays as a guard. Failing cases found and fixed instead: a remount forgot `listed` (an ended session stayed in the address on Back) and the sidebar's opened/closed state, now module stores. Round 1 fix (orchestrator): the default row reads "default worktree" everywhere the user sees or types it: sidebar, Overview card, picker, breadcrumb, switcher, Changes title and button, setup notification; filters (sidebar, picker, switcher) match the label, the sidebar and picker also the worktree's own name | agent-resolved | e2e/worktree-session.spec.ts, /tmp/scratch-2198/red4.log |
+| D9 | M2 | T010 fixture | No fixture change: the mock hook `pushChange` already sets a daemon to `needs-update` (`e2e/terminal.spec.ts` uses it), and a third daemon changed 16 count assertions in 11 suites. The isolation guard uses two existing transcript sessions (their canned content names their id) | agent-resolved | pnpm test: 11 suites red with a d3 fixture |
+| D10 | M2 | FR-006 dialog stacking, T016, T017 | Not reproduced in Chromium: a hit-test over the terminal frame with a dialog open finds the backdrop on top before the change, and `terminal-view` and `terminal-frame` are their own stacking contexts (z=0), so xterm's z-indexes stay inside. The e2e stays as a guard and `AppDialog.tsx` is untouched; if Firefox or WebKit fail it in CI, T016 becomes the fix. Isolation guard (D4) passes too: no defect found, no transcript change | agent-resolved | tdd/logs/red-m2-e2e.txt |
 
 ## Review rounds
 
@@ -62,6 +64,8 @@
 |---|---|---|---|
 
 ## Handover
+
+- 2026-12-06 M2: implemented on claude/project-thread-yb6u8z (T010-T019). Local: typecheck, lint, client Jest 1203 passed, Chromium mock e2e 152 passed (new M2 tests red before: tdd/logs/red-m2-e2e.txt). Firefox/WebKit e2e and the real-stack e2e (kind) cannot run in cloud: left to CI. No Agent tool: reviews A and B left to the orchestrator.
 
 - 2026-12-06: M1 merged #2201 e3c2f6d52 (CI green; review A r2 CLEAN, B r3 CLEAN). jaro approved merging every #2198 PR on green (decision card). Next: M2 (T010–T019) in a fresh thread with `/speckit-autopilot resume`. Cloud: units return REVIEW-NEEDED with prompt paths in /tmp/scratch-2198 (lost with the container; regenerate); orchestrator opens PRs via REST and squash-merges after `ccr/ready_for_review`. Pushing a commit cancels the running CI.
 

@@ -1,7 +1,12 @@
 // The terminal sessions kept mounted, hidden, beside the shown one (#2061 US1 scenario 7, T063): at
 // most MAX_KEPT_TERMINALS, the least recently shown dropped first, so a long day of switching does
-// not keep every terminal's xterm and scrollback alive.
+// not keep every terminal's xterm and scrollback alive. The list is a store, not view state (#2198
+// FR-005): opening a session pushes a route that mounts the content pane anew, and the list must
+// outlive it, with the terminals themselves in terminalRegistry.ts. A dropped session's terminal is
+// disposed with it.
 import type { DaemonId, SessionId } from "@micold/protocol";
+import { create } from "zustand";
+import { disposeTerminalsExcept, resetTerminals } from "../terminal/terminalRegistry";
 
 export const MAX_KEPT_TERMINALS = 8;
 
@@ -35,4 +40,34 @@ export function showTerminal(
       .map((k) => k.id),
   );
   return next.filter((k) => keep.has(k.id));
+}
+
+interface KeptStore {
+  kept: KeptTerminal[];
+  /** Shows `id` (and `companion` before it, so `id` stays the most recent), disposing what that drops. */
+  show(id: SessionId, daemon: DaemonId, live: (id: SessionId) => boolean, companion?: { id: SessionId; daemon: DaemonId }): void;
+  /** Drops the terminals of sessions that are no longer listed. */
+  prune(live: (id: SessionId) => boolean): void;
+}
+
+function commit(kept: KeptTerminal[]): { kept: KeptTerminal[] } {
+  disposeTerminalsExcept(new Set(kept.map((k) => k.id)));
+  return { kept };
+}
+
+export const useKeptTerminals = create<KeptStore>((set) => ({
+  kept: [],
+  show: (id, daemon, live, companion) =>
+    set((s) => commit(showTerminal(companion ? showTerminal(s.kept, companion.id, companion.daemon, live) : s.kept, id, daemon, live))),
+  prune: (live) =>
+    set((s) => {
+      const kept = s.kept.filter((k) => live(k.id));
+      return kept.length === s.kept.length ? s : commit(kept);
+    }),
+}));
+
+/** Sign-out: forget every kept terminal, and dispose them. */
+export function resetKeptTerminals(): void {
+  useKeptTerminals.setState({ kept: [] });
+  resetTerminals();
 }
