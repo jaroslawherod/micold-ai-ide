@@ -662,6 +662,9 @@ pub struct NewSession<'a> {
     pub cli: AiCli,
     /// An explicit request for a session beside the entry's existing one (feature 776, FR-015).
     pub additional: micold_core::occupancy::Additional,
+    /// The model, effort and permission mode the caller picked (#2226); `None`, or none given,
+    /// creates the session as before.
+    pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
 }
 
 /// A new session's first input (see [`create_session_with_prompt`]).
@@ -728,7 +731,7 @@ pub async fn create_session_with_prompt(
     new: NewSession<'_>,
     prompt: Option<FirstPrompt<'_>>,
 ) -> Result<(SessionId, Result<(), FirstPromptUndelivered>), crate::catalog::CreateSessionError> {
-    let session = state.create_session(new.project, new.worktree_dir, new.cli, new.additional)?;
+    let session = create_record(state, &new)?;
     // The record exists, so the creation's own check (FR-002) has passed or was waived: the
     // start is not asked again about another live session of the location.
     let additional = micold_core::occupancy::Additional::Yes;
@@ -742,6 +745,47 @@ pub async fn create_session_with_prompt(
         prompt,
     )
     .await)
+}
+
+/// The session record of `new`. A call that gave a model, an effort or a permission mode (#2226)
+/// creates a structured one in the mode asked for (Auto when none, FR-011) and stores the picks
+/// before anything starts, so the first launch carries them (FR-009); a pick the catalog cannot
+/// store rolls the record back, leaving no session.
+fn create_record(
+    state: &Arc<DaemonState>,
+    new: &NewSession<'_>,
+) -> Result<SessionId, crate::catalog::CreateSessionError> {
+    use micold_core::session::{PermissionMode, SessionKind};
+    let Some(picks) = new.parameters.filter(|p| p.forces_structured()) else {
+        return state.create_session(new.project, new.worktree_dir, new.cli, new.additional);
+    };
+    let session = state.create_session_in_mode(
+        new.project,
+        new.worktree_dir,
+        new.cli,
+        SessionKind::Structured,
+        picks.permission_mode.unwrap_or(PermissionMode::Auto),
+        new.additional,
+    )?;
+    let stored = picks
+        .model
+        .as_ref()
+        .map_or(Ok(()), |model| state.keep_model(session, model))
+        .and_then(|()| {
+            picks.effort.as_ref().map_or(Ok(()), |effort| {
+                state.keep_effort(session, effort).map(drop)
+            })
+        });
+    if let Err(why) = stored {
+        // The record appeared in the catalog: archive it so clients see it go again.
+        if let Err(err) = state.delete_session(session) {
+            tracing::warn!(session = %session.0, %err, "could not roll back a session whose picks were not stored");
+        }
+        return Err(crate::catalog::CreateSessionError::Io(
+            std::io::Error::other(why),
+        ));
+    }
+    Ok(session)
 }
 
 /// Start `session` (a fresh one, or an existing one resumed) and type `prompt` as its next input
@@ -986,6 +1030,8 @@ pub struct StartDefinition<'a> {
     pub prompt: Option<FirstPrompt<'a>>,
     /// The parent to record before the session starts (spec 1945, D5), when the caller named one.
     pub parent: Option<&'a micold_core::worktree_parent::ParentChoice>,
+    /// The model, effort and permission mode the session starts with (#2226).
+    pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
 }
 
 /// Create worktree `names.dir_name` and its one session together (feature 776, FR-006): the
@@ -1039,6 +1085,7 @@ pub async fn create_worktree_with_session(
             cli: definition.cli,
             // A worktree this call just made is free: its session is the main one.
             additional: micold_core::occupancy::Additional::No,
+            parameters: definition.parameters,
         },
         definition.prompt,
     )

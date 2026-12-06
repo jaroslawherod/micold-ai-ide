@@ -351,6 +351,10 @@ name = "mcp_default_prompt"
 path = "tests/mcp_default_prompt.rs"
 
 [[test]]
+name = "mcp_session_parameters"
+path = "tests/mcp_session_parameters.rs"
+
+[[test]]
 name = "mcp_read_latency"
 path = "tests/mcp_read_latency.rs"
 

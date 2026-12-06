@@ -483,6 +483,7 @@ async fn run_one(
             cwd: &cwd,
             cli,
             additional: micold_core::occupancy::Additional::No,
+            parameters: None,
         },
         Some(first),
     )

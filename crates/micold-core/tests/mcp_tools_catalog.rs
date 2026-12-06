@@ -614,6 +614,7 @@ fn create_session_accepts_exactly_the_five_ai_clis() {
                 ai_cli: Some(cli),
                 prompt: Some("go".into()),
                 additional: Additional::No,
+                parameters: Default::default(),
             }
         );
     }
@@ -624,6 +625,7 @@ fn create_session_accepts_exactly_the_five_ai_clis() {
             ai_cli: None,
             prompt: None,
             additional: Additional::No,
+            parameters: Default::default(),
         }
     );
     invalid(
@@ -1082,6 +1084,7 @@ fn create_worktree_parses_the_definition_with_either_form() {
         Some(&StartSession {
             ai_cli: Some(AiCli::ClaudeCode),
             prompt: Some("go".into()),
+            parameters: Default::default(),
         })
     );
     // A prompt alone is a definition with the default CLI.
@@ -1094,6 +1097,7 @@ fn create_worktree_parses_the_definition_with_either_form() {
         Some(&StartSession {
             ai_cli: None,
             prompt: Some("go".into()),
+            parameters: Default::default(),
         })
     );
     // Neither: the 550 call.
@@ -1299,4 +1303,172 @@ fn create_worktree_and_list_worktrees_accept_an_optional_parent() {
     assert!(message.contains("parentt"), "{message}");
     invalid("create_worktree", json!({"branch": "b", "parent": 3}));
     invalid("list_worktrees", json!({"parent": ""}));
+}
+
+/// #2226: `create_session` and `create_worktree` parse the session parameters (FR-001..005).
+mod session_parameters {
+    use super::*;
+    use micold_core::mcp::tools::SessionParameters;
+    use micold_core::session::PermissionMode;
+    use micold_core::structured::effort::{EffortChoice, EffortLevel};
+    use micold_core::structured::model::{ModelChoice, ModelName};
+
+    fn parameters(extra: Value) -> SessionParameters {
+        let mut args = json!({"worktree": "feat-x"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        match parse_call("create_session", &args).unwrap() {
+            Operation::CreateSession { parameters, .. } => parameters,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn refusal(tool: &str, args: Value) -> String {
+        parse_call(tool, &args).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn the_five_modes_parse() {
+        for (name, mode) in [
+            ("auto", PermissionMode::Auto),
+            ("default", PermissionMode::Default),
+            ("accept_edits", PermissionMode::AcceptEdits),
+            ("plan", PermissionMode::Plan),
+        ] {
+            let got = parameters(json!({"permission_mode": name}));
+            assert_eq!(got.permission_mode, Some(mode), "{name}");
+            assert!(got.forces_structured());
+        }
+        let bypass = parameters(json!({"permission_mode": "bypass", "confirm_bypass": true}));
+        assert_eq!(bypass.permission_mode, Some(PermissionMode::Bypass));
+    }
+
+    #[test]
+    fn model_and_effort_parse_with_default() {
+        let got = parameters(json!({"model": "haiku", "effort": "high"}));
+        assert_eq!(
+            got.model,
+            Some(ModelChoice::Named(ModelName::parse("haiku").unwrap()))
+        );
+        assert_eq!(
+            got.effort,
+            Some(EffortChoice::Level(EffortLevel::parse("high").unwrap()))
+        );
+        let defaults = parameters(json!({"model": "default", "effort": "default"}));
+        assert_eq!(defaults.model, Some(ModelChoice::Default));
+        assert_eq!(defaults.effort, Some(EffortChoice::Default));
+        assert!(defaults.forces_structured());
+    }
+
+    #[test]
+    fn bad_values_are_refused_naming_the_accepted_ones() {
+        let mode = refusal(
+            "create_session",
+            json!({"worktree": "w", "permission_mode": "yolo"}),
+        );
+        for name in ["auto", "default", "accept_edits", "plan", "bypass"] {
+            assert!(mode.contains(name), "{mode}");
+        }
+        for bad in ["ultra", "auto", "High", " high", "DEFAULT", "high "] {
+            let effort = refusal("create_session", json!({"worktree": "w", "effort": bad}));
+            for name in ["low", "medium", "high", "xhigh", "max", "default"] {
+                assert!(effort.contains(name), "{effort}");
+            }
+        }
+        for bad in ["", " ", "two words", "-x"] {
+            refusal("create_session", json!({"worktree": "w", "model": bad}));
+        }
+        // One case rule: the schema's lowercase names, exact.
+        for bad in ["Plan", "AUTO", "accept_Edits", " plan"] {
+            let mode = refusal(
+                "create_session",
+                json!({"worktree": "w", "permission_mode": bad}),
+            );
+            assert!(mode.contains("accept_edits"), "{bad}: {mode}");
+        }
+    }
+
+    #[test]
+    fn bypass_needs_confirm_bypass() {
+        for extra in [json!({}), json!({"confirm_bypass": false})] {
+            let mut args = json!({"worktree": "w", "permission_mode": "bypass"});
+            args.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            assert!(refusal("create_session", args).contains("confirm_bypass"));
+        }
+        let worktree = refusal(
+            "create_worktree",
+            json!({"branch": "b", "permission_mode": "bypass"}),
+        );
+        assert!(worktree.contains("confirm_bypass"));
+    }
+
+    #[test]
+    fn confirm_bypass_alone_forces_nothing() {
+        let got = parameters(json!({"confirm_bypass": true}));
+        assert!(!got.forces_structured());
+        assert!(got.audit_fields().is_empty());
+        let other_mode = parameters(json!({"permission_mode": "plan", "confirm_bypass": true}));
+        assert_eq!(other_mode.permission_mode, Some(PermissionMode::Plan));
+        let Operation::CreateWorktree(request) = parse_call(
+            "create_worktree",
+            &json!({"branch": "b", "confirm_bypass": true}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(request.start(), None);
+    }
+
+    #[test]
+    fn create_worktree_carries_the_parameters_in_its_start() {
+        let Operation::CreateWorktree(request) = parse_call(
+            "create_worktree",
+            &json!({"name": "x", "model": "haiku", "permission_mode": "plan"}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        let start = request.start().expect("a parameter defines the session");
+        assert_eq!(start.parameters.permission_mode, Some(PermissionMode::Plan));
+        assert!(start.parameters.model.is_some());
+    }
+
+    #[test]
+    fn audit_fields_name_values_never_the_prompt() {
+        let got = parameters(json!({
+            "model": "haiku", "effort": "low", "permission_mode": "accept_edits", "prompt": "secret"
+        }));
+        assert_eq!(
+            got.audit_fields(),
+            vec![
+                ("model", "haiku".to_string()),
+                ("effort", "low".to_string()),
+                ("permission_mode", "accept_edits".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn schemas_list_the_accepted_values() {
+        let tools = catalog()["tools"].as_array().unwrap().clone();
+        for tool in ["create_session", "create_worktree"] {
+            let schema =
+                &tools.iter().find(|t| t["name"] == tool).unwrap()["inputSchema"]["properties"];
+            assert_eq!(
+                schema["permission_mode"]["enum"],
+                json!(["auto", "default", "accept_edits", "plan", "bypass"]),
+                "{tool}"
+            );
+            assert_eq!(
+                schema["effort"]["enum"],
+                json!(["low", "medium", "high", "xhigh", "max", "default"]),
+                "{tool}"
+            );
+            assert_eq!(schema["confirm_bypass"]["type"], "boolean");
+            assert_eq!(schema["model"]["type"], "string");
+        }
+    }
 }

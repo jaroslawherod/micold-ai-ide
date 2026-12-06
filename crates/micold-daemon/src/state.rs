@@ -4712,6 +4712,7 @@ impl DaemonState {
                     cwd: &cwd,
                     cli,
                     additional: micold_core::occupancy::Additional::No,
+                    parameters: None,
                 };
                 crate::ops::create_session_with_prompt(self, new, Some(first)).await
             }
@@ -5797,7 +5798,7 @@ impl DaemonState {
     }
 
     /// Persist `model` as `session`'s choice, broadcasting the catalog when it changed.
-    fn keep_model(&self, session: SessionId, model: &ModelChoice) -> Result<(), String> {
+    pub(crate) fn keep_model(&self, session: SessionId, model: &ModelChoice) -> Result<(), String> {
         let changed = self
             .lock()
             .catalog
@@ -5807,6 +5808,18 @@ impl DaemonState {
             self.broadcast_catalog();
         }
         Ok(())
+    }
+
+    /// `session`'s permission mode, model and effort as the catalog holds them (#2226, FR-010).
+    pub fn session_picks(
+        &self,
+        session: SessionId,
+    ) -> Option<(PermissionMode, ModelChoice, EffortChoice)> {
+        self.lock()
+            .catalog
+            .workspace()
+            .find_session(session)
+            .map(|(_, s)| (s.permission_mode, s.model.clone(), s.effort.clone()))
     }
 
     /// `session`'s resume handle, model choice and effort choice as the catalog holds them (#943
@@ -5854,7 +5867,11 @@ impl DaemonState {
 
     /// Store `effort` as `session`'s choice and broadcast the catalog when it changed; whether it
     /// did.
-    fn keep_effort(&self, session: SessionId, effort: &EffortChoice) -> Result<bool, String> {
+    pub(crate) fn keep_effort(
+        &self,
+        session: SessionId,
+        effort: &EffortChoice,
+    ) -> Result<bool, String> {
         let changed = self
             .lock()
             .catalog
