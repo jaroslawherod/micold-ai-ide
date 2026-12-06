@@ -13,6 +13,13 @@
 # The requests this does not make are listed in docs/development/kube-e2e.md ("Web client API
 # coverage").
 #
+# #2199: the run first covers the flow the product is for, against the real daemon image: create a
+# worktree, start the REAL `claude` of the image in it (not yet unsigned-in: its own onboarding text
+# "Claude Code" must reach the terminal), then, in the same worktree, a scripted session (the
+# stand-in CLI) commits a new file and pushes it with `git push origin HEAD:<branch>`; the fake GitHub
+# must have received that branch at that commit with the project's token (`GET /__pushes`), and the
+# worktree must be clean and ahead 0 afterwards.
+#
 #   MICOLD_LOCAL_API_PORT (8730)  MICOLD_PROBE_TIMEOUT (120, per step)
 #   MICOLD_LOCAL_CONTEXT (kind-micold-local)  MICOLD_LOCAL_NAMESPACE (micold)  MICOLD_LOCAL_RELEASE (micold)
 
@@ -36,9 +43,9 @@ if ! out="$(kx sh -c 'd="${HOME:?HOME is not set}/.claude" && mkdir -p "$d" && t
   exit 1
 fi
 
-# The fake CLI is written inside the daemon's container (its /tmp is an emptyDir, the only writable
-# place besides the daemon's own data directory) only after the real one has run a structured session
-# (#2205), so that session gets the image's real `claude`.
+# A leftover stand-in from an earlier run would lead the PATH and hide the real claude: the real
+# session runs first, and the stand-in is planted by the probe itself afterwards.
+kx rm -f /tmp/fake-bin/claude
 
 export ctx ns release
 exec node - "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
@@ -100,8 +107,12 @@ await until("claude_code among the providers", async () => {
   const r = ok(await conn.ask({ type: "list_providers", daemon }), "list_providers");
   return r.rows.includes("claude_code") ? true : undefined;
 });
-say("the fake claude is found on the daemon's PATH");
+say("claude is found on the daemon's PATH");
 
+// The project's token: the orchestrator hands it to the daemon for the sessions of this project's
+// locations, and the fake GitHub takes any `fake-good*` value for a push.
+const TOKEN = "fake-good-probe-push-token";
+ok(await conn.ask({ type: "add_github_token", name: "probe", value: TOKEN, owner: "octo" }), "add_github_token");
 const added = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/octo/repo" }), "add_project");
 if (added.type !== "project_added") fail(`add_project answered ${JSON.stringify(added)}`);
 const project = added.project;
@@ -121,13 +132,17 @@ say(`cloned: ${location}`);
 
 const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
   `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
+const terminalText = (session) => conn.frames.filter((f) => f.type === "terminal_output" && f.session === session)
+  .map((f) => Buffer.from(f.data, "base64").toString("utf8")).join("");
+/** Terminal output as text: escape sequences gone (a cursor step right counts as a space). */
+const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/\x1b\[\d*C/g, " ")
+  .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\s+/g, " ");
 
 // ---- #2205: the web client's "new worktree from an issue", structured, with the REAL claude ----
 // A new worktree, then a structured Claude Code session in it with a first prompt, as the dialog
 // starts it. CI's daemon is not signed in to Claude Code, so the real CLI answers "Not logged in":
 // that entry must carry `sign_in_needed`, which the client turns into the sign-in steps. A signed-in
 // stack gets an answer instead. Before #2205 nothing said why such a session showed only "Error".
-inDaemon("rm -f /tmp/fake-bin/claude"); // a rerun on the same stack must not find the fake
 {
   const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "issue-probe", from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
@@ -156,13 +171,55 @@ inDaemon("rm -f /tmp/fake-bin/claude"); // a rerun on the same stack must not fi
   await conn.ask({ type: "end_session", daemon, session: s.session });
 }
 
-inDaemon(`mkdir -p /tmp/fake-bin && cat >/tmp/fake-bin/claude <<"CLI"
+// ---- Worktree, the real Claude Code, then a commit and a push (#2199) ----
+const BRANCH = "probe-work";
+const PUSHED = "probe-pushed";
+const work = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: BRANCH, from: "new" }), "create_worktree");
+if (work.type !== "worktree_created") fail(`create_worktree answered ${JSON.stringify(work)}`);
+say(`worktree ${work.location} created on ${BRANCH}`);
+
+// The real claude of the image: nothing is planted yet, so /tmp/fake-bin holds none. It is not signed
+// in, so it draws its own first screen; "Claude Code" (the welcome banner, the theme and login
+// screens all name it) is the stable text asserted.
+const real = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" } }), "create_session (real claude)");
+ok(await conn.ask({ type: "open_terminal", daemon, session: real.session }), "open_terminal (real claude)");
+await until("Claude Code's own screen in the terminal", async () => {
+  const text = plain(terminalText(real.session));
+  if (/command not found|No such file or directory/.test(text)) fail(`the session did not start claude: ${text.slice(0, 300)}`);
+  // Thrown, not undefined: until() reports the last error, so a timeout shows what was on screen.
+  // Claude Code draws with cursor moves, not spaces, so compare with whitespace removed. Not signed
+  // in, its first screen is the onboarding theme picker (seen in CI, 2.1.337: "Syntax theme",
+  // "Dark mode"); a later version may open on its "Claude Code" banner instead. Either is Claude
+  // Code's own screen, which a shell or a missing binary never draws.
+  const squeezed = text.replace(/\s+/g, "");
+  if (!/ClaudeCode|Syntaxtheme:|Darkmode\(colorblind-friendly\)/.test(squeezed)) throw new Error(`screen so far: ${JSON.stringify(text.slice(-500))}`);
+  return true;
+});
+say('the real claude drew its own screen ("Claude Code") in the worktree session');
+ok(await conn.ask({ type: "end_session", daemon, session: real.session }), "end_session (real claude)");
+
+// The stand-in CLI, made inside the daemon's container (its /tmp is an emptyDir, the only writable place
+// besides the daemon's own data directory). In the worktree on BRANCH it commits a new file and pushes it
+// to the fake GitHub as the session's git does: the session's own credential helper (the daemon's, which
+// asks the project's token over the task socket) is reused for the fake's host; only the https://github.com
+// rewrite, which the daemon's own environment has and a session's has not, is added here.
+inDaemon(String.raw`
+  mkdir -p /tmp/fake-bin
+  cat >/tmp/fake-bin/claude <<"CLI"
 #!/bin/sh
 echo "fake-claude: ready in $(pwd)"
 echo "fake-claude: readme: $(cat README.md)"
+if [ "$(git rev-parse --abbrev-ref HEAD)" = "${BRANCH}" ]; then
+  helper=$(env | sed -n 's/^GIT_CONFIG_VALUE_[0-9]*=\(!.* git-credential\)$/\1/p' | head -n 1)
+  g() { git -c url.http://fake-github:8080/.insteadOf=https://github.com/ -c "credential.http://fake-github:8080.helper=$helper" -c credential.http://fake-github:8080.useHttpPath=true -c user.name=probe -c user.email=probe@example.invalid "$@"; }
+  echo "a session's change" >session-change.txt
+  g add session-change.txt && g commit -q -m "a session's change"
+  if g push origin HEAD:refs/heads/${PUSHED}; then echo "fake-claude: pushed $(git rev-parse HEAD)"; else echo "fake-claude: push failed"; fi
+fi
 exec sleep 3600
 CLI
-chmod +x /tmp/fake-bin/claude`);
+  chmod +x /tmp/fake-bin/claude
+`);
 
 const created = ok(await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" } }), "create_session");
 const session = created.session;
@@ -178,6 +235,32 @@ const output = await until("the fake claude's output", async () => {
 if (!/fake-claude: ready in \S*\/octo\/repo\b/.test(output)) fail(`the session did not run in the clone:\n${output}`);
 say("the fake claude ran in the cloned repository and printed its README");
 const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
+
+// The scripted session in the worktree: commit and push, as the session's git does.
+const pusher = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" } }), "create_session (scripted)");
+ok(await conn.ask({ type: "open_terminal", daemon, session: pusher.session }), "open_terminal (scripted)");
+const pushedLine = await until("the scripted session's push", async () => {
+  const text = plain(terminalText(pusher.session));
+  if (text.includes("fake-claude: push failed")) fail(`the push from the session failed:\n${text}`);
+  return /fake-claude: pushed ([0-9a-f]{40})/.exec(text)?.[1];
+});
+const worktree = inDaemon(`git -C ${clonePath} worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^branch refs\\/heads\\/${BRANCH}$/{print p}'`).trim();
+if (!worktree) fail(`no worktree on ${BRANCH} under ${clonePath}`);
+const head = inDaemon(`cd ${worktree} && git rev-parse HEAD`).trim();
+if (head !== pushedLine) fail(`the worktree is at ${head}, the session pushed ${pushedLine}`);
+const pushes = JSON.parse(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "--raw",
+  `/api/v1/namespaces/${process.env.ns}/services/fake-github:8080/proxy/__pushes`], { encoding: "utf8" }));
+const got = pushes.findLast((p) => p.ref === `refs/heads/${PUSHED}`);
+if (!got) fail(`the fake GitHub received no push of ${PUSHED}: ${JSON.stringify(pushes)}`);
+if (got.repo !== "octo/repo" || got.commit !== head) fail(`the fake GitHub received ${JSON.stringify(got)}, not ${head} of octo/repo`);
+if (got.token !== TOKEN) fail("the push carried a token other than the project's");
+const dirty = inDaemon(`cd ${worktree} && git status --porcelain | grep -v '^?? .claude' || true`).trim();
+if (dirty) fail(`the worktree is not clean after the push:\n${dirty}`);
+const ahead = inDaemon(`cd ${worktree} && git rev-list --count origin/${PUSHED}..HEAD`).trim();
+if (ahead !== "0") fail(`the worktree is ${ahead} commits ahead of what was pushed`);
+say(`${BRANCH}: a session committed ${head.slice(0, 7)} and pushed it as ${PUSHED} with the project's token; the worktree is clean and ahead 0`);
+ok(await conn.ask({ type: "end_session", daemon, session: pusher.session }), "end_session (scripted)");
+if (process.env.MICOLD_PROBE_STOP_AFTER === "push") { say("ok (stopped after the push flow)"); process.exit(0); }
 
 // ---- The web client's API (#2120) ----
 const expect = (cond, what) => { if (!cond) fail(`API: ${what}`); };

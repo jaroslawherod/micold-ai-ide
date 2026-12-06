@@ -106,6 +106,94 @@ fn two_projects_on_one_daemon_each_use_their_own_token() {
     assert!(all[first.len()..].iter().all(|t| t == P2), "{all:?}");
 }
 
+impl Stand {
+    /// A clone of `repo` made as the work of `task` runs git, with one new commit in it.
+    fn clone_and_commit(&self, task: &TaskId, repo: &str) -> PathBuf {
+        let env = self.tokens.env_of(task).expect("a holding");
+        let work = self.home.join(repo.replace('/', "-"));
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .envs(task_env(
+                    &self.forge.base,
+                    Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
+                    &env,
+                    false,
+                ))
+                .env("HOME", &self.home)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", stderr(&out));
+        };
+        git(
+            &self.home,
+            &[
+                "clone",
+                "-q",
+                &format!("{}/{repo}.git", self.forge.base),
+                work.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(work.join("pushed.txt"), "from a session\n").unwrap();
+        git(&work, &["add", "pushed.txt"]);
+        git(&work, &["commit", "-q", "-m", "a session's change"]);
+        work
+    }
+
+    /// `git push origin HEAD:<branch>` in `work` as the work of `task` runs it.
+    fn push(&self, task: &TaskId, work: &Path, branch: &str) -> Output {
+        let env = self.tokens.env_of(task).expect("a holding");
+        Command::new("git")
+            .current_dir(work)
+            .args(["push", "origin", &format!("HEAD:refs/heads/{branch}")])
+            .envs(task_env(
+                &self.forge.base,
+                Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
+                &env,
+                false,
+            ))
+            .env("HOME", &self.home)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap()
+    }
+}
+
+/// #2199: a session's git pushes with the project's token through the task's socket; the fake
+/// records the ref, the commit and the token, and a project with no token cannot push.
+#[test]
+fn a_task_pushes_a_branch_with_its_projects_token_and_a_tokenless_one_cannot() {
+    let s = stand();
+    let one = s.hold("t1", "remote:github.com/acme/app", Some(("one", P1)));
+    let work = s.clone_and_commit(&one, "acme/app");
+    let pushed = s.push(&one, &work, "session-work");
+    assert!(pushed.status.success(), "{}", stderr(&pushed));
+    let head = Command::new("git")
+        .current_dir(&work)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap();
+    assert_eq!(
+        s.forge.pushes(),
+        [(
+            "acme/app".to_owned(),
+            "refs/heads/session-work".to_owned(),
+            head.trim().to_owned(),
+            P1.to_owned()
+        )]
+    );
+    let none = s.hold("t3", "remote:github.com/acme/app", None);
+    let refused = s.push(&none, &work, "no-token");
+    assert!(!refused.status.success());
+    assert_eq!(s.forge.pushes().len(), 1, "nothing more was recorded");
+}
+
 /// US2 scenario 3: a project with no token gets none, and git says which project lacks one.
 #[test]
 fn a_project_without_a_token_fails_naming_the_project_and_sends_nothing() {
