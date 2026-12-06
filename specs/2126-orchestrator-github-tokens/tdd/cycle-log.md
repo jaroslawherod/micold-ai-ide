@@ -317,3 +317,10 @@ that ran green against the final code and the e2e below covers each change with 
   `task_allowlist` drop left out of the vacancy end ("the ended task's allowlist outlived it"),
   green with it. Core `a_location_order_carries_the_projects_allowlist` was written with its line
   (no red run).
+
+## M17 (#2175): a session's location order carries the project's upstream credentials
+
+- Behaviour: `create_session` on a project with a mapped upstream credential holds the credential with the location's task, so the session's AI CLI gets relay entries (US12 scenario 1).
+- Red: `ws_session_token::a_session_holds_its_projects_upstream_credentials_with_its_location_task` failed on `origin/main` code: `left: []`, `right: ["metrics"]` (`hold_location` built the order with `location_order` only, never `with_upstreams`).
+- Green: `hold_location` attaches `with_upstreams` and holds the location when there are upstreams even with no GitHub token. Test passes.
+- The kind e2e (`tests/tokens/relay.rs`) and the fake upstream (`fake_upstream.rs`, two unit tests written with it) run in CI only; kind is not available in the authoring container.

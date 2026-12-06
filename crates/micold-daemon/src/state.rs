@@ -2857,6 +2857,22 @@ impl DaemonState {
         upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
         cwd: &Path,
     ) -> std::io::Result<()> {
+        self.begin_task(task, project, token, env_allowlist, upstreams, cwd, true)
+    }
+
+    /// [`Self::begin_session_task`]; `git_env` false holds the task without pointing the sessions'
+    /// git at its socket (a location order that carries no token, review A F1 of #2175 M17).
+    #[allow(clippy::too_many_arguments)] // the order's own fields plus the git switch
+    fn begin_task(
+        &self,
+        task: &micold_core::work_order::TaskId,
+        project: &str,
+        token: Option<&micold_core::work_order::HandedToken>,
+        env_allowlist: &[String],
+        upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
+        cwd: &Path,
+        git_env: bool,
+    ) -> std::io::Result<()> {
         let mut sessions = self
             .task_session_env
             .lock()
@@ -2889,12 +2905,16 @@ impl DaemonState {
         let ssh_to_https = self
             .config_current()
             .is_none_or(|c| c.git.ssh_to_https.unwrap_or(true));
-        let env = crate::credential_config::task_env(
-            &base,
-            &helper,
-            &held,
-            token.is_some() && ssh_to_https,
-        );
+        let env = if git_env {
+            crate::credential_config::task_env(
+                &base,
+                &helper,
+                &held,
+                token.is_some() && ssh_to_https,
+            )
+        } else {
+            Vec::new()
+        };
         let rewrites = if token.is_some() {
             crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
@@ -2931,7 +2951,17 @@ impl DaemonState {
             .entry(cwd.to_path_buf())
             .or_default()
             .push((client, until));
-        let begun = self.begin_session_task(task, project, token, env_allowlist, upstreams, cwd);
+        // No token, no git socket: the order then carries only upstream credentials, and the
+        // sessions' git keeps the user's own credentials (review A F1, #2175 M17).
+        let begun = self.begin_task(
+            task,
+            project,
+            token,
+            env_allowlist,
+            upstreams,
+            cwd,
+            token.is_some(),
+        );
         if begun.is_err() {
             let mut first = true;
             self.drop_location_waits(|at, c, u| {
@@ -7887,10 +7917,11 @@ impl DaemonState {
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
             }
-            // A work order's task gives the session its own git environment (#2126 M5b, FR-011).
+            // A work order's task gives the session its own git environment (#2126 M5b, FR-011) and the
+            // project's allowlisted variables (#2175, FR-044): the same choice as a shell's.
             let mut env = self
                 .ai_cli_env_overlay(with_launch_env(resolved.vars, plan.provider), plan.provider);
-            env.extend(self.task_env_for(&plan.cwd));
+            env.extend(self.passed_env_for(&plan.cwd));
             Some(env)
         } else {
             None
@@ -11584,6 +11615,19 @@ mod location_wait_tests {
             Instant::now() + LOCATION_WAIT + std::time::Duration::from_secs(1),
         );
         assert_eq!(state.task_at(&cwd), None, "the expired wait kept the task");
+    }
+
+    /// Review A F1 (#2175 M17): a location order with no token (it carries only upstream
+    /// credentials) must not point the sessions' git at a task socket that reports a missing
+    /// token: the user's own git credentials keep applying, as before the order was sent.
+    #[test]
+    fn a_tokenless_location_order_leaves_the_sessions_git_alone() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd, _) = waiting(store.path(), 7);
+        assert!(
+            state.task_env_for(&cwd).is_empty(),
+            "git was pointed at a task socket with no token behind it"
+        );
     }
 
     /// Merge of #2175 into M6: a location's order brings its project's allowlist to the sessions

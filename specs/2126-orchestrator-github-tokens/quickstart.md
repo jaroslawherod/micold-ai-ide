@@ -53,7 +53,7 @@ through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/m
 
 ## E. Credential relay and environment allowlist (M15 to M17)
 
-1. `scripts/e2e-kind.sh` with the fake upstream MCP server (a stage beside the fake GitHub) that returns
+1. `scripts/e2e-kind.sh` with the fake upstream MCP server (served by the fake GitHub's listener under `/mcp/<name>`, no extra pod) that returns
    `401` without its header, and the daemon deployed with `SECRET_PROBE=probe-value` in its environment.
 2. Store an upstream credential through the client API and map it to P1; start a session of P1: its MCP
    binding lists `127.0.0.1` and a relay token, and the agent's call succeeds (SC-018).
@@ -72,3 +72,7 @@ through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/m
    open the upstream credentials section, the project's allowlist control, the session's received-names
    view and the upgrade-notice item; check no clipped text, the value field is password-type and empty
    after save, geometry gates green.
+
+`scripts/e2e-kind.sh` runs steps 1 to 5 (the `tokens` suite's `relay` test, with a real Claude Code
+session and no model call: see drift-M17.md); steps 6 to 8 stay manual or in their own tests (restart and
+upgrade notice: `ws_env_notice`, `mcp_relay`; visual pass: the client e2e).

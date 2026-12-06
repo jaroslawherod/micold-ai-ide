@@ -383,7 +383,7 @@ async fn a_daemon_without_the_relay_is_refused_for_a_project_with_credentials() 
     assert_eq!(fine["type"], "worktree_created", "{fine}");
 }
 
-fn audit_rows(data: &Path) -> Vec<micold_core::orchestrator::AuditEntry> {
+pub(crate) fn audit_rows(data: &Path) -> Vec<micold_core::orchestrator::AuditEntry> {
     let data_dir = data.to_path_buf();
     std::thread::spawn(move || {
         let db = StoreHandle::open_sqlite(&data_dir).unwrap();
