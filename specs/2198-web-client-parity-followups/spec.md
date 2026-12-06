@@ -132,10 +132,11 @@ subagent and a duplicate prefill, and check the rendered state.
 - **FR-003**: A worktree picked in the modal drawer MUST persist after the drawer closes, until the user opens a session elsewhere or reloads (M1).
 - **FR-004**: A `?session=` id absent from the first snapshot MUST NOT be dropped (M1).
 - **FR-005**: After switching away from a session and back, its terminal MUST show the same
-  scrollback and process without reconnecting (M2).
+  scrollback, once, and the same process; the stream resumes from where it left off, without
+  repeated or lost output (M2). A hidden terminal need not hold its connection open.
 - **FR-006**: Terminal text MUST NOT draw above a dialog backdrop (M2).
-- **FR-007**: A needs-update refusal MUST show the needs-update note and each other refusal reason
-  its own message; two sessions' transcripts MUST never mix (M2).
+- **FR-007**: A terminal on a needs-update daemon MUST show the needs-update note and each other
+  refusal reason its own message; two sessions' transcripts MUST never mix (M2).
 - **FR-008**: The settings route MUST offer a drawer under 600 px; `Choice` MUST report its checked
   state to assistive tech; Edit MUST appear only once editability is known (M3).
 - **FR-009**: `{issue_body}` MUST be substituted in the first-prompt prefill. With no daemon
@@ -161,7 +162,7 @@ subagent and a duplicate prefill, and check the rendered state.
   matched on the physical key (`KeyN`) even where Option produces a dead-key character such as
   "˜" in Safari; the dialog-over-terminal and drawer behaviours hold in WebKit; the e2e tests run
   on all three projects.
-- Daemon offline or `?session=` never appears: the client shows its existing not-found state.
+- Daemon offline or `?session=` never appears: the client stays on the Overview, as today (a notice only for a session that was listed and then dropped).
 
 ## Out of Scope
 
@@ -170,8 +171,10 @@ subagent and a duplicate prefill, and check the rendered state.
 
 ## Implementation notes (for plan and tasks, not requirements)
 
-- Terminal refusals carry `{code, reason?}`; transcripts are keyed by session id; the unused
-  `attentionSessions` is removed; kept terminals are not remounted on switch.
+- State that must survive a session switch (sidebar expansion, picked worktree, kept terminals)
+  lives in stores outside the page, since the router remounts it per `?session=` entry; the
+  needs-update note comes from the snapshot's daemon status; transcripts are already keyed by
+  session id, so FR-007's second clause is guarded by a test.
 
 ## Success Criteria *(mandatory)*
 

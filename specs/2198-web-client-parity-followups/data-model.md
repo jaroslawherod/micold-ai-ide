@@ -1,16 +1,21 @@
 # Data model: #2198
 
-Client state only; no protocol or storage change.
+Client state only; no protocol or storage change. All stores below outlive the page, because the
+router remounts the home page and `AppShell` for each `?session=` entry.
 
-- **Sidebar reveal state**: `{ revealedSession?: SessionId; opened: Set<RowKey>; closed: Set<RowKey> }`
-  (exists). Change: the reveal runs once per open-session id and clears `closed` for that session's
-  ancestors only; other worktrees keep their state. Manual collapse after reveal is kept until
-  `open` changes (FR-002).
-- **Pending session id**: `?session=<id>` held until a snapshot contains it (FR-004).
-- **Picked worktree**: `LocationId | undefined` in the shell, set by a worktree row selection (also
+- **Sidebar reveal state** (zustand, new): `{ revealedSession?: SessionId; opened: Set<RowKey>; closed: Set<RowKey> }`.
+  Today component state in Sidebar.tsx:244-279 with the logic already right (reveal once per open id,
+  manual collapse kept); it only needs to survive the remount. Other worktrees keep their state
+  (FR-002).
+- **Seen session ids** (module/store): the ids a snapshot has listed, so a remount does not forget
+  them; `?session=<id>` is held until listed (FR-004).
+- **Picked worktree** (zustand, new): `LocationId | undefined`, set by a worktree row selection (also
   in the modal drawer), cleared when a session opens elsewhere or on reload (FR-003).
-- **Kept terminal**: `KeptTerminal {id, daemon, shown}` (exists, cap 8) (FR-005).
-- **Terminal refusal**: `{code: ApiErrorCode, reason?: string}`; message by `streamRefusalMessage` (FR-007).
-- **Transcript store**: `Map<SessionId, Transcript>` instead of a single transcript (FR-007).
+- **Kept terminals** (zustand): `KeptTerminal {id, daemon, shown}`, cap 8, replacing `visited`
+  `useState` (FR-005).
+- **Terminal registry** (module): per session id `{ term: Terminal, next: position }`; the xterm
+  instance and its resume cursor. Disposed on eviction, session end or daemon change (FR-005).
+- **Terminal needs-update**: derived from the snapshot's daemon status `"needs-update"`; no new
+  state (FR-007).
 - **Subagent**: `{id, state: running | finished, background: boolean}`; on CLI exit mid-turn all
   non-finished are marked not running; a background one survives its parent turn's end (FR-010).
