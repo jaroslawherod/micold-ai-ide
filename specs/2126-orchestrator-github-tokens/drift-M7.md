@@ -1,0 +1,26 @@
+# Drift in M7 (kind e2e of B)
+
+Files beyond the task lines (T058 to T061):
+
+- `crates/micold-e2e/src/fake_github.rs`, `src/bin/micold-fake-github.rs`: `--seed`, `--seed-private`
+  (a marker file in the bare repository makes git need a `fake-good*` token), `git_token`.
+- `crates/micold-daemon/src/e2e_link.rs`: `register --protocol-version --capabilities`;
+  `crates/micold-e2e/src/cluster.rs`: `Cluster::hold_announcing`.
+- `deploy/e2e/fake-github.yaml` (private repositories `acme/lib`, `globex/app`, `initech/core`),
+  `deploy/helm/micold/ci/tokens.yaml` (`daemons.count: 2`), `tests/tokens/support.rs` (shared helpers,
+  `Api::git_tokens`, `check`, `scan_processes`), `tests/tokens/flow.rs` (picks `local-0` by id).
+- `docs/development/kube-e2e.md`, `quickstart.md` (§B mapped to the tests).
+
+## What kind cannot cover, and where it is covered instead
+
+- **A new daemon with an older orchestrator** (T060, the reverse pair): no older orchestrator image
+  exists and no production knob makes this one act older (none was added). Covered in process by the
+  `ws_*` daemon tests and `version_mismatch.rs`; kind covers the older daemon with the new orchestrator.
+- **Sessions of a restarted daemon**: a daemon's own sessions end with its process, so the migration
+  test keeps its in-flight session on the daemon that is not restarted.
+- **Projects the orchestrator did not know**: both daemons add the repository through the API, so the
+  registry already has the row when migration imports; the test proves one row and two placements and
+  that a retry duplicates nothing, not the first import of an unknown project (covered by the
+  `ws_migration` tests).
+- **Nothing here ran locally**: no kind or kubectl in the authoring environment; the suite compiles
+  and is clippy-clean, CI's kind job is its first run.

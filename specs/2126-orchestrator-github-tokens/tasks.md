@@ -105,10 +105,10 @@ Migration is two steps, so no milestone deletes what a later one still needs: st
 
 ### M7 e2e of B on kind (US7, FR-015, FR-025, SC-012)
 
-- [ ] T058 [US7] Red then green: kind e2e B in `crates/micold-e2e/tests/tokens/`: token per project, worktree from an issue, clone and fetch each carry that project's own token in the fake's log, a daemon never receives another project's token
-- [ ] T059 [US7] Kind e2e (`crates/micold-e2e/tests/tokens/`): migration including two daemons on one repository, interruption and retry, sessions in flight
-- [ ] T060 [US7] Version-pair e2e both ways (old daemon + new orchestrator, new daemon + old orchestrator within the range) with the capability set varied
-- [ ] T061 [US7] Document the B e2e in `docs/development/kube-e2e.md`; quickstart §B steps verified
+- [x] T058 [US7] Red then green: kind e2e B in `crates/micold-e2e/tests/tokens/`: token per project, worktree from an issue, clone and fetch each carry that project's own token in the fake's log, a daemon never receives another project's token
+- [x] T059 [US7] Kind e2e (`crates/micold-e2e/tests/tokens/`): migration including two daemons on one repository, interruption and retry, sessions in flight
+- [x] T060 [US7] Version-pair e2e both ways (old daemon + new orchestrator, new daemon + old orchestrator within the range) with the capability set varied
+- [x] T061 [US7] Document the B e2e in `docs/development/kube-e2e.md`; quickstart §B steps verified
 
 ## Sub-epic C: stateless daemon
 

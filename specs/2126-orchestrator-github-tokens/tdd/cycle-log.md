@@ -297,3 +297,13 @@ Review fixes (round 1, A and B):
   `task_allowlist` drop left out of the vacancy end ("the ended task's allowlist outlived it"),
   green with it. Core `a_location_order_carries_the_projects_allowlist` was written with its line
   (no red run).
+
+## M7 — kind e2e of B (T058–T061)
+
+Kind-only tests: no cluster here, so no red run is possible locally (the Rust compile-red exception
+of M1 applies: a test that needs kind is red where it cannot run). The new tests are written to fail
+on a wrong token: `only_own` asserts every git request of a repository carries its own token and
+that there were some (a clone of a private repository without a token fails at the fake with 401,
+which `cloned_project` reports as a failed clone). Unit-tested pieces (`fake_github` private
+repositories and `git_token`, `e2e_link` announce flags) have their own red-green tests in M7
+part 1 (94e158c1a). CI's kind job is the first run; failures print `Api::diagnostics()`.

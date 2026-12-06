@@ -7,5 +7,8 @@
 //! argv and environment, that no token value leaked. Skips unless run by scripts/e2e-kind.sh with
 //! `ci/tokens.yaml` installed.
 
+mod b_flow;
 mod flow;
+mod migration;
+mod pairs;
 mod support;

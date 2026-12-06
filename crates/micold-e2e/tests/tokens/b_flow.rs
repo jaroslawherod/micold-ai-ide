@@ -1,0 +1,190 @@
+//! Sub-epic B end to end (#2126 M7, T058, FR-021, SC-003, SC-004): two projects of two owners, each
+//! mapped to its own token by owner. The fake's private repositories answer git only to a
+//! `fake-good*` token, so a clone that works proves the daemon got a token, and the fake's log says
+//! which one. Never another project's, never a value in a reply or a process.
+
+use std::time::Duration;
+
+use micold_e2e::env::cluster_or_skip;
+use serde_json::{json, Value};
+
+use crate::support::{cloned_project, Api, DAEMONS};
+
+const ACME: &str = "fake-good-acme-0123456789";
+const GLOBEX: &str = "fake-good-globex-9876543210";
+const ACME_URL: &str = "https://github.com/acme/lib";
+const GLOBEX_URL: &str = "https://github.com/globex/app";
+
+fn held(api: &Api, daemon: &str) -> Vec<Value> {
+    let mut ws = api.connect();
+    let reply = ws
+        .ask(json!({"type":"get_held_tokens","daemon":daemon}))
+        .expect("get_held_tokens");
+    assert_eq!(reply["type"], "held_tokens", "{reply}");
+    reply["tokens"].as_array().expect("tokens").clone()
+}
+
+/// Every git request for `repo` carried `own` and nothing else, and there were some.
+fn only_own(api: &Api, repo: &str, own: &str, at_least: usize) -> usize {
+    let tokens = api.git_tokens(repo);
+    assert!(
+        tokens.len() >= at_least,
+        "git asked the fake for {repo} {} times, expected {at_least}\n{}",
+        tokens.len(),
+        api.diagnostics()
+    );
+    assert!(
+        tokens.iter().all(|t| t == own),
+        "{repo} saw a token that is not its own: {tokens:?}\n{}",
+        api.diagnostics()
+    );
+    tokens.len()
+}
+
+#[test]
+fn each_project_clones_fetches_and_works_with_its_own_token() {
+    let Some(cluster) = cluster_or_skip("tokens::b_flow") else {
+        return;
+    };
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the orchestrator pod is Ready");
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    let daemon = DAEMONS[0];
+    api.wait_online(daemon, Duration::from_secs(120));
+
+    for (name, value, owner) in [
+        ("acme-token", ACME, "acme"),
+        ("globex-token", GLOBEX, "globex"),
+    ] {
+        api.check(
+            ws.ask(json!({"type":"add_github_token","name":name,"value":value,"owner":owner}))
+                .expect("add_github_token"),
+            name,
+        );
+    }
+
+    // Clone: the private repositories only open to a token, and each to its own (US7, FR-021).
+    let acme = cloned_project(&api, &mut ws, daemon, ACME_URL);
+    let globex = cloned_project(&api, &mut ws, daemon, GLOBEX_URL);
+    let acme_clone = only_own(&api, "acme/lib", ACME, 1);
+    let globex_clone = only_own(&api, "globex/app", GLOBEX, 1);
+
+    // Fetch: forgetting a project leaves its clone, and adding it again fetches into it.
+    api.check(
+        ws.ask(json!({"type":"forget_project","daemon":daemon,"project":acme}))
+            .expect("forget_project"),
+        "forget_project",
+    );
+    let acme = cloned_project(&api, &mut ws, daemon, ACME_URL);
+    only_own(&api, "acme/lib", ACME, acme_clone + 1);
+    only_own(&api, "globex/app", GLOBEX, globex_clone);
+
+    // A worktree from an issue's branch, and a terminal in each of three locations.
+    let worktree = api.check(
+        ws.ask(json!({"type":"create_worktree","daemon":daemon,"project":acme,"branch":"issue-7-fix-the-thing","from":"new"}))
+            .expect("create_worktree"),
+        "create_worktree",
+    );
+    assert_eq!(worktree["type"], "worktree_created", "{worktree}");
+    let worktree = worktree["location"]
+        .as_str()
+        .expect("a location")
+        .to_owned();
+    let mut sessions = Vec::new();
+    for (project, location) in [
+        (acme.clone(), format!("{acme}#")),
+        (acme.clone(), worktree),
+        (globex.clone(), format!("{globex}#")),
+    ] {
+        let created = api.check(
+            ws.ask(json!({"type":"create_session","daemon":daemon,"project":project,"location":location,"kind":"terminal"}))
+                .expect("create_session"),
+            "create_session",
+        );
+        assert_eq!(created["type"], "session_created", "{created}");
+        sessions.push(
+            created["session"]
+                .as_str()
+                .expect("a session id")
+                .to_owned(),
+        );
+    }
+
+    // FR-017: the daemon reports three tasks, each with the token of its project, no value.
+    let rows = held(&api, daemon);
+    let of = |project: &str, name: &str| {
+        rows.iter()
+            .filter(|r| r["project"] == project && r["name"] == name)
+            .count()
+    };
+    assert_eq!(rows.len(), 3, "three tasks hold a token: {rows:?}");
+    assert_eq!(
+        of("remote:github.com/acme/lib", "acme-token"),
+        2,
+        "{rows:?}"
+    );
+    assert_eq!(
+        of("remote:github.com/globex/app", "globex-token"),
+        1,
+        "{rows:?}"
+    );
+    only_own(&api, "acme/lib", ACME, acme_clone + 1);
+
+    // SC-003: no reply, log, argv or environment held a value.
+    let mut haystacks: Vec<(String, String)> = ws
+        .replies()
+        .iter()
+        .map(|r| ("a client reply".to_owned(), r.clone()))
+        .collect();
+    haystacks.push(("daemon argv and environment".into(), api.scan_processes(0)));
+    for i in 0..DAEMONS.len() {
+        haystacks.push((
+            format!("daemon-{i} log"),
+            cluster.logs(&format!("daemon-{i}"), false).expect("log"),
+        ));
+    }
+    haystacks.push((
+        "orchestrator log".into(),
+        cluster.logs("orchestrator", false).expect("log"),
+    ));
+    assert!(
+        !haystacks[haystacks.len() - 4].1.is_empty(),
+        "the process scan reached nothing"
+    );
+    for (what, text) in &haystacks {
+        for value in [ACME, GLOBEX] {
+            assert!(!text.contains(value), "{what} holds a token value");
+        }
+    }
+
+    // SC-004: ending the sessions ends the tasks, and no socket directory stays.
+    for session in &sessions {
+        api.check(
+            ws.ask(json!({"type":"end_session","daemon":daemon,"session":session}))
+                .expect("end_session"),
+            "end_session",
+        );
+    }
+    api.until(
+        "the held tokens to be released",
+        Duration::from_secs(60),
+        || held(&api, daemon).is_empty().then_some(()),
+    );
+    let left = api.exec_daemon(
+        0,
+        &[
+            "find",
+            "/",
+            "-maxdepth",
+            "5",
+            "-name",
+            "micold-tasks-*",
+            "-not",
+            "-path",
+            "/proc/*",
+        ],
+    );
+    assert_eq!(left.trim(), "", "a task socket directory is left");
+}

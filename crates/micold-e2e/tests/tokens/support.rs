@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{http_get, Cluster, PortForward};
+use micold_e2e::fake_github::git_token;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
@@ -15,8 +16,11 @@ pub const ORIGIN: &str = "http://127.0.0.1:8081";
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
 
+/// The sidecar daemons `ci/tokens.yaml` runs (`daemons.count`), by listing id.
+pub const DAEMONS: [&str; 2] = ["local-0", "local-1"];
+
 pub struct Api {
-    cluster: Cluster,
+    pub cluster: Cluster,
     _forward: PortForward,
     addr: std::net::SocketAddr,
 }
@@ -58,15 +62,21 @@ impl Api {
 
     /// What explains a timeout: the daemon's and the fake GitHub's logs and the requests the fake
     /// saw (method, path, whether it carried an `Authorization` header; never its value).
-    fn diagnostics(&self) -> String {
+    pub fn diagnostics(&self) -> String {
         let tail = |text: String| {
             let lines: Vec<&str> = text.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let daemon = self
-            .cluster
-            .logs("daemon-0", false)
-            .map_or_else(|e| format!("unavailable: {e}"), tail);
+        let daemon = (0..DAEMONS.len())
+            .map(|i| {
+                let log = self
+                    .cluster
+                    .logs(&format!("daemon-{i}"), false)
+                    .map_or_else(|e| format!("unavailable: {e}"), tail);
+                format!("--- daemon-{i} log (tail) ---\n{log}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         let fake_log = self
             .cluster
             .kubectl(["logs", FAKE_TARGET, "--tail=40"])
@@ -99,11 +109,11 @@ impl Api {
             },
         );
         format!(
-            "--- daemon-0 log (tail) ---\n{daemon}\n--- fake-github log (tail) ---\n{fake_log}\n--- fake-github /__requests ---\n{requests}"
+            "{daemon}\n--- fake-github log (tail) ---\n{fake_log}\n--- fake-github /__requests ---\n{requests}"
         )
     }
 
-    fn fake_requests(&self) -> Result<Vec<Value>, String> {
+    pub fn fake_requests(&self) -> Result<Vec<Value>, String> {
         let forward = self
             .cluster
             .port_forward(FAKE_TARGET, FAKE_PORT)
@@ -123,4 +133,106 @@ impl Api {
             .map(|r| r["authorization"].as_str().unwrap_or_default().to_owned())
             .collect()
     }
+}
+
+impl Api {
+    /// `reply` unless it is an error; an error panics with it and [`Self::diagnostics`].
+    pub fn check(&self, reply: Value, what: &str) -> Value {
+        assert_ne!(
+            reply["type"],
+            "error",
+            "{what} was refused: {reply}\n{}",
+            self.diagnostics()
+        );
+        reply
+    }
+
+    /// Waits until daemon `id` is listed `online`.
+    pub fn wait_online(&self, id: &str, within: Duration) {
+        self.until(&format!("daemon {id} online"), within, || {
+            let reply = self.connect().ask(json!({"type":"list_daemons"})).ok()?;
+            reply["rows"]
+                .as_array()?
+                .iter()
+                .any(|d| d["id"] == id && d["status"] == "online")
+                .then_some(())
+        });
+    }
+
+    /// The tokens git presented to the fake GitHub for repository `owner/repo` (clone, fetch,
+    /// push), one per request that carried one, oldest first.
+    pub fn git_tokens(&self, repo: &str) -> Vec<String> {
+        let prefix = format!("/{repo}.git/");
+        let rows = self.fake_requests().expect("the fake's log");
+        rows.iter()
+            .filter(|r| r["path"].as_str().is_some_and(|p| p.starts_with(&prefix)))
+            .filter_map(|r| git_token(r["authorization"].as_str().unwrap_or_default()))
+            .collect()
+    }
+
+    /// Runs `command` in daemon container `daemon-<index>` and returns its stdout.
+    pub fn exec_daemon(&self, index: usize, command: &[&str]) -> String {
+        let pod = self
+            .cluster
+            .orchestrator_pod()
+            .expect("the orchestrator pod");
+        let out = self
+            .cluster
+            .exec(&pod, &format!("daemon-{index}"), command)
+            .unwrap_or_else(|e| panic!("exec {command:?} in daemon-{index}: {e}"));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// Every process's argv and environment in daemon `index`, one entry per line.
+    pub fn scan_processes(&self, index: usize) -> String {
+        self.exec_daemon(
+            index,
+            &[
+                "sh",
+                "-c",
+                "for p in /proc/[0-9]*; do cat $p/cmdline $p/environ 2>/dev/null | tr '\\0' '\\n'; done",
+            ],
+        )
+    }
+}
+
+pub fn ok(reply: Value, what: &str) -> Value {
+    assert_ne!(reply["type"], "error", "{what} was refused: {reply}");
+    reply
+}
+
+pub fn token_id(list: &Value, name: &str) -> String {
+    list["tokens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("a token list: {list}"))
+        .iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("token {name} is not listed: {list}"))["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned()
+}
+
+/// The id of the project added from `url` on `daemon`, once its clone is done.
+pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String {
+    let added = api.check(
+        ws.ask(json!({"type":"add_project","daemon":daemon,"url":url}))
+            .expect("add_project"),
+        "add_project",
+    );
+    assert_eq!(added["type"], "project_added", "{added}");
+    let project = added["project"].as_str().expect("a project id").to_owned();
+    api.until("the clone to finish", Duration::from_secs(120), || {
+        // One subscribe per connection: a fresh one each time.
+        let mut sub = api.connect();
+        let reply = sub.ask(json!({"type":"subscribe"})).ok()?;
+        let row = reply["snapshot"]["projects"]
+            .as_array()?
+            .iter()
+            .find(|p| p["id"] == json!(project))?
+            .clone();
+        assert_ne!(row["clone"]["state"], "failed", "the clone failed: {row}");
+        row["clone"].is_null().then_some(())
+    });
+    project
 }

@@ -138,7 +138,11 @@ const PRIVATE_MARKER: &str = "micold-private";
 pub fn seed_private(repos: &Path, name: &str) {
     seed_repo(repos, name);
     let (owner, repo) = name.split_once('/').expect("owner/repo");
-    std::fs::write(repos.join(format!("{owner}/{repo}.git/{PRIVATE_MARKER}")), "").expect("marker");
+    std::fs::write(
+        repos.join(format!("{owner}/{repo}.git/{PRIVATE_MARKER}")),
+        "",
+    )
+    .expect("marker");
 }
 
 /// The token a git request's `Authorization` carries: a bearer token, or the password of a Basic
@@ -149,7 +153,9 @@ pub fn git_token(authorization: &str) -> Option<String> {
     }
     let decoded = base64_decode(authorization.strip_prefix("Basic ")?.trim());
     let decoded = String::from_utf8_lossy(&decoded).into_owned();
-    decoded.split_once(':').map(|(_, password)| password.to_owned())
+    decoded
+        .split_once(':')
+        .map(|(_, password)| password.to_owned())
 }
 
 fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_git: bool) {
@@ -333,7 +339,11 @@ fn git_http(
     if !is_git {
         return None;
     }
-    let private = private_git || repos.join(owner).join(format!("{repo}.git/{PRIVATE_MARKER}")).exists();
+    let private = private_git
+        || repos
+            .join(owner)
+            .join(format!("{repo}.git/{PRIVATE_MARKER}"))
+            .exists();
     if private && !git_authorised(authorization) {
         return Some(Reply {
             status: 401,

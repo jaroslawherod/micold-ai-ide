@@ -309,7 +309,15 @@ mod tests {
             })
         );
         assert_eq!(
-            parse(&args(&["register", "--name", "o", "--capabilities", "none", "--socket", "/s"])),
+            parse(&args(&[
+                "register",
+                "--name",
+                "o",
+                "--capabilities",
+                "none",
+                "--socket",
+                "/s"
+            ])),
             Ok(Verb::Register {
                 name: "o".into(),
                 hold: false,
@@ -339,7 +347,10 @@ mod tests {
                 vec!["register", "--name", "a", "--protocol-version", "x"],
                 "no number",
             ),
-            (vec!["list", "--capabilities", "a", "--socket", "/s"], "--capabilities"),
+            (
+                vec!["list", "--capabilities", "a", "--socket", "/s"],
+                "--capabilities",
+            ),
         ] {
             let err = parse(&args(&bad)).unwrap_err();
             assert!(err.contains(needle), "{bad:?}: {err}");
