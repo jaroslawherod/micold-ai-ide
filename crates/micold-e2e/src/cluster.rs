@@ -213,6 +213,44 @@ impl Cluster {
         Ok(HeldDaemon { child })
     }
 
+    /// [`Self::hold`] a daemon that announces `protocol_version` and `capabilities` (a release
+    /// other than this one, #2126 M7). Returns once the link is up or the orchestrator refused it:
+    /// a refusal is the `Err`, with the command's message.
+    pub fn hold_announcing(
+        &self,
+        name: &str,
+        protocol_version: u32,
+        capabilities: &[&str],
+    ) -> std::io::Result<HeldDaemon> {
+        let pod = self.orchestrator_pod()?;
+        let version = protocol_version.to_string();
+        let capabilities = if capabilities.is_empty() {
+            "none".to_owned()
+        } else {
+            capabilities.join(",")
+        };
+        let child = self
+            .link_command(
+                &pod,
+                true,
+                &[
+                    "register",
+                    "--name",
+                    name,
+                    "--hold",
+                    "--protocol-version",
+                    &version,
+                    "--capabilities",
+                    &capabilities,
+                ],
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        Ok(HeldDaemon { child })
+    }
+
     /// Polls the listing until daemon `id` shows `health` (`online` or `offline`).
     pub fn wait_for_daemon(
         &self,

@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-61txfj
+- **Worktree branch**: claude/project-thread-wvpeky
 - **Started**: 2026-12-04
-- **Phase**: implement (M6 reviews clean; CI and merge of #2184)
-- **Next step**: scoped re-review of the merge of main 4e241b222 into #2184, then merge on green; then M7 (kind e2e of B) in a fresh thread with `/speckit-autopilot resume`
+- **Phase**: implement (M7 in progress; M6 merged as #2184)
+- **Next step**: M7 (T058-T061): write the tokens-suite tests, see Handover
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2144 | M4 | merged | 1545dc5b1 |
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
-| #2184 | M6 | draft, round-2 findings fixed, A round 3 owed | |
+| #2184 | M6 | merged | 270285475 |
 
 ## Milestones
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
-| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | all tasks done (part 4: notice T055, docs T056); round 1 A and B CHANGES, fixed in part 5; round 2 A CHANGES (fixed in part 6), B CLEAN; A round 3 owed |
+| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
@@ -136,7 +136,16 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M7 unit part 1 (context cap). Done and compiling (`cargo check -p micold-e2e -p micold-daemon --tests` green), not yet gated or reviewed:
+- `crates/micold-e2e/src/fake_github.rs` + bin: `--seed owner/repo`, `--seed-private owner/repo` (marker file `micold-private` in the bare repo makes git need a `fake-good*` token), `pub fn git_token(authorization)` (Bearer or Basic password), `seed_private`. `deploy/e2e/fake-github.yaml` args now `--seed-private acme/lib --seed-private globex/app` (add `initech/core` the same way for the migration test).
+- `crates/micold-daemon/src/e2e_link.rs`: `register --protocol-version <n> --capabilities <a,b|none>` (`Announce`, `register_announcing`, unit tests updated); `Cluster::hold_announcing(name, pv, caps)` in `cluster.rs`.
+Next (all of it is kind-only, cannot run here; print `Api::diagnostics()` on every failed assertion):
+1. `ci/tokens.yaml`: `daemons.count: 2` (ids `local-0`, `local-1`, data dir `/var/lib/micold-daemon`, container `daemon-<i>`); flow.rs must pick daemon `local-0` by id, not the first online. Move `ok`, `token_id`, `cloned_project(url)` to `support.rs`; add `Api::git_tokens(path_prefix)` (use `git_token` on non-empty authorizations of `/acme/lib.git/...`), `Api::check(reply, what)` that panics with diagnostics, a `/proc` scan helper (argv+environ, as flow.rs does) and an exec helper for `daemon-<i>`.
+2. T058 `tests/tokens/b_flow.rs`: tokens `acme-token` (owner acme) and `globex-token` (owner globex) with `fake-good-...` values; `add_project` url for `https://github.com/acme/lib` and `.../globex/app`; each project's git requests carry only its token; fetch = `forget_project` then `add_project` again (`repo_clone::ensure_clone` fetches when the dest exists), tokens still only its own; `create_worktree` (`from:"new"`, branch `issue-7-...`) answers `worktree_created`; terminal sessions (`create_session`, `kind:"terminal"`, location `<project>#` or the worktree's) in acme checkout, acme worktree, globex checkout; `get_held_tokens` -> `held_tokens` with 3 rows (name, project identity `remote:github.com/acme/lib`, task `location:...`), no value in any reply; `/proc` scan finds no value (SC-003); `end_session` x3 then `get_held_tokens` empty and `find / -maxdepth 5 -name 'micold-tasks-*'` dirs empty (SC-004). Under M15 no SSH_AUTH_SOCK is needed.
+3. T059 `tests/tokens/migration.rs`: seed `<dir>/github/token` on `daemon-0` and `daemon-1` by exec (same repo `initech/core` added on both through the API), `kill -TERM 1` in the container restarts it (emptyDir survives), the orchestrator migrates each daemon once per online period (`directory.rs` ~1855); poll until the token file is gone (180 s); assert registry (`list_project_registry` -> `project_registry`) has ONE row for the repo with two placements, token list grew, no value listed, `migration-1.confirmed` exists. Interruption and retry: read the id from `migration-1.confirmed`, delete it, recreate the token file and `migration.pending` with that id, restart: token list and registry unchanged (answered from the record). Sessions in flight: keep a terminal session on the daemon that is not restarted. Known limit to record in drift-M7.md: a daemon's own sessions end with its process.
+4. T060 `tests/tokens/pairs.rs`: `hold_announcing("old-97", 97, &[])` is accepted and listed online (client `list_daemons` row: `status` online, `protocol_version` 97, `capabilities` empty) while `get_held_tokens` for it is refused `unsupported` and the real `local-0` answers `held_tokens`; `("old-work", 97, ["work-order/1"])` shows exactly that capability; `("too-old", 96, [])` is listed `needs_update`, never online. The reverse pair (new daemon, old orchestrator) cannot be built on kind (no old orchestrator image, no knob); it stays covered by the in-process `ws_*` tests and `version_mismatch.rs`: say so in drift-M7.md and kube-e2e.md, do not add a production knob.
+5. T061: `docs/development/kube-e2e.md` (suite, new fake flags, pairs, limits), quickstart.md §B steps checked off against the tests, tick T058-T061 in tasks.md, drift-M7.md (files beyond the task lines: fake_github.rs, bin, e2e_link.rs, cluster.rs, deploy/e2e/fake-github.yaml, ci/tokens.yaml, docs).
+6. Then scoped gate (`scripts/gate.sh` per the cloud overrides), review A and B per tasks/verify.md, full gate, PR per the brief (title `#2126: Support multiple GitHub tokens owned by the orchestrator, passed to daemons per project — M7 kind e2e of B`, draft, body lines given by the orchestrator), CI loop on the kind job (print pod describe and logs on failure).
 
 ## Follow-ups not done
 
