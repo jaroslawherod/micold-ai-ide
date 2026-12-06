@@ -4254,6 +4254,7 @@ mod tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            auto_unavailable: false,
         };
         let reason = "Claude Code isn't in micold-daemon:dev.";
         let mut project = project_with(vec![]);
