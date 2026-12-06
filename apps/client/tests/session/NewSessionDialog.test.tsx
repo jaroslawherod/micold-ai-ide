@@ -44,7 +44,7 @@ describe("NewSessionDialog", () => {
     expect(created).toHaveLength(1);
   });
 
-  it("offers Structured only for a provider that supports it, and starts it structured (#2061 T053)", async () => {
+  it("offers Structured only for a provider that supports it, checked, and starts it structured (#2061 T053, #2205)", async () => {
     const { mock, created } = await open();
     const calls: unknown[] = [];
     mock.api.orchestrator.createSession = async (_where, kind, options) => {
@@ -57,11 +57,14 @@ describe("NewSessionDialog", () => {
     expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
     const box = screen.getByRole("checkbox", { name: "Structured transcript" });
-    expect(box.props.accessibilityState).toMatchObject({ checked: false });
-    await act(async () => fireEvent.press(box));
+    expect(box.props.accessibilityState).toMatchObject({ checked: true });
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
     expect(calls).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "auto" }]]);
-    expect(created).toEqual(["s-new"]);
+    // Unchecked, it starts in a terminal.
+    await act(async () => fireEvent.press(box));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+    expect(calls[1]).toEqual([{ provider: "claude_code" }, undefined]);
+    expect(created).toEqual(["s-new", "s-new"]);
   });
 
   // #2206 T019 (FR-010, FR-012, FR-017): the permission mode of a structured session.
@@ -72,7 +75,6 @@ describe("NewSessionDialog", () => {
       return "s-new" as SessionId;
     };
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
-    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
     return { created };
   }
   const start = () => act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
@@ -116,11 +118,13 @@ describe("NewSessionDialog", () => {
 
   it("shows no mode control for Terminal, another provider or a plain Claude session", async () => {
     await open();
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
     expect(screen.queryByTestId("new-session-mode")).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    expect(screen.getByTestId("new-session-mode")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
     expect(screen.queryByTestId("new-session-mode")).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
-    expect(screen.getByTestId("new-session-mode")).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
     expect(screen.queryByTestId("new-session-mode")).toBeNull();
   });
@@ -129,7 +133,6 @@ describe("NewSessionDialog", () => {
     localeStore.getState().setLocale("pl");
     await open();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
-    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Transkrypcja strukturalna" })));
     for (const n of ["Auto", "Domyślny", "Akceptuj edycje", "Plan", "Bypass"]) expect(screen.getByRole("radio", { name: n })).toBeTruthy();
   });
 

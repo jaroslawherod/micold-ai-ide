@@ -99,6 +99,12 @@ dir = "{{config_root}}"
 run = "scripts/local-stack.sh down"
 tools = { kind = "0.33.0" }
 
+[tasks.doctor]
+description = "Diagnose a running kind local stack and say what is wrong in plain words: pods, Claude Code in each daemon (installed, writable HOME, signed in), recent daemon and orchestrator WARN/ERROR lines, online daemons and their providers, each project's GitHub issue reach. MICOLD_DOCTOR_SESSION=1 also starts a structured Claude Code session with a first prompt in a new worktree, as the web client's new worktree from an issue does. Exit 1 when it finds a problem"
+dir = "{{config_root}}"
+run = "scripts/local-stack-doctor.sh"
+tools = { kubectl = "1.37.2" }
+
 [tasks.local-stack-reset]
 description = "Delete the kind cluster micold-local and its data directory (MICOLD_LOCAL_DATA_DIR), without sudo: files the pods wrote are removed through docker or podman (MICOLD_CONTAINER_RUNTIME picks). Exit 0 when nothing is there (#2071)"
 dir = "{{config_root}}"

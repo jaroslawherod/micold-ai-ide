@@ -44,6 +44,7 @@ const session = (s: Wire.Session): Session => ({
   ...(s.auto_unavailable ? { autoUnavailable: true } : {}),
   ...(s.attention ? { attention: true } : {}),
   ...(s.env_received?.length ? { envReceived: [...s.env_received] } : {}),
+  ...(s.start_failure ? { startFailure: s.start_failure } : {}),
   ...(s.agents?.length ? { agents: s.agents.map((a) => ({ id: a.id, running: a.running, ...(a.agent_type ? { agentType: a.agent_type } : {}) })) } : {}),
 });
 

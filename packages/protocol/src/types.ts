@@ -76,6 +76,8 @@ export interface Session {
   agents?: AgentRow[];
   /** The names of the allowlisted daemon variables it received (#2175, FR-047); never values; absent when none. */
   envReceived?: string[];
+  /** Why its last start failed, in the daemon's words, while `state` is `error` (#2205); absent otherwise. */
+  startFailure?: string;
 }
 /** One subagent run of a session (#2061 M3d). */
 export interface AgentRow {

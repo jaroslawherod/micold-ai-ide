@@ -79,7 +79,8 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("radio", { name: "claude_code" }).click();
-  await dialog.getByRole("checkbox").click();
+  // Ticked by default (#2205).
+  await expect(dialog.getByRole("checkbox")).toBeChecked();
   expect(await plainTextIn(page, "new-session-dialog")).toEqual([]);
   await dialog.getByRole("button").last().click();
   await expect(page.getByTestId("transcript-view")).toBeVisible();

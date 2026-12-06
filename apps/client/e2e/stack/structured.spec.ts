@@ -28,7 +28,8 @@ async function startStructured(page: Page): Promise<string> {
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog.getByRole("radio", { name: "claude_code" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "claude_code" }).click();
-  await dialog.getByRole("checkbox", { name: "Structured transcript" }).click();
+  // Ticked by default (#2205).
+  await expect(dialog.getByRole("checkbox", { name: "Structured transcript" })).toBeChecked();
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
   return (await page.getByTestId("session-title").textContent()) ?? "";

@@ -87,7 +87,8 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   // Start waits for the daemon's providers and settings, so it never starts Terminal in their place (FR-010).
   const [kindKnown, setKindKnown] = useState(false);
   const kind = pickedKind ?? (defaultKind && providers.includes(defaultKind) ? defaultKind : TERMINAL);
-  const [structured, setStructured] = useState(false);
+  // Checked by default: the structured transcript is the way sessions run for now (#2205).
+  const [structured, setStructured] = useState(true);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   // The mode of a structured session: Auto until the user picks another, never Bypass unasked (FR-010).
   const [mode, setMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
@@ -119,7 +120,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     setProviders([]);
     setKind(undefined);
     setDefaultKind(undefined);
-    setStructured(false);
+    setStructured(true);
     setMode(DEFAULT_PERMISSION_MODE);
     setConfirmingBypass(false);
     setKindKnown(false);

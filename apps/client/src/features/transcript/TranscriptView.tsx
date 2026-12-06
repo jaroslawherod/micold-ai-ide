@@ -96,6 +96,11 @@ function Entry({ entry }: { entry: ContentEntry }) {
       ) : (
         <Markdown source={entry.text} />
       )}
+      {entry.sign_in_needed ? (
+        <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
+          {t("transcript.signInNeeded")}
+        </Text>
+      ) : null}
       {truncated}
     </View>
   );
