@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-61txfj
 - **Started**: 2026-12-04
-- **Phase**: verify (M6 round-2 findings of A fixed in part 6, B's MINOR fixed; A round 3 owed)
-- **Next step**: orchestrator runs round 3 of A (sonnet, scoped to the part-6 fix commit 6b8b243c1 and the protocol 104 -> 105 merge resolution in df9be23cc; snapshot ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 (fix diff also takes the ws_migration test fix 2359fcc37)); B does not re-run (round 2 CLEAN, its MINOR fixed in drift-M6.md). Round 3 is A's last counted round.
+- **Phase**: implement (M6 reviews clean; CI and merge of #2184)
+- **Next step**: merge #2184 on green; then M7 (kind e2e of B) in a fresh thread with `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -110,6 +110,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | B conformance | 1 | 2184 | 37a2872f79afa60327bdea5f58c13b7aa5446613 | 33a4534ae5ce604388a426e9725920a8e3a9ec0e:fa08a035eedcf79277946b95166cb78997a36df4 | CHANGES: 4 MAJOR 1 MINOR, all fixed in 37a2872f7 |
 | A code-review | 2 | 2184 | 2359fcc374471ad05e03fc8f04b02882f96056fe | ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 | CHANGES: 2 MAJOR (F1 atomic end, F2 waits on refused create, disconnect, expiry) fixed in 6b8b243c1; F3 MINOR accepted (Follow-ups) |
 | B conformance | 2 | 2184 | 2359fcc374471ad05e03fc8f04b02882f96056fe | ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 | CLEAN: 1 MINOR (drift-M6.md files) fixed in 6b8b243c1 |
+| A code-review | 3 | 2184 | 7e605fb84bb2737cecead157e6c6b56f3f653d36 | 45e44abcd713c7793b2297a1f82c4094cf71af76:7e605fb84bb2737cecead157e6c6b56f3f653d36 | CLEAN: atomic end, waits settle, merge to protocol 105 consistent |
 
 - M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
 - M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
