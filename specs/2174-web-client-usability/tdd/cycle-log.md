@@ -124,3 +124,39 @@ Red and green commands run from `apps/client`.
   row layout from `BREAKPOINT`; 10 existing Changes tests followed FR-030 (drift-M1b.md);
   `pnpm test`: `Tests: 969 passed, 969 total`. Chromium e2e: `60 passed` (composer, terminal,
   changes and pseudo specs included).
+
+## M2
+
+### C1 — `ParentView::live_dir` and `wire` (T035, T041)
+- Tests: `worktree_parent::tests::worktree_parent_live_dir_is_only_a_known_worktree`,
+  `worktree_parent_wire_is_the_label_and_the_live_dir`
+- Red: `cargo test -p micold-core --lib worktree_parent --no-run`: `error[E0599]: no method named
+  `live_dir` found for struct `worktree_parent::ParentView`` (and `wire`)
+- Green: `ParentView::live_dir`, `ParentView::wire`; `cargo test -p micold-core --lib worktree_parent`:
+  `18 passed`
+
+### C2 — `WorktreeSnapshot.parent_dir`, protocol 103, `Location.parent_id` in the schema (T036, T042, T045)
+- Tests: `protocol_roundtrip::a_worktree_snapshot_carries_its_live_parent_dir_only_when_it_has_one`,
+  `client_api_schema::a_location_has_an_optional_parent_id`, the two version pins
+- Red: `error[E0560]: struct `WorktreeSnapshot` has no field named `parent_dir``
+- First green attempt with `skip_serializing_if` failed two existing postcard round-trips
+  (`postcard decode` at protocol_roundtrip.rs:99); switched to `#[serde(default)]` (drift-M2.md).
+- Green: `cargo test -p micold-core --test main -- protocol_roundtrip schema_hash client_api_schema
+  client_api_vectors`: `86 passed`; `scripts/api-types.sh --check`: exit 0
+
+### C3 — both snapshot builders and `add_project` (T037, T038, T039, T043, T044)
+- Tests: `catalog::parent_dir_tests::a_catalog_only_worktree_carries_its_live_parent_dir`,
+  `orchestrator::directory::tests::add_project_sets_parent_id_only_to_a_listed_live_parent`,
+  `ws_projects::a_worktree_carries_its_parent_id_until_the_parent_is_removed`
+- Red: written against the old types; the crate did not compile (`no field `parent_dir``,
+  `no field `parent_id` on type `Location``)
+- Green: `cargo test -p micold-daemon --lib -- parent_dir_tests add_project_sets_parent_id`: `2 passed`;
+  `cargo test -p micold-daemon --test orchestrator ws_projects`: `7 passed`
+
+### C4 — protocol package (T040, T045)
+- Tests: `packages/protocol/tests/wire.test.ts` (4), `mockContract.test.ts` (fixture parent cases)
+- Red: `pnpm --filter @micold/protocol test`: `Expected: "d1:p1#feature-auth" Received: undefined` …
+  `Expected: > 0 Received: 0` … `Tests: 3 failed, 7 passed, 10 total`
+- Green: `types.ts` `parentId`, `wire.ts` mapping, fixture `parentOf`; `Tests: 209 passed, 209 total`;
+  `typecheck` 0; client `pnpm test`: `Tests: 982 passed, 982 total`, client typecheck 0
+

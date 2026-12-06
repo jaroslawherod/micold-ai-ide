@@ -134,6 +134,88 @@ async fn worktrees_are_created_from_a_new_and_an_existing_branch() {
     assert_eq!(nowhere["code"], "not_found", "{nowhere}");
 }
 
+/// The worktree directory a `worktree_created` reply names: its location id after the `#`.
+fn dir_of(created: &Value) -> String {
+    let location = created["location"].as_str().expect("a location");
+    location
+        .rsplit_once('#')
+        .expect("a worktree id")
+        .1
+        .to_owned()
+}
+
+/// #2174 T039 (FR-022, contracts/location-parent.md): a worktree created from another worktree
+/// reaches the client with `parent_id` set to its parent's location id, in the snapshot and in
+/// the feed, and loses it in a change batch once the parent is removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_carries_its_parent_id_until_the_parent_is_removed() {
+    use micold_core::worktree_parent::ParentChoice;
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let api = Api::start().await;
+    let daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, _root) = project_and_root(&mut ws).await;
+
+    let parent = ws
+        .ask(create(1, &project, "feature-auth", json!("new")))
+        .await;
+    assert_eq!(parent["type"], "worktree_created", "{parent}");
+    let child = ws.ask(create(2, &project, "fix-login", json!("new"))).await;
+    assert_eq!(child["type"], "worktree_created", "{child}");
+    let (parent_id, child_id) = (
+        parent["location"].as_str().unwrap().to_owned(),
+        child["location"].as_str().unwrap().to_owned(),
+    );
+    // What a create from inside worktree `feature-auth` records (spec 1857): the web client's
+    // create names no parent yet.
+    daemon.state.record_worktree_parent(
+        dir.path(),
+        &dir_of(&child),
+        Some(&ParentChoice::Worktree(dir_of(&parent))),
+    );
+    daemon.state.broadcast_catalog();
+    change_where(
+        &mut ws,
+        upsert("location", |l| {
+            l["id"] == child_id.as_str() && l["parent_id"] == parent_id.as_str()
+        }),
+    )
+    .await;
+    let mut fresh = api.client().await;
+    let reply = fresh.ask(json!({"id":3,"type":"subscribe"})).await;
+    let locations = reply["snapshot"]["locations"]
+        .as_array()
+        .expect("locations");
+    let row = |id: &str| locations.iter().find(|l| l["id"] == id).cloned();
+    assert_eq!(
+        row(&child_id).map(|l| l["parent_id"].clone()),
+        Some(json!(parent_id)),
+        "{reply}"
+    );
+    assert!(
+        row(&parent_id).is_some_and(|l| l.get("parent_id").is_none()),
+        "{reply}"
+    );
+
+    micold_daemon::ops::delete_worktree(
+        &daemon.state,
+        dir.path().to_path_buf(),
+        dir_of(&parent),
+        true,
+        false,
+    )
+    .await
+    .expect("the parent is removed");
+    change_where(
+        &mut ws,
+        upsert("location", |l| {
+            l["id"] == child_id.as_str() && l.get("parent_id").is_none()
+        }),
+    )
+    .await;
+}
+
 fn add_url(id: u64, url: &str) -> Value {
     json!({"id":id,"type":"add_project","daemon":"d1","url":url})
 }

@@ -46,6 +46,9 @@ export interface Location {
   isDefault: boolean;
   /** Its state on disk when not clean (#2061 M4a); absent for a clean worktree and a project root. */
   status?: LocationStatus;
+  /** The worktree it was created from, while that one exists (#2174, FR-022); absent for none and for a
+   * project root. May name a location the client does not list: then it has no recorded parent. */
+  parentId?: LocationId;
 }
 /** A worktree that is not clean: its directory is gone, it is locked, or git may prune it. */
 export type LocationStatus = "missing" | "locked" | "prunable";

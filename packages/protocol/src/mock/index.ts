@@ -48,7 +48,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 102;
+export const MOCK_PROTOCOL_VERSION = 105;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;

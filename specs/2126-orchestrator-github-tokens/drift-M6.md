@@ -50,7 +50,7 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - Capability `held-tokens/1` (not `work-order/1`) gates `get_held_tokens`: a daemon of M5a/M5b takes
   work orders but cannot answer `ClientMsg::HeldTokensList`. The answer is
   `OperationResult::HeldTokens { tokens: [HeldToken {name, project, task}] }` over the conversation
-  (the pattern of the other per-daemon reads), not a new `DaemonMsg`. Protocol 103 -> 104.
+  (the pattern of the other per-daemon reads), not a new `DaemonMsg`. Protocol 104 -> 105 (main took 104 for #2174 while M6 was open).
 - The client asks `get_held_tokens` and shows the held list (with the "moved" note) when it answers;
   on `unsupported` it shows the old per-daemon block and a "needs a newer daemon" note; on any other
   failure the old block, which reports its own load failure. The client reads no capability.
@@ -67,7 +67,7 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-daemon/tests/orchestrator/ws_settings.rs`: the per-daemon token on an older daemon; the refusal for a capable one.
 - `crates/micold-daemon/src/orchestrator_link/mod.rs`: announces `held-tokens/1`.
 - `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, `packages/protocol/tests/{api.test.ts,real/settings.test.ts}`: `getHeldTokens`, mock `setHeldTokens`.
-- `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 104 pins.
+- `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 105 pins.
 - `apps/client/src/features/settings/HeldTokens.tsx`: the daemon's held-tokens list (T052).
 - `apps/client/src/features/settings/DaemonSettingsSection.tsx`: shows `HeldTokens`, falls back to the per-daemon block on `unsupported`.
 - `apps/client/src/i18n/{en,pl}.json`: the held-tokens and `github_tokens_moved` strings.
@@ -80,7 +80,7 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 
 ## Migration step 1 (T050, T053, T057)
 
-- Orchestrator-driven over a conversation, in the unreleased protocol 104 (no second bump):
+- Orchestrator-driven over a conversation, in the unreleased protocol 105 (no second bump):
   `ClientMsg::MigrationStart` -> `OperationResult::MigrationUpload {upload}` (or `MigrationDone`
   once confirmed) -> `ClientMsg::MigrationAck {ack}` -> `OperationResult::MigrationComplete` ->
   `ClientMsg::MigrationConfirmed` -> `OperationOk(Ack)`; `ClientMsg::MigrationFailed {code}` keeps

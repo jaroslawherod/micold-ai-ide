@@ -3318,25 +3318,24 @@ impl DaemonState {
                 let parents = inner.catalog.worktree_parent_views(&project.path);
                 project.worktrees = discovered
                     .iter()
-                    .map(|wt| WorktreeSnapshot {
-                        daemon: inner.catalog.daemon_id().clone(),
-                        dir_name: wt.dir_name.clone(),
-                        branch: wt.branch.clone(),
-                        display_name: names
-                            .and_then(|m| m.get(&wt.dir_name))
-                            .cloned()
-                            .unwrap_or_else(|| wt.dir_name.clone()),
-                        status: wire_worktree_status(wt.status),
-                        path: wt.path.clone(),
-                        included: wt.included,
-                        parent: parents.get(&wt.dir_name).map(|view| {
-                            view.label(|dir| {
-                                names
-                                    .and_then(|m| m.get(dir))
-                                    .cloned()
-                                    .unwrap_or_else(|| dir.to_string())
+                    .map(|wt| {
+                        let (parent, parent_dir) = parents
+                            .get(&wt.dir_name)
+                            .map(|view| {
+                                view.wire(|dir| crate::catalog::display_name_of(names, dir))
                             })
-                        }),
+                            .unzip();
+                        WorktreeSnapshot {
+                            daemon: inner.catalog.daemon_id().clone(),
+                            dir_name: wt.dir_name.clone(),
+                            branch: wt.branch.clone(),
+                            display_name: crate::catalog::display_name_of(names, &wt.dir_name),
+                            status: wire_worktree_status(wt.status),
+                            path: wt.path.clone(),
+                            included: wt.included,
+                            parent,
+                            parent_dir: parent_dir.flatten(),
+                        }
                     })
                     .collect();
             }

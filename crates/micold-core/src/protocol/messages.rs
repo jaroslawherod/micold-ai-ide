@@ -2825,6 +2825,13 @@ pub struct WorktreeSnapshot {
     pub included: bool,
     /// Its parent, when it has one (spec 1857, FR-010): the sidebar's parent label and filter.
     pub parent: Option<crate::worktree::ParentLabel>,
+    /// Its parent's directory while that parent is a live worktree (#2174, FR-022): what the
+    /// orchestrator turns into the client's `Location.parent_id`. Absent for the project root, a
+    /// removed parent and no link. Always written: postcard is not self-describing and this is
+    /// not the last field of a frame; JSON without it, from a daemon older than protocol 104,
+    /// reads as `None`.
+    #[serde(default)]
+    pub parent_dir: Option<String>,
 }
 
 /// Worktree status (data-model §Worktree).

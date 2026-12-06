@@ -46,6 +46,21 @@ impl ParentView {
             removed: self.state == ParentState::Removed,
         }
     }
+
+    /// The parent's directory while it is a live worktree (#2174, FR-022): `None` for the project
+    /// root and for a removed or no longer known parent, which the client nests under the root.
+    pub fn live_dir(&self) -> Option<&str> {
+        (!self.root && self.state == ParentState::Known).then_some(self.name.as_str())
+    }
+
+    /// What a `WorktreeSnapshot` carries of this parent: its [label](Self::label) and its
+    /// [live directory](Self::live_dir).
+    pub fn wire(
+        &self,
+        display: impl Fn(&str) -> String,
+    ) -> (crate::worktree::ParentLabel, Option<String>) {
+        (self.label(display), self.live_dir().map(str::to_owned))
+    }
 }
 
 fn retire(ids: &mut Ids, links: &mut Links, dir: &str) {
@@ -506,5 +521,47 @@ mod tests {
         let root = neighbourhood(&l, &v, None);
         assert_eq!(root.children, [child("a", true)]);
         assert!(neighbourhood(&l, &v, Some("a")).siblings.is_empty());
+    }
+
+    /// #2174 T035 (FR-022): only a live worktree parent has a directory the wire may carry; the
+    /// root, a removed parent and one whose id names no worktree any more have none.
+    #[test]
+    fn worktree_parent_live_dir_is_only_a_known_worktree() {
+        assert_eq!(known("feature-auth").live_dir(), Some("feature-auth"));
+        assert_eq!(root().live_dir(), None);
+        assert_eq!(view("gone", ParentState::Removed).live_dir(), None);
+
+        let (mut ids, mut links) = (Ids::new(), Links::new());
+        record(
+            &mut ids,
+            &mut links,
+            "c",
+            Some(&ParentChoice::Worktree("p".into())),
+        );
+        ids.remove("p");
+        let unknown = &views(&ids, &links)["c"];
+        assert_eq!(unknown.live_dir(), None, "{unknown:?}");
+    }
+
+    /// #2174 T035: `wire` is today's label and the live directory, from one view.
+    #[test]
+    fn worktree_parent_wire_is_the_label_and_the_live_dir() {
+        let display = |dir: &str| format!("<{dir}>");
+        for v in [
+            known("feature-auth"),
+            root(),
+            view("gone", ParentState::Removed),
+        ] {
+            assert_eq!(
+                v.wire(display),
+                (v.label(display), v.live_dir().map(str::to_owned)),
+                "{v:?}"
+            );
+        }
+        let (label, dir) = known("feature-auth").wire(display);
+        assert_eq!(
+            (label.name.as_str(), dir.as_deref()),
+            ("<feature-auth>", Some("feature-auth"))
+        );
     }
 }

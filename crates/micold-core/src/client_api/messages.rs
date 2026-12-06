@@ -2075,6 +2075,10 @@ pub struct Location {
     /// The worktree's state on disk; absent when clean (#2061 M4a, FR-021).
     #[serde(default, skip_serializing_if = "LocationStatus::is_clean")]
     pub status: LocationStatus,
+    /// The location of the worktree this one was created from, while that worktree exists and is
+    /// listed in the same project (#2174, FR-022); absent otherwise, and on the project root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
 }
 
 /// A worktree's state on disk (#2061 M4a).
