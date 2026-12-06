@@ -1,0 +1,70 @@
+# Autopilot ledger — #2206 structured-auto-permission-mode
+
+Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
+finds this file by its **Worktree branch** line. Keep it true.
+
+- **Input**: "Run structured Claude Code sessions in auto permission mode by default" (issue #2206, jaro: "the claude should run in automode"); labels: enhancement, flow:feature
+- **Kind**: feature
+- **Effort**: default
+- **Supervised**: no
+- **Issue**: #2206
+- **Worktree branch**: claude/project-thread-gikhsm
+- **Started**: 2026-12-06
+- **Phase**: tasks
+- **Next step**: run tasks round-3 review (sonnet, prompt /tmp/scratch-2206/tasks-r3-prompt.txt), then PR (title/body in /tmp/scratch-2206)
+
+## Pull requests
+
+| PR | Purpose | Status | Merge SHA |
+|---|---|---|---|
+
+## Milestones
+
+| ID | Tasks | Tier | Deliverable | PR | Status |
+|---|---|---|---|---|---|
+| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | pending |
+| M2 | T019–T025 | full | web control and Auto default | | pending |
+
+## Decisions
+
+| # | Phase | Question | Answer | By | Evidence |
+|---|---|---|---|---|---|
+| D1 | spec | Existing sessions persisted as Default | Keep Default; no migration | agent-resolved | spec.md#clarifications |
+| D2 | spec | Where the Auto default lives | In creators (web client etc.); wire's absent value stays Default | agent-resolved | spec.md FR-005 |
+
+## Review rounds
+
+| Review | Round | Scope | Head | Snapshot | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Spec 2206 | 1 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | 5cdfba2dad85a6e33d5bbc176f9be2e0088711cf:3b64344aee37720722fa19968f9b427f23e13976 | CHANGES (F1-F3 MAJOR, F4-F6 MINOR; all fixed) |
+| Spec 2206 | 2 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | pending |
+| Spec 2206 | 2 | spec.md | c499754f76999c868efecafde9afec8a2918eb8c | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | CLEAN (F1-F2 MINOR, fixed) |
+| Plan 2206 | 1 | design | 7bb1ca41225de3a9c640cf5ee492316dd826f305 | fa71fc2eaa79f5e8e6abbd295cae4a1ea645f671:7bb1ca41225de3a9c640cf5ee492316dd826f305 | pending |
+| Plan 2206 | 1 | design | e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | fa71fc2eaa79f5e8e6abbd295cae4a1ea645f671:7bb1ca41225de3a9c640cf5ee492316dd826f305 | CHANGES (F1-F5 MAJOR, F6-F8 MINOR; all fixed in e9557b88d60805a6eb75db5f4cbda0f66697f3b0) |
+| Plan 2206 | 2 | design | e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | d86cadda633acee651d64ef6e146a9feddbb91c4:e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | pending |
+| Plan 2206 | 2 | design | e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | d86cadda633acee651d64ef6e146a9feddbb91c4:e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | CHANGES (F1-F2 MAJOR, F3 MINOR; all fixed in 7c289a1ddc689bf54705bb51de81ab1808abfee5) |
+| Plan 2206 | 3 | design | 7c289a1ddc689bf54705bb51de81ab1808abfee5 | e50e74b2ee87946f65be015f16532bf51ec276c0:7c289a1ddc689bf54705bb51de81ab1808abfee5 | pending |
+| Plan 2206 | 3 | design | bb874e7803d74edb6a3397f1b5cce64b3d10b855 | e50e74b2ee87946f65be015f16532bf51ec276c0:7c289a1ddc689bf54705bb51de81ab1808abfee5 | CLEAN (F1 MINOR, fixed prose only) |
+| Tasks 2206 | 1 | design | 1bb4b302eb9572d7e94299189099c592d7dd431f | 2c26eb9e507cf571bc7c4fd637d17372f94aacc6:1bb4b302eb9572d7e94299189099c592d7dd431f | pending |
+| Tasks 2206 | 1 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 2c26eb9e507cf571bc7c4fd637d17372f94aacc6:1bb4b302eb9572d7e94299189099c592d7dd431f | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5) |
+| Tasks 2206 | 2 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | pending |
+| Tasks 2206 | 2 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 97c9c796f2d2c39d20be2d7c249faf52ce1e4411) |
+| Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | pending |
+| Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | CLEAN |
+
+## Declined review findings
+
+| Milestone | Review | Finding | Why declined |
+|---|---|---|---|
+
+## Handover
+
+None.
+
+## Open escalation
+
+None.
+
+## Follow-ups not done
+
+- Facts for plan: `PermissionMode` (crates/micold-core/src/session.rs) gets `Auto` last (postcard indices); `launch_args` in crates/micold-core/src/structured/permission/mod.rs; report mapping in crates/micold-daemon/src/state.rs (~8074); web create path crates/micold-daemon/src/orchestrator/directory.rs:1109 passes `PermissionMode::default()`; the web client (apps/client) has no mode control yet; e2e suite `ui` is a placeholder blocked on #1954, so the kind assertion likely extends scripts/local-stack-session-probe.sh (stand-in claude records argv).

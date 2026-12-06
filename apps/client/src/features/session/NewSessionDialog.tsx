@@ -86,7 +86,8 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   // Start waits for the daemon's providers and settings, so it never starts Terminal in their place (FR-010).
   const [kindKnown, setKindKnown] = useState(false);
   const kind = pickedKind ?? (defaultKind && providers.includes(defaultKind) ? defaultKind : TERMINAL);
-  const [structured, setStructured] = useState(false);
+  // Checked by default: the structured transcript is the way sessions run for now (#2205).
+  const [structured, setStructured] = useState(true);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   const { busy, failure, run } = useRequest();
   // The first prompt: the rendered template until the user types in the field, then theirs (1161 FR-007).
@@ -114,7 +115,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     setProviders([]);
     setKind(undefined);
     setDefaultKind(undefined);
-    setStructured(false);
+    setStructured(true);
     setKindKnown(false);
     if (!visible || !daemon) return;
     let current = true;

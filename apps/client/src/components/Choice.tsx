@@ -13,6 +13,7 @@ export function Choice({ label, checked, onPress, role = "radio", disabled = fal
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ checked, disabled }}
+      // react-native-web drops `accessibilityState` here, so the browser (and its tests) saw no state (#2205).
       aria-checked={checked}
       disabled={disabled}
       onPress={onPress}

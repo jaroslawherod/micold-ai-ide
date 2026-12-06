@@ -2644,6 +2644,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "sign_in_needed": {
+          "description": "The agent's CLI answered that it is not signed in (Claude Code's `authentication_failed`):\nthe client says how to sign it in, which a structured session cannot do itself (#2205).",
+          "type": "boolean"
+        },
         "text": {
           "description": "The text, at most [`MAX_ENTRY_TEXT`] bytes.",
           "type": "string"
@@ -6569,6 +6573,13 @@
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",
           "type": "boolean"
+        },
+        "start_failure": {
+          "description": "Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not\ninstalled, its folder gone, the spawn refused. Without it a failed start showed only\n\"Error\" (#2205).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "state": {
           "allOf": [

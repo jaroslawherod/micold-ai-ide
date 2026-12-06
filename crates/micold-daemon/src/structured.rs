@@ -488,6 +488,8 @@ impl Emit {
 pub struct StructuredSession {
     id: SessionId,
     process: SupervisedChild,
+    /// The last line the CLI wrote to stderr: why it exited, when it says (#2205).
+    last_stderr: Arc<Mutex<Option<String>>>,
     /// The CLI's stdin, which user messages and control requests are written to (FR-008, #942
     /// R6). Behind a mutex so a write takes `&self` and two writes never interleave; `None` once
     /// teardown closed it.
@@ -613,6 +615,8 @@ impl StructuredSession {
         };
 
         let output_ended = Arc::new(ReadersDone(2.into()));
+        let last_stderr: Arc<Mutex<Option<String>>> = Arc::default();
+        let reader_stderr = Arc::clone(&last_stderr);
         let turn = Arc::new(Mutex::new(TurnState::default()));
         let reader_turn = Arc::clone(&turn);
         let control = Arc::new(ControlWaiters::new());
@@ -710,7 +714,7 @@ impl StructuredSession {
             spawn_reader(
                 format!("stream-err-{id}"),
                 Arc::clone(&output_ended),
-                move || log_stderr(id, stderr),
+                move || log_stderr(id, stderr, &reader_stderr),
             ),
         ];
         // A reader that could not start leaves no owner for the child: end it here.
@@ -724,6 +728,7 @@ impl StructuredSession {
         let session = Self {
             id,
             process,
+            last_stderr,
             stdin: Mutex::new(stdin),
             written: Mutex::new(None),
             control,
@@ -762,7 +767,14 @@ impl StructuredSession {
 
     /// The child's exit outcome once it has exited: [`SupervisedChild::exit_outcome`].
     pub fn exit_outcome(&self) -> Option<ExitOutcome> {
-        self.process.exit_outcome()
+        let said = self
+            .last_stderr
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        self.process
+            .exit_outcome()
+            .map(|outcome| with_cli_words(outcome, said.as_deref()))
     }
 
     /// The child's OS process id, if known.
@@ -1314,11 +1326,44 @@ fn read_lines(mut stdout: impl Read, mut on_event: impl FnMut(StructuredEvent)) 
     }
 }
 
-/// Log each line the CLI writes to stderr with its session, never as an event (FR-010).
-fn log_stderr(id: SessionId, stderr: impl Read) {
+/// Log each line the CLI writes to stderr with its session, never as an event (FR-010), and keep
+/// the last non-blank one for the exit's account (#2205).
+fn log_stderr(id: SessionId, stderr: impl Read, last: &Mutex<Option<String>>) {
     for line in io::BufReader::new(stderr).lines() {
         let Ok(line) = line else { break };
         tracing::warn!(session = %id.0, "claude stderr: {line}");
+        let said = line.trim();
+        if !said.is_empty() {
+            *last
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(said.to_owned());
+        }
+    }
+}
+
+/// The most of the CLI's last stderr line a crash's account carries.
+const CLI_WORDS_MAX: usize = 300;
+
+/// `outcome` with the CLI's last stderr line added to a crash's account, so a give-up names why the
+/// CLI exited (`--dangerously-skip-permissions cannot be used with root/sudo privileges`), not
+/// only its status (#2205). A clean exit, or a crash with nothing said, is unchanged.
+fn with_cli_words(outcome: ExitOutcome, said: Option<&str>) -> ExitOutcome {
+    match (outcome, said) {
+        (ExitOutcome::Crashed { how }, Some(said)) => {
+            let mut said = said.trim_end_matches('.').to_owned();
+            if said.len() > CLI_WORDS_MAX {
+                let mut end = CLI_WORDS_MAX;
+                while !said.is_char_boundary(end) {
+                    end -= 1;
+                }
+                said.truncate(end);
+                said.push('…');
+            }
+            ExitOutcome::Crashed {
+                how: format!("{how}; the CLI said: {said}"),
+            }
+        }
+        (outcome, _) => outcome,
     }
 }
 
@@ -1412,6 +1457,34 @@ pub fn history_messages(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2205: a crash's account names what the CLI last said on stderr, cut to a bound; a clean
+    /// exit, or a crash with nothing said, is unchanged.
+    #[test]
+    fn a_crash_carries_the_clis_last_stderr_line() {
+        let crashed = || ExitOutcome::Crashed {
+            how: "exit status 1".into(),
+        };
+        assert_eq!(
+            with_cli_words(
+                crashed(),
+                Some("--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons.")
+            ),
+            ExitOutcome::Crashed {
+                how: "exit status 1; the CLI said: --dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons".into()
+            }
+        );
+        assert_eq!(with_cli_words(crashed(), None), crashed());
+        assert_eq!(
+            with_cli_words(ExitOutcome::Clean, Some("bye")),
+            ExitOutcome::Clean
+        );
+        let ExitOutcome::Crashed { how } = with_cli_words(crashed(), Some(&"é".repeat(400)))
+        else {
+            panic!("a crash stays a crash");
+        };
+        assert!(how.ends_with('…') && how.len() < 340, "{how}");
+    }
 
     fn events_of(bytes: &[u8]) -> Vec<StructuredEvent> {
         let mut got = Vec::new();

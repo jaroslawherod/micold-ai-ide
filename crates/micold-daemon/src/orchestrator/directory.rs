@@ -900,7 +900,9 @@ impl InProcess {
                 self.handovers
                     .record(daemon, task.clone(), id.as_str(), name);
             }
-            return self.with_upstreams(daemon, task, handed.order).await;
+            let order = self.with_upstreams(daemon, handed.order).await?;
+            self.note_upstreams(daemon, task, &order);
+            return Ok(order);
         }
         let task = request.task_id.clone();
         let order = tokio::task::spawn_blocking(move || tokens.work_order(&identity, request))
@@ -909,57 +911,73 @@ impl InProcess {
             .map_err(|e| internal(&e))?
             .map(|built| built.order)
             .map_err(refused)?;
-        self.with_upstreams(daemon, task, order).await
+        let order = self.with_upstreams(daemon, order).await?;
+        self.note_upstreams(daemon, task, &order);
+        Ok(order)
+    }
+
+    /// Whether `daemon` relays upstream credentials (`mcp-relay/1`); one that does not, with
+    /// credentials mapped to project `identity`, is refused `upstream_unsupported` rather than
+    /// started without them (#2175 M16, FR-039).
+    async fn require_relay(&self, daemon: &str, identity: &str) -> Result<bool, ApiError> {
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(false);
+        };
+        if self.announced(daemon, micold_core::work_order::CAP_MCP_RELAY) {
+            return Ok(true);
+        }
+        let identity = identity.to_owned();
+        let internal =
+            |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
+        let mapped = tokio::task::spawn_blocking(move || tokens.upstreams.mapped_names(&identity))
+            .await
+            .map_err(|e| internal(&e))?
+            .map_err(|e| internal(&e))?;
+        if mapped.is_empty() {
+            return Ok(false);
+        }
+        Err(ApiError::refused(
+            "upstream_unsupported",
+            format!(
+                "per-project upstream credentials need a newer daemon: {daemon} \
+                 does not relay them"
+            ),
+        ))
     }
 
     /// `order` with the upstream credentials mapped to its project (#2175 M16, FR-039), for a
-    /// daemon that announced `mcp-relay/1`; one that did not, with credentials mapped, is refused
-    /// `upstream_unsupported` rather than started without them. The hand-over is noted so a
-    /// change of a credential reaches the work (FR-042).
-    async fn with_upstreams(
-        &self,
-        daemon: &str,
-        task: TaskId,
-        order: WorkOrder,
-    ) -> Result<WorkOrder, ApiError> {
+    /// daemon that announced `mcp-relay/1` ([`Self::require_relay`]). The caller notes the
+    /// hand-over ([`Self::note_upstreams`]) once the order is sent, so a change of a credential
+    /// reaches the work (FR-042).
+    async fn with_upstreams(&self, daemon: &str, order: WorkOrder) -> Result<WorkOrder, ApiError> {
         let Some(tokens) = self.tokens.clone() else {
             return Ok(order);
         };
-        let takes = self.announced(daemon, micold_core::work_order::CAP_MCP_RELAY);
-        let identity = order.project_identity.clone();
+        if !self.require_relay(daemon, &order.project_identity).await? {
+            return Ok(order);
+        }
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
-        if !takes {
-            let identity = identity.clone();
-            let mapped =
-                tokio::task::spawn_blocking(move || tokens.upstreams.mapped_names(&identity))
-                    .await
-                    .map_err(|e| internal(&e))?
-                    .map_err(|e| internal(&e))?;
-            return if mapped.is_empty() {
-                Ok(order)
-            } else {
-                Err(ApiError::refused(
-                    "upstream_unsupported",
-                    format!(
-                        "per-project upstream credentials need a newer daemon: {daemon} \
-                         does not relay them"
-                    ),
-                ))
-            };
-        }
+        let identity = order.project_identity.clone();
         let grants = tokio::task::spawn_blocking(move || {
             tokens.upstreams.grants_for("orchestrator", &identity)
         })
         .await
         .map_err(|e| internal(&e))?
         .map_err(|e| internal(&e))?;
+        Ok(order.with_upstreams(grants))
+    }
+
+    /// Note that `task` on `daemon` was handed the upstream credentials in `order`.
+    fn note_upstreams(&self, daemon: &str, task: TaskId, order: &WorkOrder) {
         self.handovers.record_upstreams(
             daemon,
             task,
-            grants.iter().map(|g| g.credential.name.as_str().to_owned()),
+            order
+                .upstreams
+                .iter()
+                .map(|g| g.credential.name.as_str().to_owned()),
         );
-        Ok(order.with_upstreams(grants))
     }
 
     /// The id of `daemon` when the registry lists it.
@@ -1202,8 +1220,10 @@ impl InProcess {
     /// Hand project `found`'s token to the sessions of its location `dir` (#2126 M6, FR-008): a
     /// daemon that takes task tokens holds it for the location's task, the same for every session
     /// there; the hand-over is noted so a change of the token reaches it (FR-010). `None` for an
-    /// older daemon, an orchestrator with no token store or a project with no token mapped (review
-    /// A F4): no order is sent, so the session's git keeps the user's own credentials.
+    /// older daemon, an orchestrator with no token store or a project with neither a token nor an
+    /// upstream credential mapped (review A F4): no order is sent, so the session's git keeps the
+    /// user's own credentials. A project with upstream credentials only gets an order without a
+    /// token, which the daemon holds without pointing git at its socket (review A F1, M17).
     async fn hold_location(
         &self,
         conversation: &mut Conversation,
@@ -1219,6 +1239,8 @@ impl InProcess {
         else {
             return Ok(None);
         };
+        // The capability gap is refused before any token is handed over (review A F5).
+        self.require_relay(daemon, found.identity.as_str()).await?;
         let task = TaskId::for_location(&location_id(project, Some(dir)));
         let (identity, asked, dir_name) = (found.identity.clone(), task.clone(), dir.to_owned());
         let handed = tokio::task::spawn_blocking(move || {
@@ -1228,17 +1250,26 @@ impl InProcess {
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
-        let Some((id, name)) = &handed.token else {
+        // #2175 M17: the session's location task also carries the project's upstream credentials,
+        // so a session started from the client gets its relay entries (FR-039, FR-040); until now
+        // only a worktree order did, and no session ran in one.
+        let order = self.with_upstreams(daemon, handed.order).await?;
+        if handed.token.is_none() && order.upstreams.is_empty() {
             return Ok(None);
-        };
-        self.handovers
-            .record(daemon, task.clone(), id.as_str(), name);
+        }
+        let upstreamed = order.clone();
         let order = ClientMsg::WorkOrder {
             req: REQ,
             project: found.path.clone(),
-            order: handed.order,
+            order,
         };
         Self::operation(conversation, &order, LIST_DEADLINE).await?;
+        // Noted once the daemon has the order, so a refused one leaves no hand-over behind.
+        if let Some((id, name)) = &handed.token {
+            self.handovers
+                .record(daemon, task.clone(), id.as_str(), name);
+        }
+        self.note_upstreams(daemon, task.clone(), &upstreamed);
         Ok(Some(task))
     }
 
@@ -3951,6 +3982,10 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             attention: session.unread,
             agents: agent_rows(&session.agents),
             env_received: session.env_received.clone(),
+            start_failure: match &session.lifecycle {
+                WireLifecycle::Failed { reason, .. } => Some(reason.clone()),
+                _ => None,
+            },
         });
     }
 }
@@ -4106,6 +4141,54 @@ mod tests {
             clone: None,
             pane_layout: None,
         }
+    }
+
+    /// #2205: a session whose start failed carries the daemon's reason to the client, beside
+    /// `state: error`; a running one carries none.
+    #[test]
+    fn a_failed_start_carries_its_reason_to_the_client() {
+        use micold_core::protocol::messages::{ActivitySignal, SessionSummary};
+        use micold_core::session::SessionLabel;
+        let summary = |n: u128, lifecycle: WireLifecycle| SessionSummary {
+            daemon: Default::default(),
+            id: SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+            worktree_dir: None,
+            title: SessionLabel::Pending,
+            lifecycle,
+            activity: ActivitySignal::Unknown,
+            provider: AiCli::ClaudeCode,
+            kind: Default::default(),
+            permission_mode: Default::default(),
+            model: Default::default(),
+            effort: Default::default(),
+            env_received: Vec::new(),
+            input_serial: 0,
+            live_shells: Vec::new(),
+            attention_seq: 0,
+            unread: false,
+            origin: None,
+            agents: Vec::new(),
+            main: false,
+            paused_on_user: false,
+            hook_activity: None,
+        };
+        let reason = "Claude Code isn't in micold-daemon:dev.";
+        let mut project = project_with(vec![]);
+        project.sessions = vec![
+            summary(
+                1,
+                WireLifecycle::Failed {
+                    reason: reason.into(),
+                    attempts: 0,
+                },
+            ),
+            summary(2, WireLifecycle::Running),
+        ];
+        let mut out = Snapshot::default();
+        add_project(&mut out, &project, "d1");
+        assert_eq!(out.sessions[0].state, SessionState::Error);
+        assert_eq!(out.sessions[0].start_failure.as_deref(), Some(reason));
+        assert_eq!(out.sessions[1].start_failure, None);
     }
 
     /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a

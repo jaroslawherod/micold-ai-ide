@@ -76,6 +76,25 @@ origin on the web port you choose, so nothing needs editing by hand.
 
 If a tool is missing, the command names it and exits without creating anything.
 
+### When something does not work
+
+With the stack running, `mise run doctor` checks it and prints one `OK` or `PROBLEM` line per check,
+in plain words: the pods, Claude Code in each daemon (installed, a writable home, signed in), the
+daemon's and orchestrator's recent warnings and errors, the daemons online and their AI CLIs, and
+whether each project's GitHub issues can be read. It exits 1 when it finds a problem; paste its
+output when asking for help. `MICOLD_DOCTOR_SESSION=1 mise run doctor` also creates a worktree and
+starts a structured Claude Code session in it with a short first prompt, as **New worktree** from an
+issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
+the worktree).
+
+Claude Code in the daemon must be signed in once. On the local stack:
+
+```sh
+kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
+```
+
+The sign-in is kept on the data volume for every later session.
+
 ## Without Kubernetes: local processes
 
 ```sh
@@ -112,16 +131,23 @@ its ⋮ menu.
 ## Structured agent sessions
 
 A Claude Code session can run as a structured transcript instead of a terminal: in **New session**,
-pick **claude_code**, tick **Structured transcript**, then **Start**. The option is offered only for
-providers that support it (today Claude Code).
+pick **claude_code**; **Structured transcript** is ticked already (untick it for a terminal), then
+**Start**. The option is offered only for providers that support it (today Claude Code).
+
+- **Not signed in**: when Claude Code on the daemon is not signed in, its reply says `Not logged in`
+  and the transcript adds how to sign it in (`claude auth login` on the daemon's machine), which a
+  structured transcript cannot do itself.
+- **A start that failed**: a session whose start failed shows **This session did not start:** with
+  the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
 - **Transcript**: the session shows its messages as they arrive, without a reload: your prompts, the
   agent's replies (formatted: headings, lists, bold, inline code and code blocks), and status lines.
   Tool calls and their results start collapsed; choose **Show details** to read one. A long entry may
   be shortened, and the client says so.
-- **Prompt**: write in the **Prompt** box under the transcript and press **Ctrl+Enter** (**Cmd+Enter**
-  on a Mac) or choose **Send**; the hint beside **Send** names the keys for your system. Enter alone
-  starts a new line. The box stays at the bottom of the session pane while the transcript scrolls above
+- **Prompt**: write in the **Prompt** box under the transcript and press **Enter** or choose
+  **Send**; **Alt+Enter** (**Option+Enter** on a Mac) or **Shift+Enter** adds a new line, and the hint
+  beside **Send** names the keys for your system. On a touch-only device Enter adds a new line and only
+  **Send** sends. The box stays at the bottom of the session pane while the transcript scrolls above
   it, and the transcript follows the newest reply until you scroll up to read (scroll back down, or send,
   to follow again). This holds in a window 600 px or wider whose session pane is 600 px or taller; in a
   narrower window, or a shorter pane, the page scrolls as a whole. The box empties once the daemon took
@@ -593,7 +619,8 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 | **Ctrl+K** (**Cmd+K** on a Mac) | Opens the quick switcher |
 | **Alt+N** (**Option+N** on a Mac) | Opens the New session dialog |
 | **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
-| **Ctrl+Enter** (**Cmd+Enter** on a Mac) | Sends the message in the composer |
+| **Enter** | Sends the message in the composer |
+| **Alt+Enter** (**Option+Enter** on a Mac), **Shift+Enter** | Adds a new line in the composer |
 | **Esc** | Closes the topmost dialog or menu |
 
 **?**, **Alt+N** and **Alt+Down / Alt+Up** do nothing while a text field has the keyboard or a dialog,
