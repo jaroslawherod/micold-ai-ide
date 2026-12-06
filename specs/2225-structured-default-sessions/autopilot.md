@@ -53,6 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | spec | 2 | spec.md | (fix) | n/a | passed-with-fixes (0 HIGH, 2 MED, 4 LOW); all applied; orchestrator accepts, no round 3 |
 | plan | 1 | plan.md, research.md, data-model.md, quickstart.md, contracts | (pre-fix) | n/a | changes requested (3 HIGH, 4 MED, 4 LOW); all applied (1 per D11, 10 per D12; 9: pseudo check dropped, none exists) |
 | plan | 2 | plan fix diff | 8e758c18 | n/a | passed-with-fixes (3 MED); all applied per D13; orchestrator accepts, no round 3 |
+| tasks | 1 | tasks.md | n/a | n/a | tasks review r1: CHANGES, fixes applied, no round 3 (orchestrator) |
 
 ## Declined review findings
 
