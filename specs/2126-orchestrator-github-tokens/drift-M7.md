@@ -30,3 +30,7 @@ Full paths of the test files, for plan-drift: `crates/micold-e2e/tests/tokens/b_
 `crates/micold-e2e/tests/tokens/support.rs`, `crates/micold-e2e/tests/tokens/main.rs`.
 `crates/micold-e2e/tests/tokens/flow.rs`
 - `deploy/helm/micold/templates/deployment.yaml`: a `/tmp` emptyDir per daemon sidecar (two sidecars sharing one exited with "another daemon already owns the endpoint"); found by the first kind run.
+
+## Daemon git base knob (kind only)
+
+`MICOLD_GITHUB_GIT_URL` (daemon env, read by `project_clone::forge_base`) points the daemon's clones and a task's git at a forge other than `https://github.com`, mirroring the orchestrator's `MICOLD_GITHUB_API_URL`. Unset (production) nothing changes. The task env (`git_env_for_task`) keys the helper to that base and adds `url.<base>/.insteadOf = https://github.com/`, because it sets `GIT_CONFIG_COUNT` itself and so replaced the chart's `GIT_CONFIG_*` rewrite. `ci/tokens.yaml` sets it instead of the `GIT_CONFIG_*` entries. Documented for kind e2e use only.

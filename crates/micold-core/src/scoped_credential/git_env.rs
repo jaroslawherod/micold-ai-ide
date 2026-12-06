@@ -52,8 +52,22 @@ const GITHUB_SSH_FORMS: [&str; 2] = ["git@github.com:", "ssh://git@github.com/"]
 /// (review A F8). An HTTPS remote is untouched and pushes with the token.
 pub fn git_env_for_task(base: &str, daemon: &str, rewrite_ssh: bool) -> BTreeMap<String, String> {
     let mut env = git_env_with_helper_rewriting(base, daemon, rewrite_ssh);
+    let mut next: usize = env["GIT_CONFIG_COUNT"].parse().unwrap_or(0);
+    // A forge other than GitHub (the kind e2e's fake, `MICOLD_GITHUB_GIT_URL`) is reached for every
+    // `https://github.com/` URL, a submodule's included, so the task's git never leaves it.
+    let forge = base.trim_end_matches('/');
+    if forge != super::GITHUB_BASE {
+        env.insert(
+            format!("GIT_CONFIG_KEY_{next}"),
+            format!("url.{forge}/.insteadOf"),
+        );
+        env.insert(
+            format!("GIT_CONFIG_VALUE_{next}"),
+            format!("{}/", super::GITHUB_BASE),
+        );
+        next += 1;
+    }
     if rewrite_ssh {
-        let mut next: usize = env["GIT_CONFIG_COUNT"].parse().unwrap_or(0);
         for ssh in GITHUB_SSH_FORMS {
             env.insert(
                 format!("GIT_CONFIG_KEY_{next}"),
@@ -62,8 +76,8 @@ pub fn git_env_for_task(base: &str, daemon: &str, rewrite_ssh: bool) -> BTreeMap
             env.insert(format!("GIT_CONFIG_VALUE_{next}"), ssh.to_string());
             next += 1;
         }
-        env.insert("GIT_CONFIG_COUNT".to_string(), next.to_string());
     }
+    env.insert("GIT_CONFIG_COUNT".to_string(), next.to_string());
     env
 }
 
@@ -178,6 +192,20 @@ pub fn parse_helper_list(output: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::scoped_credential::GITHUB_BASE;
+
+    #[test]
+    fn a_task_on_another_forge_rewrites_github_urls_to_it() {
+        let env = git_env_for_task("http://fake:8080", "d", false);
+        assert_eq!(env["GIT_CONFIG_COUNT"], "4");
+        assert_eq!(
+            env["GIT_CONFIG_KEY_1"],
+            "credential.http://fake:8080.helper"
+        );
+        assert_eq!(env["GIT_CONFIG_KEY_3"], "url.http://fake:8080/.insteadOf");
+        assert_eq!(env["GIT_CONFIG_VALUE_3"], "https://github.com/");
+        let github = git_env_for_task(GITHUB_BASE, "d", false);
+        assert_eq!(github["GIT_CONFIG_COUNT"], "3");
+    }
 
     #[test]
     fn the_credential_helper_list_is_reset_through_the_config_env() {

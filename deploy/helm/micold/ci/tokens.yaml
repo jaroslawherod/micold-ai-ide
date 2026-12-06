@@ -19,9 +19,5 @@ daemons:
   count: 2
   image: micold-daemon:e2e
   env:
-    - name: GIT_CONFIG_COUNT
-      value: "1"
-    - name: GIT_CONFIG_KEY_0
-      value: url.http://fake-github:8080/.insteadOf
-    - name: GIT_CONFIG_VALUE_0
-      value: https://github.com/
+    - name: MICOLD_GITHUB_GIT_URL
+      value: http://fake-github:8080
