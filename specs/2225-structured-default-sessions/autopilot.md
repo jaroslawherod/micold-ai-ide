@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2225
 - **Worktree branch**: claude/project-thread-wa127u
 - **Started**: 2026-12-06
-- **Phase**: implement
+- **Phase**: milestone-pr
 - **Next step**: orchestrator: fresh-context diff review of M1 (this unit has no Agent tool), CI, merge; then M2
 
 ## Pull requests
@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2228 | design | merged | bacdd38 |
+| #2229 | M1 | open (draft) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013, T009a, T020 | full | web and client-API Claude sessions start structured (Auto); no dialog checkbox | (see PR table) | gate passed; review pending |
+| M1 | T001–T013, T009a, T020 | full | web and client-API Claude sessions start structured (Auto); no dialog checkbox | #2229 | gate passed; review pending |
 | M2 | T014–T020 | full | MCP and work-order sessions start structured; restore keeps kind | — | pending |
 
 ## Decisions
