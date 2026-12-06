@@ -10820,6 +10820,12 @@ impl DaemonState {
         }
     }
 
+    /// How many clients have attached since the daemon started, gone or not (test/observability:
+    /// the orchestrator's idle cost, BUG-2213).
+    pub fn attach_count(&self) -> u64 {
+        self.next_id.load(Ordering::SeqCst) - 1
+    }
+
     /// The number of currently connected clients (test/observability).
     ///
     /// Reads [`Self::presence`] rather than the length of the client table, so that this and the

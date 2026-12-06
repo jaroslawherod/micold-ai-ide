@@ -335,6 +335,28 @@ impl Ws {
         self.reply(id).await
     }
 
+    /// [`Self::ask`], also returning the first change `want` accepts. A push may beat the reply,
+    /// which [`Self::reply`] skips past, so both are awaited together.
+    pub async fn ask_seeing(
+        &mut self,
+        request: Value,
+        want: impl Fn(&Value) -> bool,
+    ) -> (Value, Value) {
+        let id = request["id"].as_u64().expect("the request has an id");
+        self.send(request).await;
+        let (mut reply, mut change) = (None, None);
+        while reply.is_none() || change.is_none() {
+            let message = self.next().await;
+            if message["id"] == id {
+                reply = Some(message);
+            } else if message["type"] == "changes" && change.is_none() {
+                let changes = message["changes"].as_array().cloned().unwrap_or_default();
+                change = changes.into_iter().find(|c| want(c));
+            }
+        }
+        (reply.expect("a reply"), change.expect("a change"))
+    }
+
     /// The next `changes` message's changes.
     pub async fn changes(&mut self) -> Vec<Value> {
         loop {

@@ -1,0 +1,557 @@
+//! One long-lived watch per online daemon (BUG-2213, FR-003a, SC-009). The feed used to list by
+//! opening a conversation with every daemon each second, which the daemon logs as an attach and a
+//! detach. A watch opens one conversation of the orchestrator's own (`orchestrator-watch`), takes
+//! the rows from its `Welcome` and from every `CatalogChanged` the daemon pushes to its clients,
+//! and drains everything else. The directory reads the rows the watches hold, so a pass costs the
+//! daemon nothing.
+//!
+//! A watch that ends (link drop, `StreamEnded`, slow consumer, refusal) is reopened after a delay
+//! that doubles from 1 s to 30 s and starts again after a healthy period, while the daemon stays
+//! online; it stops when the daemon is not online. Its rows are never served while it is down.
+//! A daemon whose link is gone is listed by the one-shot ask, as before (it costs the daemon
+//! nothing). A daemon whose link is up but whose watch is in backoff is asked at most once per
+//! backoff step and otherwise reported as unavailable, so its previous rows stay, marked
+//! unreachable: a failing watch never turns into an attach per feed pass.
+//!
+//! Watches run only while the feed polls ([`Watches::start`] and [`Watches::stop`]); a list made
+//! outside a subscription asks each daemon once. Besides `CatalogChanged`, a watch applies each
+//! `SessionChanged` to the rows it holds, so a change the daemon pushes only as one is not lost.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use micold_core::orchestrator::Health;
+use micold_core::protocol::messages::{DaemonMsg, ProjectSnapshot, SessionSummary};
+use micold_core::protocol::routing::WireDaemonId;
+use micold_core::session::SessionId;
+use tokio::sync::{watch, Notify};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+use super::list::Conversation;
+use super::Shared;
+
+/// The build a watch names in its `Hello`, as the daemon logs it.
+pub const BUILD: &str = "orchestrator-watch";
+
+/// The first delay before a watch is reopened, and the one after a healthy period.
+pub const BACKOFF_MIN: Duration = Duration::from_secs(1);
+
+/// The longest delay before a watch is reopened.
+pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
+
+/// How long a watch must have lived for its end to count as a fresh start.
+pub const HEALTHY: Duration = Duration::from_secs(30);
+
+/// Where a daemon's watch stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// The first conversation is not yet welcomed.
+    Opening,
+    /// The rows are the daemon's current truth.
+    Live,
+    /// The conversation ended: it holds no rows. A reopen is due after the backoff.
+    Down,
+    /// The daemon has no link: nothing could be opened.
+    Unlinked,
+}
+
+#[derive(Debug, Clone)]
+struct Seen {
+    phase: Phase,
+    rows: Option<Vec<ProjectSnapshot>>,
+    /// Counts the times the watch went down, so a daemon is asked once per backoff step.
+    step: u64,
+}
+
+struct Entry {
+    seen: watch::Receiver<Seen>,
+    task: JoinHandle<()>,
+    /// Cuts a wait for a link short: the link is back.
+    relinked: Arc<Notify>,
+    /// The `step` the one-shot ask was last made for.
+    asked: Arc<AtomicU64>,
+}
+
+/// What a daemon's watch makes of a list.
+#[derive(Debug)]
+pub enum Rows {
+    /// The daemon's current rows.
+    Held(Vec<ProjectSnapshot>),
+    /// Ask the daemon once instead.
+    Ask,
+    /// The watch is reopening: no rows now, and no ask either.
+    Reopening,
+}
+
+/// The watches of every online daemon, started when a list first asks for one.
+pub struct Watches {
+    shared: Arc<Shared>,
+    entries: Mutex<HashMap<WireDaemonId, Entry>>,
+    /// Poked when a watch's rows changed, so the feed lists at once (SC-006).
+    changed: Arc<Notify>,
+    /// Whether the feed polls: only then does a list start watches.
+    enabled: AtomicBool,
+}
+
+/// The delay to wait before the next reopen, and the one after it: `delay` after a watch that
+/// lived `lived` and ended. A healthy one starts again from [`BACKOFF_MIN`].
+fn next_delay(delay: Duration, lived: Duration) -> Duration {
+    if lived >= HEALTHY {
+        BACKOFF_MIN
+    } else {
+        (delay * 2).min(BACKOFF_MAX)
+    }
+}
+
+impl Watches {
+    /// No watches yet.
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self {
+            shared,
+            entries: Mutex::default(),
+            changed: Arc::new(Notify::new()),
+            enabled: AtomicBool::new(false),
+        }
+    }
+
+    /// The feed polls: lists may start watches.
+    pub fn start(&self) {
+        self.enabled.store(true, Ordering::SeqCst);
+    }
+
+    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<WireDaemonId, Entry>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Resolves when a watch's rows changed since the last call returned.
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    /// What `daemon`'s watch gives a list, starting the watch if there is none and the feed
+    /// polls. Waits for the first `Welcome` of a new watch.
+    pub async fn rows(&self, daemon: &WireDaemonId) -> Rows {
+        let (mut seen, relinked, asked) = {
+            let mut entries = self.entries();
+            if !self.enabled.load(Ordering::SeqCst) {
+                return Rows::Ask;
+            }
+            match entries.get(daemon) {
+                Some(entry) if !entry.task.is_finished() => (
+                    entry.seen.clone(),
+                    Arc::clone(&entry.relinked),
+                    Arc::clone(&entry.asked),
+                ),
+                _ => {
+                    let entry = self.spawn(daemon);
+                    let held = (
+                        entry.seen.clone(),
+                        Arc::clone(&entry.relinked),
+                        Arc::clone(&entry.asked),
+                    );
+                    entries.insert(daemon.clone(), entry);
+                    held
+                }
+            }
+        };
+        // A closed channel (the watch ended with the daemon) still holds the last thing it saw.
+        let _ = seen.wait_for(|s| s.phase != Phase::Opening).await;
+        // A lost link parks the watch's route for the resume window instead of ending it: its rows
+        // are not current while there is no link, and the daemon is listed as the ask finds it.
+        if !self.shared.hub().has_link(daemon) {
+            return Rows::Ask;
+        }
+        let (phase, rows, step) = {
+            let s = seen.borrow();
+            (s.phase, s.rows.clone(), s.step)
+        };
+        match (phase, rows) {
+            (Phase::Live, Some(rows)) => Rows::Held(rows),
+            // The link is back before the watch looked: have it look now.
+            (Phase::Unlinked, _) => {
+                relinked.notify_one();
+                Rows::Reopening
+            }
+            // In backoff with the link up: one ask per step, so that a daemon whose watch never
+            // lives is still listed, and no attach per feed pass.
+            _ if asked.swap(step, Ordering::SeqCst) != step => Rows::Ask,
+            _ => Rows::Reopening,
+        }
+    }
+
+    fn spawn(&self, daemon: &WireDaemonId) -> Entry {
+        let (tx, seen) = watch::channel(Seen {
+            phase: Phase::Opening,
+            rows: None,
+            step: 0,
+        });
+        let relinked = Arc::new(Notify::new());
+        let task = tokio::spawn(run(
+            Arc::clone(&self.shared),
+            daemon.clone(),
+            tx,
+            Arc::clone(&self.changed),
+            Arc::clone(&relinked),
+        ));
+        Entry {
+            seen,
+            task,
+            relinked,
+            asked: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    /// End every watch: nobody listens to the feed.
+    pub fn stop(&self) {
+        let mut entries = self.entries();
+        self.enabled.store(false, Ordering::SeqCst);
+        for (_, entry) in entries.drain() {
+            entry.task.abort();
+        }
+    }
+}
+
+impl Drop for Watches {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn online(shared: &Shared, daemon: &WireDaemonId) -> bool {
+    shared
+        .registry()
+        .list()
+        .iter()
+        .any(|r| &r.id == daemon && r.health == Health::Online)
+}
+
+/// A watch's life: open, read until the conversation ends, wait, open again, until the daemon is
+/// not online. The wait doubles after each end that was not a healthy period, with or without a
+/// link; a wait for a link ends early when a list sees it back.
+async fn run(
+    shared: Arc<Shared>,
+    daemon: WireDaemonId,
+    seen: watch::Sender<Seen>,
+    changed: Arc<Notify>,
+    relinked: Arc<Notify>,
+) {
+    let mut delay = BACKOFF_MIN;
+    while online(&shared, &daemon) {
+        match Conversation::open_as(&shared, &daemon, BUILD) {
+            // No link to open on costs the daemon nothing.
+            Err(_) => {
+                settle(&seen, &changed, Phase::Unlinked);
+                tokio::select! {
+                    () = tokio::time::sleep(delay) => {}
+                    () = relinked.notified() => {}
+                }
+                delay = next_delay(delay, Duration::ZERO);
+            }
+            Ok(conversation) => {
+                let opened = Instant::now();
+                read(conversation, &seen, &changed).await;
+                settle(&seen, &changed, Phase::Down);
+                let lived = opened.elapsed();
+                if lived >= HEALTHY {
+                    delay = BACKOFF_MIN;
+                }
+                tokio::time::sleep(delay).await;
+                delay = next_delay(delay, lived);
+            }
+        }
+    }
+    settle(&seen, &changed, Phase::Down);
+}
+
+/// The conversation is not up: its rows are no longer the daemon's truth. The feed lists at once,
+/// so the daemon's rows show as unreachable within the bound of SC-006.
+fn settle(seen: &watch::Sender<Seen>, changed: &Notify, phase: Phase) {
+    let was_live = seen.borrow().phase == Phase::Live;
+    seen.send_modify(|s| {
+        s.phase = phase;
+        s.rows = None;
+        s.step += 1;
+    });
+    if was_live {
+        changed.notify_one();
+    }
+}
+
+/// Read `conversation` until it ends: rows from the `Welcome` and each `CatalogChanged`, a
+/// session's summary from each `SessionChanged`; the rest is drained.
+async fn read(mut conversation: Conversation, seen: &watch::Sender<Seen>, changed: &Notify) {
+    while let Ok(msg) = conversation.recv().await {
+        let differs = match msg {
+            DaemonMsg::Welcome { catalog, .. } | DaemonMsg::CatalogChanged { catalog } => {
+                let rows = catalog.projects;
+                let differs = seen.borrow().rows.as_ref() != Some(&rows);
+                seen.send_modify(|s| {
+                    s.phase = Phase::Live;
+                    s.rows = Some(rows);
+                });
+                differs
+            }
+            DaemonMsg::SessionChanged { session, summary } => seen.send_if_modified(|s| {
+                let held = s.rows.iter_mut().flatten().flat_map(|p| &mut p.sessions);
+                replace_summary(held, session, &summary)
+            }),
+            _ => continue,
+        };
+        if differs {
+            changed.notify_one();
+        }
+    }
+}
+
+/// Put `summary` in place of the held summary of `session`; whether any differed.
+fn replace_summary<'a>(
+    held: impl Iterator<Item = &'a mut SessionSummary>,
+    session: SessionId,
+    summary: &SessionSummary,
+) -> bool {
+    let mut differs = false;
+    for held in held.filter(|h| h.id == session && *h != summary) {
+        held.clone_from(summary);
+        differs = true;
+    }
+    differs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SC-009: delays grow 1 s, 2 s, 4 s … to a 30 s cap, and a healthy watch starts over.
+    #[test]
+    fn delays_double_to_the_cap_and_a_healthy_watch_starts_over() {
+        let quick = Duration::from_secs(1);
+        let mut delay = BACKOFF_MIN;
+        let mut seen = Vec::new();
+        for _ in 0..7 {
+            seen.push(delay.as_secs());
+            delay = next_delay(delay, quick);
+        }
+        assert_eq!(seen, [1, 2, 4, 8, 16, 30, 30]);
+        assert_eq!(next_delay(delay, HEALTHY), BACKOFF_MIN);
+    }
+
+    use bytes::Bytes;
+    use micold_core::daemon_config::Kind;
+    use micold_core::orchestrator::announce::LinkAnnouncement;
+    use micold_core::orchestrator::{Claim, MemoryRegistryStore, Registry};
+    use micold_core::protocol::messages::{ActivitySignal, WireLifecycle};
+    use micold_core::protocol::routing::{decode_routed_payload, ListKind, RoutedBody};
+    use micold_core::protocol::version::PROTOCOL_VERSION;
+    use micold_core::session::{AiCli, SessionLabel};
+    use tokio::sync::mpsc;
+
+    use super::super::save::SaveWorker;
+    use super::super::{Shared, SystemClock};
+
+    /// An orchestrator with daemon `d1` online, and the frames it sends `d1`'s link.
+    struct Rig {
+        shared: Arc<Shared>,
+        daemon: WireDaemonId,
+        frames: mpsc::Receiver<Bytes>,
+        _saving: SaveWorker,
+    }
+
+    fn rig(linked: bool) -> Rig {
+        let daemon = WireDaemonId::new("d1").unwrap();
+        let mut registry = Registry::new();
+        let announcement = LinkAnnouncement {
+            format: 1,
+            id: daemon.clone(),
+            kind: Kind::Host,
+            name: "d1".to_owned(),
+            protocol_version: PROTOCOL_VERSION,
+            capabilities: Default::default(),
+            tenant: None,
+            streams: Vec::new(),
+            boot_id: None,
+        };
+        let now = std::time::Instant::now();
+        let Claim::Reserved { link, .. } = registry.claim(&announcement, now) else {
+            panic!("not reserved");
+        };
+        registry.confirm(link, now, 100).unwrap();
+        let (saving, saves) = SaveWorker::start(Arc::new(MemoryRegistryStore::default())).unwrap();
+        let shared = Arc::new(Shared::new(Arc::new(SystemClock), registry, saves));
+        let (tx, frames) = mpsc::channel(64);
+        if linked {
+            shared.hub().register_link(&daemon, tx);
+        }
+        Rig {
+            shared,
+            daemon,
+            frames,
+            _saving: saving,
+        }
+    }
+
+    /// Every conversation opened on the link, as `(build, when)`, each ended by the daemon at
+    /// once (`StreamEnded`), until `until` has passed.
+    async fn ending_every_conversation(rig: &mut Rig, until: Duration) -> Vec<(String, Instant)> {
+        let start = Instant::now();
+        let mut opened = Vec::new();
+        while let Ok(Some(frame)) = tokio::time::timeout_at(start + until, rig.frames.recv()).await
+        {
+            let Ok(routed) = decode_routed_payload(&frame) else {
+                continue;
+            };
+            let RoutedBody::Opaque(inner) = routed.body else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(inner);
+            let build = [BUILD, "orchestrator-list"]
+                .into_iter()
+                .find(|b| text.contains(b));
+            if let Some(build) = build {
+                opened.push((build.to_owned(), Instant::now()));
+                rig.shared
+                    .hub()
+                    .from_daemon(&rig.daemon, routed.header.conn.0, 1, None, &[]);
+            }
+        }
+        opened
+    }
+
+    fn gaps(opened: &[(String, Instant)], build: &str) -> Vec<f64> {
+        let at: Vec<Instant> = opened
+            .iter()
+            .filter(|(b, _)| b == build)
+            .map(|(_, t)| *t)
+            .collect();
+        at.windows(2)
+            .map(|w| (w[1] - w[0]).as_secs_f64().round())
+            .collect()
+    }
+
+    /// SC-009: a watch the daemon ends again and again is reopened after 1 s, 2 s, 4 s, 8 s, and a
+    /// list made on each feed pass in between asks the daemon once per step, not once per pass.
+    /// Red on `origin/main`, where the feed attached to the daemon on every pass.
+    #[tokio::test(start_paused = true)]
+    async fn a_watch_that_keeps_ending_backs_off_and_the_feed_does_not_ask_per_pass() {
+        let mut rig = rig(true);
+        let watches = Arc::new(Watches::new(Arc::clone(&rig.shared)));
+        watches.start();
+        let passes = tokio::spawn({
+            let (watches, shared) = (Arc::clone(&watches), Arc::clone(&rig.shared));
+            async move {
+                // The feed's pass, every 100 ms for 20 s.
+                for _ in 0..200 {
+                    let _ = super::super::list::gather_watched(
+                        &shared,
+                        ListKind::Projects,
+                        Some(&watches),
+                    )
+                    .await;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        });
+        let opened = ending_every_conversation(&mut rig, Duration::from_secs(20)).await;
+        passes.await.unwrap();
+
+        let watched = gaps(&opened, BUILD);
+        assert!(watched.len() >= 3, "{opened:?}");
+        assert_eq!(watched[..3], [1.0, 2.0, 4.0], "{opened:?}");
+        let asked = opened.iter().filter(|(b, _)| b != BUILD).count();
+        let steps = opened.iter().filter(|(b, _)| b == BUILD).count();
+        assert!(
+            asked <= steps + 1,
+            "{asked} asks over {steps} watches: an ask per backoff step at most"
+        );
+    }
+
+    /// T061: with no link there is nothing to watch from: the one-shot ask answers (offline), and
+    /// the same before the feed polls.
+    #[tokio::test(start_paused = true)]
+    async fn a_daemon_without_a_link_or_a_polling_feed_is_asked() {
+        let rig_unlinked = rig(false);
+        let watches = Watches::new(Arc::clone(&rig_unlinked.shared));
+        assert!(matches!(
+            watches.rows(&rig_unlinked.daemon).await,
+            Rows::Ask
+        ));
+        watches.start();
+        assert!(matches!(
+            watches.rows(&rig_unlinked.daemon).await,
+            Rows::Ask
+        ));
+        let mut linked = rig(true);
+        let idle = Watches::new(Arc::clone(&linked.shared));
+        assert!(matches!(idle.rows(&linked.daemon).await, Rows::Ask));
+        assert!(linked.frames.try_recv().is_err(), "no watch was started");
+    }
+
+    /// The second of the backoff: with no link the wait doubles too, and a link that comes back
+    /// ends it at the next list.
+    #[tokio::test(start_paused = true)]
+    async fn a_watch_with_no_link_waits_longer_each_time_until_the_link_is_back() {
+        let mut rig = rig(false);
+        let watches = Arc::new(Watches::new(Arc::clone(&rig.shared)));
+        watches.start();
+        let _ = watches.rows(&rig.daemon).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        // Tries at 0 s, 1 s, 3 s: not one a second.
+        let tries = watches.entries()[&rig.daemon].seen.borrow().step;
+        assert_eq!(tries, 3, "the waits double");
+        let (tx, frames) = mpsc::channel(64);
+        rig.shared.hub().register_link(&rig.daemon, tx);
+        rig.frames = frames;
+        let _ = watches.rows(&rig.daemon).await;
+        let opened = ending_every_conversation(&mut rig, Duration::from_millis(100)).await;
+        assert!(
+            opened.iter().any(|(b, _)| b == BUILD),
+            "a list that sees the link back has the watch look at once: {opened:?}"
+        );
+    }
+
+    fn summary(session: SessionId, title: SessionLabel) -> SessionSummary {
+        SessionSummary {
+            daemon: Default::default(),
+            id: session,
+            worktree_dir: None,
+            title,
+            lifecycle: WireLifecycle::Running,
+            activity: ActivitySignal::Unknown,
+            provider: AiCli::ClaudeCode,
+            kind: Default::default(),
+            permission_mode: Default::default(),
+            auto_unavailable: false,
+            model: Default::default(),
+            effort: Default::default(),
+            env_received: Vec::new(),
+            input_serial: 0,
+            live_shells: Vec::new(),
+            attention_seq: 0,
+            unread: false,
+            origin: None,
+            agents: Vec::new(),
+            main: false,
+            paused_on_user: false,
+            hook_activity: None,
+        }
+    }
+
+    /// A `SessionChanged` replaces the held summary of that session alone.
+    #[test]
+    fn a_session_changed_replaces_that_sessions_summary_only() {
+        let (a, b) = (SessionId::new(), SessionId::new());
+        let mut held = [
+            summary(a, SessionLabel::Pending),
+            summary(b, SessionLabel::Pending),
+        ];
+        let renamed = summary(a, SessionLabel::Named("fix login".to_owned()));
+        assert!(replace_summary(held.iter_mut(), a, &renamed));
+        assert_eq!(held[0], renamed);
+        assert_eq!(held[1], summary(b, SessionLabel::Pending));
+        assert!(!replace_summary(held.iter_mut(), a, &renamed), "no change");
+    }
+}

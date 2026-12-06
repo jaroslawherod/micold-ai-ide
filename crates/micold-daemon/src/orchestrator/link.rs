@@ -543,8 +543,17 @@ where
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);
                 }
-                let answered = shared
-                    .update(|registry| registry.answered(link, shared.now(), shared.wall_secs()));
+                let (answered, snapshot, health_changed) = shared.registry().answered_noting(
+                    link,
+                    shared.now(),
+                    shared.wall_secs(),
+                );
+                if health_changed {
+                    shared.save(snapshot);
+                } else {
+                    // Only the last-seen second moved: kept, but no client lists it (BUG-2213).
+                    shared.save_quietly(snapshot);
+                }
                 if answered == LinkAction::Stale {
                     return Ok(());
                 }

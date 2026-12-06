@@ -101,30 +101,26 @@ async fn worktrees_are_created_from_a_new_and_an_existing_branch() {
         "the root's branch is checked out: {branches}"
     );
 
-    let created = ws.ask(create(2, &project, "fix-login", json!("new"))).await;
+    // The feed pushes the location as the daemon announces it, which may be before the reply.
+    let (created, _) = ws
+        .ask_seeing(
+            create(2, &project, "fix-login", json!("new")),
+            upsert("location", |l| l["branch"] == "fix-login"),
+        )
+        .await;
     assert_eq!(created["type"], "worktree_created", "{created}");
     let location = created["location"].as_str().unwrap().to_owned();
     assert!(location.starts_with(&format!("{project}#")), "{created}");
-    change_where(
-        &mut ws,
-        upsert("location", |l| {
-            l["id"] == location.as_str() && l["branch"] == "fix-login"
-        }),
-    )
-    .await;
 
-    let reused = ws
-        .ask(create(3, &project, "existing", json!("local")))
+    let (reused, seen) = ws
+        .ask_seeing(
+            create(3, &project, "existing", json!("local")),
+            upsert("location", |l| l["branch"] == "existing"),
+        )
         .await;
     assert_eq!(reused["type"], "worktree_created", "{reused}");
     let location = reused["location"].as_str().unwrap().to_owned();
-    change_where(
-        &mut ws,
-        upsert("location", |l| {
-            l["id"] == location.as_str() && l["branch"] == "existing"
-        }),
-    )
-    .await;
+    assert_eq!(seen["entity"]["value"]["id"], location.as_str(), "{seen}");
 
     let taken = ws.ask(create(4, &project, "fix-login", json!("new"))).await;
     assert_eq!(taken["code"], "refused", "a taken branch: {taken}");
