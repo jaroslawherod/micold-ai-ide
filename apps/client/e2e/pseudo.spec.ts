@@ -191,7 +191,7 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
   await page.getByTestId("session-row").first().click();
   await expect(page.getByTestId("composer-hint")).toBeVisible();
-  await expect(page.getByTestId("composer-hint")).not.toHaveText(/to send$/);
+  await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
   await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");
   await page.getByTestId("effort-chip").click();
   const items = await page.getByRole("menuitem").allTextContents();

@@ -213,9 +213,9 @@ Issue #2175; plan D19 to D24. Starts after M5a and M5b (work order, `task_tokens
 
 ### M17 e2e on kind with a fake upstream and a probe variable (SC-018 to SC-020; after M15 and M16)
 
-- [ ] T120 [US12][US13] Fake upstream MCP server (needs a header, stateful session id) in `crates/micold-e2e` with its chart wiring; probe variable in the daemon's environment in the kind values
-- [ ] T121 [US12][US13] e2e: a session reaches the upstream through the relay with 100% of allowed calls, S1's token for S2's upstream gets `403`, a call after session end is refused, the probe variable appears in 0 sessions and 0 setup scripts, upstream value scan finds 0 hits (`crates/micold-e2e/tests/`)
-- [ ] T122 [US12] Quickstart §E end to end; docs reference check
+- [x] T120 [US12][US13] Fake upstream MCP server (needs a header, stateful session id) in `crates/micold-e2e` with its chart wiring; probe variable in the daemon's environment in the kind values
+- [x] T121 [US12][US13] e2e: a session reaches the upstream through the relay with 100% of allowed calls, S1's token for S2's upstream gets `403`, a call after session end is refused, the probe variable appears in 0 sessions and 0 setup scripts, upstream value scan finds 0 hits (`crates/micold-e2e/tests/`)
+- [x] T122 [US12] Quickstart §E end to end; docs reference check
 
 ## Dependencies
 

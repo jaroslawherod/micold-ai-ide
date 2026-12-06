@@ -1574,6 +1574,52 @@ mod tests {
         }
 
         #[test]
+        fn a_nonce_is_answerable_for_thirty_seconds_and_not_a_second_longer() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let answer = |after: u64| {
+                let challenge = k.rig.service.challenge(NOW).unwrap();
+                let signature = sign_proof(
+                    &daemon.key.serialize_pem(),
+                    &challenge.nonce,
+                    &challenge.orchestrator_id,
+                )
+                .unwrap();
+                k.rig.service.check_connect(
+                    daemon.cert.as_bytes(),
+                    &challenge.nonce,
+                    &signature,
+                    NOW + after,
+                )
+            };
+            assert!(answer(30).is_ok());
+            assert_eq!(answer(31), Err(EnrollRefusal::BadProof));
+        }
+
+        #[test]
+        fn a_store_that_cannot_answer_counts_the_certificate_as_revoked() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let service = &k.rig.service;
+            let identity = service
+                .check_connect_tls(daemon.cert.as_bytes(), NOW)
+                .unwrap();
+            let revoked = |service: &EnrollmentService| {
+                service.is_revoked(identity.daemon_id(), identity.serial().as_str())
+            };
+            assert!(!revoked(service));
+            // The daemon row reads, the serial lookup fails.
+            k.rig.store.fail_serial_lookups(true);
+            assert!(revoked(service), "a failed serial lookup must fail closed");
+            k.rig.store.fail_serial_lookups(false);
+            // Neither reads.
+            k.rig.store.fail(true);
+            assert!(revoked(service), "a failed daemon lookup must fail closed");
+            k.rig.store.fail(false);
+            assert!(!revoked(service));
+        }
+
+        #[test]
         fn the_proof_must_be_by_the_certificates_key_on_a_fresh_unspent_nonce() {
             let k = keyed(CertLifetime::default());
             let daemon = enrolled(&k.rig, NOW);

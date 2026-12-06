@@ -30,8 +30,8 @@ in light and dark, and once with the locale set to Polski and once to the pseudo
 2. Every dialog of US3 scenario 1 closes on Escape; a busy dialog does not (SC-004).
 3. New session from a selected worktree: that worktree and the daemon's default kind are selected,
    Start is the only filled button; Start alone starts it (SC-005). The search box narrows locations.
-4. Agent session with a long transcript: composer pinned; effort chip beside Send; "Ctrl+Enter to
-   send" hint. Terminal session: framed, "Connecting…" then "No output yet"; Paste in the header.
+4. Agent session with a long transcript: composer pinned; effort chip beside Send; "Enter to send,
+   Alt+Enter for a new line" hint. Terminal session: framed, "Connecting…" then "No output yet"; Paste in the header.
 5. Changes: first file selected and diff shown; side by side at 1440; no-changes message.
 
 **M2** (real stack, `apps/client/e2e/stack` setup) — create worktree B from worktree A: the

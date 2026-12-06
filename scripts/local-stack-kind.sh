@@ -250,5 +250,8 @@ forwards+=("$!")
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
 say "data          $DATA"
 say "web client    http://127.0.0.1:$WEB_PORT  (Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
+# #2190: Claude Code in the daemon image is not signed in until the user does it once; the sign-in
+# is kept in the daemon's HOME on the data volume.
+say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-0 -- claude   (then /login, once)"
 wait -n || true
 say "a port-forward exited; stopping"

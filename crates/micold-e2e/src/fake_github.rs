@@ -10,6 +10,11 @@
 //! `fake-<status>` (for example `fake-403`) gets that status. A request with no `Authorization`
 //! header is accepted only for git, which GitHub serves anonymously for a public repository.
 //! The repository `octo/repo` exists, with a `main` branch and one commit.
+//! Git pushes (`git-receive-pack`) always need a `fake-good*` token, public repository or not, as
+//! GitHub's do (#2199): an authorised one is served by `git http-backend` with `REMOTE_USER` set
+//! (which is what lets it accept a push), an unauthenticated one gets 401. A push that went through
+//! is recorded with the token that made it, and `GET /__pushes` returns those records:
+//! `[{"repo":"octo/repo","ref":"refs/heads/x","commit":"<sha>","token":"fake-good..."}]`.
 //! `--private-git` (and [`start`] with `private_git`): git needs a `fake-good*` token, as a private
 //! repository does; a client without a credential helper gets 401 (#2126 M5b, add by URL).
 
@@ -39,6 +44,17 @@ pub struct Seen {
     pub path: String,
     /// The `Authorization` header, empty when there was none.
     pub authorization: String,
+    /// The fake upstream's credential header (`X-Api-Key`), empty when there was none; the fake
+    /// upstream's calls only (`crate::fake_upstream`, #2175 M17).
+    pub credential: String,
+    /// The status the fake upstream answered; 0 for any other request.
+    pub upstream_status: u16,
+    /// The JSON-RPC `id` of the fake upstream call's body, null when there was none or it was no
+    /// JSON-RPC request, so a test can tell its own calls from a client's.
+    pub rpc_id: Value,
+    /// The refs a served `git-receive-pack` updated, as `(ref, new commit)`; empty for any other
+    /// request (#2199).
+    pub pushed: Vec<(String, String)>,
 }
 
 struct Request {
@@ -50,10 +66,7 @@ struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        crate::cluster::find_header(&self.headers, name)
     }
 
     fn path(&self) -> &str {
@@ -141,17 +154,61 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let rows: Vec<Value> = seen
             .iter()
-            .map(|s| json!({"method": s.method, "path": s.path, "authorization": s.authorization}))
+            .map(|s| {
+                json!({"method": s.method, "path": s.path, "authorization": s.authorization,
+                    "credential": s.credential, "status": s.upstream_status,
+                    "rpc_id": s.rpc_id})
+            })
             .collect();
         Reply::json(200, &Value::Array(rows))
-    } else {
+    } else if request.path().starts_with("/mcp/") {
+        // #2175 M17: the fake upstream MCP server. Its credential is never printed.
+        let answered = crate::fake_upstream::respond(
+            &request.method,
+            |name| request.header(name).map(str::to_owned),
+            &request.body,
+        );
+        let credential = request
+            .header(crate::fake_upstream::CREDENTIAL_HEADER)
+            .unwrap_or_default();
         log.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(Seen {
                 method: request.method.clone(),
                 path: request.path().to_owned(),
                 authorization: authorization.clone(),
+                credential: credential.to_owned(),
+                upstream_status: answered.status,
+                rpc_id: serde_json::from_slice::<Value>(&request.body)
+                    .map_or(Value::Null, |call| call["id"].clone()),
+                pushed: Vec::new(),
             });
+        eprintln!(
+            "fake-upstream: {} {} credential={} status={}",
+            request.method,
+            request.path(),
+            if credential.is_empty() {
+                "none"
+            } else {
+                "present"
+            },
+            answered.status
+        );
+        Reply {
+            status: answered.status,
+            headers: answered.headers,
+            body: if answered.body.is_null() {
+                Vec::new()
+            } else {
+                answered.body.to_string().into_bytes()
+            },
+        }
+    } else if request.path() == "/__pushes" {
+        let seen = log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Reply::json(200, &Value::Array(pushes(&seen)))
+    } else {
         // The value is never printed: the pod's log is scanned for secrets.
         eprintln!(
             "fake-github: {} {} authorization={}",
@@ -163,7 +220,24 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 "present"
             }
         );
-        route(&request, &authorization, repos, private_git)
+        let reply = route(&request, &authorization, repos, private_git);
+        let pushed = if is_receive_pack(&request) && reply.status == 200 {
+            pushed_refs(&request.body)
+        } else {
+            Vec::new()
+        };
+        log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Seen {
+                method: request.method.clone(),
+                path: request.path().to_owned(),
+                authorization: authorization.clone(),
+                credential: String::new(),
+                upstream_status: 0,
+                rpc_id: Value::Null,
+                pushed,
+            });
+        reply
     };
     let mut head = format!("HTTP/1.1 {} X\r\n", reply.status);
     for (k, v) in &reply.headers {
@@ -308,7 +382,8 @@ fn git_http(
     if !is_git {
         return None;
     }
-    if private_git && !git_authorised(authorization) {
+    let receive = is_receive_pack(request) || request.query().contains("service=git-receive-pack");
+    if (private_git || receive) && !git_authorised(authorization) {
         return Some(Reply {
             status: 401,
             headers: vec![(
@@ -333,6 +408,10 @@ fn git_http(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
+    if receive {
+        // Authorised above: this is what lets `git http-backend` accept a push.
+        command.env("REMOTE_USER", "fake");
+    }
     if let Some(v) = request.header("content-type") {
         command.env("CONTENT_TYPE", v);
     }
@@ -351,6 +430,75 @@ fn git_http(
     let output = child.wait_with_output().ok()?;
     let _ = writer.join();
     Some(cgi_reply(&output.stdout))
+}
+
+/// Whether `request` is the POST of a push.
+fn is_receive_pack(request: &Request) -> bool {
+    request.method == "POST" && request.path().ends_with("/git-receive-pack")
+}
+
+/// The refs a `git-receive-pack` request updates, as `(ref, new commit)`: its first pkt-lines are
+/// `<old> <new> <ref>` (the first followed by `\0` and the capabilities) until the flush `0000`.
+/// A body git compressed (only past a megabyte) is not read.
+fn pushed_refs(body: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = body;
+    while rest.len() >= 4 {
+        let Some(len) = std::str::from_utf8(&rest[..4])
+            .ok()
+            .and_then(|h| usize::from_str_radix(h, 16).ok())
+        else {
+            break;
+        };
+        if len < 4 || len > rest.len() {
+            break;
+        }
+        let line = String::from_utf8_lossy(&rest[4..len]).into_owned();
+        rest = &rest[len..];
+        let line = line.split('\0').next().unwrap_or_default().trim();
+        let mut words = line.split(' ');
+        if let (Some(_old), Some(new), Some(name)) = (words.next(), words.next(), words.next()) {
+            if name.starts_with("refs/") {
+                out.push((name.to_owned(), new.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// The token of an `Authorization` header: the bearer token, or the password of a Basic one.
+fn token_of(authorization: &str) -> String {
+    if let Some(token) = authorization.strip_prefix("Bearer ") {
+        return token.to_owned();
+    }
+    let decoded = base64_decode(
+        authorization
+            .strip_prefix("Basic ")
+            .unwrap_or_default()
+            .trim(),
+    );
+    String::from_utf8_lossy(&decoded)
+        .split_once(':')
+        .map(|(_, password)| password.to_owned())
+        .unwrap_or_default()
+}
+
+/// The pushes in `seen` as `/__pushes` answers them.
+fn pushes(seen: &[Seen]) -> Vec<Value> {
+    seen.iter()
+        .flat_map(|s| {
+            let repo = s
+                .path
+                .trim_start_matches('/')
+                .trim_end_matches("/git-receive-pack")
+                .trim_end_matches(".git")
+                .to_owned();
+            let token = token_of(&s.authorization);
+            s.pushed.iter().map(move |(name, commit)| {
+                json!({"repo": repo, "ref": name, "commit": commit, "token": token})
+            })
+        })
+        .collect()
 }
 
 /// A CGI answer: header lines, a blank line, the body; `Status:` carries the status.
@@ -474,6 +622,25 @@ pub struct Running {
 }
 
 impl Running {
+    /// The pushes served so far, as `(repo, ref, commit, token)`, oldest first (#2199).
+    pub fn pushes(&self) -> Vec<(String, String, String, String)> {
+        let seen = self.requests_seen();
+        pushes(&seen)
+            .iter()
+            .map(|p| {
+                let field = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
+                (field("repo"), field("ref"), field("commit"), field("token"))
+            })
+            .collect()
+    }
+
+    fn requests_seen(&self) -> Vec<Seen> {
+        self.log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// Every request so far, oldest first.
     pub fn requests(&self) -> Vec<Seen> {
         self.log
@@ -504,5 +671,112 @@ pub fn accept_loop(
     for stream in listener.incoming().flatten() {
         let (log, repos) = (Arc::clone(log), repos.to_path_buf());
         std::thread::spawn(move || serve(stream, &repos, &log, private_git));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_git(dir: &Path, args: &[&str]) -> std::process::Output {
+        Command::new("git")
+            .current_dir(dir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "credential.helper=",
+            ])
+            .args(args)
+            .output()
+            .expect("git runs")
+    }
+
+    /// A clone of `octo/repo` with one new commit, and the fake serving it.
+    fn stand() -> (tempfile::TempDir, Running, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = dir.path().join("repos");
+        seed(&repos);
+        let forge = start(&repos, false);
+        let work = dir.path().join("work");
+        let cloned = run_git(
+            dir.path(),
+            &[
+                "clone",
+                "-q",
+                &format!("{}/octo/repo.git", forge.base),
+                "work",
+            ],
+        );
+        assert!(cloned.status.success(), "{cloned:?}");
+        std::fs::write(work.join("new.txt"), "pushed\n").unwrap();
+        run_git(&work, &["add", "new.txt"]);
+        assert!(run_git(&work, &["commit", "-q", "-m", "add"])
+            .status
+            .success());
+        (dir, forge, work)
+    }
+
+    #[test]
+    fn a_push_with_a_good_token_is_accepted_and_recorded_with_the_token() {
+        let (_dir, forge, work) = stand();
+        let url = format!(
+            "{}/octo/repo.git",
+            forge
+                .base
+                .replace("http://", "http://x-access-token:fake-good-push@")
+        );
+        let pushed = run_git(&work, &["push", &url, "HEAD:refs/heads/feature"]);
+        assert!(pushed.status.success(), "{pushed:?}");
+        let head = String::from_utf8(run_git(&work, &["rev-parse", "HEAD"]).stdout).unwrap();
+        assert_eq!(
+            forge.pushes(),
+            [(
+                "octo/repo".to_owned(),
+                "refs/heads/feature".to_owned(),
+                head.trim().to_owned(),
+                "fake-good-push".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_push_without_a_token_or_with_a_bad_one_is_refused_and_not_recorded() {
+        let (_dir, forge, work) = stand();
+        let anonymous = format!("{}/octo/repo.git", forge.base);
+        let bad = format!(
+            "{}/octo/repo.git",
+            forge.base.replace("http://", "http://x:fake-403@")
+        );
+        for url in [anonymous, bad] {
+            let pushed = run_git(&work, &["push", &url, "HEAD:refs/heads/feature"]);
+            assert!(!pushed.status.success(), "{url}: {pushed:?}");
+        }
+        assert!(forge.pushes().is_empty());
+    }
+
+    #[test]
+    fn the_refs_of_a_receive_pack_request_are_read_from_its_pkt_lines() {
+        let first = format!(
+            "{} {} refs/heads/a\0report-status",
+            "0".repeat(40),
+            "1".repeat(40)
+        );
+        let second = format!("{} {} refs/heads/b", "1".repeat(40), "2".repeat(40));
+        let pkt = |s: &str| format!("{:04x}{s}", s.len() + 4);
+        let body = format!("{}{}0000PACK", pkt(&first), pkt(&second));
+        assert_eq!(
+            pushed_refs(body.as_bytes()),
+            [
+                ("refs/heads/a".to_owned(), "1".repeat(40)),
+                ("refs/heads/b".to_owned(), "2".repeat(40))
+            ]
+        );
+        assert!(pushed_refs(b"").is_empty());
     }
 }

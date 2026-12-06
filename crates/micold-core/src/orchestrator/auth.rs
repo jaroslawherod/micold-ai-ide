@@ -603,6 +603,7 @@ pub struct MemoryAuthStore {
     tenant: TenantId,
     rows: Arc<Mutex<BTreeMap<TenantId, TenantRows>>>,
     failing: Arc<AtomicBool>,
+    failing_serial_lookups: Arc<AtomicBool>,
 }
 
 impl MemoryAuthStore {
@@ -612,6 +613,7 @@ impl MemoryAuthStore {
             tenant,
             rows: Arc::default(),
             failing: Arc::default(),
+            failing_serial_lookups: Arc::default(),
         }
     }
 
@@ -626,6 +628,12 @@ impl MemoryAuthStore {
     /// Make every later call fail (`true`) or succeed again, on every view of this backend.
     pub fn fail(&self, failing: bool) {
         self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// Make only the revoked-serial lookup ([`AuthStore::is_revoked`]) fail, every other call
+    /// working, on every view of this backend.
+    pub fn fail_serial_lookups(&self, failing: bool) {
+        self.failing_serial_lookups.store(failing, Ordering::SeqCst);
     }
 
     fn with<T>(
@@ -912,6 +920,12 @@ impl AuthStore for MemoryAuthStore {
     }
 
     fn is_revoked(&self, serial: &CertSerial) -> Result<bool, StoreError> {
+        if self.failing_serial_lookups.load(Ordering::SeqCst) {
+            return Err(StoreError::Unavailable {
+                target: "<memory>".to_owned(),
+                reason: "injected serial lookup failure".to_owned(),
+            });
+        }
         self.with(|rows| Ok(rows.revocations.contains_key(serial)))
     }
 
