@@ -4,6 +4,14 @@ One line per changed file the tasks of M2 do not name. Paths are repo-relative.
 
 | Path | Reason |
 |---|---|
+| `apps/client/e2e/terminal.spec.ts` | T011: the extended e2e (named `e2e/terminal.spec.ts`; `plan-drift.sh` does not read `.ts` names). |
+| `apps/client/src/features/session/SessionContent.tsx` | T015: reads the kept store and passes the daemon status. |
+| `apps/client/src/features/session/TerminalPanes.tsx` | T015: `daemonStatus` in place of `online`. |
+| `apps/client/src/features/session/keptTerminals.ts` | T015: the kept list as a zustand store that disposes what it drops. |
+| `apps/client/src/features/terminal/TerminalView.web.tsx` | T014: attach and detach a registry terminal. |
+| `apps/client/src/features/terminal/terminalRegistry.ts` | T013: the new registry. |
+| `apps/client/tests/session/errors.test.ts` | T012: new. |
+| `apps/client/tests/terminal/terminalRegistry.test.ts` | T012: new. |
 | `apps/client/src/features/terminal/TerminalView.tsx` | The native view's props type takes `daemonStatus` in place of `online` (T014/T015 change the prop). |
 | `apps/client/src/i18n/en.json` | `terminal.daemonNeedsUpdate` (T015 strings, en). |
 | `apps/client/src/i18n/pl.json` | `terminal.daemonNeedsUpdate` (T015 strings, pl). |
