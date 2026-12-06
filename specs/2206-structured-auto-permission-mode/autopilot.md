@@ -72,6 +72,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Milestone M2 B | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CLEAN (2 MINOR: F1 test added, F2 noted in PR body) |
 | Close 2206 | 1 | close | b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | pending |
 | Close 2206 | 1 | close | 2d6a612bf317746bc8fd5bde8cceb36050219643 | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 2d6a612bf317746bc8fd5bde8cceb36050219643) |
+| Close 2206 | 2 | close | cc2173c5c968317f7dcb7b21be298c008206cad7 | 32a64c5129e98e9a4557b1d9df0d0c8c49a9d33f:cc2173c5c968317f7dcb7b21be298c008206cad7 | pending |
 
 ## Declined review findings
 
