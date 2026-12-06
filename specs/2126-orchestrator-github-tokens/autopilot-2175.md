@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
 | #2195 | M16 credential relay | merged 2026-12-06 | 95685c8 |
 | #2202 | M17 kind e2e of relay and allowlist | merged 2026-12-06 | dea1998 |
-| CLOSE_PR | Close (#2175 sub-epic E) | open | |
+| #2215 | Close (#2175 sub-epic E) | open | |
 
 ## Milestones
 
