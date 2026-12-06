@@ -524,6 +524,52 @@ pub enum RequestBody {
         /// The token's id; `null` clears the mapping.
         token: Option<String>,
     },
+    /// The orchestrator's upstream credentials for the MCP relay, never a value; answered
+    /// `upstream_credential_list` (#2175 M16, FR-037).
+    ListUpstreamCredentials,
+    /// Store a new upstream credential; answered `upstream_credential_list`, or refused
+    /// `upstream_name_taken`, `invalid_upstream_name`, `invalid_upstream_url`,
+    /// `invalid_upstream_auth` or `invalid_upstream_value` (#2175 M16). Owner only.
+    AddUpstreamCredential {
+        /// The unique name; also the segment of its relay URL.
+        name: String,
+        /// The upstream's base URL.
+        url: String,
+        /// How the value is sent.
+        auth: UpstreamAuthSpec,
+        /// The value; never sent back.
+        value: crate::protocol::messages::SecretText,
+    },
+    /// Change an upstream credential's value, URL or auth, keeping its name; an absent field is
+    /// kept. Answered `upstream_credential_list`; running work is told the new value (#2175 M16).
+    /// Owner only.
+    ReplaceUpstreamCredential {
+        /// The credential's name.
+        name: String,
+        /// The new value; never sent back.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<crate::protocol::messages::SecretText>,
+        /// The new URL.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        /// The new auth.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<UpstreamAuthSpec>,
+    },
+    /// Remove an upstream credential and its mappings; answered `upstream_credential_list`.
+    /// Running work that holds it is told to drop it (#2175 M16). Owner only.
+    RemoveUpstreamCredential {
+        /// The credential's name.
+        name: String,
+    },
+    /// Make exactly `names` the upstream credentials of a project (zero or more); answered
+    /// `upstream_credential_list` (#2175 M16). Owner only.
+    MapProjectUpstreams {
+        /// The project's identity.
+        project: String,
+        /// The credentials' names.
+        names: Vec<String>,
+    },
     /// The orchestrator's project registry, in identity order; answered `project_registry`
     /// (#2126 M4, FR-023).
     ListProjectRegistry,
@@ -1315,7 +1361,12 @@ impl RequestBody {
             | Self::OpenSetup { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
             Self::ReportView { daemon, .. } => daemon.as_deref(),
-            Self::ListGithubTokens
+            Self::ListUpstreamCredentials
+            | Self::AddUpstreamCredential { .. }
+            | Self::ReplaceUpstreamCredential { .. }
+            | Self::RemoveUpstreamCredential { .. }
+            | Self::MapProjectUpstreams { .. }
+            | Self::ListGithubTokens
             | Self::AddGithubToken { .. }
             | Self::ReplaceGithubToken { .. }
             | Self::RemoveGithubToken { .. }
@@ -1735,6 +1786,11 @@ pub enum ServerBody {
         /// The tokens.
         tokens: Vec<GithubTokenRow>,
     },
+    /// The orchestrator's upstream credentials, in name order (#2175 M16). Never a value.
+    UpstreamCredentialList {
+        /// The credentials.
+        upstreams: Vec<UpstreamCredentialRow>,
+    },
     /// The orchestrator's project registry, in identity order (#2126 M4, FR-023).
     ProjectRegistry {
         /// The projects.
@@ -1862,6 +1918,45 @@ pub enum ErrorCode {
     EnvReserved,
     /// An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).
     EnvNameInvalid,
+    /// An upstream credential of this name exists (#2175 M16).
+    UpstreamNameTaken,
+    /// An upstream credential name is not 1 to 64 of letters, digits, `.`, `_` and `-` (#2175).
+    InvalidUpstreamName,
+    /// An upstream URL is not https (http for localhost), or has userinfo, a query or a fragment.
+    InvalidUpstreamUrl,
+    /// An upstream auth header is not an HTTP header name with an optional scheme.
+    InvalidUpstreamAuth,
+    /// An upstream value is blank or has whitespace inside.
+    InvalidUpstreamValue,
+    /// The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer
+    /// daemon (#2175 M16, contracts/client-api.md).
+    UpstreamUnsupported,
+}
+
+/// How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
+/// is one (#2175 M16, FR-038).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UpstreamAuthSpec {
+    /// The header's name, such as `Authorization` or `X-Api-Key`.
+    pub header: String,
+    /// The scheme before the value, such as `Bearer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+}
+
+/// One upstream credential as a client sees it: never its value (#2175 M16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UpstreamCredentialRow {
+    /// Its unique name.
+    pub name: String,
+    /// The upstream's base URL.
+    pub url: String,
+    /// How the value is sent.
+    pub auth: UpstreamAuthSpec,
+    /// Its value is stored (false: the row lost its file and is never handed over).
+    pub saved: bool,
+    /// The identities of the projects mapped to it.
+    pub mapped_projects: Vec<String>,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):

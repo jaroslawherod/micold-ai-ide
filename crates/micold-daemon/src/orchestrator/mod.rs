@@ -46,6 +46,7 @@ pub mod setup;
 pub mod terminal;
 pub mod tokens;
 pub mod transcript;
+pub mod upstreams;
 pub mod view;
 pub mod ws;
 

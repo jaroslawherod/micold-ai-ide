@@ -86,6 +86,9 @@ struct Inner {
 #[derive(Default)]
 pub struct UpstreamHoldings {
     inner: Mutex<Inner>,
+    /// Every `(task, project, upstream name)` ever held, in order: what a test reads to see what
+    /// an order handed over. Names only, never a value.
+    handed: Mutex<Vec<(TaskId, String, String)>>,
 }
 
 /// What a presented token resolves to.
@@ -118,6 +121,16 @@ impl UpstreamHoldings {
         lease: Duration,
     ) -> Vec<RelayEntry> {
         self.end(task);
+        self.handed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(grants.iter().map(|g| {
+                (
+                    task.clone(),
+                    project.to_owned(),
+                    g.credential.name.as_str().to_owned(),
+                )
+            }));
         let mut inner = self.lock();
         let mut entries = Vec::new();
         for grant in grants {
@@ -149,6 +162,14 @@ impl UpstreamHoldings {
                 .insert(task.clone(), Arc::new(Semaphore::new(RELAY_MAX_STREAMS)));
         }
         entries
+    }
+
+    /// Every `(task, project, upstream name)` this daemon was handed, oldest first.
+    pub fn handed(&self) -> Vec<(TaskId, String, String)> {
+        self.handed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Drop everything `task` holds: its tokens are refused from now on (SC-019).

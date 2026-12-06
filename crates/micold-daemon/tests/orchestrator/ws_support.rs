@@ -163,8 +163,27 @@ impl Api {
             a.capabilities
                 .remove(micold_core::work_order::CAP_TASK_TOKEN);
             a.capabilities
+                .remove(micold_core::work_order::CAP_MCP_RELAY);
+            a.capabilities
                 .remove(micold_daemon::startup_edit::CAPABILITY);
             a.boot_id = None;
+        });
+        daemon.listed_online(&self.orchestrator).await;
+        daemon
+    }
+
+    /// Daemon `id` linked without `capability`: a daemon of an earlier milestone that still takes
+    /// work orders (#2175 M16).
+    pub async fn daemon_lacking(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+        capability: &'static str,
+    ) -> LinkedDaemon {
+        catalog.set_daemon_id(id.parse().unwrap());
+        let state = Arc::new(DaemonState::new(catalog));
+        let daemon = LinkedDaemon::link_announcing(&self.orchestrator, id, state, |a| {
+            a.capabilities.remove(capability);
         });
         daemon.listed_online(&self.orchestrator).await;
         daemon

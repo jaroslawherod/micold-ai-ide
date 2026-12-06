@@ -54,6 +54,12 @@ pub enum TokenFailure {
     Store(String),
     /// An environment allowlist name is malformed or reserved (#2175, FR-045).
     EnvName(micold_core::session_env::NameRefusal),
+    /// An upstream credential's input is not valid (#2175 M16).
+    Upstream(micold_core::upstream_credentials::UpstreamRefusal),
+    /// An upstream credential of this name exists.
+    UpstreamNameTaken,
+    /// No such upstream credential.
+    UnknownUpstream,
 }
 
 impl fmt::Display for TokenFailure {
@@ -67,6 +73,9 @@ impl fmt::Display for TokenFailure {
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
             Self::EnvName(refusal) => refusal.fmt(f),
+            Self::Upstream(refusal) => refusal.fmt(f),
+            Self::UpstreamNameTaken => f.write_str("an upstream credential of this name exists"),
+            Self::UnknownUpstream => f.write_str("no such upstream credential"),
         }
     }
 }
@@ -79,7 +88,19 @@ impl TokenFailure {
             Self::Refused(TokenRefusal::InvalidOwner) => ErrorCode::InvalidOwner,
             Self::Refused(TokenRefusal::InvalidToken) => ErrorCode::InvalidToken,
             Self::Duplicate => ErrorCode::DuplicateName,
-            Self::UnknownToken | Self::UnknownProject => ErrorCode::NotFound,
+            Self::UnknownToken | Self::UnknownProject | Self::UnknownUpstream => {
+                ErrorCode::NotFound
+            }
+            Self::Upstream(refusal) => {
+                use micold_core::upstream_credentials::UpstreamRefusal as R;
+                match refusal {
+                    R::InvalidName => ErrorCode::InvalidUpstreamName,
+                    R::InvalidUrl => ErrorCode::InvalidUpstreamUrl,
+                    R::InvalidAuth => ErrorCode::InvalidUpstreamAuth,
+                    R::InvalidValue => ErrorCode::InvalidUpstreamValue,
+                }
+            }
+            Self::UpstreamNameTaken => ErrorCode::UpstreamNameTaken,
             Self::ConfirmRequired(_) | Self::Invalid(_) => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
             Self::EnvName(refusal) => match refusal {
@@ -130,6 +151,8 @@ pub struct TokenService {
     /// Each daemon's pending upgrade notice (#2175, FR-046), on the same store.
     pub(super) env_notices: SqlEnvNoticeStore,
     pub(super) files: ValueFiles,
+    /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
+    pub upstreams: super::upstreams::UpstreamService,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
 }
@@ -149,6 +172,11 @@ impl TokenService {
             setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
             env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
+            upstreams: super::upstreams::UpstreamService::open(
+                Arc::clone(&db),
+                data_dir,
+                Arc::clone(&clock),
+            )?,
             audit: SqlAuditStore::new(db, tenant),
             clock,
         };

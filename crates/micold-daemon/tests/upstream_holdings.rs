@@ -37,7 +37,12 @@ fn a_task_holds_entries_of_a_token_and_a_name_never_the_value() {
     let dir = tempfile::tempdir().unwrap();
     let state = DaemonState::new(Catalog::ephemeral());
     let task = TaskId::new("t1");
-    begin(&state, &task, dir.path(), &[grant("metrics"), grant("docs")]);
+    begin(
+        &state,
+        &task,
+        dir.path(),
+        &[grant("metrics"), grant("docs")],
+    );
     let entries = state.task_tokens().upstreams().entries_of(&task);
     let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["docs", "metrics"]);

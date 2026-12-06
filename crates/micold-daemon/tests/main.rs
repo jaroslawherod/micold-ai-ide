@@ -25,7 +25,7 @@ mod image_binaries;
 mod log_redaction;
 mod mcp_relay;
 mod pasted_cleanup;
-mod upstream_holdings;
 mod project_registered_before_create;
 mod remote_prepare_link;
 mod run_group_persist;
+mod upstream_holdings;

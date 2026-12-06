@@ -194,6 +194,17 @@ impl WorkOrder {
         self
     }
 
+    /// This order with the upstream credentials the daemon relays for the session (#2175 M16,
+    /// FR-039).
+    #[must_use]
+    pub fn with_upstreams(
+        mut self,
+        upstreams: Vec<crate::upstream_credentials::UpstreamGrant>,
+    ) -> Self {
+        self.upstreams = upstreams;
+        self
+    }
+
     /// The URL of a [`WorkOrderKind::Clone`] order, or why the order is refused.
     pub fn clone_url(&self) -> Result<&str, String> {
         match (self.kind, self.repository_url.as_deref()) {
