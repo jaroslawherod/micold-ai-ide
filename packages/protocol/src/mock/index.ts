@@ -409,11 +409,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
           return;
         }
         // 2198 M4 (FR-010) triggers, checked before "subagent":
-        // - "crash": a subagent starts, then the CLI exits mid-turn: a `cli_exited` turn outcome and
+        // - "CLI crash": a subagent starts, then the CLI exits mid-turn: a `cli_exited` turn outcome and
         //   no `result`, as the daemon writes a `TurnEndedWithoutResult` note.
         // - "background subagent": a background run (`run_in_background`) whose launch is answered at
-        //   once, the turn ends, and the run reports finished 1.5 s later with a second result.
-        if (/crash/i.test(text)) {
+        //   once, the turn ends, and the run reports finished 1.5 s later with a second result, as the
+        //   daemon turns the CLI's `task_notification` into one; nothing once the session ended.
+        if (/\bCLI crash\b/i.test(text)) {
           const id = `toolu_mock_agent_${nextAgent++}`;
           const call = addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"general-purpose","description":"Run the checks","prompt":"Run the checks."}', id);
           const step = addEntry(ref.session, "assistant", "text", "Running the checks.", undefined, id);
@@ -431,6 +432,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
             addEntry(ref.session, "system", "tool_result", "Async agent launched successfully.", id),
           );
           setTimeout(() => {
+            if (!snap.sessions.some((s) => s.id === ref.session)) return;
             const note = addEntry(ref.session, "assistant", "text", "The build passed.", undefined, id);
             const finished = addEntry(ref.session, "system", "tool_result", "The build passed.", id);
             tell(ref.session, { type: "entries", entries: [note, finished] });

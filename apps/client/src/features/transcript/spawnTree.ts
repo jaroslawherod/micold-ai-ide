@@ -3,7 +3,8 @@
 // (`parent_tool_use_id`, none: the main agent); it runs until a tool result names its call, a turn
 // outcome (`turn_end`) follows it, as when the agent was interrupted, or the transcript closed. A
 // background run (`run_in_background`, 2198 FR-010) outlives its turn: its call's first result only
-// says it launched, so it runs until a second result names it; the CLI exiting mid-turn
+// says it launched, so it runs until a second result (the CLI's `task_notification`) names it, and so do
+// the runs started inside it; the CLI exiting mid-turn
 // (`cli_exited`) ends it with every other run. A run's entries leave the main flow and show under its call. An entry is placed under a run
 // only when that run's call came before it, so the tree has no cycles; any other entry stays in the
 // main flow, so nothing is hidden.
@@ -87,10 +88,15 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     }
   }
   const roots: SpawnRun[] = [];
+  /** A run that outlives the main turn: a background one, or one started inside it. */
+  const detached = (id: string | null | undefined): boolean => !!id && (background.has(id) || detached(parents.get(id)));
   for (const [id, run] of runs) {
     const start = starts.get(id)!;
     const results = answered.get(id) ?? 0;
-    const finished = background.has(id) ? results > 1 || lastExit > start : results > 0 || lastOutcome > start;
+    const finished = background.has(id)
+      ? // Its first result only says it launched; a turn that ended before any result never launched it.
+        results > 1 || lastExit > start || (results === 0 && lastOutcome > start)
+      : results > 0 || lastExit > start || (!detached(parents.get(id)) && lastOutcome > start);
     run.running = !ended && !finished;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;

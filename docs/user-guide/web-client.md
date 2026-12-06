@@ -192,7 +192,8 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
   output) and cost so far, and the subagents the agent started, with their state (running or
   finished). They show as a tree: each subagent with the type and description the agent gave it,
   and a subagent's own subagents indented under it. A subagent the agent started in the background
-  stays **running** after the turn that started it ends, until it reports finished. If the agent's
+  stays **running** after the turn that started it ends, until the agent's CLI reports it finished;
+  so do the subagents it starts. If the agent's
   CLI stops in the middle of a turn, the transcript says so, and no subagent is shown running.
 - **Subagent runs**: what a subagent writes and runs does not mix into the main conversation. It is
   folded under the agent's call that started it; choose **Show the run** to open it and **Hide the

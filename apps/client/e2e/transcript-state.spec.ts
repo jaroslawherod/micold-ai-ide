@@ -1,6 +1,6 @@
 // 2198 M4 (US4 scenarios 1-3, FR-010): the transcript shows subagent and prompt state truthfully.
 // The mock's triggers (packages/protocol/src/mock/index.ts, `sendPrompt`, `createSession`): a prompt
-// naming "crash" ends with the CLI exiting while a subagent runs; one naming "background subagent"
+// naming "CLI crash" ends with the CLI exiting while a subagent runs; one naming "background subagent"
 // starts a background run that reports finished a moment after its turn ends; a new structured
 // session's first prompt is delivered as the daemon delivers it.
 import { expect, test, type Page } from "@playwright/test";
@@ -14,7 +14,7 @@ async function send(page: Page, text: string): Promise<void> {
 
 test("a CLI that exits mid-turn leaves no subagent shown running", async ({ page }) => {
   await signIn(page);
-  await send(page, "crash");
+  await send(page, "CLI crash");
   await expect(page.getByTestId("transcript-cli-exited")).toBeVisible();
   const runs = page.getByTestId("spawn-run");
   await expect(runs).toHaveCount(1);

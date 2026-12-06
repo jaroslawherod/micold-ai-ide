@@ -73,6 +73,12 @@ describe("spawnTree", () => {
     expect(spawnTree(launched).roots[0]!.running).toBe(true);
     expect(spawnTree([...launched, said(4, "Built.", "b"), result(5, "b", "Built.")]).roots[0]!.running).toBe(false);
     expect(spawnTree(launched, true).roots[0]!.running).toBe(false);
+    // A background call the turn ended before it launched (denied, interrupted) never ran.
+    expect(spawnTree([call(1, "b", BG), outcome(2)]).roots[0]!.running).toBe(false);
+    // A run started inside a background run outlives the main turn too, until its own result.
+    const nested = [call(1, "b", BG), result(2, "b", "launched"), call(3, "c", "Task {}", "b"), outcome(4)];
+    expect(spawnTree(nested).roots[0]!.children[0]!.running).toBe(true);
+    expect(spawnTree([...nested, result(5, "c", "done", "b")]).roots[0]!.children[0]!.running).toBe(false);
     // `run_in_background: false` is an ordinary run.
     expect(spawnTree([call(1, "f", 'Task {"run_in_background":false}'), result(2, "f", "done")]).roots[0]!.running).toBe(false);
   });

@@ -67,11 +67,14 @@
 | M3 diff B | 1 | M3 conformance (sonnet) | f54d0fe322c9c9941f2d04cec777c248b998b548 | 0bd4ebcc9c579e2afbfd8a0841e0e34b9d9c1db9:f54d0fe322c9c9941f2d04cec777c248b998b548 | CHANGES (F1-F2 MAJOR: T022 tests, drift record; F3 MINOR; fixed) |
 | M3 diff A | 2 | M3 code diff (sonnet re-round) | cd69b6d8c0e3dcd36cd93576579fa56bee126460 | 331080c575ea35cd156c2c1873b87e368d8b4e18:cd69b6d8c0e3dcd36cd93576579fa56bee126460 | CLEAN (F1 MINOR: StartupScript refresh drops cleanups; not fixed) |
 | M3 diff B | 2 | M3 conformance (sonnet) | cd69b6d8c0e3dcd36cd93576579fa56bee126460 | 331080c575ea35cd156c2c1873b87e368d8b4e18:cd69b6d8c0e3dcd36cd93576579fa56bee126460 | CLEAN (F1 MINOR: stale dist-mock; fresh build passes 8/8) |
+| M4 diff A | 1 | M4 code diff (code-review skill, high) | 23877df1d6c850d807f7486e84860e55fc38c359 | eaca04415:23877df1d6c850d807f7486e84860e55fc38c359 | CHANGES (4 important: background end needs the CLI's `task_notification`, never-launched background run, nested runs of a background run, idle CLI exit; 2 nits: mock trigger word, mock timer after end; fixed all but the idle exit, declined below) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M4 | A r1 | A CLI that exits while idle with a background subagent still going writes no exit entry, so the run stays shown running | Needs a daemon change to `turn.rs` `on_exit` (an exit marker outside a turn); outside M4's tasks. Listed under follow-ups. |
+| M4 | A r1 | A background call answered by one error result (denied) stays running | `ContentEntry` carries no `is_error`; the interrupted/never-answered case is fixed. Listed under follow-ups. |
 
 ## Handover
 
@@ -89,4 +92,5 @@ None.
 
 ## Follow-ups not done
 
+- M4: end a background subagent when the CLI exits while idle (daemon exit marker outside a turn), and when its only result is an error (carry `is_error` on `ContentEntry`).
 - Keys typed while a returning terminal is in `opening` are dropped without a note (predates M2, but every switch-back now passes through `opening`).
