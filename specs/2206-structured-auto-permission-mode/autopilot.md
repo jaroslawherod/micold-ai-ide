@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: spec
-- **Next step**: round 2 spec re-review (sonnet, prompt /tmp/scratch-2206/spec-r2-prompt.txt); then next unit is clarify (no open markers)
+- **Phase**: clarify
+- **Next step**: plan unit (clarify round 1 found no critical ambiguities)
 
 ## Pull requests
 
@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | --- | --- | --- | --- | --- | --- |
 | Spec 2206 | 1 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | 5cdfba2dad85a6e33d5bbc176f9be2e0088711cf:3b64344aee37720722fa19968f9b427f23e13976 | CHANGES (F1-F3 MAJOR, F4-F6 MINOR; all fixed) |
 | Spec 2206 | 2 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | pending |
+| Spec 2206 | 2 | spec.md | c499754f76999c868efecafde9afec8a2918eb8c | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | CLEAN (F1-F2 MINOR, fixed) |
 
 ## Declined review findings
 

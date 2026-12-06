@@ -62,6 +62,12 @@ touched. Bypass, which never asks, does not become a default.
   so a request the classifier cannot settle reaches the user (FR-004).
 - Bypass is not a default anywhere and keeps its confirmation (feature 942 FR-014).
 
+### Session 2026-12-06
+
+- Clarify scan found no critical ambiguity; no question asked. Left to the plan: where the
+  Auto-unavailable notice sits and whether it is dismissible (FR-009), and the exact creators of
+  `SessionCreate` (Assumptions).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A new structured session runs unattended in Auto (Priority: P1)
