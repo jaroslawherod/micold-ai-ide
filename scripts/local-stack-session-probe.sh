@@ -153,7 +153,9 @@ ok(await conn.ask({ type: "open_terminal", daemon, session: real.session }), "op
 await until("Claude Code's own screen in the terminal", async () => {
   const text = plain(terminalText(real.session));
   if (/command not found|No such file or directory/.test(text)) fail(`the session did not start claude: ${text.slice(0, 300)}`);
-  return text.includes("Claude Code") ? true : undefined;
+  // Thrown, not undefined: until() reports the last error, so a timeout shows what was on screen.
+  if (!text.includes("Claude Code")) throw new Error(`screen so far: ${JSON.stringify(text.slice(-500))}`);
+  return true;
 });
 say('the real claude drew its own screen ("Claude Code") in the worktree session');
 ok(await conn.ask({ type: "end_session", daemon, session: real.session }), "end_session (real claude)");
@@ -210,7 +212,7 @@ const head = inDaemon(`cd ${worktree} && git rev-parse HEAD`).trim();
 if (head !== pushedLine) fail(`the worktree is at ${head}, the session pushed ${pushedLine}`);
 const pushes = JSON.parse(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "--raw",
   `/api/v1/namespaces/${process.env.ns}/services/fake-github:8080/proxy/__pushes`], { encoding: "utf8" }));
-const got = pushes.find((p) => p.ref === `refs/heads/${PUSHED}`);
+const got = pushes.findLast((p) => p.ref === `refs/heads/${PUSHED}`);
 if (!got) fail(`the fake GitHub received no push of ${PUSHED}: ${JSON.stringify(pushes)}`);
 if (got.repo !== "octo/repo" || got.commit !== head) fail(`the fake GitHub received ${JSON.stringify(got)}, not ${head} of octo/repo`);
 if (got.token !== TOKEN) fail("the push carried a token other than the project's");
