@@ -21,7 +21,7 @@ shortcut gaps. M4 makes transcript state truthful. Each milestone ships a Playwr
 **Testing**: Jest (`apps/client/tests`, pure logic and component tests), Playwright against the mock
 API (`apps/client/e2e`, projects chromium, firefox, webkit).
 **Target Platform**: web client in Chromium, Firefox, WebKit.
-**Project Type**: web client of the existing workspace. No Rust or protocol change (F4: the needs-update note comes from the snapshot's daemon status, not a new refusal reason).
+**Project Type**: web client of the existing workspace. Web client, plus one additive Rust/protocol change for `{issue_body}` only (M3: `GithubIssue.body`, `RenderPromptTemplate.issue_body`). The needs-update note needs no change (F4: it comes from the snapshot's daemon status, not a new refusal reason).
 **Constraints**: strings only via `src/i18n/en.json` and `pl.json`; Alt+N matched on `code === "KeyN"`.
 
 ## Constitution Check
@@ -30,7 +30,7 @@ API (`apps/client/e2e`, projects chromium, firefox, webkit).
 - [x] II. Multi-Session: transcripts already keyed by session id (`key={sessionId}`), guarded by an e2e (FR-007); kept terminals per session id in a registry (FR-005); no cross-session state.
 - [x] III. Worktree: the default row stays the sanctioned Default location; only its label changes.
 - [x] IV. Local-First: client-only, in-memory state, no new service.
-- [x] V. TS + RN client: UI only; no protocol change; generated types untouched.
+- [x] V. TS + RN client: UI, plus the additive `{issue_body}` fields (optional, backward compatible); generated types regenerated with `mise run api-types` in M3 only.
 - [x] VI. Web reach: e2e runs on all three browsers; Alt+N on `KeyN`; WebKit dialog/drawer cases covered.
 - [x] VII. Docs: `docs/user-guide/web-client.md` updated in M1 (worktree label, expansion), M2 (terminals kept) and M3 (shortcuts); a task in each.
 - [x] VIII. Reusable UI: `Choice` fixed in place (shared); drawer reuses `ModalDrawer`; one shared label helper, no feature-local fork.
@@ -74,7 +74,8 @@ apps/client/src/
   features/transcript/*             # subagents, prefill (FR-010); no store change (FR-007 is a guard test)
   features/settings/{SettingsPage,StartupScript}.tsx                   # drawer, Edit gate (FR-008)
   features/navigation/shortcuts.ts  # no-daemon toast (FR-009); terminal keys: cause unknown until the e2e (see Risks)
-  features/projects/NewWorktreeDialog.tsx, packages/protocol/src/promptTemplate.ts # {issue_body} (FR-009)
+  features/projects/NewWorktreeDialog.tsx, packages/protocol/src/{promptTemplate,api}.ts, real/RealOrchestratorApi.ts, generated/client-api.ts # {issue_body} (FR-009)
+crates/micold-core/src/client_api/messages.rs, crates/micold-daemon/src/{github_reads.rs,orchestrator/ws.rs,orchestrator/directory.rs} # additive issue_body (FR-009, M3)
   i18n/{en,pl}.json
 apps/client/e2e/{worktree-session,settings-shortcuts,transcript-state}.spec.ts  # new
 apps/client/e2e/terminal.spec.ts   # extended for M2 (its mock echoes typed input)
@@ -88,7 +89,7 @@ docs/user-guide/web-client.md
 |---|---|---|---|
 | M1 | Worktree to session flow: shared "default worktree" label (sidebar, Overview, picker); open session's worktree expanded, others collapsed, manual collapse kept until open session changes; drawer-picked worktree persists; `?session=` not dropped | 001-004 | `worktree-session.spec.ts`: create worktree, start session, assert expanded + selected + "default worktree" sibling; expansion and manual collapse kept across a real `?session=` push; 400 px drawer pick then New session; late `?session=` |
 | M2 | Terminals kept on switch (registry); no terminal above dialog backdrop; needs-update note for a terminal on a needs-update daemon; two-transcript isolation guard | 005-007 | `terminal.spec.ts` (extended): type, switch away via `?session=` push and back, same scrollback shown once, typing still works; dialog hit-test; needs-update note; two transcripts (a guard: may pass before the change, see Risks) |
-| M3 | Settings drawer under 600 px; `Choice` checked state; Edit gated on known editability; `{issue_body}` prefill; Alt+N no-daemon toast; `?`/Alt+N reach focused terminal | 008, 009 | `settings-shortcuts.spec.ts`: 400 px drawer, aria-checked, editability, prefill, shortcuts |
+| M3 | Settings drawer under 600 px; `Choice` checked state; Edit gated on known editability; `{issue_body}` prefill; Alt+N no-daemon toast; `?`/Alt+N reach focused terminal | 008, 009 | `settings-shortcuts.spec.ts`: 400 px drawer, aria-checked, editability, prefill, shortcuts; `api-types --check`, `test-core` roundtrip, daemon `ws_prompt_prefill` |
 | M4 | Crashed turn clears running subagents; background subagent stays running; duplicate prefill leaves one copy | 010 | `transcript-state.spec.ts`: crashed turn, background subagent, duplicate prefill |
 
 M1 is first and independently shippable. Each milestone's tasks begin with its failing tests. FR-011
@@ -106,6 +107,7 @@ guards it.
 
 ## Risks
 
+- **Additive wire change (M3).** `issue_body` is optional on both messages, so older clients and daemons interoperate; the generated TS types are regenerated and checked with `mise run api-types -- --check`.
 - **Hidden-terminal streams (F1).** A hidden `TerminalView` closes its stream on purpose
   (TerminalView.web.tsx:57), so FR-005 is "resume from `next`, screen kept", not "one connection
   held open": at most 8 hidden sockets are not worth holding. The registry keeps the xterm

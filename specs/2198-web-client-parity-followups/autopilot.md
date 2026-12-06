@@ -8,7 +8,7 @@
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
 - **Phase**: tasks
-- **Next step**: tasks review round 3 (last allowed; prompt /tmp/scratch-2198/tasks-review-r3-prompt.txt, sonnet; REVIEW-NEEDED), then open the design PR (title/body in /tmp/scratch-2198/pr-title.txt, pr-body.md)
+- **Next step**: open the design PR (title/body in /tmp/scratch-2198/pr-title.txt, pr-body.md); tasks review cap reached
 
 ## Pull requests
 
@@ -34,6 +34,7 @@
 | D4 | plan | Transcript mixing (F5) | No defect visible in code (`key={sessionId}`, per-view state, stale handles ignored); M2 ships a guard e2e, no store; if it fails the cause becomes a task | agent-resolved | SessionContent.tsx:155, TranscriptView.tsx:152-187 |
 | D5 | plan | `attentionSessions` (F6) | Dropped: already deleted in 2174 M4a | agent-resolved | drift-M4a.md:10 |
 | D6 | tasks | speckit-analyze | Forked skill needs an Agent (absent in cloud): consistency checked by hand. FR-001..011 each map to a task, a user-guide task sits in every milestone, all four tiers `full`. Round 2 fix: the orchestrator issue list has no body and the daemon renders the template, so T025 carries `{issue_body}` through the wire (GithubIssue.body, RenderPromptTemplate.issue_body), Api and dialogs; T020 mock fills it; all-offline fixture mode is a `?mock-daemons=offline` URL param (no `__micoldMock` hook). Tests precede code after tasks review round 1 fixes: M1 starts with the failing e2e (T001) and Jest (T002), then i18n and stores (T003-T004); M2-M4 each add a mock-fixture task (T010, T020, T029) before their e2e | agent-resolved | tasks.md |
+| D7 | tasks | Review cap | Round 3 (last allowed) returned only doc-consistency MAJORs (plan.md vs T025; M3 Verify). Fixed without a 4th review; M3's milestone reviews A/B are the check | agent-resolved | tasks.md, plan.md |
 
 ## Review rounds
 
@@ -45,7 +46,7 @@
 | plan | 2 | plan fixes (sonnet) | 930e152aa | 3f1bd4cd1ed430a1f3ef46ca671f6355897aa616:930e152aacfc0c183a8fbb93550a45b821836967 | CLEAN (3 MINOR F1-F3: needs-update status path via SessionContent/TerminalPanes, Jest row, index.tsx path + sign-out reset; fixed, prose only) |
 | tasks | 1 | tasks.md, milestones (opus) | e293a655c | c3d74aeb4fb85c8282b8ef030cce163d701e3b5e:13b15ac8fd701466bb49a623aea22c2bd1d1319d | CHANGES (F1-F2 MAJOR, F3-F5 MINOR; all fixed) |
 | tasks | 2 | tasks.md fixes (sonnet) | 29dad4768ee42179a55f786056acbff2e8aedc3b | 5f195afbfb04caf0286242d7195df9bdd6bb4d10:e293a655c3aeb9c683f64641fd46bd7d2defc0b8 | CHANGES (F1-F2 MAJOR: {issue_body} not carried by Api/wire, offline daemon not "no daemon online"; F3-F4 MINOR; all fixed in the next commit) |
-| tasks | 3 | tasks.md round 2 fixes (sonnet, scoped) | 076ed292dfec18a4164e9a9063506678ff4439da | 69316c8ae332bc08d946b0a1c1688a6ebd99e48f:076ed292dfec18a4164e9a9063506678ff4439da | pending |
+| tasks | 3 | tasks.md round 2 fixes (sonnet, scoped) | 076ed292dfec18a4164e9a9063506678ff4439da | 69316c8ae332bc08d946b0a1c1688a6ebd99e48f:076ed292dfec18a4164e9a9063506678ff4439da | CHANGES (F1-F2 MAJOR: plan.md not reflecting additive Rust/protocol change; M3 Verify/T028 lacking api-types, test-core, gate; F3-F4 MINOR: daemon prefill test, T020/T025 api.ts dependency; all fixed, no 4th review) |
 
 ## Declined review findings
 
