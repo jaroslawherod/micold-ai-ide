@@ -1,6 +1,6 @@
 // #2061 T063: hidden terminals are capped, the least recently shown dropped first.
 import { daemonId, type SessionId } from "@micold/protocol";
-import { resetKeptTerminals, showTerminal, useKeptTerminals, type KeptTerminal } from "../../src/features/session/keptTerminals";
+import { pruneKeptTerminals, resetKeptTerminals, showTerminal, useKeptTerminals, type KeptTerminal } from "../../src/features/session/keptTerminals";
 
 const d = daemonId("d1");
 const id = (n: number) => `s${n}` as SessionId;
@@ -12,6 +12,12 @@ describe("showTerminal", () => {
     kept = showTerminal(kept, id(2), d);
     kept = showTerminal(kept, id(1), d);
     expect(ids(kept)).toEqual([id(1), id(2)]);
+  });
+
+  it("replaces the daemon of a terminal shown again with another one", () => {
+    const d2 = daemonId("d2");
+    const kept = showTerminal(showTerminal([], id(1), d), id(1), d2);
+    expect(kept.map((k) => k.daemon)).toEqual([d2]);
   });
 
   it("past the cap drops the least recently shown, not the oldest added", () => {
@@ -55,6 +61,20 @@ describe("useKeptTerminals", () => {
     prune(() => true);
     expect(useKeptTerminals.getState().kept).toBe(before);
     prune((s) => s === id(2));
+    expect(ids(useKeptTerminals.getState().kept)).toEqual([id(2)]);
+  });
+});
+
+describe("pruneKeptTerminals", () => {
+  beforeEach(() => resetKeptTerminals());
+
+  it("drops ended sessions, and does nothing before a snapshot has loaded", () => {
+    const { show } = useKeptTerminals.getState();
+    show(id(1), d, () => true);
+    show(id(2), d, () => true);
+    pruneKeptTerminals(undefined);
+    expect(ids(useKeptTerminals.getState().kept)).toEqual([id(1), id(2)]);
+    pruneKeptTerminals([{ id: id(2) }]);
     expect(ids(useKeptTerminals.getState().kept)).toEqual([id(2)]);
   });
 });

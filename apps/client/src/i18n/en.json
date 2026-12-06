@@ -113,7 +113,7 @@
   "terminal.label": "Terminal",
   "terminal.ended": "Session ended. Exit status {status}.",
   "terminal.endedNoStatus": "Session ended.",
-  "terminal.daemonNeedsUpdate": "The daemon needs an update before this terminal can open.",
+  "terminal.daemonNeedsUpdate": "The daemon needs an update; this terminal resumes once it is updated.",
   "terminal.reconnecting": "Connection lost. The terminal resumes when it is back.",
   "terminal.gap": "[{count, plural, one {# byte} other {# bytes}} of output were dropped]",
   "terminal.webOnly": "The terminal is available in the web client only.",

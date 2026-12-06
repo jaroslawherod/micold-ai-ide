@@ -19,7 +19,7 @@ export interface KeptTerminal {
 
 /**
  * `kept` after showing `id`: those no longer `live` (ended, gone from the list) are dropped, `id` is
- * added (or its `shown` raised), the order of the others unchanged so no mounted terminal moves, and
+ * added (or its `shown` raised and its `daemon` replaced, so the registry sees a moved session), the order of the others unchanged so no mounted terminal moves, and
  * past `cap` the least recently shown are dropped.
  */
 export function showTerminal(
@@ -31,7 +31,7 @@ export function showTerminal(
 ): KeptTerminal[] {
   kept = kept.filter((k) => k.id === id || live(k.id));
   const shown = kept.reduce((n, k) => Math.max(n, k.shown), 0) + 1;
-  const next = kept.some((k) => k.id === id) ? kept.map((k) => (k.id === id ? { ...k, shown } : k)) : [...kept, { id, daemon, shown }];
+  const next = kept.some((k) => k.id === id) ? kept.map((k) => (k.id === id ? { ...k, daemon, shown } : k)) : [...kept, { id, daemon, shown }];
   if (next.length <= cap) return next;
   const keep = new Set(
     [...next]
@@ -65,6 +65,13 @@ export const useKeptTerminals = create<KeptStore>((set) => ({
       return kept.length === s.kept.length ? s : commit(kept);
     }),
 }));
+
+/** Prunes the kept terminals of sessions that ended or went away, from any page (not a snapshot still loading). */
+export function pruneKeptTerminals(sessions: readonly { id: SessionId }[] | undefined): void {
+  if (!sessions) return;
+  const live = new Set(sessions.map((s) => s.id));
+  useKeptTerminals.getState().prune((id) => live.has(id));
+}
 
 /** Sign-out: forget every kept terminal, and dispose them. */
 export function resetKeptTerminals(): void {

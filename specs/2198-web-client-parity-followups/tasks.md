@@ -34,7 +34,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [x] T010 [US2] Mock fixture for the M2 e2e: in `packages/protocol/src/mock/fixture.ts` and `index.ts` add a fixed third daemon `d3` with status `needs-update`, owning one project with one terminal session (FR-007), and a second running transcript session for the isolation guard; update the fixture header comment ("2 daemons") and any spec asserting daemon counts (`e2e/sidebar.spec.ts`, `e2e/smoke.spec.ts`, Jest mock tests); no `__micoldMock` hook (plan.md), only fixed fixture data. Existing specs must still pass
+- [x] T010 [US2] Mock fixture for the M2 e2e: in `packages/protocol/src/mock/fixture.ts` and `index.ts` add a fixed third daemon `d3` with status `needs-update`, owning one project with one terminal session (FR-007), and a second running transcript session for the isolation guard; update the fixture header comment ("2 daemons") and any spec asserting daemon counts (`e2e/sidebar.spec.ts`, `e2e/smoke.spec.ts`, Jest mock tests); no `__micoldMock` hook (plan.md), only fixed fixture data. Existing specs must still pass (no change, see D9)
 - [x] T011 [US2] Extend `e2e/terminal.spec.ts` (fails before): type, switch away via a real `?session=` push and back, scrollback shown once, typing still works (FR-005); dialog hit-test: no terminal text above the backdrop (FR-006); needs-update note on a needs-update daemon, not "Connection lost" (FR-007); two-transcript isolation guard, which may pass before the change (plan.md, Risks; FR-007)
 - [x] T012 [P] [US2] Jest: `tests/terminal/terminalRegistry.test.ts` (new) (resume cursor, dispose on eviction at cap 8, session end, daemon change, sign-out), `tests/session/keptTerminals.test.ts` (store), `tests/session/errors.test.ts` (new) (each refusal reason mapped), needs-update derivation in `tests/session/TerminalView.test.tsx`
 
@@ -43,7 +43,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 - [x] T013 [US2] Create `src/features/terminal/terminalRegistry.ts` (Terminal + `next` per session id, module-level, disposal triggers; reset by `src/features/shell/signOut.ts`)
 - [x] T014 [US2] `src/features/terminal/TerminalView.web.tsx`: attach/detach a registry terminal instead of create/dispose, reopen the stream from `next` (FR-005)
 - [x] T015 [US2] `src/features/session/keptTerminals.ts` to a zustand store; `SessionContent.tsx` and `TerminalPanes.tsx` read it, replacing `visited` `useState`; both pass the daemon status in place of `online` to `TerminalView`, which shows the needs-update note (FR-005, FR-007). Strings in en + pl
-- [x] T016 [P] [US2] `src/components/AppDialog.tsx`: raise the dialog layer above the terminal's stacking context (FR-006)
+- [x] T016 [P] [US2] `src/components/AppDialog.tsx`: raise the dialog layer above the terminal's stacking context (FR-006) (guard only, see D10)
 - [x] T017 [US2] If the isolation guard in T011 fails, add a task for the cause it names (otherwise record "no defect found" in the ledger)
 - [x] T018 [US2] User guide: `docs/user-guide/web-client.md` (terminals kept across session switches)
 - [x] T019 [US2] Run `pnpm --filter @micold/client web:export:mock`, then `pnpm --filter @micold/client e2e e2e/terminal.spec.ts e2e/dialogs.spec.ts` on all three browsers (xterm re-parenting risk, plan.md); the real-stack `e2e/stack/terminal.spec.ts` runs through `mise run client-e2e-stack`

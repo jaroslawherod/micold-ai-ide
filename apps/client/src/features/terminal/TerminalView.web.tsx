@@ -133,6 +133,7 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
     let disposed = false;
 
     const sendSize = () => {
+      if (entry.disposed) return;
       fit.fit();
       if (state.connection === "live") handle?.resize(term.cols, term.rows);
     };
@@ -156,7 +157,7 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       const next = orchestrator.openTerminal({ daemon, session: sessionId }, from);
       handle = next;
       off = next.onOutput((event) => {
-        if (disposed || handle !== next) return;
+        if (disposed || entry.disposed || handle !== next) return;
         if (event.type === "refused") {
           // A closed terminal is not a busy daemon: say what happened and how to get it back.
           setRefusal(event.reason === "busy" ? "terminal.busy" : refusalMessage(event.reason));

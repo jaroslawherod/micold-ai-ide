@@ -46,7 +46,7 @@ export function SessionContent({
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
-  // The terminal sessions shown since this view opened stay mounted, hidden, so switching back keeps
+  // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [asking, setAsking] = useState<"end" | "rename" | null>(null);
   const visited = useKeptTerminals((s) => s.kept);
@@ -75,14 +75,8 @@ export function SessionContent({
     const live = new Set(sessions?.map((s) => s.id));
     // The companion is kept too, before the open one, so the open one stays the most recent.
     useKeptTerminals.getState().show(sessionId, daemon, (id) => live.has(id), companionDaemon && companion ? { id: companion.id, daemon: companionDaemon } : undefined);
-    // Pruned when another session is shown; until then a gone one is only left out at render.
+    // An ended session is pruned by the snapshot provider (SnapshotProvider.tsx), on any page; a gone one is also left out at render.
   }, [terminal, daemon, sessionId, companion?.id, companionDaemon]);
-  // A session that ended or went away takes its kept terminal with it (never from a snapshot not yet loaded).
-  useEffect(() => {
-    if (!sessions) return;
-    const live = new Set(sessions.map((s) => s.id));
-    useKeptTerminals.getState().prune((id) => live.has(id));
-  }, [sessions]);
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];

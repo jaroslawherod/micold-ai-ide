@@ -152,7 +152,7 @@ describe("TerminalView (web)", () => {
     const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} daemonStatus="needs-update" />, mock);
     await view;
     expect(opened).not.toHaveBeenCalled();
-    expect(screen.getByTestId("terminal-status")).toHaveTextContent("The daemon needs an update before this terminal can open.");
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("The daemon needs an update; this terminal resumes once it is updated.");
     expect(screen.queryByText(/Connection lost/)).toBeNull();
   });
 
