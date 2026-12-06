@@ -338,7 +338,7 @@ fn put_back(inline: &Path, kept: &Kept) {
 /// Replace `target` whole (`owner_only::replace_with`: a temporary file beside it, synced, renamed,
 /// the directory synced and its mode left alone). The new file takes the mode and owner of `like`,
 /// the file it replaces; owner-only without one.
-fn replace_file(
+pub(crate) fn replace_file(
     target: &Path,
     bytes: &[u8],
     like: Option<&std::fs::Metadata>,

@@ -471,11 +471,10 @@ A session (terminal or structured, every provider) and a worktree setup script s
 explicit environment, never the daemon's whole one: the basics, the variables the daemon sets for
 that session itself (the task socket, the hook URL and token, the terminal settings, the `gh` and git
 credential wiring, `session.env`, the environment-include script's output), and the names on the
-allowlist, with the daemon's value. On Linux and macOS the basics are `PATH`, `HOME`, `LANG`, `LC_*`,
+allowlist, with the daemon's value. The basics are `PATH`, `HOME`, `LANG`, `LC_*`,
 `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TMPDIR` and `TZ`, plus the variables that place a
 provider's own configuration (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
-`PI_CODING_AGENT_DIR`), which the daemon reads itself; on Windows also `SystemRoot`, `ComSpec`,
-`PATHEXT`, `USERPROFILE`, `TEMP` and `TMP`. Variables your start script exported are not passed on
+`PI_CODING_AGENT_DIR`), which the daemon reads itself. Variables your start script exported are not passed on
 unless named in `session.env_allowlist` or in the project's allowlist. A name the daemon does not have
 stays unset. The session view lists the names it received, never the values.
 
@@ -484,8 +483,13 @@ stays unset. The session view lists the names it received, never the values.
 
 After an upgrade the daemon tells you once which of the variables it had are no longer passed on,
 by name (the *Settings > Daemons* row in orchestrator mode, a notice in the client otherwise). It
-writes `env-notice` in its data directory when you have seen the notice; until then it keeps
-`env-notice.pending` and repeats the notice on every connect.
+writes `env-notice` in its data directory once a client has taken the notice; until then it keeps
+`env-notice.pending` and repeats the notice on every connect. An orchestrator keeps the names in its
+database until you dismiss them under the daemon's row, so restarting it before you read the notice
+loses nothing. In orchestrator mode the daemon-wide list is edited under *Settings > the daemon*
+(*Variables for every project of this daemon*): the daemon writes `session.env_allowlist` into its own
+configuration file, other keys and comments kept, and sessions started afterwards get it. A daemon
+without a configuration file, or a container or pod daemon, shows the list read only.
 
 #### SSH remotes, signing and registry files in a container or pod
 

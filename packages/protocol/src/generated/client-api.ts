@@ -623,6 +623,31 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "get_daemon_env_allowlist";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The names.
+       */
+      names: string[];
+      type: "set_daemon_env_allowlist";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "dismiss_env_notice";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The project's id.
        */
@@ -1499,6 +1524,18 @@ export type ServerMessage1 =
        */
       script?: StartupScriptForm | null;
       type: "startup_script";
+    }
+  | {
+      /**
+       * The daemon may change it: it started with a configuration file and is not a container
+       * or pod daemon.
+       */
+      editable: boolean;
+      /**
+       * The names, sorted.
+       */
+      names: string[];
+      type: "daemon_env_allowlist";
     }
   | {
       /**

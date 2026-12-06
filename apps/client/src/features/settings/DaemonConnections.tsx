@@ -62,6 +62,8 @@ function DaemonRow({ daemon, detail }: { daemon: Daemon; detail: DaemonDetail | 
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
   const [confirming, setConfirming] = useState(false);
+  // The owner has dismissed the upgrade notice: the orchestrator forgot it, and this row stops showing it.
+  const [noticeSeen, setNoticeSeen] = useState(false);
   const online = daemon.status === "online";
   const lastSeen = detail ? (detail.lastSeen ? t("settings.daemons.lastSeen", { time: new Date(detail.lastSeen * 1000).toLocaleString() }) : t("settings.daemons.neverSeen")) : null;
   return (
@@ -83,10 +85,17 @@ function DaemonRow({ daemon, detail }: { daemon: Daemon; detail: DaemonDetail | 
           {t("settings.daemons.details", { kind: detail.kind, version: detail.protocolVersion })} · {lastSeen}
         </Text>
       ) : null}
-      {detail?.envNotice?.length ? (
-        <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">
-          {t("settings.daemons.envNotice", { names: detail.envNotice.join(", ") })}
-        </Text>
+      {detail?.envNotice?.length && !noticeSeen ? (
+        <View style={{ gap: spacing.xs }}>
+          <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">
+            {t("settings.daemons.envNotice", { names: detail.envNotice.join(", ") })}
+          </Text>
+          <View style={{ flexDirection: "row" }}>
+            <Button compact disabled={busy} onPress={() => run(() => orchestrator.dismissEnvNotice(daemon.id), () => setNoticeSeen(true))} accessibilityLabel={t("settings.daemons.envNoticeDismiss", { name: daemon.name })}>
+              {t("settings.daemons.envNoticeDismiss", { name: daemon.name })}
+            </Button>
+          </View>
+        </View>
       ) : null}
       {confirming ? (
         <View testID={`daemon-forget-confirm-${daemon.id}`} style={{ gap: spacing.xs }}>

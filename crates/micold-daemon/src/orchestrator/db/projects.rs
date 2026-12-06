@@ -116,8 +116,7 @@ impl SqlProjectStore {
                     default_branch: row.try_get("default_branch")?,
                     git_author: author.0.zip(author.1),
                     token: row.try_get("token_id")?,
-                    env_allowlist: serde_json::from_str(&row.try_get::<String, _>("env_allowlist")?)
-                        .unwrap_or_default(),
+                    env_allowlist: allowlist_of(&identity, &row.try_get::<String, _>("env_allowlist")?),
                     placements: placed,
                     identity,
                 });
@@ -247,5 +246,32 @@ impl SqlProjectStore {
             tx.commit().await?;
             Ok(RowUpdate::Done { old_token })
         })
+    }
+}
+
+/// A project's kept allowlist. A row that is not a list of names yields none (so no variable is
+/// passed on), and the project is named in the log, never the row's contents.
+fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
+    serde_json::from_str(kept).unwrap_or_else(|_| {
+        tracing::warn!(
+            project,
+            "a project's kept environment allowlist is not a list of names; none is applied"
+        );
+        Vec::new()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowlist_of;
+
+    #[test]
+    fn a_kept_allowlist_that_is_not_a_list_applies_none() {
+        assert_eq!(
+            allowlist_of("p", r#"["A_VAR","B_VAR"]"#),
+            ["A_VAR", "B_VAR"]
+        );
+        assert!(allowlist_of("p", "{not json").is_empty());
+        assert!(allowlist_of("p", r#"{"A_VAR":1}"#).is_empty());
     }
 }

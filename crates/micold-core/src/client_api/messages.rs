@@ -421,6 +421,28 @@ pub enum RequestBody {
         /// The new start script; `null` removes it.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
+    /// The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and
+    /// whether the daemon may change it; answered `daemon_env_allowlist` (#2175, FR-045).
+    GetDaemonEnvAllowlist {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Replace the daemon-wide environment allowlist in the daemon's configuration file; answered
+    /// `daemon_env_allowlist` read back. Names only; a reserved name is refused `env_reserved`
+    /// and a malformed one `env_name_invalid` (#2175, FR-045). Sessions started afterwards get
+    /// it.
+    SetDaemonEnvAllowlist {
+        /// The daemon's id.
+        daemon: String,
+        /// The names.
+        names: Vec<String>,
+    },
+    /// The owner has seen the daemon's one-time upgrade notice (`DaemonDetail.env_notice`): the
+    /// orchestrator forgets it; answered `ok` (#2175, FR-046).
+    DismissEnvNotice {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Whether the project's Jira API token is stored on its daemon's machine; answered
     /// `jira_token` (#2061 M5c2).
     GetJiraToken {
@@ -1275,6 +1297,9 @@ impl RequestBody {
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
             | Self::SetStartupScript { daemon, .. }
+            | Self::GetDaemonEnvAllowlist { daemon }
+            | Self::SetDaemonEnvAllowlist { daemon, .. }
+            | Self::DismissEnvNotice { daemon }
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
@@ -1683,6 +1708,14 @@ pub enum ServerBody {
         editable: bool,
         /// The start script, `null` when the daemon has none.
         script: Option<crate::protocol::messages::StartupScriptForm>,
+    },
+    /// The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).
+    DaemonEnvAllowlist {
+        /// The daemon may change it: it started with a configuration file and is not a container
+        /// or pod daemon.
+        editable: bool,
+        /// The names, sorted.
+        names: Vec<String>,
     },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {

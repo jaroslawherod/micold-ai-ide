@@ -1114,6 +1114,41 @@ mod tests {
         (PathBuf::from("/p"), SessionLocation::Worktree(dir.into()))
     }
 
+    /// #2175 FR-044 (review B-F5): the setup run's own spawn, `run_blocking`, passes the daemon's
+    /// basics and the task's allowlisted variables and nothing else of the daemon's environment.
+    #[test]
+    fn a_setup_run_gets_only_the_basics_and_the_allowlisted_variables() {
+        const OTHER: &str = "SETUP_ENV_OTHER_2175";
+        const ALLOWED: &str = "SETUP_ENV_ALLOWED_2175";
+        std::env::set_var(OTHER, "not-passed");
+        std::env::set_var(ALLOWED, "passed");
+        let dir = tempfile::tempdir().unwrap();
+        let state = DaemonState::new(crate::catalog::Catalog::ephemeral());
+        state
+            .begin_session_task(
+                &micold_core::work_order::TaskId::new("t1"),
+                "remote:github.com/a/b",
+                None,
+                &[ALLOWED.to_owned()],
+                dir.path(),
+            )
+            .unwrap();
+        let ended = run_blocking(
+            &state,
+            &key("a"),
+            RunId(1),
+            dir.path(),
+            &SetupCommand::parse("env > env.out").expect("a command"),
+        );
+        assert!(matches!(ended, Ended::Exited(_)), "{ended:?}");
+        let seen = std::fs::read_to_string(dir.path().join("env.out")).unwrap();
+        std::env::remove_var(OTHER);
+        std::env::remove_var(ALLOWED);
+        assert!(seen.contains(&format!("{ALLOWED}=passed")), "{seen}");
+        assert!(!seen.contains(OTHER), "{seen}");
+        assert!(seen.contains("PATH="), "the basics stay");
+    }
+
     #[test]
     fn a_start_without_a_command_is_not_configured_and_sends_nothing() {
         let mut runs = SetupRuns::default();

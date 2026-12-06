@@ -200,10 +200,12 @@ to be connected: the registry, the mappings and the tokens are the orchestrator'
   `MICOLD_*` and the other names the daemon owns) is refused with *This variable is set by the daemon
   or carries a credential; use the token store or an upstream credential instead*, and nothing is
   saved. The order carries the names only; the value is the daemon's own. A daemon's own default
-  list is `session.env_allowlist` in its configuration file; the two are added together.
+  list (`session.env_allowlist` in its configuration file) is edited under that daemon in *Settings*,
+  *Variables for every project of this daemon*; the two are added together.
 
 After an upgrade, a daemon that dropped variables it used to pass on lists their names once under
-its row in *Daemons* (names only, never values). The session view shows the names a session received.
+its row in *Daemons* (names only, never values), with a *Dismiss the notice* button; the orchestrator
+keeps it until you press it, across a restart. The session view shows the names a session received.
 
 The registry, its mappings, allowlists and placements are kept in the orchestrator's database and
 survive a restart. A mapping made before this version is in the registry after the upgrade.

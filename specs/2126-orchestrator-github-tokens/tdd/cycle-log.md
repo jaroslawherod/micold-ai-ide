@@ -170,3 +170,54 @@ Review fixes (round 1, A and B), red first:
   with the counter `TaskTokens::messages` (coverage of behaviour that already held, so no red);
   `ws_worktree_token` now asserts no socket directory is left after the order and its `EndTask`.
 - B F1, F2, F4: documentation (this section, drift-M5b.md, T048's wording).
+
+## M15 (#2175, sub-epic E: explicit session environment and allowlist)
+
+Written honestly: M15 went in as one commit (3b34888, `feat(2126): start sessions and setup scripts with an
+explicit environment`), tests and code together, so there is no red-first history for the milestone's
+own behaviours. What each test is and how it was seen:
+
+- T101/T102 `session_env::build`, `is_reserved_env_name`, `check_name`, `normalize_allowlist`
+  (`crates/micold-core/src/session_env.rs` tests): written with the code; seen green only
+  (`cargo test -p micold-core --test main`, `session_env`).
+- T103/T104 per spawn site (`crates/micold-daemon/tests/session_env.rs`; `startup_script.rs` whose old
+  expectation, a start script's exports reaching a session, was changed to the new rule): written with
+  the code; green only (the old `startup_script.rs` expectation was rewritten to the new rule, a
+  deliberate change recorded in drift-M15.md, not seen failing first).
+- T104a/T105 reserved names on `update_project`, the work order and `daemon_config` V16, the `0006`
+  migration chain, `SessionSummary.env_received` (`tests/orchestrator/project_registry.rs`,
+  `daemon_config/tests.rs`, `store_migrations.rs` through the new `v0006.sql`): written with the code;
+  green only.
+- T106/T107 notice files and messages (`crates/micold-daemon/src/env_notice.rs` tests): written with the
+  code; green only.
+- T107a/T108 client (`apps/client/tests/settings/orchestratorProjects.test.tsx`,
+  `daemons.test.tsx`, `session/sessionHeader.test.tsx`, `e2e/settings-allowlist.spec.ts`): written with the
+  components; jest green only; the Playwright spec was not run here (no browsers), CI runs it.
+
+Review fixes (round 1, A and B):
+
+- A-F1: `tests/orchestrator/ws_env_notice.rs::a_notice_not_yet_seen_survives_an_orchestrator_restart_until_the_owner_dismisses_it`.
+  **Red seen**: with the store not attached to `Shared` (the old in-memory behaviour) the restart
+  assertion failed, `left: []` against the kept names. Green with `env_notices` (migration `0007`,
+  `db/env_notices.rs`) written before the acknowledgement. `db::env_notices` lib test (reopen, replace,
+  dismiss, tenant) written with the store; green only.
+- A-F3: the respawn path now records `env_received`, the removal paths drop it. No new test: the paths
+  need a live PTY session; checked by reading and covered by the existing session-summary tests.
+- A-F4: `tests/startup_script.rs` stand-in selects the allowlisted values only; the base comes from
+  `spawn_shell` (`apply_session_base`). The file's tests stay green (the stand-in change is a test edit).
+- A-F5: `db::projects::tests::a_kept_allowlist_that_is_not_a_list_applies_none` written with the fix
+  (the behaviour is unchanged, a warning naming the project is new; green only).
+- B-F1: `env_allowlist_edit::tests` (sorted write, reserved or malformed refused with the file
+  untouched, empty removes the key) and `tests/orchestrator/ws_env_notice.rs::the_daemon_wide_allowlist_is_saved_in_the_daemon_configuration_and_refuses_reserved_names`
+  (client request to the daemon's file, refusals, `not_editable`): written with the code; the first run
+  of the unit tests failed on the test's own configuration text (no `schema = 1`), fixed in the test;
+  jest `daemonEnvAllowlist.test.tsx`, `daemons.test.tsx` (dismiss, local-mode notice) and
+  `packages/protocol/tests/real/daemons.test.ts` written with the client code; green only.
+- Found by the full workspace run, not by review: `store_migrations::two_starters_on_one_database_apply_each_migration_once`
+  failed once (`duplicate column name: env_allowlist`, migration `0006` raced by two starters; red seen
+  there); green after `lost_the_race` also takes `duplicate column` (six reruns green). The same run
+  failed `client_api::classify` for the three new request kinds, fixed by listing them in the test.
+- B-F5: `setup::tests::a_setup_run_gets_only_the_basics_and_the_allowlisted_variables` calls
+  `run_blocking` itself; written after the code it checks (pre-existing behaviour), green only. The
+  structured spawn has no equivalent test: it needs a provider CLI on `PATH`; `apply_session_base` on the
+  structured `Command` is covered in `tests/session_env.rs`.

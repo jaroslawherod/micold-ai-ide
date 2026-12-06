@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: M15 gate green, reviews A and B owed
-- **Next step**: the orchestrator runs review A (code-review, high) and review B (conformance, sonnet) on the snapshot below, then CI, then merges M15; M16 follows.
+- **Phase**: M15 round-1 review fixes pushed, round 2 owed
+- **Next step**: the orchestrator runs round 2 of reviews A and B (sonnet) on the fix diff (`review-snapshot.sh diff` from the round-1 snapshot), then CI, then merges M15; M16 follows.
 
 ## Pull requests
 
@@ -48,8 +48,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
 | Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
 | Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
-| M15 review A (code-review, high) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | OWED: `claude -p` is not signed in in this container, no Agent tool; the orchestrator runs it |
-| M15 review B (conformance, sonnet) | 1 | M15 diff | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | OWED, as review A; Verify: `cargo test -p micold-core session_env`, `cargo test -p micold-daemon --test session_env`, client jest allowlist tests |
+| M15 review A (code-review, opus) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: A-F1 MAJOR (notice lost on orchestrator restart) fixed: stored in the registry DB (migration 0007) before the ack, dismissed by `dismiss_env_notice`, test through a restart seen red then green; A-F2 MAJOR declined (Linux only); A-F3 fixed (respawn records, removals drop `env_received`); A-F4 fixed; A-F5 fixed (warning naming the project). Round 2 owed (orchestrator, sonnet, on the fix diff) |
+| M15 review B (conformance, sonnet) | 1 | M15 diff | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: B-F1 MAJOR fixed (daemon-wide default shown and edited in the client, `get/set_daemon_env_allowlist`, daemon writes `session.env_allowlist`, en/pl, jest; cut removed from drift-M15.md); B-F2 fixed (cycle-log M15 section, honest about code-with-tests); B-F3 fixed (path-by-path list in drift-M15.md; `scripts/api-types.sh` was run, generated files not hand-edited); B-F4 fixed (notice kept durably, local-mode note and client test); B-F5 setup test added, structured spawn test not feasible (needs a provider CLI); B-F6 Playwright not runnable here, CI runs it. Round 2 owed |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
 
@@ -60,6 +60,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
+| M15 | A round 1 | A-F2 MAJOR: case-insensitive `PATH` on Windows | Micold is Linux only (jaro, #1897); no Windows handling is added. The Windows basics the first user-guide text listed were removed (prose fix, `daemon-configuration.md`). |
 |---|---|---|---|
 
 ## Handover
@@ -87,8 +88,9 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
 
-- M15 scope cut, recorded in `drift-M15.md`: the daemon-wide default allowlist is edited in the daemon configuration file (`session.env_allowlist`) only, there is no `set_daemon_env_allowlist` request or client control; the upgrade notice is a `DaemonMsg::EnvNotice` shown on the daemon's Settings row, not an `attention.rs` item; a work order refusal is an `OperationError` `env_reserved:`, not a `WorkOrderAck`.
+- M15 scope cut, recorded in `drift-M15.md` (the daemon-wide default allowlist cut was removed by review B-F1: it is now shown and edited in the client): the upgrade notice is a `DaemonMsg::EnvNotice` shown on the daemon's Settings row, not an `attention.rs` item; a work order refusal is an `OperationError` `env_reserved:`, not a `WorkOrderAck`.
 - M15 Playwright spec `apps/client/e2e/settings-allowlist.spec.ts` was written but not run here (no browsers in the container); CI runs it.
+- Round-1 fixes gate (this container): fmt, clippy `-D warnings` over the workspace, `cargo test --workspace --no-fail-fast` (nextest missing) then the touched targets again, client jest (123 suites), eslint and `scripts/api-types.sh --check` all green except the container-only failures below; `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail here on missing tools in the sandboxed PATH (`rm: command not found`), untouched by this diff; CI runs the rest.
 - Gate in this container: `cargo nextest` is missing, so `cargo test --workspace` ran; 4 root-permission tests and `a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen`) fail only here.
 
 ## Spec unit notes

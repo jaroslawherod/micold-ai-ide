@@ -2185,6 +2185,42 @@ impl DaemonState {
         Ok((true, written))
     }
 
+    /// The daemon-wide environment allowlist as its configuration file names it now, and whether
+    /// this daemon may change it (#2175, FR-045). **Blocking**: the file is read.
+    pub fn env_allowlist(&self) -> (bool, Vec<String>) {
+        let Some(runtime) = self.config.get() else {
+            return (false, Vec::new());
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let file = crate::startup_edit::config_file(runtime.path());
+        crate::env_allowlist_edit::read(&file, &runtime.current())
+    }
+
+    /// Replace the daemon-wide environment allowlist in the configuration file, then look at the
+    /// file at once so sessions started next get it (#2175, FR-045). **Blocking.**
+    pub fn set_env_allowlist(
+        &self,
+        names: &[String],
+    ) -> Result<(bool, Vec<String>), (&'static str, String)> {
+        let Some(runtime) = self.config.get() else {
+            let refusal = crate::startup_edit::not_editable();
+            return Err((refusal.code, refusal.message));
+        };
+        let _one_at_a_time = self
+            .setting_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let config = runtime.current();
+        let file = crate::startup_edit::config_file(runtime.path());
+        let written = crate::env_allowlist_edit::write(&file, &config, names)
+            .map_err(|refusal| (refusal.code, refusal.message))?;
+        runtime.check(std::time::Instant::now());
+        Ok((true, written))
+    }
+
     /// The `config` section of the diagnostic (contract §5); `None` without a configuration file.
     pub fn config_status(&self) -> Option<micold_core::protocol::messages::ConfigStatus> {
         self.config.get().map(|runtime| runtime.status())
@@ -6952,6 +6988,7 @@ impl DaemonState {
             // recorded size goes with it (FR-020a). A mere stop/kill does *not* come through here,
             // which is what keeps the size across a restart of the same session.
             inner.sizes.remove(&id);
+            inner.env_received.remove(&id);
             // Same reasoning for how it ended (BUG-018): an archived session has no row to badge.
             inner.ended.remove(&id);
             // And the history its last process left (feature 041, R4).
@@ -8362,6 +8399,7 @@ impl DaemonState {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).
             inner.views.forget_session(session);
+            inner.env_received.remove(&session);
             inner.sessions.remove(&session)
         };
         // Its hook token and status-line relay file go with it (feature 490); a later start
@@ -8567,6 +8605,7 @@ impl DaemonState {
                 let mut inner = self.lock();
                 // The grants of a session that is gone are not kept (feature 039).
                 inner.views.forget_session(id);
+                inner.env_received.remove(&id);
                 inner.sessions.remove(&id)
             };
             self.end_processes(id, removed, covered);
@@ -9300,6 +9339,8 @@ impl DaemonState {
         // session was last given, not at the seed (FR-020a, `006` SC-011).
         let size = self.desired_size(id);
         let mut seeded = None;
+        // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
+        let received = self.env_received_for(&cwd);
         let spawned = match mode {
             TerminalMode::AiCli => {
                 // The record as it is now: a model chosen since the last start is launched with.
@@ -9366,6 +9407,7 @@ impl DaemonState {
         };
         match spawned {
             Ok(session) => {
+                self.lock().env_received.insert(id, received);
                 // Swap in the fresh process; the old (dead) one is dropped off the lock. The session
                 // stays `Restarting { attempts }` (set by the policy) — it is NOT reset to `Running`
                 // here, so a process that crashes again right after respawn keeps advancing the

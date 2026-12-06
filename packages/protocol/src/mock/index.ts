@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -51,6 +51,19 @@ let tokenCounter = 0;
 export const MOCK_PROTOCOL_VERSION = 102;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The names the mock refuses on an allowlist, as the orchestrator does (core `session_env::is_reserved_env_name`). */
+/** The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused. */
+function mockEnvNames(raw: readonly string[]): string[] {
+  const names: string[] = [];
+  for (const item of raw) {
+    const name = item.trim();
+    if (name === "" || names.includes(name)) continue;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new ApiError("env_name_invalid");
+    if (MOCK_RESERVED_ENV.test(name)) throw new ApiError("env_reserved");
+    names.push(name);
+  }
+  return names;
+}
+
 const MOCK_RESERVED_ENV = /^(PATH|HOME|TERM|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|GIT_TERMINAL_PROMPT|GIT_SSH_COMMAND|GIT_CONFIG_.*|MICOLD_.*)$/;
 /** How long a reconnected mock daemon stays offline. */
 const MOCK_RECONNECT_MS = 300;
@@ -162,6 +175,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const planUsage = new Map<DaemonId, PlanUsage>();
   const startups = new Map<DaemonId, DaemonStartup>();
   const startupScripts = new Map<DaemonId, StartupScript>();
+  // The daemon-wide environment allowlists (#2175, FR-045), by daemon; a daemon without an entry has an empty one.
+  const daemonEnvAllowlists = new Map<DaemonId, string[]>();
   const readOnlyStartups = new Set<DaemonId>();
   const startupScriptOf = (daemon: DaemonId): DaemonStartupScript => {
     const script = startupScripts.get(daemon);
@@ -610,6 +625,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
         settings.set(daemon, next);
         return { ...next };
       },
+      async dismissEnvNotice(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        envNotices.delete(daemon);
+      },
+      async getDaemonEnvAllowlist(daemon) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        return { editable: !readOnlyStartups.has(daemon), names: [...(daemonEnvAllowlists.get(daemon) ?? [])] } satisfies DaemonEnvAllowlist;
+      },
+      async setDaemonEnvAllowlist(daemon, names) {
+        if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
+        if (readOnlyStartups.has(daemon)) throw new ApiError("refused", "not_editable");
+        const kept = mockEnvNames(names);
+        if (settingsFailure) throw new ApiError("refused", "io_failed");
+        daemonEnvAllowlists.set(daemon, kept);
+        return { editable: true, names: [...kept] };
+      },
       async getStartup(daemon) {
         if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_found");
         return { ...(startups.get(daemon) ?? { configured: false, restartNeeded: false }) };
@@ -712,18 +743,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.repositoryUrl !== undefined) entry.repositoryUrl = patch.repositoryUrl;
         if (patch.defaultBranch !== undefined) entry.defaultBranch = patch.defaultBranch;
         if (patch.gitIdentity !== undefined) entry.gitIdentity = patch.gitIdentity;
-        if (patch.envAllowlist !== undefined) {
-          // The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused.
-          const names: string[] = [];
-          for (const raw of patch.envAllowlist) {
-            const name = raw.trim();
-            if (name === "" || names.includes(name)) continue;
-            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new ApiError("env_name_invalid");
-            if (MOCK_RESERVED_ENV.test(name)) throw new ApiError("env_reserved");
-            names.push(name);
-          }
-          entry.envAllowlist = names;
-        }
+        if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
         }

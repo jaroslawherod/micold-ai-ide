@@ -45,4 +45,7 @@ allowlist and its sessions get the basics, the daemon-set variables and the daem
 of the new daemon keeps the names of the variables it inherited that are no longer passed on in
 `<data_dir>/env-notice.pending` (names only), sends `DaemonMsg::EnvNotice` on every connect until
 `ClientMsg::EnvNoticeAck`, then writes `<data_dir>/env-notice`; the marker makes it once. A crash
-before the acknowledgement repeats the notice. The orchestrator keeps one item per daemon.
+before the acknowledgement repeats the notice. The orchestrator keeps one item per daemon in its
+registry database (`env_notices`, migration `0007`: daemon id and a JSON array of names, never values),
+writes it before it acknowledges the daemon, and drops it when the owner dismisses it
+(`dismiss_env_notice`) or the daemon is forgotten, so a restart before the owner sees it loses nothing.

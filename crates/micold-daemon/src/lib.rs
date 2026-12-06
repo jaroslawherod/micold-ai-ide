@@ -21,6 +21,7 @@ pub mod credential_config;
 pub mod e2e_link;
 /// Tailing a provider's own append-only event log for busy/idle evidence (feature 026, T064).
 pub mod enroll;
+pub mod env_allowlist_edit;
 pub mod env_notice;
 pub mod event_log;
 pub mod framer;

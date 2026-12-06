@@ -331,11 +331,9 @@ fn child_entry() {
         .filter(|n| !n.is_empty())
         .map(str::to_owned)
         .collect();
-    pairs.extend(
-        micold_core::session_env::build(&inherited, &[], &allow)
-            .into_iter()
-            .filter(|(k, _)| allow.contains(k)),
-    );
+    // The shell's own base is `apply_session_base` inside `spawn_shell`; the daemon adds only the
+    // allowlisted values (`DaemonState::allowlisted_env_for`), as here.
+    pairs.extend(inherited.into_iter().filter(|(k, _)| allow.contains(k)));
     for pair in var("MICOLD_STARTUP_TEST_PAIRS")
         .unwrap_or_default()
         .split(';')

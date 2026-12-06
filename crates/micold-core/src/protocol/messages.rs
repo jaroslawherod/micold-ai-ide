@@ -1511,6 +1511,25 @@ pub enum ClientMsg {
         /// The new start script; `None` removes it.
         script: Option<StartupScriptForm>,
     },
+    /// The daemon-wide environment allowlist, `session.env_allowlist` of the configuration file,
+    /// and whether this daemon may change it (#2175, FR-045). Answered
+    /// [`OperationResult::EnvAllowlist`]. Sent only to a daemon announcing `session-env/1`.
+    EnvAllowlistGet {
+        /// Correlation id.
+        req: u64,
+    },
+    /// Replace `session.env_allowlist` of the configuration file this daemon started with, every
+    /// other key and comment kept (#2175, FR-045). Names only: a reserved name is refused
+    /// `env_reserved`, a malformed one `env_name_invalid`; no file, or a container or pod daemon,
+    /// `not_editable`; a file that would not load `config_invalid`; `io_failed` otherwise.
+    /// Answered [`OperationResult::EnvAllowlist`] read back. Takes effect for sessions started
+    /// after the write (the file watcher applies it), never for one running.
+    EnvAllowlistSet {
+        /// Correlation id.
+        req: u64,
+        /// The names; sorted and deduplicated by the daemon.
+        names: Vec<String>,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3214,6 +3233,15 @@ pub enum OperationResult {
         editable: bool,
         /// The start script, `None` when the file has no `[startup]` table.
         script: Option<StartupScriptForm>,
+    },
+    /// The answer to [`ClientMsg::EnvAllowlistGet`] and [`ClientMsg::EnvAllowlistSet`] (#2175,
+    /// FR-045).
+    EnvAllowlist {
+        /// This daemon may change it: it started with a configuration file and is not a container
+        /// or pod daemon.
+        editable: bool,
+        /// The names, sorted.
+        names: Vec<String>,
     },
 }
 

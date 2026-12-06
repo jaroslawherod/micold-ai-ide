@@ -22,6 +22,7 @@ import {
   type DaemonDetail,
   type DaemonSettings,
   type DaemonStartup,
+  type DaemonEnvAllowlist,
   type DaemonStartupScript,
   type StartupScript,
   type PlanUsage,
@@ -410,6 +411,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async reconnectDaemon(daemon: DaemonId): Promise<void> {
     const reply = await this.request({ type: "reconnect_daemon", daemon });
     if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async dismissEnvNotice(daemon: DaemonId): Promise<void> {
+    const reply = await this.request({ type: "dismiss_env_notice", daemon });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async getDaemonEnvAllowlist(daemon: DaemonId): Promise<DaemonEnvAllowlist> {
+    return envAllowlistFromWire(await this.request({ type: "get_daemon_env_allowlist", daemon }));
+  }
+
+  async setDaemonEnvAllowlist(daemon: DaemonId, names: string[]): Promise<DaemonEnvAllowlist> {
+    return envAllowlistFromWire(await this.request({ type: "set_daemon_env_allowlist", daemon, names }));
   }
 
   async forgetProject(daemon: DaemonId, project: ProjectId): Promise<void> {
@@ -1112,6 +1126,12 @@ function startupScriptToWire(script: StartupScript): Wire.StartupScriptForm {
     run: script.run,
     export_env: script.exportEnv,
   };
+}
+
+/** The `daemon_env_allowlist` reply by the client's names (#2175, FR-045). */
+function envAllowlistFromWire(reply: Wire.ServerMessage): DaemonEnvAllowlist {
+  if (reply.type !== "daemon_env_allowlist") throw new ApiError("internal");
+  return { editable: reply.editable, names: [...reply.names] };
 }
 
 /** The `startup_script` reply by the client's names (#2061 M6a3b). */

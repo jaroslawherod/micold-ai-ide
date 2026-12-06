@@ -6,25 +6,29 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import { useT } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 
 type Props = {
-  /** What the project is called, for the labels. */
+  /** What the project (or, for the daemon-wide default, the daemon) is called, for the labels. */
   project: string;
+  /** The heading and the hint; the project's by default. */
+  title?: MessageId;
+  hint?: MessageId;
   names: readonly string[];
   busy: boolean;
   /** Saves the whole list; resolves when it is saved, so the field is cleared only then. */
   onSave: (names: string[], after: () => void) => void;
 };
 
-export function EnvAllowlistEditor({ project, names, busy, onSave }: Props) {
+export function EnvAllowlistEditor({ project, title = "settings.orchestratorProjects.env.title", hint = "settings.orchestratorProjects.env.hint", names, busy, onSave }: Props) {
   const t = useT();
   const [name, setName] = useState("");
   const entry = name.trim();
   return (
     <View testID={`env-allowlist-${project}`} style={{ gap: spacing.xs }}>
-      <Text variant="labelMedium">{t("settings.orchestratorProjects.env.title")}</Text>
-      <Text variant="bodySmall">{t("settings.orchestratorProjects.env.hint")}</Text>
+      <Text variant="labelMedium">{t(title)}</Text>
+      <Text variant="bodySmall">{t(hint)}</Text>
       {names.length === 0 ? <Text variant="bodySmall">{t("settings.orchestratorProjects.none")}</Text> : null}
       {names.map((n) => (
         <View key={n} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>

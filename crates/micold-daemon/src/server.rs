@@ -2512,6 +2512,23 @@ where
                     send_refusable_answer(&state, id, req, answer);
                 });
             }
+            ClientMsg::EnvAllowlistGet { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let (editable, names) = state.env_allowlist();
+                    let answer = Ok(OperationResult::EnvAllowlist { editable, names });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::EnvAllowlistSet { req, names } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .set_env_allowlist(&names)
+                        .map(|(editable, names)| OperationResult::EnvAllowlist { editable, names });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
             ClientMsg::LabelMappingGet { req } => {
                 let state = Arc::clone(state);
                 tokio::task::spawn_blocking(move || {

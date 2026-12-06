@@ -50,6 +50,12 @@ export interface OrchestratorApi {
   forgetDaemon(daemon: DaemonId): Promise<void>;
   /** Ends a daemon's link so it dials again; nothing for an offline daemon (#2061 M5g3a). */
   reconnectDaemon(daemon: DaemonId): Promise<void>;
+  /** The owner has seen the daemon's one-time upgrade notice (`DaemonDetail.envNotice`): the orchestrator forgets it and `listDaemonDetails` no longer carries it (#2175, FR-046). */
+  dismissEnvNotice(daemon: DaemonId): Promise<void>;
+  /** The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and whether it may be changed (#2175, FR-045). */
+  getDaemonEnvAllowlist(daemon: DaemonId): Promise<DaemonEnvAllowlist>;
+  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or a container or pod daemon `not_editable`, one too old `unsupported`; nothing is saved then. */
+  setDaemonEnvAllowlist(daemon: DaemonId, names: string[]): Promise<DaemonEnvAllowlist>;
   /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
   forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
   /** A project's local and remote-tracking branches, local first. */
@@ -263,6 +269,12 @@ export interface StartupScript {
   onFailure: "refuse" | "warn";
   run: "every_start" | "once_per_container";
   exportEnv: boolean;
+}
+
+/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+export interface DaemonEnvAllowlist {
+  editable: boolean;
+  names: string[];
 }
 
 /** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */

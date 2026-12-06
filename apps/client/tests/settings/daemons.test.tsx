@@ -100,4 +100,25 @@ describe("upgrade notice of the explicit session environment (#2175, FR-046)", (
     await openSettings(mock);
     expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/^Sesje nie dziedziczą już tych zmiennych/);
   });
+
+  it("dismisses the notice: the orchestrator forgets it and the row stops showing it", async () => {
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["TOKEN_X"]);
+    await openSettings(mock);
+    const dismiss = jest.spyOn(mock.api.orchestrator, "dismissEnvNotice");
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Dismiss the notice of workstation" })));
+    expect(dismiss).toHaveBeenCalledWith(daemonId("d1"));
+    expect(screen.queryByTestId("daemon-env-notice-d1")).toBeNull();
+    // Gone for good: a fresh read of the details carries no notice.
+    const details = await mock.api.orchestrator.listDaemonDetails();
+    expect(details.find((d) => d.id === daemonId("d1"))?.envNotice).toBeUndefined();
+  });
+
+  it("renders the notice a local-mode daemon sent with the orchestrator's local sign-in (no orchestrator service of its own)", async () => {
+    // Local mode is the orchestrator in the daemon's process, signed in as "Local": its details carry the same `envNotice`.
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["AWS_SECRET_ACCESS_KEY"]);
+    await openSettings(mock);
+    expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/AWS_SECRET_ACCESS_KEY/);
+  });
 });
