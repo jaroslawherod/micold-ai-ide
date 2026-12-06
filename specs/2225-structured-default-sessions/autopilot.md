@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-qhnep7
 - **Started**: 2026-12-06
 - **Phase**: spec
-- **Next step**: clarify
+- **Next step**: plan
 
 ## Pull requests
 
@@ -35,6 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D6 | spec | MCP field? | optional `structured` on create_session/create_worktree, MUST | orchestrator | round-1 finding 4 |
 | D7 | spec | Permission mode? | Auto, never Bypass | orchestrator | round-1 finding 5 |
 | D8 | spec | Demo seed? | none found; removed, SC-001 = 9 | orchestrator | round-1 finding 2 |
+| D10 | clarify | Clarify round 1 | no critical ambiguities; 2 agent-resolved | agent-resolved | spec.md#Clarifications |
 | D9 | spec | Edge cases? | concurrency, browser, Out of Scope added; US3 s3 dropped | orchestrator | round-1 finding 6 |
 
 ## Review rounds

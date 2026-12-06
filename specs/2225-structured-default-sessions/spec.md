@@ -6,6 +6,14 @@
 **Input**: Issue #2225 — "every sessions should start in structured mode" / "also the one that are started by mcp".
 **Supersedes**: `specs/938-structured-session-mode` FR-001 (terminal as the default kind for new sessions).
 
+## Clarifications
+
+### Session 2026-12-06
+
+- Q: Does the Auto permission mode FR-008 relies on already exist? → A: Yes, #2206's Auto mode with its fallback flag; reuse it _(agent-resolved: crates/micold-daemon/src/catalog.rs#set Auto-fallback, crates/micold-daemon/tests/structured_permission_mode.rs)_
+- Q: What does a non-Claude CLI or plain shell get with `structured` omitted? → A: non-structured; explicit `true` refused _(agent-resolved: specs/938-structured-session-mode/spec.md#FR-003)_
+- No other critical ambiguities: wire shape, entry points, restore rule and web dialog were settled in spec review rounds 1-2 (ledger D3-D9).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - New sessions from the web app start structured (Priority: P1)
