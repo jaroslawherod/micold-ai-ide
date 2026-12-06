@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: plan
-- **Next step**: round-3 sonnet re-review of the plan (prompt /tmp/scratch-2206/plan-r3-prompt.txt), then tasks unit
+- **Phase**: tasks
+- **Next step**: run tasks review (prompt /tmp/scratch-2206/tasks-prompt.txt, opus), fix, speckit-analyze, then PR (title/body in /tmp/scratch-2206)
 
 ## Pull requests
 
@@ -22,6 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T015 | full | explicit Auto: core, daemon, API, kind e2e | | pending |
+| M2 | T016–T022 | full | web control and Auto default | | pending |
 
 ## Decisions
 
