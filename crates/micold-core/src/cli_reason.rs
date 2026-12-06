@@ -262,6 +262,30 @@ pub fn start_refusal(
     }
 }
 
+/// What a refused start says when the startup script was not found AND the CLI is also absent from
+/// the service's own `PATH`: the script could not have put it there, so the CLI is not installed
+/// (#2190). In an image the sentence names it; the script's wording would blame a file that is
+/// not the problem.
+pub fn start_refusal_not_installed(cli: AiCli, place: Place<'_>, launch: LaunchMode) -> String {
+    let (what, fix) = match place {
+        Place::ThisComputer => (
+            format!("{cli} is not installed on this computer's PATH"),
+            "Install it".to_string(),
+        ),
+        Place::Image(image) => (
+            format!("{cli} is not installed in the image {image}, where sessions run"),
+            "Use an image that provides it".to_string(),
+        ),
+    };
+    match launch {
+        LaunchMode::Fresh => format!("{what}. {fix}, or start this session on another AI CLI."),
+        LaunchMode::Resume => format!(
+            "{what}, and this conversation can only continue in it. {fix}, then restart this \
+             session."
+        ),
+    }
+}
+
 /// What a refused start says when the answer in use carries no state (contract W5, research R8).
 ///
 /// The cause is not known, so none is claimed (FR-002): the sentence says only what the answer

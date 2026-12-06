@@ -37,23 +37,26 @@ run() {
   rc=$?
 }
 
-run STUB_HAS="git gh"
+run STUB_HAS="git gh claude"
 check "an image with every listed executable passes" '[ "$rc" -eq 0 ] && grep -q "ok: gh in" <<<"$out"'
 
-run STUB_HAS="git"
+run STUB_HAS="git claude"
 check "gh removed from the daemon image fails naming gh" '[ "$rc" -eq 1 ] && grep -q "MISSING: gh" <<<"$out" && ! grep -q "MISSING: git" <<<"$out"'
+
+run STUB_HAS="git gh"
+check "claude removed from the daemon image fails naming claude (#2190)" '[ "$rc" -eq 1 ] && grep -q "MISSING: claude" <<<"$out"'
 
 run STUB_HAS=""
 check "every missing executable is named, not only the first" 'grep -q "MISSING: git" <<<"$out" && grep -q "MISSING: gh" <<<"$out"'
 
-run STUB_HAS="git gh" MICOLD_SMOKE_DAEMON_IMAGE=other:tag
+run STUB_HAS="git gh claude" MICOLD_SMOKE_DAEMON_IMAGE=other:tag
 check "the image reference comes from MICOLD_SMOKE_DAEMON_IMAGE" 'grep -q "in other:tag" <<<"$out"'
 
 printf '# nothing\nssh host\n' >"$work/empty.list"
 run STUB_HAS="" MICOLD_IMAGE_BINARIES_LIST="$work/empty.list"
 check "a list with nothing to check fails instead of passing" '[ "$rc" -eq 1 ] && grep -q "names no executable" <<<"$out"'
 
-check "host entries are never run" '! grep -q "ssh" <<<"$(STUB_HAS="git gh" PATH="$work/bin:/usr/bin:/bin" MICOLD_CONTAINER_RUNTIME=docker "$SCRIPT" 2>&1)"'
+check "host entries are never run" '! grep -q "ssh" <<<"$(STUB_HAS="git gh claude" PATH="$work/bin:/usr/bin:/bin" MICOLD_CONTAINER_RUNTIME=docker "$SCRIPT" 2>&1)"'
 
 echo "$cases cases, $failures failed"
 [ "$failures" -eq 0 ]

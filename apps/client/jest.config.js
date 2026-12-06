@@ -46,6 +46,7 @@ module.exports = {
       displayName: "components",
       preset: "jest-expo",
       setupFiles: ["<rootDir>/tests/support/nativeSetup.js"],
+      setupFilesAfterEnv: ["<rootDir>/tests/support/resetSidebarState.js"],
       testMatch: ["<rootDir>/tests/**/*.test.tsx"],
     },
   ],

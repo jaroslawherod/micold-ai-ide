@@ -194,6 +194,8 @@ fi
 
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
+# #2190: every binary the daemon starts (git, gh, claude) is in the image the sidecars run.
+MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/image-smoke.sh" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
 kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
 kind_load_image "$CLUSTER" micold-web:local 9>&-

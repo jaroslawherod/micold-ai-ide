@@ -12,6 +12,7 @@ import type {
 } from "../features/sidebar/store";
 import { useT } from "../i18n/IntlProvider";
 import type { Translator } from "../i18n/translator";
+import { locationTitle } from "../features/sidebar/worktreeLabel";
 import { sessionLabel } from "../features/session/label";
 import { spacing } from "../theme/tokens.generated";
 import { SetupTag } from "../features/setup/SetupTag";
@@ -36,7 +37,7 @@ export function worktreeLabel(
   const status = location.status
     ? t(`worktree.status.${location.status}`)
     : undefined;
-  const values = { name: location.name, branch: location.branch, status };
+  const values = { name: locationTitle(location, t), branch: location.branch, status };
   return t(
     status
       ? stale
@@ -152,7 +153,7 @@ export function WorktreeRowContent({
           ellipsizeMode="tail"
           style={{ flex: 1, minWidth: 0 }}
         >
-          {location.name}
+          {locationTitle(location, t)}
         </Text>
         {location.status ? (
           <Text
@@ -167,7 +168,7 @@ export function WorktreeRowContent({
         {onOpenChanges && !stale ? (
           <IconAction
             icon="file-compare"
-            label={t("changes.actionLabel", { name: location.name })}
+            label={t("changes.actionLabel", { name: locationTitle(location, t) })}
             onPress={() => onOpenChanges(row)}
             tabbable={false}
             testID="location-changes"

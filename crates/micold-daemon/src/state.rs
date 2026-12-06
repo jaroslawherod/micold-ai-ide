@@ -7851,13 +7851,27 @@ impl DaemonState {
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
                 let image = image_reference();
-                let reason = micold_core::cli_reason::start_refusal(
-                    plan.provider,
-                    resolved.env,
-                    place(&image),
-                    AttemptDir::Dir(&plan.cwd),
-                    launch,
-                );
+                // In an image or a pod the startup script is not where a CLI comes from: the
+                // image provides it or nothing does, so a missing script is not the cause (#2190).
+                // On a host or SSH daemon a missing script may be exactly why the CLI is not on
+                // the PATH (a minimal service PATH, the CLI in ~/.local/bin), so it keeps that
+                // wording.
+                let in_sandbox = !image.is_empty() || self.ai_cli_secrets_base().is_some();
+                let reason = if resolved.env == SpawnEnv::ScriptNotFound && in_sandbox {
+                    micold_core::cli_reason::start_refusal_not_installed(
+                        plan.provider,
+                        place(&image),
+                        launch,
+                    )
+                } else {
+                    micold_core::cli_reason::start_refusal(
+                        plan.provider,
+                        resolved.env,
+                        place(&image),
+                        AttemptDir::Dir(&plan.cwd),
+                        launch,
+                    )
+                };
                 tracing::warn!(
                     session = %id.0,
                     cli = provider.command(),

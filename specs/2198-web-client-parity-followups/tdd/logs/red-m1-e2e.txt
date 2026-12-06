@@ -1,0 +1,46 @@
+
+Running 5 tests using 1 worker
+
+  ✘  1 [chromium] › e2e/worktree-session.spec.ts:21:1 › a session started in a new worktree shows selected under it, expanded, beside a default worktree row (7.6s)
+  ✘  2 [chromium] › e2e/worktree-session.spec.ts:33:1 › a manual collapse is kept across the ?session= push, and the open session's worktree stays collapsed until the session changes (30.1s)
+  ✘  3 [chromium] › e2e/worktree-session.spec.ts:51:1 › a session that ended while its entry was behind is replaced on Back, not left in the address (7.3s)
+  ✘  4 [chromium] › e2e/worktree-session.spec.ts:62:1 › a worktree picked in the modal drawer is where New session opens (7.2s)
+  ✓  5 [chromium] › e2e/worktree-session.spec.ts:74:1 › a ?session= id the first snapshot lacks is kept, then selected once listed (1.8s)
+
+
+  1) [chromium] › e2e/worktree-session.spec.ts:21:1 › a session started in a new worktree shows selected under it, expanded, beside a default worktree row 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('sidebar-tree').getByTestId('location-name').filter({ hasText: 'default worktree' }).first()
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByTestId('sidebar-tree').getByTestId('location-name').filter({ hasText: 'default worktree' }).first() with timeout 5000ms
+      - waiting for getByTestId('sidebar-tree').getByTestId('location-name').filter({ hasText: 'default worktree' }).first()
+
+
+      26 |   await expect(tree(page).locator('[data-testid="session-row"][aria-current="page"]')).toHaveCount(1);
+      27 |   await expect(created.locator("xpath=following-sibling::*[1]")).toHaveAttribute("aria-current", "page");
+    > 28 |   await expect(tree(page).getByTestId("location-name").filter({ hasText: "default worktree" }).first()).toBeVisible();
+         |                                                                                                         ^
+      29 |   // Other worktrees keep their state: a second one stays collapsed.
+      30 |   await expect(worktree(page, "feature-2").first()).toHaveAttribute("aria-expanded", "false");
+      31 | });
+        at /home/user/micold-ai-ide/apps/client/e2e/worktree-session.spec.ts:28:105
+
+    Error Context: test-results/worktree-session-a-session-300a2-side-a-default-worktree-row-chromium/error-context.md
+
+  2) [chromium] › e2e/worktree-session.spec.ts:33:1 › a manual collapse is kept across the ?session= push, and the open session's worktree stays collapsed until the session changes 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for getByTestId('sidebar-tree').getByRole('treeitem', { name: 'default worktree, branch main' }).nth(1)
+
+
+      36 |   // The second project's default worktree is open by default; the user closes it, and the push of another session keeps it closed.
+      37 | 

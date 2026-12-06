@@ -84,7 +84,7 @@ describe("worktree and session rows", () => {
   const t = createTranslator("en").t;
 
   it("truncates a long name to one line and keeps the full text in its label", async () => {
-    const long = { ...row, location: { ...row.location, name: "a-very-long-worktree-name-".repeat(6) } };
+    const long = { ...row, location: { ...row.location, isDefault: false, name: "a-very-long-worktree-name-".repeat(6) } };
     const { view } = renderWithApi(<WorktreeRowContent row={long} stale={false} />);
     await view;
     expect(screen.getByTestId("location-name").props.numberOfLines).toBe(1);

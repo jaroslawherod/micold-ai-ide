@@ -636,7 +636,7 @@ fn w2f_no_sentence_sends_the_user_to_another_line() {
 
 // --- W3: the sentence said when a start is refused ---
 
-use micold_core::cli_reason::{start_refusal, start_refusal_unknown};
+use micold_core::cli_reason::{start_refusal, start_refusal_not_installed, start_refusal_unknown};
 use micold_core::terminal::LaunchMode;
 
 const BOTH_LAUNCHES: [LaunchMode; 2] = [LaunchMode::Fresh, LaunchMode::Resume];
@@ -852,4 +852,40 @@ fn explain_one_says_what_explain_says_for_a_list_of_one() {
             }
         }
     }
+}
+
+#[test]
+fn a_cli_absent_from_the_services_own_path_is_not_installed_not_a_missing_script() {
+    let fresh =
+        start_refusal_not_installed(AiCli::ClaudeCode, Place::Image(IMAGE), LaunchMode::Fresh);
+    assert_eq!(
+        fresh,
+        "Claude Code is not installed in the image img:tag, where sessions run. Use an image that \
+         provides it, or start this session on another AI CLI."
+    );
+    let resume =
+        start_refusal_not_installed(AiCli::ClaudeCode, Place::Image(IMAGE), LaunchMode::Resume);
+    assert!(
+        resume.contains("is not installed in the image img:tag"),
+        "{resume}"
+    );
+    assert!(resume.contains("restart this session"), "{resume}");
+    let host =
+        start_refusal_not_installed(AiCli::ClaudeCode, Place::ThisComputer, LaunchMode::Fresh);
+    assert!(host.starts_with("Claude Code is not installed"), "{host}");
+    for said in [fresh, resume, host] {
+        assert!(
+            !said.contains("startup script"),
+            "no script is blamed: {said}"
+        );
+    }
+    // The existing wording stays for the case the script might have supplied the CLI.
+    let kept = start_refusal(
+        AiCli::ClaudeCode,
+        SpawnEnv::ScriptNotFound,
+        Place::Image(IMAGE),
+        project(),
+        LaunchMode::Fresh,
+    );
+    assert!(kept.contains("the startup script was not found"), "{kept}");
 }

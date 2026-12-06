@@ -1,6 +1,6 @@
 // Quick switcher entries (#2061 US4 scenario 2, FR-040): every session of the snapshot in sidebar
 // order, each matched by every typed word against its project, worktree and session names.
-import type { Session, Snapshot } from "@micold/protocol";
+import type { Location, Session, Snapshot } from "@micold/protocol";
 import { buildTree, worktreesInOrder } from "../sidebar/tree";
 
 export interface SwitcherEntry {
@@ -10,11 +10,15 @@ export interface SwitcherEntry {
 }
 
 /** With more than one daemon, each label starts with its daemon's name, so equal names stay apart. */
-export function switcherEntries(snapshot: Snapshot, sessionName: (session: Session) => string): SwitcherEntry[] {
+export function switcherEntries(
+  snapshot: Snapshot,
+  sessionName: (session: Session) => string,
+  worktreeName: (location: Location) => string = (l) => l.name,
+): SwitcherEntry[] {
   const prefix = (name: string) => (buildTree(snapshot).length > 1 ? `${name} / ` : "");
   // The tree's order (2174 FR-018): Alt+Up/Down step through sessions as the sidebar lists them.
   return worktreesInOrder(snapshot).flatMap((w) =>
-    w.sessions.map(({ session }) => ({ session, label: `${prefix(w.daemon.name)}${w.project.name} / ${w.row.location.name} / ${sessionName(session)}` })),
+    w.sessions.map(({ session }) => ({ session, label: `${prefix(w.daemon.name)}${w.project.name} / ${worktreeName(w.row.location)} / ${sessionName(session)}` })),
   );
 }
 
@@ -39,7 +43,7 @@ export function neighbourSession(snapshot: Snapshot, open: Session["id"] | undef
 }
 
 /** The open session's place: "[daemon / ]project / worktree" (#2061 T090). */
-export function breadcrumb(snapshot: Snapshot, open: Session["id"]): string | undefined {
-  const entry = switcherEntries(snapshot, () => "").find((e) => e.session.id === open);
+export function breadcrumb(snapshot: Snapshot, open: Session["id"], worktreeName?: (location: Location) => string): string | undefined {
+  const entry = switcherEntries(snapshot, () => "", worktreeName).find((e) => e.session.id === open);
   return entry?.label.replace(/ \/ $/, "");
 }

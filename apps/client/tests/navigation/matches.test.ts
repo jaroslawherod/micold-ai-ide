@@ -38,6 +38,14 @@ describe("sidebar order moves (#2061 T089) and breadcrumb (T090)", () => {
     expect(neighbourSession(fixture, ids[ids.length - 1], 1)).toBeUndefined();
   });
 
+  it("shows the worktree by the given name, and filters by it (2198 FR-001)", () => {
+    const named = (l: { isDefault: boolean; name: string }) => (l.isDefault ? "default worktree" : l.name);
+    const withLabel = switcherEntries(fixture, (s) => s.name, named);
+    expect(withLabel[0]!.label).toMatch(/^workstation \/ project-\d+ \/ default worktree \//);
+    expect(filterEntries(withLabel, "default worktree").length).toBeGreaterThan(0);
+    expect(breadcrumb(fixture, ids[0]!, named)).toMatch(/^workstation \/ project-\d+ \/ default worktree$/);
+  });
+
   it("names the session's place without the session", () => {
     expect(breadcrumb(fixture, ids[0]!)).toMatch(/^workstation \/ project-\d+ \/ main$/);
     expect(breadcrumb(fixture, "gone" as never)).toBeUndefined();

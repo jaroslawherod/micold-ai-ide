@@ -7,11 +7,11 @@ import { signIn, startInLocale } from "./helpers";
 const rows = (page: Page) => page.getByTestId("changed-file");
 
 /** Opens Changes from the first project's default location (the root) or its second worktree. */
-async function openChanges(page: Page, root: boolean, label = (name: string) => `Show changes of ${name}`): Promise<void> {
+async function openChanges(page: Page, root: boolean, label = (name: string) => `Show changes of ${name}`, rootName = "default worktree"): Promise<void> {
   await signIn(page);
   // Below 600 px the tree is in the modal drawer (2174 FR-005).
   if ((await page.getByTestId("drawer").count()) === 0) await page.getByTestId("nav-toggle").click();
-  const name = root ? "main" : "feature-2";
+  const name = root ? rootName : "feature-2";
   await page.getByTestId("sidebar-tree").getByRole("button", { name: label(name) }).first().click();
   await expect(page.getByTestId("changes-view")).toBeVisible();
 }
@@ -57,7 +57,7 @@ test("a row is selected with Enter and the arrow keys move the selection, the di
 test("Polish at a narrow viewport: the header and the close button are translated and reachable", async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 800 });
   await startInLocale(page, "pl");
-  await openChanges(page, true, (name) => `Pokaż zmiany w ${name}`);
+  await openChanges(page, true, (name) => `Pokaż zmiany w ${name}`, "domyślny worktree");
   await expect(page.getByTestId("changes-base")).toHaveText("niezatwierdzone zmiany względem HEAD");
   await expect(page.getByTestId("changes-close")).toHaveAttribute("aria-label", "Zamknij widok zmian");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
