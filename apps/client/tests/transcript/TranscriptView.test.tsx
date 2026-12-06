@@ -1,12 +1,16 @@
 // The transcript view and composer (#2061 T052): history and live entries with rich text, tool calls
-// and results collapsed, status lines; the composer sends on Ctrl/Cmd+Enter and not while disconnected.
+// and results collapsed, status lines; the composer sends on Enter (Alt/Shift+Enter add a line) and not while disconnected.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
+import { enterSends } from "../../src/platform/composerKeys";
 import { renderWithApi } from "../support/renderWithApi";
+
+// Components run as native, where Enter is a new line; the web rule is the default under test.
+jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
@@ -58,7 +62,10 @@ const settle = () =>
 const e = (seq: number, kind: ContentEntry["kind"], text: string, role: ContentEntry["role"] = "assistant"): ContentEntry => ({ seq, role, kind, text });
 
 describe("TranscriptView", () => {
-  beforeEach(() => localeStore.getState().setLocale("en"));
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    jest.mocked(enterSends).mockReturnValue(true);
+  });
 
   it("shows the history, then a live entry without a reload", async () => {
     const { mock, send } = scripted();
@@ -145,20 +152,59 @@ describe("TranscriptView", () => {
     expect(screen.getByText("This transcript has ended.")).toBeTruthy();
   });
 
-  it("sends the prompt on Ctrl+Enter or Cmd+Enter and clears the box; Enter alone does not send", async () => {
+  // #2208: Enter sends, Alt+Enter and Shift+Enter add a line, Ctrl/Cmd+Enter still sends.
+  it("sends the prompt on Enter and clears the box; Ctrl/Cmd+Enter send too", async () => {
     const { mock, state, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [] });
+    const press = (nativeEvent: Record<string, unknown>) =>
+      act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ...nativeEvent }, preventDefault: () => undefined }));
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "fix the test"));
-    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter" } }));
-    expect(state.prompts).toEqual([]);
-    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: true }, preventDefault: () => undefined }));
+    await press({});
     expect(state.prompts).toEqual(["fix the test"]);
     await settle();
     expect(screen.getByLabelText("Prompt").props.value).toBe("");
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "again"));
-    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", metaKey: true }, preventDefault: () => undefined }));
-    expect(state.prompts).toEqual(["fix the test", "again"]);
+    await press({ ctrlKey: true });
+    await settle();
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "third"));
+    await press({ metaKey: true });
+    expect(state.prompts).toEqual(["fix the test", "again", "third"]);
+  });
+
+  it("does not send on Alt+Enter or Shift+Enter, on an empty draft, or while an IME composes", async () => {
+    const { mock, state, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [] });
+    const prevent = jest.fn();
+    const press = (nativeEvent: Record<string, unknown>) =>
+      act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ...nativeEvent }, preventDefault: prevent }));
+    await press({});
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "   "));
+    await press({});
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "ab"));
+    await press({ isComposing: true });
+    await press({ keyCode: 229 });
+    prevent.mockClear();
+    await press({ shiftKey: true });
+    expect(prevent).not.toHaveBeenCalled(); // the field's own newline
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "selectionChange", { nativeEvent: { selection: { start: 1, end: 1 } } }));
+    await press({ altKey: true });
+    expect(prevent).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Prompt").props.value).toBe("a\nb");
+    expect(state.prompts).toEqual([]);
+  });
+
+  it("on a touch-only device or native, Enter adds a line and only Send sends", async () => {
+    jest.mocked(enterSends).mockReturnValue(false);
+    const { mock, state, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [] });
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "hello"));
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter" }, preventDefault: () => undefined }));
+    expect(state.prompts).toEqual([]);
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    expect(state.prompts).toEqual(["hello"]);
   });
 
   it("does not send while disconnected, and says why", async () => {

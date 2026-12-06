@@ -358,28 +358,124 @@ impl Drop for PortForward {
     }
 }
 
-/// `GET <path>` over plain HTTP/1.1 to `addr`; the status code and the body.
-pub fn http_get(addr: SocketAddr, path: &str) -> std::io::Result<(u16, String)> {
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    write!(
-        stream,
-        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-    )?;
-    let mut response = String::new();
-    stream.read_to_string(&mut response)?;
-    parse_response(&response)
-        .ok_or_else(|| std::io::Error::other(format!("not an HTTP response: {response:?}")))
+/// A raw HTTP/1.1 response: status, headers (names as sent) and body (a chunked body keeps its
+/// framing, which leaves the JSON a test looks for intact).
+#[derive(Debug, Clone)]
+pub struct HttpReply {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
 }
 
-/// The status code and body of a raw HTTP/1.1 response.
-pub fn parse_response(response: &str) -> Option<(u16, String)> {
-    let status = response.split_whitespace().nth(1)?.parse().ok()?;
-    let body = response
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b)
-        .unwrap_or("");
-    Some((status, body.to_string()))
+impl HttpReply {
+    /// The first header called `name`, any case.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        find_header(&self.headers, name)
+    }
+
+    /// Whether the reply is all there: a body as long as `Content-Length` says, or (a chunked
+    /// body) ending in its last chunk. A body that ends with the connection is never known to be.
+    fn complete(&self, raw_body_len: usize) -> bool {
+        match self
+            .header("content-length")
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            Some(length) => raw_body_len >= length,
+            None => {
+                self.header("transfer-encoding")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("chunked"))
+                    && self.body.ends_with("0\r\n\r\n")
+            }
+        }
+    }
+}
+
+/// The first of `headers` called `name`, any case.
+pub fn find_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+/// `POST <path>` with a JSON `body` and the extra `headers` over plain HTTP/1.1 to `addr`.
+pub fn http_post(
+    addr: SocketAddr,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> std::io::Result<HttpReply> {
+    let mut request = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    for (k, v) in headers {
+        request.push_str(&format!("{k}: {v}\r\n"));
+    }
+    request.push_str("\r\n");
+    request.push_str(body);
+    http_exchange(addr, &request, Duration::from_secs(15))
+}
+
+/// `GET <path>` over plain HTTP/1.1 to `addr`; the status code and the body.
+pub fn http_get(addr: SocketAddr, path: &str) -> std::io::Result<(u16, String)> {
+    let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    http_exchange(addr, &request, Duration::from_secs(10)).map(|reply| (reply.status, reply.body))
+}
+
+/// Sends the raw `request` and reads the reply to its end: a `Content-Length` body is read to that
+/// length, any other until the connection closes. A read that fails is an error unless the reply
+/// is already complete (a reset after its last byte), so a cut-off reply is never taken for a whole one.
+fn http_exchange(addr: SocketAddr, request: &str, timeout: Duration) -> std::io::Result<HttpReply> {
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.write_all(request.as_bytes())?;
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => response.extend_from_slice(&chunk[..n]),
+            Err(e) => {
+                return match reply_of(&response) {
+                    Some((reply, raw_len)) if reply.complete(raw_len) => Ok(reply),
+                    _ => Err(e),
+                }
+            }
+        }
+        if let Some((reply, raw_len)) = reply_of(&response) {
+            if reply.header("content-length").is_some() && reply.complete(raw_len) {
+                return Ok(reply);
+            }
+        }
+    }
+    reply_of(&response).map(|(reply, _)| reply).ok_or_else(|| {
+        std::io::Error::other(format!(
+            "not an HTTP response: {:?}",
+            String::from_utf8_lossy(&response)
+        ))
+    })
+}
+
+/// The reply read so far, with the length of its raw body, once its header is complete.
+fn reply_of(response: &[u8]) -> Option<(HttpReply, usize)> {
+    let text = String::from_utf8_lossy(response);
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    let status = head.split_whitespace().nth(1)?.parse().ok()?;
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .collect();
+    Some((
+        HttpReply {
+            status,
+            headers,
+            body: body.to_owned(),
+        },
+        body.len(),
+    ))
 }
 
 #[cfg(test)]
@@ -397,14 +493,21 @@ mod tests {
     }
 
     #[test]
-    fn parse_response_reads_status_and_body() {
-        assert_eq!(
-            parse_response(
-                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 9\r\n\r\nnot ready"
-            ),
-            Some((503, "not ready".into()))
+    fn a_reply_is_read_with_its_headers_and_complete_by_its_length() {
+        let whole = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 9\r\n\r\nnot ready";
+        let (reply, raw) = reply_of(whole).expect("a reply");
+        assert_eq!((reply.status, reply.body.as_str()), (503, "not ready"));
+        assert_eq!(reply.header("content-length"), Some("9"));
+        assert!(reply.complete(raw));
+        let (cut, raw) =
+            reply_of(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nnot").expect("a reply");
+        assert!(!cut.complete(raw), "a short body is not a whole reply");
+        let (open, raw) = reply_of(b"HTTP/1.1 200 OK\r\n\r\npartial").expect("a reply");
+        assert!(
+            !open.complete(raw),
+            "a body with no end is never known whole"
         );
-        assert_eq!(parse_response("garbage"), None);
+        assert!(reply_of(b"garbage").is_none());
     }
 
     #[test]

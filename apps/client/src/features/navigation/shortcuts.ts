@@ -7,7 +7,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { isEmpty } from "../../platform/dialogStack";
 import { isMac } from "../../platform/keyboard";
 
-export type ShortcutId = "switcher" | "next" | "previous" | "newSession" | "sheet" | "send" | "close";
+export type ShortcutId = "switcher" | "next" | "previous" | "newSession" | "sheet" | "send" | "newline" | "close";
 
 /** The part of a keyboard event a matcher reads. */
 export type KeyLike = Pick<KeyboardEvent, "key" | "code" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
@@ -49,7 +49,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "newSession", label: "shortcuts.newSession", keys: { mac: "Option+N", other: "Alt+N" }, match: isNewSessionKey, scope: "global", guarded: true },
   { id: "next", label: "shortcuts.next", keys: { mac: "Option+Down", other: "Alt+Down" }, match: (e) => isSessionStepKey(e) && e.key === "ArrowDown", scope: "global", guarded: true },
   { id: "previous", label: "shortcuts.previous", keys: { mac: "Option+Up", other: "Alt+Up" }, match: (e) => isSessionStepKey(e) && e.key === "ArrowUp", scope: "global", guarded: true },
-  { id: "send", label: "shortcuts.send", keys: { mac: "Cmd+Enter", other: "Ctrl+Enter" }, scope: "composer", guarded: false },
+  { id: "send", label: "shortcuts.send", keys: { mac: "Enter", other: "Enter" }, scope: "composer", guarded: false },
+  { id: "newline", label: "shortcuts.newline", keys: { mac: "Option+Enter, Shift+Enter", other: "Alt+Enter, Shift+Enter" }, scope: "composer", guarded: false },
   { id: "close", label: "shortcuts.close", keys: { mac: "Escape", other: "Escape" }, scope: "dialog", guarded: false },
 ];
 

@@ -1,5 +1,6 @@
 //! What the `tokens` suite shares: the client API through a port-forward and the fake GitHub's log.
 
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{http_get, Cluster, PortForward};
@@ -44,7 +45,18 @@ impl Api {
     }
 
     /// Repeats `step` once a second until it gives a value, or panics after `within` naming `what`.
-    pub fn until<T>(&self, what: &str, within: Duration, mut step: impl FnMut() -> Option<T>) -> T {
+    pub fn until<T>(&self, what: &str, within: Duration, step: impl FnMut() -> Option<T>) -> T {
+        self.until_explained(what, within, String::new, step)
+    }
+
+    /// [`Self::until`], with `explain` added to the panic: what the caller saw when it gave up.
+    pub fn until_explained<T>(
+        &self,
+        what: &str,
+        within: Duration,
+        explain: impl Fn() -> String,
+        mut step: impl FnMut() -> Option<T>,
+    ) -> T {
         let started = Instant::now();
         loop {
             if let Some(v) = step() {
@@ -52,7 +64,8 @@ impl Api {
             }
             if started.elapsed() >= within {
                 panic!(
-                    "{what} did not happen within {within:?}\n{}",
+                    "{what} did not happen within {within:?}\n{}\n{}",
+                    explain(),
                     self.diagnostics()
                 );
             }
@@ -201,6 +214,11 @@ impl Api {
     }
 }
 
+/// The identity of the project cloned from `https://github.com/octo/repo` (the snapshot's rows
+/// carry none: the daemon names it `remote:github.com/<owner>/<repo>`).
+pub const IDENTITY: &str = "remote:github.com/octo/repo";
+
+/// A reply that is not an `error`, or a panic naming `what`.
 pub fn ok(reply: Value, what: &str) -> Value {
     assert_ne!(reply["type"], "error", "{what} was refused: {reply}");
     reply
@@ -218,24 +236,40 @@ pub fn token_id(list: &Value, name: &str) -> String {
         .to_owned()
 }
 
-/// The id of the project added from `url` on `daemon`, once its clone is done.
+/// The id of the project cloned from `url` on `daemon` (added here unless an earlier test of the
+/// suite did), once its clone is done.
 pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String {
-    let added = api.check(
-        ws.ask(json!({"type":"add_project","daemon":daemon,"url":url}))
-            .expect("add_project"),
-        "add_project",
-    );
-    assert_eq!(added["type"], "project_added", "{added}");
-    let project = added["project"].as_str().expect("a project id").to_owned();
-    api.until("the clone to finish", Duration::from_secs(120), || {
+    let row_of = |api: &Api, matches: &dyn Fn(&str) -> bool| -> Option<Value> {
         // One subscribe per connection: a fresh one each time.
         let mut sub = api.connect();
         let reply = sub.ask(json!({"type":"subscribe"})).ok()?;
-        let row = reply["snapshot"]["projects"]
+        reply["snapshot"]["projects"]
             .as_array()?
             .iter()
-            .find(|p| p["id"] == json!(project))?
-            .clone();
+            .find(|p| p["id"].as_str().is_some_and(matches))
+            .cloned()
+    };
+    let repo = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .trim_end_matches(".git");
+    let identity = format!(":remote:{repo}");
+    let of_daemon = |id: &str| id.starts_with(daemon) && id.ends_with(&identity);
+    let project = match row_of(api, &of_daemon) {
+        Some(row) => row["id"].as_str().expect("a project id").to_owned(),
+        None => {
+            let added = api.check(
+                ws.ask(json!({"type":"add_project","daemon":daemon,"url":url}))
+                    .expect("add_project"),
+                "add_project",
+            );
+            assert_eq!(added["type"], "project_added", "{added}");
+            added["project"].as_str().expect("a project id").to_owned()
+        }
+    };
+    api.until("the clone to finish", Duration::from_secs(120), || {
+        let row = row_of(api, &|id| id == project)?;
         assert_ne!(
             row["clone"]["state"],
             "failed",
@@ -271,4 +305,26 @@ pub fn ready(cluster: &Cluster) {
         show(&["describe", "pods", "-l", "app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator"]),
         show(&["logs", "-l", "app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator", "--all-containers", "--prefix", "--tail=30"]),
     );
+}
+
+impl Api {
+    /// Every request the fake GitHub saw (and the fake upstream behind `/mcp/`), oldest first.
+    pub fn fake_rows(&self) -> Vec<Value> {
+        self.fake_requests().expect("the fake's log")
+    }
+
+    /// The pod's loopback port `port` (the daemon's relay listens there: the daemon is a sidecar of
+    /// the orchestrator's pod), forwarded to this machine.
+    pub fn pod_port(&self, port: u16) -> (PortForward, SocketAddr) {
+        let pod = self
+            .cluster
+            .orchestrator_pod()
+            .expect("the orchestrator pod");
+        let forward = self
+            .cluster
+            .port_forward(&format!("pod/{pod}"), port)
+            .expect("kubectl port-forward to the relay");
+        let addr = forward.addr;
+        (forward, addr)
+    }
 }

@@ -6,16 +6,12 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ok, ready, token_id, Api, DAEMONS};
+use crate::support::{cloned_project, ok, ready, token_id, Api, DAEMONS, IDENTITY};
 
 const WORK: &str = "fake-good-work-0123456789";
 const OTHER: &str = "fake-good-other-9876543210";
 /// A value the fake answers 401 to.
 const REVOKED: &str = "fake-401";
-
-/// The identity of the project cloned from `https://github.com/octo/repo` (the snapshot's rows
-/// carry none: the daemon names it `remote:github.com/<owner>/<repo>`).
-const IDENTITY: &str = "remote:github.com/octo/repo";
 
 fn list_issues(ws: &mut Ws, daemon: &str, project: &str) -> Value {
     ws.ask(json!({"type":"list_issues","daemon":daemon,"project":project}))

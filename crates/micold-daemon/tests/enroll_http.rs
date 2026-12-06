@@ -3,7 +3,8 @@
 //! never echoes the token.
 
 use micold_core::orchestrator::enroll::CreateToken;
-use micold_daemon::orchestrator::enroll_http::MAX_BODY;
+/// The 16 KiB cap of contracts/enroll-http.md, spelled out so a changed constant fails here.
+const MAX_BODY: usize = 16 * 1024;
 
 #[path = "support/enroll_rig.rs"]
 mod enroll_rig;

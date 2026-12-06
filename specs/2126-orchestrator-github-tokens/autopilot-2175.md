@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2175
-- **Worktree branch**: claude/project-thread-5azhzg
+- **Worktree branch**: claude/project-thread-23o613
 - **Started**: 2026-12-05
-- **Phase**: M16 PR #2195 open (draft), main merged (protocol 106 and migration 0008 are main's held-tokens/migration; M16 renumbered to protocol 107, migration 0009), awaiting CI and review B
-- **Next step**: M16 (credential relay, T110–T119, T112a, T115a, T116a) in a fresh thread with `/speckit-autopilot resume`; jaro approved merging every #2175 PR on green (2026-12-06).
+- **Phase**: M17 reviews CLEAN after round 2; main merged in (has #2191 daemon image); PR #2202 awaiting CI (kind e2e first live run), then squash-merge
+- **Next step**: CI round 2 on the fix below (kind job), then squash-merge. Earlier: CI rounds for the kind job on PR #2202 (relay test is blind-written: no kind here; needs #2191 for the Claude Code image).
 
 ## Pull requests
 
@@ -19,15 +19,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
 | #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
-| #2195 | M16 credential relay | draft, CI pending | |
+| #2195 | M16 credential relay | merged 2026-12-06 | 95685c8 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
-| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | in review (draft) |
-| M17 | T120–T122 | full | e2e on kind with fakes | | planned |
+| M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | merged (95685c8) |
+| M17 | T120–T122 | full | e2e on kind with fakes | #2202 | implemented, review round 1 fixed, round 2 owed |
 
 ## Decisions
 
@@ -39,6 +39,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D0 | spec | Where does E live? | Extends specs/2126-orchestrator-github-tokens/ (precedent: sub-epic D, 35f343d, PR #2141), appended text labelled Sub-epic E, no specs/2175-* dir | orchestrator override | prompt of this unit |
 | D1 | spec | FR-046 upgrade behaviour for an install with no allowlist? | Basics plus daemon-set variables only, plus a one-time notice listing dropped variable names (never values) | recommended default, per orchestrator | review round 1 F2 |
 
+## CI rounds (PR #2202)
+
+- Round 1 (41577fddf): kind job red only in `relay::a_real_session...`: the second session's env never held SECRET_PROBE. Root cause: the AI-CLI spawn path in `start_session_gated` added `task_env_for` but not the allowlisted variables (a shell, setup script and `ai_cli_env_for` use `passed_env_for`), so a real CLI never received an allowlisted name (FR-044, SC-020). Fix: use `passed_env_for` there. The timeout now prints a survey of the daemon container's processes (pid, parent, state, command line, env names).
+
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
@@ -47,6 +51,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
+| M17 review A (code-review, opus) | 1 | M17 diff | 182b65927 | c388b940eeeaa80298cb29f43db65758d42b99d7:182b65927e3db3f4a28ea075e3f41a22001411b4 | CHANGES: A-F1 MAJOR fixed (tokenless location order no longer points git at a task socket; unit test red then green); A-F2 MAJOR declined (refusal is the design, FR-043); A-F3 MAJOR fixed (refusals counted after they settle); A-F4 MAJOR fixed (rows counted by JSON-RPC id of the test's own calls); A-F5 fixed (capability checked before the token is handed over, hand-over noted after the order is sent; test red then green); A-F6, F7, F8 fixed. Round 2 owed (orchestrator, sonnet, prompt /tmp/scratch-2175/review-a-r2-prompt.txt; fix head f75ce103a, snapshot 83119a872d348ec8e493b3f5ec8c4cadd2e939c2:f75ce103a9eb7de6ee5e8bd6e7f3b882f2812281) |
+| M17 review B (conformance, sonnet) | 1 | M17 diff | 182b65927 | c388b940eeeaa80298cb29f43db65758d42b99d7:182b65927e3db3f4a28ea075e3f41a22001411b4 | CHANGES: B-F1 MAJOR fixed (process scan while session 1 lives); B-F2 MAJOR fixed by reading SC-019 as stale-vs-new task, recorded in drift-M17.md (a second live task needs a second worktree); B-F3 MAJOR fixed (PATH, HOME, TERM, LANG asserted in session and setup output); B-F4, F5, F6 fixed. Round 2 owed (sonnet, prompt /tmp/scratch-2175/review-b-r2-prompt.txt) |
+| M17 review A (code-review, sonnet) | 2 | fix diff 182b65927..f75ce103a | f75ce103a | 83119a872d348ec8e493b3f5ec8c4cadd2e939c2:f75ce103a9eb7de6ee5e8bd6e7f3b882f2812281 | CLEAN. One MINOR left for later: the worktree-order path (directory.rs ~886) still hands over the token before require_relay can refuse; same ordering A-F5 fixed for location orders |
+| M17 review B (conformance, sonnet) | 2 | fix diff 182b65927..f75ce103a | f75ce103a | 83119a872d348ec8e493b3f5ec8c4cadd2e939c2:f75ce103a9eb7de6ee5e8bd6e7f3b882f2812281 | CLEAN; SC-018, SC-019 (stale-vs-new reading), SC-020 proven by reading; kind run is CI |
 | Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
 | Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
 | M15 review A (code-review, opus) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: A-F1 MAJOR (notice lost on orchestrator restart) fixed: stored in the registry DB (migration 0007) before the ack, dismissed by `dismiss_env_notice`, test through a restart seen red then green; A-F2 MAJOR declined (Linux only); A-F3 fixed (respawn records, removals drop `env_received`); A-F4 fixed; A-F5 fixed (warning naming the project). Round 2 owed (orchestrator, sonnet, on the fix diff) |
@@ -64,6 +72,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
+| M17 | A round 1 | A-F2 MAJOR: a daemon without `mcp-relay/1` refuses `create_session` for a project with upstreams mapped (rolling upgrade) | Refusal with `upstream_unsupported` is the specified behaviour (plan, FR-043: the client shows it), kept equal to the worktree order's; starting a session without the credentials it was mapped would be the silent degradation the plan forbids. Recorded in drift-M17.md. |
 | M15 | A round 1 | A-F2 MAJOR: case-insensitive `PATH` on Windows | Micold is Linux only (jaro, #1897); no Windows handling is added. The Windows basics the first user-guide text listed were removed (prose fix, `daemon-configuration.md`). |
 |---|---|---|---|
 

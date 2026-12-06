@@ -7,6 +7,8 @@ import { Composer } from "../../src/features/transcript/Composer";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
+jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
+
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -45,10 +47,10 @@ describe("command palette", () => {
     await open();
     await type("/zzz");
     expect(rows()).toEqual([]);
-    expect(screen.getByText("No command matches. Ctrl+Enter or Cmd+Enter sends the text as typed.")).toBeTruthy();
+    expect(screen.getByText("No command matches. The text is sent as typed.")).toBeTruthy();
   });
 
-  it("moves the highlight with the arrows and fills the highlighted name on Enter, then sends on Ctrl+Enter", async () => {
+  it("moves the highlight with the arrows and fills the highlighted name on Enter, then sends on Enter", async () => {
     const sent = await open();
     await type("/co");
     expect(screen.getByTestId("command-row-compact").props.accessibilityState).toMatchObject({ selected: true });
@@ -63,7 +65,7 @@ describe("command palette", () => {
     await key("Enter");
     expect(screen.getByLabelText("Prompt").props.value).toBe("/context ");
     expect(screen.queryByTestId("command-palette")).toBeNull();
-    await key("Enter", true);
+    await key("Enter");
     await settle();
     expect(sent).toEqual(["/context "]);
   });
@@ -94,8 +96,8 @@ describe("command palette", () => {
     expect(screen.getByText("/login needs Claude Code's terminal and was not sent. Signing in to Claude Code needs the terminal's sign-in flow.")).toBeTruthy();
   });
 
-  it("Enter on an open palette picks and is consumed; after Escape it is left to add a line break", async () => {
-    await open();
+  it("Enter on an open palette picks and is consumed; after Escape it sends the text as typed", async () => {
+    const sent = await open();
     const prevent = jest.fn();
     const press = (k: string) =>
       act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: k, ctrlKey: false }, preventDefault: prevent }));
@@ -107,8 +109,32 @@ describe("command palette", () => {
     await press("Escape");
     prevent.mockClear();
     await press("Enter");
-    expect(prevent).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Prompt").props.value).toBe("/u");
+    expect(prevent).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual(["/u"]);
+  });
+
+  it("Alt+Enter and Shift+Enter on an open palette add a new line instead of picking a row", async () => {
+    await open();
+    const mod = (m: object) =>
+      act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: false, ...m }, preventDefault: () => undefined }));
+    await type("/cl");
+    await mod({ altKey: true });
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/cl\n");
+    await type("/cl");
+    await mod({ shiftKey: true });
+    expect(screen.getByLabelText("Prompt").props.value).not.toBe("/clear ");
+  });
+
+  it("Alt+Enter after picking a command appends the new line at the end, not at a stale caret", async () => {
+    await open();
+    await type("/co");
+    await act(async () => fireEvent(screen.getByLabelText("Prompt"), "selectionChange", { nativeEvent: { selection: { start: 1, end: 1 } } }));
+    await key("Tab");
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/compact ");
+    await act(async () =>
+      fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: false, altKey: true }, preventDefault: () => undefined }),
+    );
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/compact \n");
   });
 
   it("refuses to send a terminal-only command and keeps the draft; any other slash text is sent as written", async () => {
@@ -129,7 +155,7 @@ describe("command palette", () => {
     await open();
     await act(async () => localeStore.getState().setLocale("pl"));
     await act(async () => fireEvent.changeText(screen.getByLabelText("Polecenie"), "/zzz"));
-    expect(screen.getByText("Żadne polecenie nie pasuje. Ctrl+Enter lub Cmd+Enter wyśle tekst bez zmian.")).toBeTruthy();
+    expect(screen.getByText("Żadne polecenie nie pasuje. Tekst zostanie wysłany bez zmian.")).toBeTruthy();
     await act(async () => fireEvent.changeText(screen.getByLabelText("Polecenie"), "/mcp"));
     expect(screen.getByText("wymaga terminala")).toBeTruthy();
   });

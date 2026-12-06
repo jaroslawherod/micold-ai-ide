@@ -5,10 +5,12 @@
 //! status through the orchestrator (the daemon image has no say: the orchestrator sends the requests
 //! itself), and proves from the fake's log which token each request used and, from the pods' logs,
 //! argv and environment, that no token value leaked. Skips unless run by scripts/e2e-kind.sh with
-//! `ci/tokens.yaml` installed.
+//! `ci/tokens.yaml` installed. `relay` (#2175 M17) adds a real Claude Code session, the fake upstream MCP
+//! server and the daemon's probe variable.
 
 mod b_flow;
 mod flow;
 mod migration;
 mod pairs;
+mod relay;
 mod support;

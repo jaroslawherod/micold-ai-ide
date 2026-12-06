@@ -343,3 +343,10 @@ part 1 (94e158c1a). CI's kind job is the first run; failures print `Api::diagnos
 - A-F1 (`b_flow` real fetch via `terminal_input` `git fetch origin`), A-F2 (`pairs` with the real
   daemon `local-2`), A-F4 (`.expect`-style assert on the confirmed id): kind-only, no local red run;
   they fail where the token is wrong, a request count does not grow, or the daemon errors.
+
+## M17 (#2175): a session's location order carries the project's upstream credentials
+
+- Behaviour: `create_session` on a project with a mapped upstream credential holds the credential with the location's task, so the session's AI CLI gets relay entries (US12 scenario 1).
+- Red: `ws_session_token::a_session_holds_its_projects_upstream_credentials_with_its_location_task` failed on `origin/main` code: `left: []`, `right: ["metrics"]` (`hold_location` built the order with `location_order` only, never `with_upstreams`).
+- Green: `hold_location` attaches `with_upstreams` and holds the location when there are upstreams even with no GitHub token. Test passes.
+- The kind e2e (`tests/tokens/relay.rs`) and the fake upstream (`fake_upstream.rs`, two unit tests written with it) run in CI only; kind is not available in the authoring container.
