@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-m0mrz9
 - **Started**: 2026-12-06
-- **Phase**: M4 implemented; PR open, reviews pending
-- **Next step**: reviews A and B of the M4 PR (prompts /tmp/scratch-2198/A-M4-prompt.txt, B-M4-prompt.txt), then CI and merge
+- **Phase**: M4 PR #2221 open; review B pending
+- **Next step**: review B of #2221 (prompt /tmp/scratch-2198/B-M4-prompt.txt; review A r1 done, fixes in 6639835), then CI and merge
 
 ## Pull requests
 
@@ -18,6 +18,7 @@
 | #2201 | M1 worktree to session flow | merged | e3c2f6d52 |
 | #2204 | M2 terminals kept across switches | merged | 3b64344ae |
 | #2212 | M3 settings drawer, issue body prefill, shortcuts | merged | eaca04415 |
+| #2221 | M4 transcript accuracy | open (draft) | |
 
 ## Milestones
 
@@ -78,7 +79,7 @@
 
 ## Handover
 
-- 2026-12-06 M4: base eaca04415 (#2212). Implemented T029-T035 on claude/project-thread-m0mrz9. Root cause of the crash item: `content.rs` dropped `TurnEndedWithoutResult`, so the web never saw a CLI exit; it is now a status entry with `turn_end` and a new additive `cli_exited` field (client note `transcript.cliExited`). `spawnTree` keeps a `run_in_background` run going until a second tool result names it, and ends every run on `cli_exited`. Prefill: no composer path exists; the daemon already sends the first prompt once, the e2e case is a regression guard (drift-M4.md). `attentionSessions` no longer exists. Red: tdd/logs/red-m4-e2e.txt, red-m4-jest.txt. Local: tsc, eslint, client Jest 1251, protocol Jest 225, Chromium e2e green; Firefox/WebKit left to CI. No Agent tool: reviews A and B left to the orchestrator.
+- 2026-12-06 M4: base eaca04415 (#2212). Implemented T029-T035 on claude/project-thread-m0mrz9. Root cause of the crash item: `content.rs` dropped `TurnEndedWithoutResult`, so the web never saw a CLI exit; it is now a status entry with `turn_end` and a new additive `cli_exited` field (client note `transcript.cliExited`). `spawnTree` keeps a `run_in_background` run going until a second tool result names it, and ends every run on `cli_exited`. Prefill: no composer path exists; the daemon already sends the first prompt once, the e2e case is a regression guard (drift-M4.md). `attentionSessions` no longer exists. Red: tdd/logs/red-m4-e2e.txt, red-m4-jest.txt. Local: tsc, eslint, client Jest 1251, protocol Jest 225, Chromium e2e green; Firefox/WebKit left to CI. Review A r1 ran (code-review skill, high) and was fixed. No Agent tool, so review B is left to the orchestrator. Gate raw steps: fmt, clippy and api-types are green; the workspace tests fail only on the known environment tests; autopilot.test.sh failed once under load and passed alone.
 - 2026-12-06: M3 merged #2212 eaca04415 (CI green incl. web e2e on all browsers and kind real-stack e2e; A r2 and B r2 CLEAN). The mcp_relay fake-upstream race (#2175 test) failed CI twice; main landed the same fix in #2215. The merge needed jaro's card in this thread (classifier blocked the PUT before it). Next: M4 (T029–T035) in a fresh thread with `/speckit-autopilot resume`; merge this handover branch in first.
 - 2026-12-06 M3: implemented T020-T028 on claude/project-thread-abvqin. Local: tsc, eslint, client Jest 1232 passed, Chromium mock e2e 162 of 163 (the one miss, worktree-session "a session that ended while its entry was behind", is an M1 test that failed once under full-suite load and passed 20 of 20 alone). Red e2e: tdd/logs/red-m3-e2e.txt. Terminal keys: `?` and Alt+N already reached a focused terminal (`keptByTarget`); the e2e is a regression guard only, no fix shipped. `{issue_body}` flows GithubIssue.body (additive; daemon wire IssueRow.body too) -> NewWorktreeDialog -> Sidebar firstPrompt -> NewSessionDialog -> renderPromptTemplate(issue_body) -> facts.issue_body; Jira tickets have no body. Alt+N toast reuses `session.new.noDaemon`. Firefox/WebKit and kind e2e not runnable in cloud: left to CI. Gate (raw steps; no nextest): fmt, clippy -D warnings, api-types --check green; `cargo test --workspace` fails only on environment limits (6 root-only permission tests, a_signed_commit needs ssh-keygen, two scripts/tests shell tests need container tools); everything touching M3 passes. Reviews A and B left to the orchestrator (prompts /tmp/scratch-2198/A-prompt.txt, B-prompt.txt).
 - 2026-12-06: M2 merged #2204 3b64344ae (CI green incl. web client e2e and real-stack e2e; review A r2 CLEAN, B r2 drift row fixed). Next: M3 (T020–T028) in a fresh thread with `/speckit-autopilot resume`. Same cloud notes as below; reviewers run fine as `autopilot-reviewer` subagents from the orchestrator. Force-push is refused: hand over on a fresh branch.
