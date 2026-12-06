@@ -1144,7 +1144,7 @@ impl InProcess {
                 }),
             })
             .map_err(missing)?;
-        let (epoch, opened) = within(
+        let (epoch, start, opened) = within(
             LIST_DEADLINE,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::TerminalLogOpened {
@@ -1154,6 +1154,7 @@ impl InProcess {
                     pos,
                 } if s == id => Some(Ok((
                     epoch,
+                    start,
                     ServerBody::TerminalOpened {
                         session: session.to_owned(),
                         epoch,
@@ -1174,6 +1175,9 @@ impl InProcess {
             process,
             serial: self.input_serial(daemon, id, epoch, serial),
             sink,
+            // Where the daemon's stream to the relay starts: `from`, or the oldest retained output.
+            epoch: from.as_ref().map_or(epoch, |f| f.epoch),
+            next: from.as_ref().map_or(start, |f| f.pos),
         }
         .spawn();
         Ok((opened, handle))
