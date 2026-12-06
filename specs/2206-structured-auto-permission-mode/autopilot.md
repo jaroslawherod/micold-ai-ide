@@ -50,6 +50,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2206 | 2 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | pending |
 | Tasks 2206 | 2 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 97c9c796f2d2c39d20be2d7c249faf52ce1e4411) |
 | Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | pending |
+| Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | CLEAN |
 
 ## Declined review findings
 
