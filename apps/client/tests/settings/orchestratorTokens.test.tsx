@@ -1,29 +1,14 @@
 // #2126 T004: the orchestrator's GitHub tokens section: add (field cleared, value never shown),
 // duplicate refusal, replace, and a removal that names the projects that lose their token first.
-import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { createMockApi } from "@micold/protocol/mock";
 import { ApiError } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings } from "../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 const type = (label: string, text: string) => act(async () => fireEvent.changeText(screen.getByLabelText(label), text));
 
-async function openSettings(mock = createMockApi()) {
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 
 async function addToken(name: string, value: string, owner = "") {
   await type("Token name", name);

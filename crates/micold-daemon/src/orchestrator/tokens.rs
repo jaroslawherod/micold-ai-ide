@@ -19,6 +19,8 @@ use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, To
 use micold_core::protocol::messages::SecretText;
 use micold_core::scoped_credential::SecretToken;
 
+use super::db::daemon_migrations::SqlMigrationStore;
+use super::db::env_notices::SqlEnvNoticeStore;
 use super::db::projects::{RowChange, RowUpdate, SqlProjectStore};
 use super::db::setup::SqlSetupStore;
 use super::db::tokens::{Removal, SqlTokenStore, TokenRow};
@@ -51,6 +53,8 @@ pub enum TokenFailure {
     ConfirmRequired(Vec<String>),
     /// The store or the value directory failed; the text names no value.
     Store(String),
+    /// An environment allowlist name is malformed or reserved (#2175, FR-045).
+    EnvName(micold_core::session_env::NameRefusal),
 }
 
 impl fmt::Display for TokenFailure {
@@ -63,6 +67,7 @@ impl fmt::Display for TokenFailure {
             Self::Invalid(what) => f.write_str(what),
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
+            Self::EnvName(refusal) => refusal.fmt(f),
         }
     }
 }
@@ -78,6 +83,10 @@ impl TokenFailure {
             Self::UnknownToken | Self::UnknownProject => ErrorCode::NotFound,
             Self::ConfirmRequired(_) | Self::Invalid(_) => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
+            Self::EnvName(refusal) => match refusal {
+                micold_core::session_env::NameRefusal::Reserved(_) => ErrorCode::EnvReserved,
+                micold_core::session_env::NameRefusal::Invalid(_) => ErrorCode::EnvNameInvalid,
+            },
         };
         ServerMessage::error(Some(id), code, self.to_string())
     }
@@ -119,6 +128,12 @@ pub struct TokenService {
     pub(super) projects: SqlProjectStore,
     /// Each project's setup command (#2061 M6a2b T219), on the same store.
     pub(super) setups: SqlSetupStore,
+    /// Each daemon's migration into the registry (#2126 M6, migration 0008).
+    pub(super) migrations: SqlMigrationStore,
+    /// One import at a time: two daemons on one repository read and extend the same placements.
+    pub(super) importing: std::sync::Mutex<()>,
+    /// Each daemon's pending upgrade notice (#2175, FR-046), on the same store.
+    pub(super) env_notices: SqlEnvNoticeStore,
     pub(super) files: ValueFiles,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
@@ -137,6 +152,9 @@ impl TokenService {
             rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
             projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()),
             setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
+            migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
+            importing: std::sync::Mutex::new(()),
+            env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             audit: SqlAuditStore::new(db, tenant),
             clock,

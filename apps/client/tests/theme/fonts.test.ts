@@ -1,5 +1,5 @@
 import { buildTheme } from "../../src/theme/buildTheme";
-import { fontAssets, fontFamilies, monoFamily, sansFamily } from "../../src/platform/fonts";
+import { fontAssets, fontFamilies, iconFamily, monoFamily, sansFamily } from "../../src/platform/fonts";
 
 describe("fonts", () => {
   it("registers Roboto for text and Fira Mono for code", () => {
@@ -15,6 +15,14 @@ describe("fonts", () => {
     for (const asset of Object.values(fontAssets)) {
       expect(typeof asset === "string" ? asset : "asset").not.toMatch(/^https?:/);
     }
+  });
+
+  it("bundles the MaterialCommunityIcons font for Paper's icons, not fetched from a URL (2174 T048)", () => {
+    // The family name `@expo/vector-icons`' MaterialCommunityIcons set renders with.
+    expect(iconFamily).toBe("material-community");
+    const asset = (fontAssets as Record<string, unknown>)[iconFamily];
+    expect(asset).toBeDefined();
+    expect(typeof asset === "string" ? asset : "asset").not.toMatch(/^https?:/);
   });
 
   it("puts the sans family on every Paper type role", () => {

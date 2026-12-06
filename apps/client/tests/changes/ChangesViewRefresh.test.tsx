@@ -226,7 +226,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     const mock = createMockApi();
     sequence(mock, [listOf([file("a.ts")]), new ApiError("daemon_unreachable")]);
     await open(mock);
-    expect(screen.getByTestId("changes-refresh")).toHaveTextContent("Odśwież");
+    expect(screen.getByTestId("changes-refresh")).toHaveProp("accessibilityLabel", "Odczytaj zmiany ponownie");
     await refresh();
     expect(screen.getByTestId("changes-stale")).toHaveTextContent("Demon jest offline. To ostatnio odczytana lista i może być nieaktualna.");
   });

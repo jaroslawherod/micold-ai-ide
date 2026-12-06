@@ -23,7 +23,7 @@ const screenText = (page: Page) => page.locator(".xterm-rows");
 
 /** Starts a Terminal session from the dialog; returns its name as the header shows it. */
 async function startTerminal(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "New session" }).click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog.getByRole("radio", { name: "Terminal" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "Terminal" }).click();
@@ -39,14 +39,16 @@ async function run(page: Page, command: string): Promise<void> {
 }
 
 async function endOpenSession(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: "End session" }).click();
+  // End session is in the header's overflow menu (2174 M3b).
+  await page.getByTestId("session-menu").click();
+  await page.getByTestId("end-session-action").click();
   await page.getByTestId("end-session-dialog").getByRole("button", { name: "End session" }).click();
   await expect(page.getByTestId("session-row").filter({ hasText: name })).toHaveCount(0, { timeout: 10_000 });
 }
 
 test("SC-001: start a terminal, run echo hello, end it, in under 30 s", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("button", { name: "New session" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
   const start = Date.now();
   const name = await startTerminal(page);
   await run(page, "echo hello");
@@ -196,18 +198,22 @@ test("Edge Concurrency: two tabs on one session both see output and both see it 
 
 test("FR-013 and US1-5: rename a session, clear its name, and paste into it", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("button", { name: "New session" }).click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await dialog.getByRole("radio", { name: /feature/ }).click({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "Terminal" }).click();
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(page.getByTestId("terminal-view")).toBeVisible({ timeout: 10_000 });
 
+  await page.getByTestId("session-menu").click();
   await page.getByTestId("rename-session-action").click();
   await page.getByTestId("rename-session-field").fill("e2e renamed");
   await page.getByTestId("rename-session-dialog").getByRole("button", { name: "Rename worktree" }).click();
   await expect(page.getByTestId("session-title")).toHaveText("e2e renamed", { timeout: 10_000 });
+  // A feature session gets its own worktree, collapsed by default: the filter reveals its row.
+  await page.getByTestId("sidebar-filter").fill("e2e renamed");
   await expect(page.getByTestId("session-row").filter({ hasText: "e2e renamed" }).first()).toBeVisible();
+  await page.getByTestId("sidebar-filter").fill("");
 
   // A paste reaches the session as one write: both lines run.
   await page.getByTestId("terminal-screen").click();
@@ -226,6 +232,7 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
   await expect(screenText(page)).toContainText("pasted-2", { timeout: 10_000 });
   await expect(screenText(page)).toContainText("pasted-3", { timeout: 10_000 });
 
+  await page.getByTestId("session-menu").click();
   await page.getByTestId("rename-session-action").click();
   await page.getByTestId("rename-session-field").fill("");
   await page.getByTestId("rename-session-dialog").getByRole("button", { name: "Rename worktree" }).click();

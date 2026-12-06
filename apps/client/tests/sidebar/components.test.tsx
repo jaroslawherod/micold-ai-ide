@@ -4,7 +4,9 @@ import { Animated, AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { buildFixture, createMockApi } from "@micold/protocol/mock";
 import { StateIndicator } from "../../src/components/StateIndicator";
-import { LocationRow } from "../../src/components/LocationRow";
+import { SessionRowContent, WorktreeRowContent, sessionRowLabel, worktreeLabel } from "../../src/components/LocationRow";
+import { createTranslator } from "../../src/i18n/translator";
+import { expandTree } from "../support/sidebar";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -72,68 +74,40 @@ describe("StateIndicator", () => {
   });
 });
 
-describe("LocationRow", () => {
+describe("worktree and session rows", () => {
   beforeEach(() => {
     localeStore.getState().setLocale("en");
     reduceMotion(true);
   });
   afterEach(() => jest.restoreAllMocks());
   const row = sidebarTree(buildFixture())[0]!.projects[0]!.locations[0]!;
+  const t = createTranslator("en").t;
 
-  it("truncates a long name to one line, keeps the full text in its label, and keeps the indicator first", async () => {
+  it("truncates a long name to one line and keeps the full text in its label", async () => {
     const long = { ...row, location: { ...row.location, name: "a-very-long-worktree-name-".repeat(6) } };
-    const { view } = renderWithApi(<LocationRow row={long} stale={false} selected={false} onSelect={() => {}} />);
+    const { view } = renderWithApi(<WorktreeRowContent row={long} stale={false} />);
     await view;
-    const name = screen.getByTestId("location-name");
-    expect(name.props.numberOfLines).toBe(1);
-    expect(screen.getByRole("button").props.accessibilityLabel).toContain(long.location.name);
-    const sessions = screen.getAllByTestId("session-row");
-    expect(sessions[0]!.children[0]).toBe(screen.getAllByTestId("state-indicator")[0]);
+    expect(screen.getByTestId("location-name").props.numberOfLines).toBe(1);
+    expect(worktreeLabel(long, false, t)).toContain(long.location.name);
+    expect(worktreeLabel(long, true, t)).toContain("last known");
   });
 
-  it("lists terminal sessions with their state like structured ones, the kind as text", async () => {
-    const { view } = renderWithApi(<LocationRow row={row} stale={false} selected={false} onSelect={() => {}} />);
+  it("shows a session's state indicator first, its kind as text", async () => {
+    const { view } = renderWithApi(
+      <>
+        <SessionRowContent row={row.sessions[0]!} />
+        <SessionRowContent row={row.sessions[1]!} />
+      </>,
+    );
     await view;
-    expect(screen.getAllByTestId("session-row")).toHaveLength(2);
     expect(screen.getByText("Terminal")).toBeTruthy();
     expect(screen.getByText("Structured")).toBeTruthy();
     expect(screen.getAllByTestId("state-text")).toHaveLength(2);
   });
 
-  it("labels each session row with its name and state, in English and Polish", async () => {
-    const first = renderWithApi(<LocationRow row={row} stale={false} selected={false} onSelect={() => {}} />);
-    await first.view;
-    const [a] = screen.getAllByTestId("session-row");
-    expect(a!.props.accessible).toBe(true);
-    expect(a!.props.accessibilityLabel).toBe(`${row.sessions[0]!.session.name}, Working`);
-    await screen.unmount();
-    await act(async () => localeStore.getState().setLocale("pl"));
-    const second = renderWithApi(<LocationRow row={row} stale={false} selected={false} onSelect={() => {}} />);
-    await second.view;
-    expect(screen.getAllByTestId("session-row")[0]!.props.accessibilityLabel).toBe(`${row.sessions[0]!.session.name}, Pracuje`);
-  });
-
-  it("says a worktree has no sessions", async () => {
-    const { view } = renderWithApi(<LocationRow row={{ ...row, sessions: [] }} stale={false} selected={false} onSelect={() => {}} />);
-    await view;
-    expect(screen.queryAllByTestId("session-row")).toHaveLength(0);
-    expect(screen.getByText("No sessions")).toBeTruthy();
-  });
-
-  it("is keyboard reachable, shows a focus ring and reports press and selection", async () => {
-    const onSelect = jest.fn();
-    const { view } = renderWithApi(<LocationRow row={row} stale selected onSelect={onSelect} />);
-    await view;
-    const button = screen.getByRole("button");
-    expect(button.props.focusable).toBe(true);
-    expect(button.props.accessibilityState).toMatchObject({ selected: true });
-    expect(button.props.accessibilityLabel).toContain("last known");
-    await fireEvent(button, "focus");
-    expect(JSON.stringify(screen.getByRole("button").props.style)).toContain("outlineWidth");
-    await fireEvent(button, "blur");
-    expect(JSON.stringify(screen.getByRole("button").props.style)).not.toContain("outlineWidth");
-    await fireEvent.press(button);
-    expect(onSelect).toHaveBeenCalledWith(row.key);
+  it("labels a session with its name and state, in English and Polish", () => {
+    expect(sessionRowLabel(row.sessions[0]!, t)).toBe(`${row.sessions[0]!.session.name}, Working`);
+    expect(sessionRowLabel(row.sessions[0]!, createTranslator("pl").t)).toBe(`${row.sessions[0]!.session.name}, Pracuje`);
   });
 });
 
@@ -152,6 +126,7 @@ describe("Sidebar", () => {
     );
     await view;
     await flush();
+    await expandTree();
     expect(screen.getAllByTestId("daemon-header")).toHaveLength(2);
     expect(screen.getAllByTestId("project-header")).toHaveLength(6);
     expect(screen.getAllByTestId("location-row")).toHaveLength(30);

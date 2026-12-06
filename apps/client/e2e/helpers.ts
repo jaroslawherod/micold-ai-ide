@@ -5,10 +5,31 @@ import { expect, type Page } from "@playwright/test";
 export async function signIn(page: Page): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: /GitHub/ }).click();
-  await expect(page.getByTestId("sidebar")).toBeVisible();
+  await expect(page.getByTestId("overview-pane")).toBeVisible();
 }
 
 /** Pushes one change through the mock feed (`globalThis.__micoldMock`, mock builds only). */
 export async function pushChange(page: Page, change: Record<string, unknown>): Promise<void> {
   await page.evaluate((c) => (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock.pushChange(c), change);
+}
+
+/** Makes every load of this page start in `locale`, as a choice saved in Settings would (2174 FR-014). */
+export async function startInLocale(page: Page, locale: string): Promise<void> {
+  await page.addInitScript((code) => window.localStorage.setItem("micold.locale", code), locale);
+}
+
+/** Opens Settings › `section` from the top app bar, on any width (2174 FR-013). */
+export async function openSettings(page: Page, section: string): Promise<void> {
+  await page.getByTestId("settings-open").click();
+  await expect(page.getByTestId("settings-page")).toBeVisible();
+  await page.getByTestId(`settings-section-${section}`).click();
+  await expect(page.getByTestId(`settings-body-${section}`)).toBeVisible();
+}
+
+/** Picks the language named `name` in Settings › Appearance, then goes back to the home screen. */
+export async function pickLocale(page: Page, name: string): Promise<void> {
+  await openSettings(page, "appearance");
+  await page.getByRole("radio", { name }).click();
+  while (new URL(page.url()).pathname.startsWith("/settings")) await page.goBack();
+  await expect(page.getByTestId("overview-pane")).toBeVisible();
 }

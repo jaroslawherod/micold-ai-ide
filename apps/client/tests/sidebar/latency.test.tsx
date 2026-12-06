@@ -6,6 +6,7 @@ import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { expandTree } from "../support/sidebar";
 
 describe("feed to indicator latency", () => {
   beforeEach(() => {
@@ -22,6 +23,7 @@ describe("feed to indicator latency", () => {
     );
     await view;
     await act(async () => {});
+    await expandTree();
     const snap = await mock.api.orchestrator.getSnapshot();
     // The tree's rows only: the attention list above it lists waiting sessions too (2174 FR-002).
     const tree = () => screen.getAllByTestId("session-row");

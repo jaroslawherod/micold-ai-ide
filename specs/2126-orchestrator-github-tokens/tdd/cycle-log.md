@@ -170,3 +170,130 @@ Review fixes (round 1, A and B), red first:
   with the counter `TaskTokens::messages` (coverage of behaviour that already held, so no red);
   `ws_worktree_token` now asserts no socket directory is left after the order and its `EndTask`.
 - B F1, F2, F4: documentation (this section, drift-M5b.md, T048's wording).
+
+## M6 — migration, per-daemon retirement, session orders (T049–T057c)
+
+- T057a red: `ws_session_token::sessions_in_two_projects_hold_their_own_tokens_until_the_last_one_ends`
+  failed with `hold_location` short-circuited (`left: []`, no task held); green with the location
+  order. The core `a_location_order_*` tests and `holding_a_task_again_keeps_its_socket_*` were
+  written with their code (compile-time red: the kind and `refresh` did not exist).
+- T057b: `a_shell_in_a_tasks_location_gets_its_git_environment_and_ssh_rewrite` (compile-time red:
+  `shell_env_for` did not exist).
+- T051 red: `ws_session_token::a_daemons_held_tokens_match_its_holdings_and_carry_no_value` and
+  `an_older_daemon_cannot_report_held_tokens` were written in part 1 and kept `#[ignore]` (the
+  request did not parse: `unknown type get_held_tokens`); green in part 2 with the request, the
+  daemon's `HeldTokensList` answer and the `held-tokens/1` capability, ignore removed.
+- T052 red: `apps/client/tests/settings/heldTokens.test.tsx`, 4 of 4 failing (no
+  `settings-held-tokens-d1`, no keys, `setHeldTokens` not on the mock); green with
+  `HeldTokens.tsx` (`DaemonGithubTokens`) and the en and pl strings.
+- Part 3, T050, T053, T057 (migration step 1): exception, no red run. `ws_migration` (5 cases),
+  `store_migrations` (chain to v0006, renumbered v0008 at the merge of main) and the daemon lib `migration` tests were written after the
+  code in that part; they pass on it and were not run against a tree without it.
+- Part 4, T055 red: `apps/client/tests/settings/migrationNotice.test.tsx` failed 2 of 3 with the
+  notice left out of `OrchestratorGithubTokens.tsx` (`Unable to find an element with testID:
+  settings-migration-notice`; the "nothing without a moved token" case passes either way); green
+  with `MigrationNotice.tsx` and the en and pl strings (3 of 3, with `orchestratorTokens` and the
+  i18n catalog tests: 122 passed).
+- Part 5 (round-1 fixes of reviews A and B), red runs on the unfixed tree:
+  - B F1, migration step 1 stubbed out (`migration::plan` returns an empty plan,
+    `migration_files::{start, confirm}` answer `MigrationDone`/`Ack`, `InProcess::migrate` returns
+    at once, `TokenService::import_migration` fails, the two `0006_daemon_migrations.sql` moved
+    away): core `migration::tests` 5 of 6 failed (`a_retried_upload_changes_nothing` passes on an
+    empty plan, as a property of "no change on retry" must); daemon lib `migration_files` 2 of 2
+    and `daemon_migrations` 1 of 1 failed; `ws_migration` failed 4 of the 5 part-3 cases (each
+    timed out waiting for the token file to go; `an_older_daemon_keeps_its_token_file` passes
+    either way, it asserts that nothing happens). `store_migrations` passed with 0006 gone: its
+    chain test reads the shipped migrations, so it has no red for this change. Stubs restored.
+  - A F7: `renamed_names_of_a_long_daemon_id_stay_distinct_and_keep_their_prefix` failed (a
+    63-character id renamed to `-ddd…`, no `daemon-` prefix); green with the counter kept whole.
+  - A F8: `a_task_with_a_token_fetches_ssh_over_https_but_pushes_over_ssh` failed (`left:
+    "https://github.com/o/r.git"`, the push URL of an SSH origin); green with `pushInsteadOf`.
+  - A F5: `ws_migration::a_daemon_without_task_tokens_keeps_its_token_file` failed (token file
+    deleted); A F6: `ws_settings::the_per_daemon_github_token_stays_where_no_hand_over_can_replace_it`
+    failed (`github_tokens_moved` with no token store).
+  - A F1, F4, F3: `ws_session_token::no_task_is_held_for_a_refused_create_an_unmapped_project_or_a_plain_folder`
+    failed at each assertion in turn (later ones probed with the earlier made non-fatal): a refused
+    create held the task (`true`), an unmapped project held one (`true`), a plain folder's create
+    was refused (`work order refused: no project at …`).
+  - A F2: `ws_session_token::a_locations_task_ends_when_its_last_session_leaves_the_daemon_by_any_route`
+    timed out waiting for the task to end after a delete on the daemon.
+  - B F3: `ws_migration::a_running_session_survives_the_migration` is coverage of behaviour that
+    already held (step 1 touches no session), so no red.
+  - A F2, follow-on: with `EndTask` now sent on every `end_session`, the orchestrator forgot the
+    location's hand-over note while a session was still there.
+    `sessions_in_two_projects_hold_their_own_tokens_until_the_last_one_ends` now replaces the org
+    token after the first of two sessions ends; it failed (`the replaced token reaches the
+    location's task: nothing within 20s`) and passes with the note kept for location tasks.
+  - Green: core `migration`, `scoped_credential`, `work_order`; daemon lib (500 pass, only the known
+    `ssh-keygen` case fails in this container); `--test orchestrator` (all); `one_session_per_worktree`.
+- Part 6 (review A round 2 fixes), red first with `DaemonState::expire_location_waits_at` stubbed
+  to do nothing and the old waits code:
+  - A F2: `state::location_wait_tests::a_wait_ends_when_its_client_disconnects` failed at
+    `the task outlived its client` (`deregister` left the wait, so the task outlived `EndTask`);
+    `an_expired_wait_ends_a_vacant_locations_task` failed at `the expired wait kept the task`
+    (nothing re-ran the vacancy check past the deadline). Both pass with the waits dropped on
+    disconnect and on the supervisor tick. The `refuse_not_ready` route now settles its wait too;
+    it needs a project whose clone is not ready, which no test fixture provides, so no red.
+  - A F1: an interleaving of two threads; no deterministic red. Fixed by construction: the
+    vacancy check holds `task_session_env` from snapshot to removal, reads the waits before the
+    catalog, and `begin_location_task` sets its wait before it begins the task.
+  - Green: daemon lib (502 pass, only the known `ssh-keygen` case fails); `--test orchestrator ws_`
+    147 pass; clippy `-D warnings` daemon all targets and fmt clean.
+
+## M15 (#2175, sub-epic E: explicit session environment and allowlist)
+
+Written honestly: M15 went in as one commit (3b34888, `feat(2126): start sessions and setup scripts with an
+explicit environment`), tests and code together, so there is no red-first history for the milestone's
+own behaviours. What each test is and how it was seen:
+
+- T101/T102 `session_env::build`, `is_reserved_env_name`, `check_name`, `normalize_allowlist`
+  (`crates/micold-core/src/session_env.rs` tests): written with the code; seen green only
+  (`cargo test -p micold-core --test main`, `session_env`).
+- T103/T104 per spawn site (`crates/micold-daemon/tests/session_env.rs`; `startup_script.rs` whose old
+  expectation, a start script's exports reaching a session, was changed to the new rule): written with
+  the code; green only (the old `startup_script.rs` expectation was rewritten to the new rule, a
+  deliberate change recorded in drift-M15.md, not seen failing first).
+- T104a/T105 reserved names on `update_project`, the work order and `daemon_config` V16, the `0006`
+  migration chain, `SessionSummary.env_received` (`tests/orchestrator/project_registry.rs`,
+  `daemon_config/tests.rs`, `store_migrations.rs` through the new `v0006.sql`): written with the code;
+  green only.
+- T106/T107 notice files and messages (`crates/micold-daemon/src/env_notice.rs` tests): written with the
+  code; green only.
+- T107a/T108 client (`apps/client/tests/settings/orchestratorProjects.test.tsx`,
+  `daemons.test.tsx`, `session/sessionHeader.test.tsx`, `e2e/settings-allowlist.spec.ts`): written with the
+  components; jest green only; the Playwright spec was not run here (no browsers), CI runs it.
+
+Review fixes (round 1, A and B):
+
+- A-F1: `tests/orchestrator/ws_env_notice.rs::a_notice_not_yet_seen_survives_an_orchestrator_restart_until_the_owner_dismisses_it`.
+  **Red seen**: with the store not attached to `Shared` (the old in-memory behaviour) the restart
+  assertion failed, `left: []` against the kept names. Green with `env_notices` (migration `0007`,
+  `db/env_notices.rs`) written before the acknowledgement. `db::env_notices` lib test (reopen, replace,
+  dismiss, tenant) written with the store; green only.
+- A-F3: the respawn path now records `env_received`, the removal paths drop it. No new test: the paths
+  need a live PTY session; checked by reading and covered by the existing session-summary tests.
+- A-F4: `tests/startup_script.rs` stand-in selects the allowlisted values only; the base comes from
+  `spawn_shell` (`apply_session_base`). The file's tests stay green (the stand-in change is a test edit).
+- A-F5: `db::projects::tests::a_kept_allowlist_that_is_not_a_list_applies_none` written with the fix
+  (the behaviour is unchanged, a warning naming the project is new; green only).
+- B-F1: `env_allowlist_edit::tests` (sorted write, reserved or malformed refused with the file
+  untouched, empty removes the key) and `tests/orchestrator/ws_env_notice.rs::the_daemon_wide_allowlist_is_saved_in_the_daemon_configuration_and_refuses_reserved_names`
+  (client request to the daemon's file, refusals, `not_editable`): written with the code; the first run
+  of the unit tests failed on the test's own configuration text (no `schema = 1`), fixed in the test;
+  jest `daemonEnvAllowlist.test.tsx`, `daemons.test.tsx` (dismiss, local-mode notice) and
+  `packages/protocol/tests/real/daemons.test.ts` written with the client code; green only.
+- Found by the full workspace run, not by review: `store_migrations::two_starters_on_one_database_apply_each_migration_once`
+  failed once (`duplicate column name: env_allowlist`, migration `0006` raced by two starters; red seen
+  there); green after `lost_the_race` also takes `duplicate column` (six reruns green). The same run
+  failed `client_api::classify` for the three new request kinds, fixed by listing them in the test.
+- B-F5: `setup::tests::a_setup_run_gets_only_the_basics_and_the_allowlisted_variables` calls
+  `run_blocking` itself; written after the code it checks (pre-existing behaviour), green only. The
+  structured spawn has no equivalent test: it needs a provider CLI on `PATH`; `apply_session_base` on the
+  structured `Command` is covered in `tests/session_env.rs`.
+
+## M6 merge of main 4e241b222
+
+- `state::location_wait_tests::a_locations_allowlist_lasts_as_long_as_its_task` red with the
+  `task_allowlist` drop left out of the vacancy end ("the ended task's allowlist outlived it"),
+  green with it. Core `a_location_order_carries_the_projects_allowlist` was written with its line
+  (no red run).

@@ -24,6 +24,8 @@ pub struct ProjectRow {
     pub git_author: Option<(String, String)>,
     /// The id of the token it is mapped to.
     pub token: Option<String>,
+    /// The environment allowlist (names only).
+    pub env_allowlist: Vec<String>,
     /// `(daemon, path)` pairs, in daemon then path order.
     pub placements: Vec<(String, String)>,
 }
@@ -42,6 +44,8 @@ pub struct RowChange {
     pub token: Option<Option<String>>,
     /// Every placement, replacing the old ones.
     pub placements: Option<Vec<(String, String)>>,
+    /// The environment allowlist, replacing the old one.
+    pub env_allowlist: Option<Vec<String>>,
 }
 
 /// What [`SqlProjectStore::update`] did.
@@ -78,7 +82,7 @@ impl SqlProjectStore {
             let pool = self.db.pool();
             let rows = sqlx::query(
                 "SELECT r.identity, r.name, r.repository_url, r.default_branch, \
-                 r.git_author_name, r.git_author_email, m.token_id FROM project_registry r \
+                 r.git_author_name, r.git_author_email, r.env_allowlist, m.token_id FROM project_registry r \
                  LEFT JOIN project_tokens m \
                  ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
                  WHERE r.tenant_id = $1 ORDER BY r.identity",
@@ -112,6 +116,7 @@ impl SqlProjectStore {
                     default_branch: row.try_get("default_branch")?,
                     git_author: author.0.zip(author.1),
                     token: row.try_get("token_id")?,
+                    env_allowlist: allowlist_of(&identity, &row.try_get::<String, _>("env_allowlist")?),
                     placements: placed,
                     identity,
                 });
@@ -204,6 +209,17 @@ impl SqlProjectStore {
                     .await?;
                 }
             }
+            if let Some(names) = &change.env_allowlist {
+                sqlx::query(
+                    "UPDATE project_registry SET env_allowlist = $1 \
+                     WHERE tenant_id = $2 AND identity = $3",
+                )
+                .bind(serde_json::to_string(names).unwrap_or_else(|_| "[]".to_owned()))
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
             if let Some(placements) = &change.placements {
                 sqlx::query(
                     "DELETE FROM project_placements WHERE tenant_id = $1 AND identity = $2",
@@ -230,5 +246,32 @@ impl SqlProjectStore {
             tx.commit().await?;
             Ok(RowUpdate::Done { old_token })
         })
+    }
+}
+
+/// A project's kept allowlist. A row that is not a list of names yields none (so no variable is
+/// passed on), and the project is named in the log, never the row's contents.
+fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
+    serde_json::from_str(kept).unwrap_or_else(|_| {
+        tracing::warn!(
+            project,
+            "a project's kept environment allowlist is not a list of names; none is applied"
+        );
+        Vec::new()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowlist_of;
+
+    #[test]
+    fn a_kept_allowlist_that_is_not_a_list_applies_none() {
+        assert_eq!(
+            allowlist_of("p", r#"["A_VAR","B_VAR"]"#),
+            ["A_VAR", "B_VAR"]
+        );
+        assert!(allowlist_of("p", "{not json").is_empty());
+        assert!(allowlist_of("p", r#"{"A_VAR":1}"#).is_empty());
     }
 }

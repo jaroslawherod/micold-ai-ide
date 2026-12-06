@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi, sessionProbe } from "../support/renderWithApi";
@@ -97,6 +97,20 @@ describe("sign-in page", () => {
     expect(screen.getByRole("button", { name: "Sign in with GitHub" })).not.toBeDisabled();
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(sessionProbe.signedIn).toBe(true);
+  });
+
+  // 2174 T061 (FR-008, FR-014, US5 scenario 3): one card, centred, at most 400 px wide; no language picker.
+  it("shows its content in one centred card at most 400 px wide", async () => {
+    await show();
+    const card = screen.getByTestId("sign-in-card");
+    expect(card).toHaveStyle({ maxWidth: 400, width: "100%", alignSelf: "center" });
+    expect(within(card).getByRole("header", { name: "Sign in to Micold" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Sign in with GitHub" })).toBeTruthy();
+  });
+
+  it("shows no language picker", async () => {
+    await show();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
   });
 
   it("takes every string from the catalog (Polish)", async () => {

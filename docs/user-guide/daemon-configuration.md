@@ -191,6 +191,15 @@ that project and hands it to the daemon, and to no daemon that has no work for t
 - **Older daemons** that do not announce `task-token/1` are driven the old way and are handed no
   token; they keep using their own `[[github.tokens]]`, `gh` login or stored token until you update
   them.
+- **Your own stored token moves to the orchestrator.** On its first link to an orchestrator of this
+  version, the daemon uploads its projects and its stored *GitHub token* (the file in its GitHub
+  tokens directory), and the orchestrator keeps the token as `daemon-<daemon id>` (see
+  [orchestrator mode](orchestrator-mode.md#github-tokens-of-the-orchestrator)). Beside the token file
+  the daemon keeps `migration.pending` while the move is under way (a retry reuses its id) and writes
+  `migration-1.confirmed` once the orchestrator confirmed; only then is the token file deleted. On a
+  failure both files stay and the move is retried at the next link. `projects.json` is kept.
+- **Per-daemon token settings** are refused for a daemon that takes work orders; its settings list the
+  tokens it holds for work in progress (name, project, task) instead.
 
 ### `[ai]` and `[[ai.cli]]`
 
@@ -455,6 +464,7 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 |---|---|---|
 | `session.env` | `{}` | Added to every session's environment. |
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
+| `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
 | `network.ca_file` | none | An extra CA bundle exported to sessions. |
 
@@ -463,6 +473,32 @@ These names are reserved and refused in `session.env`, `session.secret_env` and 
 `GITHUB_TOKEN`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR`,
 `XDG_DATA_HOME`, `MICOLD_*`, and the key variable of a CLI that has an `api_key_file` or `token_file`
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`).
+
+#### What a session and a setup script inherit
+
+A session (terminal or structured, every provider) and a worktree setup script start with an
+explicit environment, never the daemon's whole one: the basics, the variables the daemon sets for
+that session itself (the task socket, the hook URL and token, the terminal settings, the `gh` and git
+credential wiring, `session.env`, the environment-include script's output), and the names on the
+allowlist, with the daemon's value. The basics are `PATH`, `HOME`, `LANG`, `LC_*`,
+`USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TMPDIR` and `TZ`, plus the variables that place a
+provider's own configuration (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
+`PI_CODING_AGENT_DIR`), which the daemon reads itself. Variables your start script exported are not passed on
+unless named in `session.env_allowlist` or in the project's allowlist. A name the daemon does not have
+stays unset. The session view lists the names it received, never the values.
+
+`GH_TOKEN` and `GITHUB_TOKEN` (and every other reserved name above), `GIT_ASKPASS` and
+`GIT_TERMINAL_PROMPT` can never be allowlisted: use the token store.
+
+After an upgrade the daemon tells you once which of the variables it had are no longer passed on,
+by name (the *Settings > Daemons* row in orchestrator mode, a notice in the client otherwise). It
+writes `env-notice` in its data directory once a client has taken the notice; until then it keeps
+`env-notice.pending` and repeats the notice on every connect. An orchestrator keeps the names in its
+database until you dismiss them under the daemon's row, so restarting it before you read the notice
+loses nothing. In orchestrator mode the daemon-wide list is edited under *Settings > the daemon*
+(*Variables for every project of this daemon*): the daemon writes `session.env_allowlist` into its own
+configuration file, other keys and comments kept, and sessions started afterwards get it. A daemon
+without a configuration file, or a container or pod daemon, shows the list read only.
 
 #### SSH remotes, signing and registry files in a container or pod
 

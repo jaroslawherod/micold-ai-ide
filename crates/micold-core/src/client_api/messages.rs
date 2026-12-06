@@ -451,6 +451,28 @@ pub enum RequestBody {
         /// The new start script; `null` removes it.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
+    /// The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and
+    /// whether the daemon may change it; answered `daemon_env_allowlist` (#2175, FR-045).
+    GetDaemonEnvAllowlist {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Replace the daemon-wide environment allowlist in the daemon's configuration file; answered
+    /// `daemon_env_allowlist` read back. Names only; a reserved name is refused `env_reserved`
+    /// and a malformed one `env_name_invalid` (#2175, FR-045). Sessions started afterwards get
+    /// it.
+    SetDaemonEnvAllowlist {
+        /// The daemon's id.
+        daemon: String,
+        /// The names.
+        names: Vec<String>,
+    },
+    /// The owner has seen the daemon's one-time upgrade notice (`DaemonDetail.env_notice`): the
+    /// orchestrator forgets it; answered `ok` (#2175, FR-046).
+    DismissEnvNotice {
+        /// The daemon's id.
+        daemon: String,
+    },
     /// Whether the project's Jira API token is stored on its daemon's machine; answered
     /// `jira_token` (#2061 M5c2).
     GetJiraToken {
@@ -472,6 +494,13 @@ pub enum RequestBody {
     /// Whether the daemon's "GitHub tokens" opt-in is on and a token is stored on its machine;
     /// answered `github_tokens` (#2061 M5d2).
     GetGithubTokens {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// The GitHub tokens the daemon holds for its work now: name, project and task, never a value
+    /// (#2126 M6, FR-017); answered `held_tokens`, refused `unsupported` by a daemon too old to
+    /// report them.
+    GetHeldTokens {
         /// The daemon's id.
         daemon: String,
     },
@@ -1305,10 +1334,14 @@ impl RequestBody {
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
             | Self::SetStartupScript { daemon, .. }
+            | Self::GetDaemonEnvAllowlist { daemon }
+            | Self::SetDaemonEnvAllowlist { daemon, .. }
+            | Self::DismissEnvNotice { daemon }
             | Self::UpdateSettings { daemon, .. }
             | Self::GetJiraToken { daemon, .. }
             | Self::SetJiraToken { daemon, .. }
             | Self::GetGithubTokens { daemon }
+            | Self::GetHeldTokens { daemon }
             | Self::SetGithubTokens { daemon, .. }
             | Self::SetGithubToken { daemon, .. }
             | Self::GetLabelMapping { daemon }
@@ -1725,6 +1758,14 @@ pub enum ServerBody {
         /// The start script, `null` when the daemon has none.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
+    /// The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).
+    DaemonEnvAllowlist {
+        /// The daemon may change it: it started with a configuration file and is not a container
+        /// or pod daemon.
+        editable: bool,
+        /// The names, sorted.
+        names: Vec<String>,
+    },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
         /// A token is stored for the project.
@@ -1737,6 +1778,11 @@ pub enum ServerBody {
         enabled: bool,
         /// A token is stored.
         saved: bool,
+    },
+    /// The answer to `get_held_tokens` (#2126 M6, FR-017): in task order, never a value.
+    HeldTokens {
+        /// The held tokens.
+        tokens: Vec<crate::protocol::messages::HeldToken>,
     },
     /// The orchestrator's named GitHub tokens, in name order (#2126, FR-001). Never a value.
     GithubTokenList {
@@ -1866,6 +1912,10 @@ pub enum ErrorCode {
     InvalidOwner,
     /// A GitHub token value is blank or has whitespace inside (#2126).
     InvalidToken,
+    /// An allowlist name is set by the daemon or carries a credential (#2175, FR-045).
+    EnvReserved,
+    /// An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).
+    EnvNameInvalid,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -1904,6 +1954,9 @@ pub struct RegistryProject {
     /// The id of the token it is mapped to (FR-005).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_allowlist: Vec<String>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -1937,6 +1990,10 @@ pub struct ProjectPatch {
     /// Every placement, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placements: Option<Vec<crate::project_registry::Placement>>,
+    /// The environment allowlist, replacing the old one; a reserved or malformed name is refused
+    /// `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_allowlist: Option<Vec<String>>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
@@ -1994,6 +2051,10 @@ pub struct DaemonDetail {
     pub last_seen: u64,
     /// What it says it can do, sorted.
     pub capabilities: Vec<String>,
+    /// The names of the variables it no longer passes on to sessions, from its one-time upgrade
+    /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_notice: Vec<String>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -2229,6 +2290,9 @@ pub struct Session {
     /// The subagent runs it started (#2061 M3d).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentRow>,
+    /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_received: Vec<String>,
 }
 
 /// One subagent run of a session (#2061 M3d).

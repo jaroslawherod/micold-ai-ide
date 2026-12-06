@@ -1,0 +1,75 @@
+// A daemon's own default environment allowlist (#2175, FR-045): the names its sessions and setup
+// scripts get in every project, `session.env_allowlist` of its configuration file. The daemon writes
+// its own file; a daemon with no file, or a container or pod daemon, shows the list read only. Names
+// only; the daemon's refusal of a reserved name is shown in the client's own words.
+import React, { useEffect, useState } from "react";
+import { View } from "react-native";
+import { Text } from "react-native-paper";
+import type { DaemonEnvAllowlist as State, DaemonId } from "@micold/protocol";
+import { useApi } from "../../api/ApiProvider";
+import { useT } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
+import { spacing } from "../../theme/tokens.generated";
+import { errorKeyOf } from "../session/errors";
+import { useRequest } from "../projects/useRequest";
+import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
+
+export function DaemonEnvAllowlist({ daemon, name }: { daemon: DaemonId; name: string }) {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const [state, setState] = useState<State | undefined>();
+  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
+  const { busy, failure, run, clear } = useRequest();
+  useEffect(() => {
+    let current = true;
+    setState(undefined);
+    setLoadFailure(null);
+    orchestrator.getDaemonEnvAllowlist(daemon).then(
+      (s) => current && setState(s),
+      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [orchestrator, daemon]);
+  return (
+    <View testID={`daemon-env-allowlist-${daemon}`} style={{ gap: spacing.xs }}>
+      {loadFailure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t("settings.daemons.envAllowlist.loadFailed", { reason: t(loadFailure) })}
+        </Text>
+      ) : null}
+      {state?.editable ? (
+        <EnvAllowlistEditor
+          project={name}
+          title="settings.daemons.envAllowlist.title"
+          hint="settings.daemons.envAllowlist.hint"
+          names={state.names}
+          busy={busy}
+          onSave={(names, after) => {
+            clear();
+            run(
+              () => orchestrator.setDaemonEnvAllowlist(daemon, names),
+              (saved) => {
+                setState(saved);
+                after();
+              },
+            );
+          }}
+        />
+      ) : null}
+      {state && !state.editable ? (
+        <>
+          <Text variant="labelMedium">{t("settings.daemons.envAllowlist.title")}</Text>
+          <Text variant="bodySmall">{t("settings.daemons.envAllowlist.readOnly")}</Text>
+          <Text variant="bodySmall">{state.names.length ? state.names.join(", ") : t("settings.orchestratorProjects.none")}</Text>
+        </>
+      ) : null}
+      {failure ? (
+        <Text accessibilityRole="alert" variant="bodySmall">
+          {t("settings.saveFailed", { reason: t(failure) })}
+        </Text>
+      ) : null}
+    </View>
+  );
+}

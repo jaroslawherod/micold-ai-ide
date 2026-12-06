@@ -13,8 +13,8 @@ use micold_core::project_registry::{
 };
 
 use micold_core::work_order::{
-    build_clone_order, build_work_order, BuiltOrder, HandedToken, OrderRefusal, OrderRequest,
-    TaskId, WorkOrder,
+    build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken,
+    OrderRefusal, OrderRequest, TaskId, WorkOrder,
 };
 
 use super::db::projects::{ProjectRow, RowChange};
@@ -106,6 +106,22 @@ impl TokenService {
         }
     }
 
+    /// The order that holds project `identity`'s token for the sessions in its location
+    /// `dir_name` (#2126 M6, FR-008): built like [`Self::clone_order`], the hand-over audited.
+    pub fn location_order(
+        &self,
+        actor: &str,
+        identity: &ProjectIdentity,
+        task: TaskId,
+        dir_name: &str,
+    ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
+        let (entry, choice) = self.entry_and_choice(identity)?;
+        match build_location_order(&entry, &choice, task, dir_name) {
+            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
     /// `built` with its token's value in it, and the hand-over audited naming the token and the
     /// project, never the value (FR-016).
     fn hand_over(&self, actor: &str, built: BuiltOrder) -> Result<Handed, TokenFailure> {
@@ -150,6 +166,7 @@ impl TokenService {
             entry.git_identity = row
                 .git_author
                 .map(|(name, email)| GitIdentity { name, email });
+            entry.env_allowlist = row.env_allowlist;
             mapped = row.token.as_deref().and_then(TokenId::parse);
         }
         let choice =
@@ -206,8 +223,16 @@ impl TokenService {
             Some(branch) => Some(default_branch(branch)?),
             None => None,
         };
+        let env_allowlist = match &patch.env_allowlist {
+            Some(names) => Some(
+                micold_core::session_env::normalize_allowlist(names)
+                    .map_err(TokenFailure::EnvName)?,
+            ),
+            None => None,
+        };
         let mut fields = Vec::new();
         for (field, set) in [
+            ("env_allowlist", env_allowlist.is_some()),
             ("repository_url", repository_url.is_some()),
             ("default_branch", default_branch.is_some()),
             ("git_identity", git_author.is_some()),
@@ -225,6 +250,7 @@ impl TokenService {
                 .as_ref()
                 .map(|t| t.as_ref().map(|(id, _)| id.as_str().to_owned())),
             placements,
+            env_allowlist,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
         if let Some(token) = token {
@@ -351,6 +377,7 @@ fn to_wire(row: ProjectRow, tokens: &[TokenCandidate<'_>]) -> Option<RegistryPro
             .git_author
             .map(|(name, email)| GitIdentity { name, email }),
         token: row.token,
+        env_allowlist: row.env_allowlist,
         token_choice: choice.to_owned(),
         placements: row
             .placements

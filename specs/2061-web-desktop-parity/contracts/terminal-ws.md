@@ -52,7 +52,9 @@ not offered on this API" is removed from the 1732 contract.
   Other epoch: `terminal_reset` then replay of the current epoch.
 - Every `terminal_output` has `pos` = the stream position of its first byte; consecutive outputs of
   one session on one socket are contiguous unless a `terminal_gap` or `terminal_reset` sits between
-  them (FR-012, SC-004).
+  them (FR-012, SC-004). This holds when the orchestrator's own relay falls behind the daemon: it
+  reopens the log from the position it reached, so lost output comes back as replay or
+  `terminal_gap`, never as silence (#2192, bugs/BUG-2192.md).
 - `terminal_input`, `terminal_resize`, `close_terminal` are fire-and-forget: no reply on success;
   an `error` (with `id`) on refusal. Input to an ended session, or after the daemon's link went:
   `error {code: "refused", reason: "session_ended"}`; input while 256 earlier inputs still wait for

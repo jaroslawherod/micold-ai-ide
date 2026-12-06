@@ -29,6 +29,7 @@ pub use resolved::{
     readable_by_others, resolved_view, DatabaseView, ResolvedView, SecretState, SecretStatus,
 };
 pub use secret::{SecretPath, SecretValue};
+pub(crate) use validate::is_reserved;
 pub(crate) use validate::version_ok;
 pub use validate::{diagnose, parse, session_file_refusal, ConfigError, Severity};
 
@@ -508,6 +509,10 @@ pub struct Place {
 pub struct Session {
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Names of the daemon's own variables every session and setup script also gets, beyond the
+    /// basics (#2175, FR-044). Names only; a reserved name is refused (V16).
+    #[serde(default)]
+    pub env_allowlist: Vec<String>,
     #[serde(default)]
     pub secret_env: BTreeMap<String, SecretPath>,
     #[serde(default)]

@@ -8,6 +8,7 @@ import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { expandTree } from "../support/sidebar";
 
 describe("snapshot store over a real-style feed", () => {
   it("loads again when the connection comes up after a failed first load", async () => {
@@ -68,6 +69,7 @@ describe("unreachable sessions", () => {
     );
     await view;
     await act(async () => {});
+    await expandTree();
     expect(screen.getAllByTestId("session-unreachable")).toHaveLength(1);
     expect(screen.getAllByTestId("session-unreachable")[0]).toHaveTextContent("Unreachable");
     expect(screen.getAllByTestId("session-row")).toHaveLength(60);

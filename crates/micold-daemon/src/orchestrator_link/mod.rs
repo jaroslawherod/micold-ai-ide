@@ -35,6 +35,8 @@ use dial::Handshake;
 /// What this daemon announces it can do.
 /// `work-order/1` (#2126 M5a): this daemon executes `ClientMsg::WorkOrder`.
 /// `task-token/1` (#2126 M5b): it holds a token per task and clones by order.
+/// `migration/1` (#2126 M6): it answers `ClientMsg::{MigrationStart, MigrationAck,
+/// MigrationConfirmed, MigrationFailed}`.
 /// `startup-edit/1` (#2061 M6a3b): it answers `ClientMsg::{StartupScriptGet, StartupScriptSet}`.
 const CAPABILITIES: &[&str] = &[
     "sessions",
@@ -42,7 +44,12 @@ const CAPABILITIES: &[&str] = &[
     // Task sockets are Unix sockets: a daemon without them takes no token (review A F7).
     #[cfg(unix)]
     micold_core::work_order::CAP_TASK_TOKEN,
+    #[cfg(unix)]
+    micold_core::work_order::CAP_HELD_TOKENS,
+    // Step 1 of the migration of its projects and per-daemon token (#2126 M6, FR-024).
+    micold_core::migration::CAP_MIGRATION_1,
     crate::startup_edit::CAPABILITY,
+    micold_core::work_order::CAP_SESSION_ENV,
 ];
 
 /// This process's boot id: one fresh value per daemon process, announced on every link.

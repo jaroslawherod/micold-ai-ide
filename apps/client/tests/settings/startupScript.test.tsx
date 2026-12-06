@@ -1,28 +1,14 @@
 // #2061 T224 (M6a3): a daemon's start script in the settings dialog: the daemon's own policy line,
 // how the last run went, the output of a run that went wrong, a restart note, a refresh, Polish.
-import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings } from "../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 
-async function openSettings(mock = createMockApi()) {
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 
 const d1 = daemonId("d1");
 const policy = "script /srv/start.sh, shell /bin/sh, timeout 300 s, on_failure Warn, run OncePerContainer, export_env true";

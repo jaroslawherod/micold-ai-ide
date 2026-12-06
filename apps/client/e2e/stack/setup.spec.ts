@@ -34,8 +34,8 @@ async function signIn(page: Page): Promise<void> {
 test("Setup: save a command, run it, see a failure flagged and tagged, read it back after a reload", async ({ page }) => {
   const name = basename(repo);
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Add project" })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Add project" }).click();
+  await expect(page.getByTestId("add-project-action")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("add-project-action").click();
   await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
   await page.getByTestId("add-project-path").fill(repo);
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
@@ -56,7 +56,8 @@ test("Setup: save a command, run it, see a failure flagged and tagged, read it b
   };
   const run = dialog.getByRole("button", { name: /^Run setup in / }).first();
 
-  await page.getByRole("button", { name: `Setup command of ${name}` }).click();
+  await page.getByRole("button", { name: `More actions for ${name}` }).click();
+  await page.getByTestId("project-setup-action").click();
   await expect(dialog.getByText("No setup command.")).toBeVisible({ timeout: 20_000 });
   await save("echo hello-from-setup");
   await expect(run).toBeEnabled({ timeout: 20_000 });
@@ -79,6 +80,7 @@ test("Setup: save a command, run it, see a failure flagged and tagged, read it b
   await page.reload();
   await signIn(page);
   await expect(page.getByTestId("location-setup").first()).toHaveText("Setup failed", { timeout: 30_000 });
-  await page.getByRole("button", { name: `Setup command of ${name}` }).click();
+  await page.getByRole("button", { name: `More actions for ${name}` }).click();
+  await page.getByTestId("project-setup-action").click();
   await expect(dialog.getByLabel("Setup command", { exact: true })).toHaveValue("echo broken; exit 3", { timeout: 20_000 });
 });

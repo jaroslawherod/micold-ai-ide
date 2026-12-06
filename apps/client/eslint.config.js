@@ -1,5 +1,5 @@
 // Lint for the web client (#1735): a11y rules (FR-019), no user-visible literal (FR-014, SC-004),
-// logical start/end layout only (FR-016, R14).
+// logical start/end layout only (FR-016, R14), and no colour literal outside the theme (2174 SC-014).
 const js = require("@eslint/js");
 const tseslint = require("typescript-eslint");
 const i18next = require("eslint-plugin-i18next");
@@ -24,6 +24,20 @@ const physicalLayout = [
   },
 ];
 
+// A colour is a theme token (2174 SC-014): a hex, rgb()/hsl() or named colour literal in a style or a
+// colour prop is an error outside src/theme/. "transparent" is no colour and stays allowed.
+const HEX_OR_FUNCTION = "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^(rgb|rgba|hsl|hsla)\\(";
+const NAMED =
+  "^(white|black|red|green|blue|yellow|orange|purple|pink|brown|gray|grey|cyan|magenta|lime|navy|teal|olive|maroon|silver|gold|indigo|violet)$";
+const COLOUR_KEY = "[cC]olou?r$";
+const colourMessage = "Use a theme colour (theme.colors.*, extraColors.*), never a colour literal outside src/theme/ (2174 SC-014).";
+const colourLiterals = [
+  { selector: `Property[value.value=/${HEX_OR_FUNCTION}/]`, message: colourMessage },
+  { selector: `Property[key.name=/${COLOUR_KEY}/][value.value=/${NAMED}/i]`, message: colourMessage },
+  { selector: `JSXAttribute[value.value=/${HEX_OR_FUNCTION}/]`, message: colourMessage },
+  { selector: `JSXAttribute[name.name=/${COLOUR_KEY}/][value.value=/${NAMED}/i]`, message: colourMessage },
+];
+
 module.exports = tseslint.config(
   { ignores: ["dist/**", "dist-mock/**", "coverage/**", ".expo/**", "node_modules/**", "src/theme/tokens.generated.ts", "*.config.js"] },
   js.configs.recommended,
@@ -37,8 +51,13 @@ module.exports = tseslint.config(
       "react-native-a11y/has-accessibility-hint": "off",
       "react-hooks/rules-of-hooks": "error",
       "i18next/no-literal-string": ["error", { mode: "jsx-text-only" }],
-      "no-restricted-syntax": ["error", ...physicalLayout],
+      "no-restricted-syntax": ["error", ...physicalLayout, ...colourLiterals],
     },
+  },
+  {
+    // The theme is where colour literals live: physical layout is still restricted there.
+    files: ["src/theme/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", ...physicalLayout] },
   },
   {
     // Jest mocks are hoisted CommonJS; the support files are plain Node scripts.

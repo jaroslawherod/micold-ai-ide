@@ -1,0 +1,158 @@
+// 2174 T064 (US4 scenario 1, FR-013, research R6): the Settings page lists the sections Account,
+// Appearance, Daemons, Integrations and Tokens; everything the settings dialog offered has one home in
+// them, each daemon's settings read once; Appearance holds the language and the theme; Account the
+// identity and Sign out.
+import React from "react";
+import { AccessibilityInfo } from "react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { createMockApi } from "@micold/protocol/mock";
+import { daemonId } from "@micold/protocol";
+import { SETTINGS_SECTIONS, SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
+import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
+import { localeStore } from "../../src/i18n/localeStore";
+import { preferences } from "../../src/platform/preferences";
+import { routerCalls } from "../support/mockRouter";
+import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
+jest.setTimeout(20_000);
+
+const SWITCH_NAMES = {
+  daemons: ["Worktree guard", "Notifications", "Save terminal history"],
+  integrations: ["Pull request status", "GitHub issues", "Jira"],
+} as const;
+
+async function open(section: SettingsSectionId | undefined, mock = createMockApi(), onSection = jest.fn()) {
+  const ui = (s: SettingsSectionId | undefined) => (
+    <SnapshotProvider>
+      <SettingsPage section={s} onSection={onSection} />
+    </SnapshotProvider>
+  );
+  const { view, rerender } = renderWithApi(ui(section), mock);
+  await view;
+  await act(async () => {});
+  return { mock, onSection, show: async (s: SettingsSectionId) => {
+    await act(async () => rerender(ui(s)));
+    await act(async () => {});
+  } };
+}
+
+/** The online daemons of the mock's snapshot. */
+async function onlineDaemons(mock: ReturnType<typeof createMockApi>) {
+  return (await mock.api.orchestrator.getSnapshot()).daemons.filter((d) => d.status === "online");
+}
+
+const PROMPT_LABEL = require("../../src/i18n/en.json")["settings.template.label"] as string;
+const content = () => within(screen.getByTestId("settings-content"));
+
+describe("Settings page", () => {
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    preferences.getState().setTheme("system");
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  });
+
+  it("reads the section from the address, Account when there is none or it is unknown", () => {
+    expect(sectionOf(undefined)).toBe("account");
+    expect(sectionOf("tokens")).toBe("tokens");
+    expect(sectionOf("nope")).toBe("account");
+  });
+
+  it("lists the five sections in order and marks the shown one", async () => {
+    await open("appearance");
+    expect(screen.getByTestId("settings-page")).toBeTruthy();
+    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "daemons", "integrations", "tokens"]);
+    const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
+    expect(names).toEqual(["Account", "Appearance", "Daemons", "Integrations", "Tokens"]);
+    expect(screen.getByTestId("settings-section-appearance")).toBeSelected();
+    expect(screen.getByTestId("settings-section-account")).not.toBeSelected();
+  });
+
+  it("asks for another section when one is picked", async () => {
+    const { onSection } = await open("account");
+    await act(async () => fireEvent.press(screen.getByTestId("settings-section-tokens")));
+    expect(onSection).toHaveBeenCalledWith("tokens");
+  });
+
+  it("gives every daemon switch one home and reads each daemon's settings once", async () => {
+    const mock = createMockApi();
+    const read = jest.spyOn(mock.api.orchestrator, "getSettings");
+    const { show } = await open("daemons", mock);
+    const online = await onlineDaemons(mock);
+    const seen: Record<string, string[]> = {};
+    for (const section of SETTINGS_SECTIONS) {
+      await show(section);
+      // Only the daemon switches (SWITCHES): a section's own fields may hold other switches.
+      const all: string[] = [...SWITCH_NAMES.daemons, ...SWITCH_NAMES.integrations];
+      seen[section] = content()
+        .queryAllByRole("switch")
+        .map((s) => s.props.accessibilityLabel as string)
+        .filter((name) => all.includes(name));
+    }
+    for (const [section, names] of Object.entries(SWITCH_NAMES)) {
+      expect([...seen[section]!].sort()).toEqual(online.flatMap(() => names).sort());
+    }
+    expect(seen.account).toEqual([]);
+    expect(seen.appearance).toEqual([]);
+    expect(seen.tokens).toEqual([]);
+    expect(read.mock.calls.map(([id]) => id).sort()).toEqual(online.map((d) => d.id).sort());
+  });
+
+  it("puts the connections, provider, prompt template, environment include and startup script under Daemons", async () => {
+    await open("daemons");
+    expect(content().getByTestId("daemon-row-d1")).toBeTruthy();
+    expect(content().getAllByText(/unless you choose another/).length).toBeGreaterThan(0);
+    expect(content().getAllByLabelText(PROMPT_LABEL).length).toBeGreaterThan(0);
+    expect(content().getAllByText("Environment include").length).toBeGreaterThan(0);
+    expect(content().getAllByText("Start script").length).toBeGreaterThan(0);
+    expect(content().queryByText("Branch type from issue label")).toBeNull();
+    expect(content().queryByTestId("settings-orchestrator-tokens")).toBeNull();
+  });
+
+  it("puts the label mapping, the Jira tokens and the PR-off hint under Integrations", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.updateSettings(daemonId("d1"), { jira: true, pullRequests: false });
+    await open("integrations", mock);
+    const d1 = within(screen.getByTestId("settings-integrations-d1"));
+    expect(d1.getByText("Branch type from issue label")).toBeTruthy();
+    expect(d1.getByText("Jira tokens")).toBeTruthy();
+    expect(d1.getByTestId("settings-pr-off")).toBeTruthy();
+    expect(content().queryByText("Start script")).toBeNull();
+  });
+
+  it("puts the orchestrator's and each daemon's GitHub tokens under Tokens", async () => {
+    const mock = createMockApi();
+    await open("tokens", mock);
+    expect(content().getByTestId("settings-orchestrator-tokens")).toBeTruthy();
+    for (const d of await onlineDaemons(mock)) expect(within(content().getByTestId(`settings-tokens-${d.id}`)).getAllByText("GitHub token").length).toBeGreaterThan(0);
+  });
+
+  it("holds the language and the theme under Appearance", async () => {
+    await open("appearance");
+    expect(content().getByRole("radiogroup", { name: "Language" })).toBeTruthy();
+    const theme = content().getByTestId("theme-choice");
+    for (const name of ["System", "Light", "Dark"]) expect(within(theme).getByRole("radio", { name })).toBeTruthy();
+    expect(within(theme).getByRole("radio", { name: "System" })).toBeChecked();
+    await act(async () => fireEvent.press(within(theme).getByRole("radio", { name: "Dark" })));
+    expect(preferences.getState().theme).toBe("dark");
+    expect(within(theme).getByRole("radio", { name: "Dark" })).toBeChecked();
+  });
+
+  it("shows the signed-in identity and signs out under Account", async () => {
+    const mock = createMockApi();
+    await mock.api.auth.signIn("github");
+    const signOut = jest.spyOn(mock.api.auth, "signOut");
+    await open("account", mock);
+    expect(content().getByTestId("settings-identity")).toHaveTextContent(`Signed in as ${mock.api.auth.currentSession()!.identity.name}`);
+    await act(async () => fireEvent.press(content().getByRole("button", { name: "Sign out" })));
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(routerCalls.replace).toHaveBeenCalledWith("/sign-in");
+  });
+
+  it("is in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await open("appearance");
+    expect(screen.getByTestId("settings-section-appearance").props.accessibilityLabel).toBe("Wygląd");
+    expect(within(content().getByTestId("theme-choice")).getByRole("radio", { name: "Ciemny" })).toBeTruthy();
+  });
+});

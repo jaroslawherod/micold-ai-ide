@@ -1,28 +1,14 @@
 // #1729 T035 (US5, FR-019..FR-022): enrollment tokens in Settings → Daemons: the secret once, the states,
 // revoke, nothing for a non-Owner, the certificate state with the renewing hint, and Polish.
-import React from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings } from "../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 
-async function openSettings(mock = createMockApi()) {
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 const section = () => screen.getByTestId("settings-enrollment");
 const closeDialog = () => press(within(screen.getByTestId("enroll-token-dialog")).getByRole("button", { name: "Close" }));
 const now = () => Math.floor(Date.now() / 1000);

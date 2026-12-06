@@ -10,7 +10,7 @@ import { ApiError, type EnrollmentToken, type EnrollmentTokenCreated } from "@mi
 import { useApi } from "../../api/ApiProvider";
 import { AppDialog } from "../../components/AppDialog";
 import { CopyField } from "../../components/CopyField";
-import { IntlProvider, useT } from "../../i18n/IntlProvider";
+import { IntlProvider, useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
@@ -53,10 +53,11 @@ const STATE_LABEL = {
   expired: "settings.enroll.state.expired",
 } as const satisfies Record<EnrollmentToken["state"], MessageId>;
 
-const when = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 
 export function EnrollmentTokens({ enrollment, dialogSlot }: { enrollment: Enrollment; dialogSlot?: (created: EnrollmentTokenCreated) => ReactNode }) {
   const t = useT();
+  const { formatDateTime } = useTranslator();
+  const when = (seconds: number) => formatDateTime(new Date(seconds * 1000));
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
   const [created, setCreated] = useState<EnrollmentTokenCreated | null>(null);
@@ -135,6 +136,8 @@ function CreatedDialog({ created, onClose, slot }: { created: EnrollmentTokenCre
 
 function CreatedBody({ created, onClose, slot }: { created: EnrollmentTokenCreated; onClose(): void; slot: ((created: EnrollmentTokenCreated) => ReactNode) | undefined }) {
   const t = useT();
+  const { formatDateTime } = useTranslator();
+  const when = (seconds: number) => formatDateTime(new Date(seconds * 1000));
   return (
     <View style={{ gap: spacing.sm, padding: spacing.md }}>
       <Text variant="titleMedium" accessibilityRole="header">

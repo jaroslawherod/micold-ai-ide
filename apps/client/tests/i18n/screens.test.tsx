@@ -42,7 +42,9 @@ function visibleStrings(): string[] {
   return out.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
-const untransformed = () => visibleStrings().filter((s) => !DATA.has(s) && !/\[.*\]/s.test(s));
+/** An icon is a glyph of the icon font, in Unicode's private use areas: no text to translate. */
+const ICON_GLYPHS = /^[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]+$/u;
+const untransformed = () => visibleStrings().filter((s) => !DATA.has(s) && !/\[.*\]/s.test(s) && !ICON_GLYPHS.test(s));
 
 describe("screens under the pseudo-locale", () => {
   beforeEach(() => jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true));

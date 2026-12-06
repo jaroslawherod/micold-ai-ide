@@ -10,6 +10,7 @@ import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { matchBranches } from "../../src/features/projects/NewWorktreeDialog";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { projectAction } from "../support/sidebar";
 
 async function sidebar(mock = createMockApi()) {
   const opened: SessionId[] = [];
@@ -138,12 +139,12 @@ describe("projects in the sidebar (#2061 M4b)", () => {
 
   it("forgets a project after a confirmation that says its sessions stop and files stay", async () => {
     await sidebar();
-    await press(screen.getByRole("button", { name: "Forget project project-11" }));
+    await projectAction("forget-project-action");
     const dialog = screen.getByTestId("forget-project-dialog");
     expect(dialog).toHaveTextContent(/project-11 leaves the list. Its running sessions stop. No files on disk are removed./);
     await press(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.getAllByTestId("project-header").map((h) => h.props.children)).toContain("project-11");
-    await press(screen.getByRole("button", { name: "Forget project project-11" }));
+    await projectAction("forget-project-action");
     await press(within(screen.getByTestId("forget-project-dialog")).getByRole("button", { name: "Forget" }));
     expect(screen.queryByTestId("forget-project-dialog")).toBeNull();
     expect(screen.getAllByTestId("project-header").map((h) => h.props.children)).not.toContain("project-11");
@@ -236,14 +237,14 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     mock.control.pushChange({ kind: "upsert", entity: { type: "location", value: { ...l, status: "missing" } } });
     await sidebar(mock);
     expect(screen.getByTestId("location-status")).toHaveTextContent("⚠ folder missing");
-    expect(screen.getByRole("button", { name: "feature-2, branch feature/2, folder missing" })).toBeTruthy();
+    expect(screen.getByLabelText("feature-2, branch feature/2, folder missing")).toBeTruthy();
   });
 
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await sidebar();
     expect(screen.getByRole("button", { name: "Dodaj projekt" })).toBeTruthy();
-    await press(screen.getByRole("button", { name: "Zapomnij projekt project-11" }));
+    await projectAction("forget-project-action");
     expect(screen.getByTestId("forget-project-dialog")).toHaveTextContent(/Jego uruchomione sesje zostaną zatrzymane/);
     await press(screen.getByRole("button", { name: "Anuluj" }));
     await press(screen.getByRole("button", { name: "Nowy worktree w project-11" }));

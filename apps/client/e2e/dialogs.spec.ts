@@ -5,21 +5,31 @@ import { signIn } from "./helpers";
 
 // A session in a worktree that is not the project's default one, so Rename is offered.
 const openSession = async (page: Page) => {
+  // feature-2 is closed in the tree (2174 FR-018): open it, then its first session is the third.
+  await page.getByRole("treeitem", { name: /^feature-2, branch/ }).first().click();
+  await page.keyboard.press("ArrowRight");
   await page.getByTestId("session-row").nth(2).click();
   await expect(page.getByTestId("session-title")).toBeVisible();
 };
+
+/** A project row's Setup and Forget are in its overflow menu (2174 FR-023). */
+async function projectAction(page: Page, id: string): Promise<void> {
+  await page.getByTestId("project-actions").first().click();
+  await page.getByTestId(id).click();
+}
 
 const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }[] = [
   { name: "New session", testID: "new-session-dialog", open: (page) => page.getByRole("button", { name: "New session", exact: true }).first().click() },
   { name: "Add project", testID: "add-project-dialog", open: (page) => page.getByTestId("add-project-action").click() },
   { name: "New worktree", testID: "new-worktree-dialog", open: (page) => page.getByTestId("new-worktree-action").first().click() },
-  { name: "Setup", testID: "project-setup-dialog", open: (page) => page.getByTestId("project-setup-action").first().click() },
-  { name: "Forget project", testID: "forget-project-dialog", open: (page) => page.getByTestId("forget-project-action").first().click() },
+  { name: "Setup", testID: "project-setup-dialog", open: (page) => projectAction(page, "project-setup-action") },
+  { name: "Forget project", testID: "forget-project-dialog", open: (page) => projectAction(page, "forget-project-action") },
   {
     name: "Rename",
     testID: "rename-session-dialog",
     open: async (page) => {
       await openSession(page);
+      await page.getByTestId("session-menu").click();
       await page.getByTestId("rename-session-action").click();
     },
   },
@@ -28,6 +38,7 @@ const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }
     testID: "end-session-dialog",
     open: async (page) => {
       await openSession(page);
+      await page.getByTestId("session-menu").click();
       await page.getByTestId("end-session-action").click();
     },
   },
@@ -57,10 +68,10 @@ test("New session from a selected worktree starts the default kind there with St
   const row = page.getByTestId("location-row").nth(2);
   const worktree = (await row.getByTestId("location-name").textContent()) ?? "";
   await row.click();
-  await page.getByRole("button", { name: "New session", exact: true }).first().click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await dialog.getByRole("button", { name: "Start" }).click();
   // The mock names a session after its kind: an agent of the default kind started, not a terminal.
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
-  await expect(page.getByTestId("session-breadcrumb")).toContainText(worktree);
+  await expect(page.getByTestId("breadcrumb")).toContainText(worktree);
 });
