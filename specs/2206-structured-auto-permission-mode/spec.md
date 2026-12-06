@@ -39,7 +39,7 @@ touched. Bypass, which never asks, does not become a default.
 - **Fallback**: the CLI starts in Manual by itself when Auto is unavailable (an account or plan
   that disallows it, an administrator's `permissions.disableAutoMode`, or a model that cannot run
   the classifier).
-- **Requested mode**: the mode Micold launched or switched the CLI to. **Reported mode**: the mode
+- **Requested mode**: the mode Micold launched or switched the CLI to (a fallback is judged only against a launched or restarted mode, FR-009). **Reported mode**: the mode
   the CLI says it is in (events, feature 942 FR-016).
 
 ## Clarifications
