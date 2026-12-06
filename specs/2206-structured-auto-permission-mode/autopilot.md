@@ -10,19 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: tasks
-- **Next step**: run tasks round-3 review (sonnet, prompt /tmp/scratch-2206/tasks-r3-prompt.txt), then PR (title/body in /tmp/scratch-2206)
+- **Phase**: implement (M1)
+- **Next step**: round-1 findings fixed; review A round 2 (sonnet, /tmp/scratch-2206/m1-reviewA-r2-prompt.txt) dispatched by the orchestrator; then record its verdict, push (PR body /tmp/scratch-2206/m1-pr-body.md)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| M1 | A r1 F2 (second half) | count only the first init of a run launched with auto | a later `default` init while Auto is stored means the CLI is not in Auto, which is what the flag states; no per-run state to key on. The counter half is fixed |
+| M1 | A r1 F4 | capability check before daemon resolution | unobservable: the ws layer answers not_permitted for an unknown daemon before the directory runs (test written for not_found failed with that answer) |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | pending |
+| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | implemented, in review |
 | M2 | T019–T025 | full | web control and Auto default | | pending |
 
 ## Decisions
@@ -51,6 +53,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2206 | 2 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 97c9c796f2d2c39d20be2d7c249faf52ce1e4411) |
 | Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | pending |
 | Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | CLEAN |
+| Milestone M1 A | 1 | M1 diff | 07e130882494c3f31f0696debb2309f0b70bd115 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | pending |
+| Milestone M1 B | 1 | M1 diff | 07e130882494c3f31f0696debb2309f0b70bd115 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | pending |
+| Milestone M1 A | 1 | M1 | 668271e756635f236026998f879847e3b48b7096 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | CHANGES (1 MAJOR fixed, F2/F3 fixed, F4 declined) |
+| Milestone M1 B | 1 | M1 | 668271e756635f236026998f879847e3b48b7096 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | CLEAN (2 MINOR fixed) |
+| Milestone M1 A | 2 | M1 | 668271e756635f236026998f879847e3b48b7096 | 08e0a41fb88c463fd5bfceee15d40a43889c1861:668271e756635f236026998f879847e3b48b7096 | pending |
 
 ## Declined review findings
 

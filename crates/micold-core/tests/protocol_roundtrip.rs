@@ -677,6 +677,8 @@ fn sample_summary() -> SessionSummary {
         effort: micold_core::structured::effort::EffortChoice::Level(
             micold_core::structured::effort::EffortLevel::parse("high").unwrap(),
         ),
+        // `true` on purpose: a field that never encoded would read back `false` (#2206).
+        auto_unavailable: true,
         env_received: Vec::new(),
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
@@ -1503,7 +1505,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 107);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 108);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -2947,6 +2949,7 @@ fn the_main_marker_and_set_main_round_trip() {
         permission_mode: Default::default(),
         model: Default::default(),
         effort: Default::default(),
+        auto_unavailable: false,
         env_received: Vec::new(),
         input_serial: 0,
         live_shells: Vec::new(),
@@ -3841,4 +3844,41 @@ fn startup_form(source: StartupScriptSource) -> StartupScriptForm {
         run: StartupRunPolicy::OncePerContainer,
         export_env: false,
     }
+}
+
+/// #2206 T006 (FR-011): the capability's value is the one daemons announce, and Auto, the fifth
+/// mode, rides a `SessionCreate`, a `SetPermissionMode` and a summary on both wires.
+#[test]
+fn auto_and_its_capability_and_flag_round_trip() {
+    assert_eq!(
+        micold_core::work_order::CAP_PERMISSION_AUTO,
+        "permission-auto/1"
+    );
+    postcard_roundtrip(&ClientMsg::SetPermissionMode {
+        req: 1,
+        session: sid(),
+        mode: PermissionMode::Auto,
+    });
+    let summary = SessionSummary {
+        permission_mode: PermissionMode::Auto,
+        auto_unavailable: true,
+        ..sample_summary()
+    };
+    let json = serde_json::to_value(&summary).unwrap();
+    assert_eq!(json["permission_mode"], "Auto");
+    assert_eq!(json["auto_unavailable"], true);
+    let back: SessionSummary = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, summary);
+    let mut older = json;
+    older.as_object_mut().unwrap().remove("auto_unavailable");
+    let older: SessionSummary = serde_json::from_value(older).unwrap();
+    assert!(
+        !older.auto_unavailable,
+        "a frame without the flag reads false"
+    );
+    let bytes = postcard::to_stdvec(&summary).unwrap();
+    assert_eq!(
+        postcard::from_bytes::<SessionSummary>(&bytes).unwrap(),
+        summary
+    );
 }

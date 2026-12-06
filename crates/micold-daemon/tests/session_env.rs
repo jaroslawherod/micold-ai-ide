@@ -75,6 +75,12 @@ fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
     assert!(pty.iter_full_env_as_str().any(|(k, _)| k == "PATH"));
     let mut structured = Command::new("env");
     apply_session_base(&mut structured);
-    assert!(structured.get_envs().all(|(k, _)| k != PROBE));
+    let out = structured.output().expect("env runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !text.contains(PROBE),
+        "the daemon's variable leaked: {text}"
+    );
+    assert!(text.lines().any(|l| l.starts_with("PATH=")), "{text}");
     std::env::remove_var(PROBE);
 }

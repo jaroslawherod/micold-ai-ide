@@ -115,6 +115,13 @@ pub enum RequestBody {
         /// M6c3, contracts/prompt-prefill-ws.md).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,
+        /// The structured session's permission mode (#2206, FR-001); absent creates it in Default
+        /// (from M2 of #2206, in Auto for a structured Claude session). Present with a terminal
+        /// or non-Claude create is refused `not_structured` with the sentence of
+        /// [`ModeRefusal::NotStructured`](crate::session::ModeRefusal); `auto` for a daemon
+        /// without `permission-auto/1` is refused `daemon_needs_upgrade`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permission_mode: Option<ClientPermissionMode>,
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
@@ -208,6 +215,17 @@ pub enum RequestBody {
         prompt: u64,
         /// The answer.
         choice: super::permission::PermissionChoice,
+    },
+    /// Switch a structured session's permission mode; answered `ok`, or `refused` with the CLI's
+    /// or the daemon's reason (#2206, FR-003). `auto` for a daemon without `permission-auto/1` is
+    /// refused `daemon_needs_upgrade`.
+    SetPermissionMode {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The mode it is to run in.
+        mode: ClientPermissionMode,
     },
     /// Set a structured session's reasoning effort: a level name, or absent for the agent's
     /// default; answered `ok`, or `refused` with the daemon's reason (#2061 M3c).
@@ -1378,6 +1396,7 @@ impl RequestBody {
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
             | Self::SetEffort { daemon, .. }
+            | Self::SetPermissionMode { daemon, .. }
             | Self::AddProject { daemon, .. }
             | Self::ForgetProject { daemon, .. }
             | Self::ForgetDaemon { daemon }
@@ -2394,6 +2413,13 @@ pub struct Session {
     /// The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The permission mode of a structured session (#2206); absent for a terminal session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<ClientPermissionMode>,
+    /// The CLI fell back from Auto to Default when the session launched (#2206, FR-009); absent
+    /// when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_unavailable: bool,
     /// What it is doing.
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
@@ -2461,6 +2487,48 @@ pub struct TurnUsage {
 }
 
 impl Eq for TurnUsage {}
+
+/// How a structured session asks before Claude uses a tool (#2206): the wire's
+/// [`PermissionMode`](crate::session::PermissionMode) as the client API names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientPermissionMode {
+    /// The CLI's classifier approves routine requests and hands the rest to the user.
+    Auto,
+    /// Ask as the user's rules say.
+    Default,
+    /// Change files without asking.
+    AcceptEdits,
+    /// Investigate and propose only, until the user approves a plan.
+    Plan,
+    /// Never ask.
+    Bypass,
+}
+
+impl From<ClientPermissionMode> for crate::session::PermissionMode {
+    fn from(mode: ClientPermissionMode) -> Self {
+        match mode {
+            ClientPermissionMode::Auto => Self::Auto,
+            ClientPermissionMode::Default => Self::Default,
+            ClientPermissionMode::AcceptEdits => Self::AcceptEdits,
+            ClientPermissionMode::Plan => Self::Plan,
+            ClientPermissionMode::Bypass => Self::Bypass,
+        }
+    }
+}
+
+impl From<crate::session::PermissionMode> for ClientPermissionMode {
+    fn from(mode: crate::session::PermissionMode) -> Self {
+        use crate::session::PermissionMode;
+        match mode {
+            PermissionMode::Auto => Self::Auto,
+            PermissionMode::Default => Self::Default,
+            PermissionMode::AcceptEdits => Self::AcceptEdits,
+            PermissionMode::Plan => Self::Plan,
+            PermissionMode::Bypass => Self::Bypass,
+        }
+    }
+}
 
 /// How a session runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2769,8 +2837,36 @@ mod tests {
                 kind: NewSessionKind::Provider("codex".into()),
                 structured: false,
                 prompt: None,
+                permission_mode: None,
             }
         );
+    }
+
+    /// #2206 contracts/client-api.md: the create with a mode, and the switch.
+    #[test]
+    fn the_permission_mode_contract_round_trips() {
+        for value in [
+            json!({"id":1,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"},"structured":true}),
+            json!({"id":2,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"},"structured":true,"permission_mode":"plan"}),
+            json!({"id":3,"type":"set_permission_mode","daemon":"d1","session":"s9","mode":"auto"}),
+            json!({"id":4,"type":"set_permission_mode","daemon":"d1","session":"s9","mode":"accept_edits"}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        for mode in crate::session::PermissionMode::ALL {
+            let client = ClientPermissionMode::from(mode);
+            assert_eq!(crate::session::PermissionMode::from(client), mode);
+        }
+        let row = json!({"id":"s1","location_id":"l1","name":"claude","kind":"structured",
+            "permission_mode":"auto","auto_unavailable":true,"state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(session.permission_mode, Some(ClientPermissionMode::Auto));
+        assert!(session.auto_unavailable);
+        assert_eq!(serde_json::to_value(&session).unwrap(), row);
     }
 
     #[test]

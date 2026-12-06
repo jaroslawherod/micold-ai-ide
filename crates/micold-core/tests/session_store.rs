@@ -288,6 +288,59 @@ fn a_record_written_before_permission_modes_loads_as_default() {
     assert_eq!(session.permission_mode, PermissionMode::Default, "FR-013");
 }
 
+/// #2206 SC-003: each of the four modes that existed before Auto, stored in a record written
+/// before the feature (no `auto_unavailable` key), loads unchanged and with no fallback flag.
+#[test]
+fn records_of_the_four_old_modes_load_unchanged_without_the_auto_flag() {
+    for (name, mode) in [
+        ("Default", PermissionMode::Default),
+        ("AcceptEdits", PermissionMode::AcceptEdits),
+        ("Plan", PermissionMode::Plan),
+        ("Bypass", PermissionMode::Bypass),
+    ] {
+        let mode_key = if mode.is_default() {
+            String::new()
+        } else {
+            format!(r#","permission_mode":"{name}""#)
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("projects.json");
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"schema_version":1,"last_active":null,"projects":[{{"path":"/p","display_name":"p","is_git_repo":true,"sessions":[{{"id":"00000000-0000-0000-0000-000000002206","worktree_dir":"feat-x","title":null,"kind":"Structured"{mode_key}}}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = JsonFileStore::at(file).load();
+        assert_eq!(loaded.status, LoadStatus::Loaded);
+        let session = &loaded.workspace.sessions.get(&PathBuf::from("/p")).unwrap()[0];
+        assert_eq!(session.permission_mode, mode, "SC-003: {name}");
+        assert!(!session.auto_unavailable, "{name}");
+    }
+}
+
+/// #2206 FR-001, FR-009: Auto is stored by name; the fallback flag round-trips and is not
+/// written while false.
+#[test]
+fn auto_and_its_fallback_flag_round_trip_and_false_is_not_written() {
+    let (back, written) = round_trip_structured(|s| {
+        s.permission_mode = PermissionMode::Auto;
+    });
+    assert_eq!(back.permission_mode, PermissionMode::Auto);
+    assert!(written.contains(r#""Auto""#), "{written}");
+    assert!(!back.auto_unavailable);
+    assert!(
+        !written.contains("auto_unavailable"),
+        "a false flag is not written: {written}"
+    );
+
+    let (back, written) = round_trip_structured(|s| s.auto_unavailable = true);
+    assert!(back.auto_unavailable);
+    assert_eq!(back.permission_mode, PermissionMode::Default);
+    assert!(written.contains("auto_unavailable"), "{written}");
+}
+
 /// #943 T032 (FR-017): a session's model choice, saved and loaded back; also the state file.
 fn round_trip_model(choice: ModelChoice) -> (Session, String) {
     round_trip_structured(|session| session.model = choice)

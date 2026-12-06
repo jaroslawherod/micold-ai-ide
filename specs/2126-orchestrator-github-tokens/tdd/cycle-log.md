@@ -324,3 +324,8 @@ that ran green against the final code and the e2e below covers each change with 
 - Red: `ws_session_token::a_session_holds_its_projects_upstream_credentials_with_its_location_task` failed on `origin/main` code: `left: []`, `right: ["metrics"]` (`hold_location` built the order with `location_order` only, never `with_upstreams`).
 - Green: `hold_location` attaches `with_upstreams` and holds the location when there are upstreams even with no GitHub token. Test passes.
 - The kind e2e (`tests/tokens/relay.rs`) and the fake upstream (`fake_upstream.rs`, two unit tests written with it) run in CI only; kind is not available in the authoring container.
+
+## Close of #2175 (sub-epic E)
+
+- Worktree order ordering: `ws_upstreams::a_refused_worktree_order_hands_over_no_token_first`. Red: a `token.handed` audit row existed after the refusal. Green: `require_relay` first in `work_order`.
+- Test strength (verification-E E-3, E-4, E-5), each seen red against a deliberate mutant, green restored: structured base env now read from a real `env` run (mutant without `env_clear` fails); redirect fake points at the same upstream, so `max_redirects(5)` fails `an_upstream_401_names_the_credential_and_a_redirect_is_refused`; `a_lapsed_lease_fails_naming_it_until_the_orchestrator_is_heard_from` fails with the lease arm removed.

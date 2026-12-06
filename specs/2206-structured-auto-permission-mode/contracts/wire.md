@@ -3,7 +3,7 @@
 - `PermissionMode` gains `Auto` as the **fifth** variant (index 4); indices 0..=3 unchanged.
 - `ClientMsg::SessionCreate.permission_mode`: absent stays `Default` (`#[serde(default)]`).
 - `ClientMsg::SetPermissionMode.mode`: may be `Auto`.
-- `SessionSummary.auto_unavailable: bool` (`#[serde(default, skip_serializing_if = "Not::not")]`).
+- `SessionSummary.auto_unavailable: bool` (`#[serde(default)]`; no `skip_serializing_if`, postcard is not self-describing).
 - `PROTOCOL_VERSION` 107 → 108; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97; `SCHEMA_HASH` moves with
   `messages.rs`.
 - Capability `permission-auto/1`, announced in the daemon's link capabilities; the orchestrator never
