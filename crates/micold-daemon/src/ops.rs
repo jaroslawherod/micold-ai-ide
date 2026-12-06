@@ -397,41 +397,54 @@ pub fn start_session(
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
-        let worker = Arc::clone(&state);
-        let outcome = tokio::task::spawn_blocking(move || {
-            worker.start_session_gated(session, launch, additional)?;
-            // Watch this session's own event log, for a provider that reports one (feature 026,
-            // T064). In the same blocking hop as the spawn, and **only** for a session the daemon
-            // has just started — that is what keeps a merely discovered session unwatched.
-            worker.open_event_log_tail(session);
-            // A provider that mints its own conversation ids is bound once it has made one
-            // (feature 488, T021); a no-op for the rest.
-            worker.bind_minted_conversation(session);
-            Ok::<(), io::Error>(())
-        })
-        .await;
-        let started = match outcome {
-            Ok(Ok(())) => true,
-            Ok(Err(err)) => {
-                tracing::warn!(session = %session.0, %err, "session start failed");
-                false
-            }
-            Err(join) => {
-                tracing::warn!(session = %session.0, error = %join, "session start task failed");
-                false
-            }
-        };
-        state.finish_start(session);
-        // After `finish_start`: while the start is in flight the catalog shows the session
-        // `Starting`, so the failure is announced once that has ended.
-        if !started {
-            state.broadcast_catalog();
-        }
-        // Every window's connection hears of it, whoever asked for the start: one already viewing
-        // the session builds its stream now (an agent's `create_session` has no connection).
-        state.announce_session_started(session);
-        started
+        start_holding_gate(&state, session, launch, additional)
+            .await
+            .is_ok()
     })
+}
+
+/// The body of [`start_session`], run while its caller holds `session`'s gate: the start's own
+/// error when it did not start (BUG-2216: a resumed session's refused prompt says why).
+pub(crate) async fn start_holding_gate(
+    state: &Arc<DaemonState>,
+    session: SessionId,
+    launch: LaunchMode,
+    additional: micold_core::occupancy::Additional,
+) -> io::Result<()> {
+    let worker = Arc::clone(state);
+    let outcome = tokio::task::spawn_blocking(move || {
+        worker.start_session_gated(session, launch, additional)?;
+        // Watch this session's own event log, for a provider that reports one (feature 026,
+        // T064). In the same blocking hop as the spawn, and **only** for a session the daemon
+        // has just started — that is what keeps a merely discovered session unwatched.
+        worker.open_event_log_tail(session);
+        // A provider that mints its own conversation ids is bound once it has made one
+        // (feature 488, T021); a no-op for the rest.
+        worker.bind_minted_conversation(session);
+        Ok::<(), io::Error>(())
+    })
+    .await;
+    let result = match outcome {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => {
+            tracing::warn!(session = %session.0, %err, "session start failed");
+            Err(err)
+        }
+        Err(join) => {
+            tracing::warn!(session = %session.0, error = %join, "session start task failed");
+            Err(io::Error::other(join.to_string()))
+        }
+    };
+    state.finish_start(session);
+    // After `finish_start`: while the start is in flight the catalog shows the session
+    // `Starting`, so the failure is announced once that has ended.
+    if result.is_err() {
+        state.broadcast_catalog();
+    }
+    // Every window's connection hears of it, whoever asked for the start: one already viewing
+    // the session builds its stream now (an agent's `create_session` has no connection).
+    state.announce_session_started(session);
+    result
 }
 
 /// Stop `session` off the async runtime, as [`DaemonState::stop_session`] does, and report whether
@@ -462,7 +475,7 @@ pub fn stop_session(state: &Arc<DaemonState>, session: SessionId) -> tokio::task
 /// window's `SessionStop` followed by its `SessionStart` in that order. The poll does not block:
 /// it either takes the free gate or joins the queue. The waker it registers is replaced by the
 /// task's at the task's first poll.
-fn queue_for_gate(
+pub(crate) fn queue_for_gate(
     state: &DaemonState,
     session: SessionId,
 ) -> Pin<Box<dyn Future<Output = tokio::sync::OwnedMutexGuard<()>> + Send>> {

@@ -56,6 +56,14 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_renamable: "refusal.notRenamable",
   not_permitted: "refusal.notPermitted",
   not_structured: "refusal.notStructured",
+  // A refused prompt names why (BUG-2216, crates/micold-daemon/src/orchestrator/directory.rs).
+  session_not_running: "refusal.sessionNotRunning",
+  session_not_started: "refusal.sessionNotStarted",
+  start_blocked: "refusal.startBlocked",
+  turn_in_progress: "refusal.turnInProgress",
+  blank_prompt: "refusal.blankPrompt",
+  app_handled: "refusal.appHandled",
+  needs_terminal: "refusal.needsTerminal",
   not_a_terminal: "refusal.notATerminal",
   invalid_effort: "refusal.invalidEffort",
   // Auto on a daemon that predates it (#2206 FR-011).

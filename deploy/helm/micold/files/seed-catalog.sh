@@ -42,6 +42,17 @@ if [ "${SEED_DEMO:-}" = 1 ]; then
 {"id":"6f1c2a54-0000-4000-8000-000000000001","title":"Fix the login bug","kind":"Structured"},
 {"id":"6f1c2a54-0000-4000-8000-000000000002","worktree_dir":"feature","title":"Add dark mode","kind":"Structured"}]}]}
 JSON
+  # Each demo session's Claude Code transcript (#2216), under the HOME the daemon sidecar has: a
+  # session with no recorded conversation is removed when the daemon starts again (#1852) once Claude
+  # Code has recorded any other, so without these a daemon restart drops the demo. One user line.
+  transcript() {
+    t="$dir/home/.claude/projects/$(printf '%s' "$2" | tr -c 'A-Za-z0-9' '-')"
+    mkdir -p "$t"
+    [ -e "$t/$1.jsonl" ] || printf '{"type":"user","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"%s"}}\n' \
+      "$2" "$1" "$3" >"$t/$1.jsonl"
+  }
+  transcript 6f1c2a54-0000-4000-8000-000000000001 "$repo" "Fix the login bug"
+  transcript 6f1c2a54-0000-4000-8000-000000000002 "$repo/.claude/worktrees/feature" "Add dark mode"
 fi
 link_socket=""
 listen="[listen]

@@ -296,6 +296,9 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// Messages per session waiting at its gate to be submitted after a resume (BUG-2216): while
+    /// any wait, a later message joins the queue rather than overtake them.
+    resume_waiting: HashMap<SessionId, usize>,
     /// The names of the allowlisted variables each running session received (#2175, FR-047):
     /// names only, runtime-only, like `start_failures`.
     env_received: HashMap<SessionId, Vec<String>>,
@@ -1348,6 +1351,7 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
@@ -9829,6 +9833,60 @@ impl DaemonState {
     /// How `session` runs its CLI, from its record; `None` for no such session (feature 938).
     pub fn session_kind(&self, session: SessionId) -> Option<SessionKind> {
         Self::kind_of(&self.lock(), session)
+    }
+
+    /// Whether a message to `session`, refused as not running, should resume it first (BUG-2216):
+    /// a structured session the user has not archived, whose record says no process hosts it or
+    /// is about to (`Idle` after a restart of the daemon, `InterruptedResumable`, or `Failed`, which
+    /// the user may retry), with no switch of it in flight. A crash that supervision is restarting
+    /// is not: its own restart comes first. A start in flight is no reason to refuse: the resume
+    /// waits for it at the session's gate and finds the session running.
+    pub fn resumes_on_message(&self, session: SessionId) -> bool {
+        use micold_core::session::SessionLifecycle;
+        let inner = self.lock();
+        if inner.sessions.contains_key(&session) || inner.switching.contains_key(&session) {
+            return false;
+        }
+        inner
+            .catalog
+            .workspace()
+            .find_session(session)
+            .is_some_and(|(_, s)| {
+                s.kind == SessionKind::Structured
+                    && !s.archived
+                    && matches!(
+                        s.lifecycle,
+                        SessionLifecycle::Idle
+                            | SessionLifecycle::InterruptedResumable
+                            | SessionLifecycle::Failed { .. }
+                    )
+            })
+    }
+
+    /// One more message waits at `session`'s gate for a resume (BUG-2216).
+    pub fn resume_wait_begins(&self, session: SessionId) {
+        *self.lock().resume_waiting.entry(session).or_default() += 1;
+    }
+
+    /// A message that waited for a resume was submitted or refused (BUG-2216).
+    pub fn resume_wait_ends(&self, session: SessionId) {
+        let mut inner = self.lock();
+        if let Some(n) = inner.resume_waiting.get_mut(&session) {
+            *n -= 1;
+            if *n == 0 {
+                inner.resume_waiting.remove(&session);
+            }
+        }
+    }
+
+    /// Whether a message waits at `session`'s gate for a resume: a later one must queue behind it.
+    pub fn resume_waiting(&self, session: SessionId) -> bool {
+        self.lock().resume_waiting.contains_key(&session)
+    }
+
+    /// Whether a process hosts `session` now.
+    pub fn is_hosted(&self, session: SessionId) -> bool {
+        self.lock().sessions.contains_key(&session)
     }
 
     fn kind_of(inner: &Inner, session: SessionId) -> Option<SessionKind> {

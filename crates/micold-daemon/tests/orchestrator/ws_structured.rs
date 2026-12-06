@@ -166,6 +166,43 @@ async fn a_transcript_is_followed_and_a_prompt_delivered() {
     daemon.state.stop_session(sid);
 }
 
+/// BUG-2216: a daemon that restarted holds its structured sessions on record with no process; a
+/// prompt to one was refused with the bare `refused`. It now resumes the session and is delivered,
+/// and a refused prompt names why (`blank_prompt` here) for the client to word.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_to_a_session_no_process_hosts_resumes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let id = structured.id.to_string();
+    let api = Api::start().await;
+    // Never started here: as every session is after the daemon restarted.
+    let _daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(dir.path(), "await-stdin\n");
+
+    let mut ws = api.client().await;
+    let blank = ws
+        .ask(json!({"id":1,"type":"send_prompt","daemon":"d1","session":id,"text":"  "}))
+        .await;
+    assert_eq!(blank["reason"], "blank_prompt", "{blank}");
+    let sent = ws
+        .ask(json!({"id":2,"type":"send_prompt","daemon":"d1","session":id,"text":"after the restart"}))
+        .await;
+    assert_eq!(sent["type"], "ok", "{sent}");
+    let delivered = tokio::time::timeout(Duration::from_secs(15), async {
+        while !stdin_lines(dir.path())
+            .iter()
+            .any(|l| l.contains("after the restart"))
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(delivered.is_ok(), "the resumed CLI never got the prompt");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
     // Opened by default: the reset carries no `raw` (#2061 T266).

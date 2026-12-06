@@ -409,7 +409,11 @@ marker and the pane.
 - **FR-008**: The daemon MUST accept a user message for a structured session from a client and
   deliver it to the CLI as one structured user message, with its text unchanged. It MUST refuse,
   with a reason, a message that is empty or blank, or that arrives while the session is not running
-  or a turn is in progress.
+  or a turn is in progress. *(BUG-2216: a message to a session that no process hosts and none is
+  starting, such as every session after a restart of the daemon, an interrupted one or one whose
+  start failed, resumes the session and is then delivered; only a session whose start or crash
+  restart is in flight is refused as not running. Each refusal names its reason on the wire, in
+  `OperationError.detail`.)*
 - **FR-009**: A structured session MUST have the same lifecycle states, restart, stop and kill
   behaviour and crash-loop protection as a terminal session.
 - **FR-010**: The CLI's error output MUST be recorded in the daemon log and MUST NOT enter the event
