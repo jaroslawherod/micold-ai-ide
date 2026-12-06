@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-rxqud6
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: milestone M4b, tier per Milestones table; a fresh thread runs `/speckit-autopilot resume`
+- **Next step**: M4b PR (orchestrator opens it from the scratchpad pr-title/pr-body), then close
 
 ## Pull requests
 
@@ -35,7 +35,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | merged 4e241b222 |
-| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
+| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | implemented, in review |
 
 ## Decisions
 
@@ -59,6 +59,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
 | D18 | milestone | FR-024 "a worktree with changes": the client has no changed-file count per worktree | The Changes icon button shows on every reachable worktree row, as the "Changes" line it replaces did; a count would need a request per worktree or a wire field | agent-resolved | packages/protocol/src/types.ts Location; drift-M4a.md |
 | D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. spec.md FR-030 and US9 scenario 2 now say "when the Changes pane is 600 px or wider" (Review B M1b r2 F1); the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; Review B M1b r2 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
+
+| D19 | milestone | M4a open question: a session in a non-default worktree is hidden until its rows are opened | Opening a session opens its worktree and the rows above it once per session opened; a row closed afterwards stays closed. spec.md FR-018 says so | agent-resolved | M4a unit; e2e/sidebar.spec.ts "open by themselves" |
+| D20 | milestone | US10 Independent Test and T114 say the Settings tooltip names its shortcut, but data-model *Shortcut* lists no Settings shortcut | No Settings shortcut: inventing one (Ctrl+,) would add an unspecified binding that Safari and Chrome on macOS keep for their own settings. spec.md US10 and T114/T117 now name Go to and the FAB only | agent-resolved | data-model.md *Shortcut*; plan.md FR-032 row |
 
 ## Review rounds
 
@@ -103,15 +106,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M4b starts from 4e241b222 (PR #2189 merge). Review B on M4a: 3 MINOR (pseudo-locale over sidebar tree, sticky filter/FAB test, TDD drift) recorded as follow-ups.
-
-None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
+None.
 
 ## Open escalation
 
 None.
 
 ## Follow-ups not done
+
+- M4b unit: no RTL e2e for the drawer, rail and resize handle (react-native-web pins `I18nManager.isRTL` to false and no RTL locale exists; jest covers the mirrored keys). M4a's review B MINORs on the pseudo-locale tree and the sticky header are folded into M4b; the Settings route drawer is still not (drift-M4b.md). M4a's Review B conformance re-dispatch not run (left noted). Drawer and shortcuts e2e ran in Chromium only locally.
 
 - M4a unit (red CI): real-stack e2e failed because sessions in non-default worktrees are collapsed by default (by design, `defaultExpanded`); stack.spec/terminal.spec now reveal the row via the sidebar filter. Product question left open: should the open session's worktree auto-expand? Not in spec. Review B MINORs not done: pseudo-locale assertion over sidebar-tree incl. filtered state (e2e/pseudo.spec.ts) and a check that filter/FAB/Add project stay visible while the tree scrolls.
 - M4a unit: local checks at the PR head: client jest 1122, lint 0, typecheck 0, Chromium mock e2e 112 passed before the r2 fixes and sidebar/dialogs/projects/smoke after; Firefox/WebKit left to CI. No Rust changed since 40c0eec1c and `scripts/gate.sh` stops at `cargo nextest` here, so it was not run: CI runs the full gate.

@@ -120,3 +120,46 @@ for (const scheme of ["light", "dark"] as const) {
     expect((await focused(page)).label).toBe("project-11");
   });
 }
+
+// M4b (M4a's open question): opening a session in a worktree nested under a closed one opens the rows
+// above it, so its row shows without expanding anything; a row closed afterwards stays closed.
+test("the open session's worktree and its ancestors open by themselves", async ({ page }) => {
+  await signIn(page);
+  const tree = page.getByTestId("sidebar-tree");
+  const row = (name: RegExp) => tree.getByRole("treeitem", { name }).first();
+  // feature-3 sits under feature-2, closed by default: its sessions are not shown.
+  await expect(row(/^feature-2, branch/)).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.getByRole("treeitem", { name: /^session 5, / })).toHaveCount(0);
+  await page.getByTestId("quick-switcher-open").click();
+  await page.getByTestId("quick-switcher-field").fill("project-11 feature-3 session 5");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(row(/^feature-2, branch/)).toHaveAttribute("aria-expanded", "true");
+  await expect(row(/^feature-3, branch/)).toHaveAttribute("aria-expanded", "true");
+  const session = tree.getByRole("treeitem", { name: /^session 5, / });
+  await expect(session).toBeVisible();
+  await expect(session).toHaveAttribute("aria-current", /.+/);
+  // Closing its worktree by hand sticks while the session stays open.
+  await row(/^feature-3, branch/).getByTestId("tree-toggle").click();
+  await expect(row(/^feature-3, branch/)).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.getByRole("treeitem", { name: /^session 5, / })).toHaveCount(0);
+});
+
+// M4a review B follow-up: the drawer's header (FAB, Overview, filter) and Add project stay in view
+// while the tree scrolls.
+test("the FAB, the filter and Add project stay in view while the tree scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await signIn(page);
+  const body = page.getByTestId("drawer-body");
+  const before = (await page.getByTestId("sidebar-filter").boundingBox())!;
+  await body.evaluate((el) => {
+    const scroller = el.scrollHeight > el.clientHeight ? el : (el.querySelector("div") as HTMLElement);
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByTestId("sidebar-filter")).toBeInViewport();
+  await expect(page.getByTestId("drawer").getByTestId("new-session-fab")).toBeInViewport();
+  await expect(page.getByTestId("add-project-action")).toBeInViewport();
+  expect((await page.getByTestId("sidebar-filter").boundingBox())!.y).toBe(before.y);
+});
+
