@@ -27,7 +27,16 @@ for (const how of ["back arrow", "browser Back"] as const) {
     await page.mouse.move(200, 400);
     await page.mouse.wheel(0, 600);
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(500);
-    const before = await scrollTop(page);
+    // WebKit scrolls a wheel step smoothly: wait for the offset to settle before recording it.
+    let before = -1;
+    await expect
+      .poll(async () => {
+        const now = await scrollTop(page);
+        const settled = now === before;
+        before = now;
+        return settled;
+      })
+      .toBe(true);
     // A row well inside the list's viewport: clicking one scrolled out of view makes Playwright scroll the list to it first,
     // and the list then rightly comes back where it was tapped, not at `before`.
     const rows = page.getByTestId("overview-session");
