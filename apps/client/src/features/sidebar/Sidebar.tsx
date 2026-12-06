@@ -268,6 +268,7 @@ export function Sidebar({
   // wherever it nests; closing one afterwards sticks (M4b, open question of M4a).
   const revealed = React.useRef<SessionId | undefined>(undefined);
   useEffect(() => {
+    if (open === undefined) revealed.current = undefined;
     if (open === undefined || revealed.current === open) return;
     const keys = ancestorKeys(tree, open);
     if (!keys) return;
@@ -294,7 +295,11 @@ export function Sidebar({
   );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = snapshot && selected ? worktreesInOrder(snapshot).find((w) => w.row.key === selected)?.row.location.id : undefined;
-  useEffect(() => onSelectLocation?.(selectedLocation), [selectedLocation, onSelectLocation]);
+  // Unmounted (the drawer collapsed to the rail), nothing is selected: New session falls back to the open session's worktree.
+  useEffect(() => {
+    onSelectLocation?.(selectedLocation);
+    return () => onSelectLocation?.(undefined);
+  }, [selectedLocation, onSelectLocation]);
   const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);

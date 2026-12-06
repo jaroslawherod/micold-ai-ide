@@ -57,9 +57,12 @@ describe("ResizeHandle", () => {
     expect(onCommit.mock.calls).toEqual([[316], [284]]);
   });
 
-  it("leaves other keys alone", async () => {
+  it("leaves other keys, and modified arrows (Alt+Left is Back), alone", async () => {
     const { handle, onCommit } = await show(300);
     expect(await key(handle, "a")).not.toHaveBeenCalled();
+    const preventDefault = jest.fn();
+    await act(async () => fireEvent(handle as never, "keyDown", { key: "ArrowLeft", altKey: true, preventDefault }));
+    expect(preventDefault).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
   });
 });

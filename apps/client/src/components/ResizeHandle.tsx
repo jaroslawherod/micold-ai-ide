@@ -53,8 +53,11 @@ export function ResizeHandle({ value, min, max, onChange, onCommit, label, step 
     drag.current = undefined;
     onCommit(d.at);
   };
-  const onKeyDown = (e: { key: string; preventDefault?: () => void; nativeEvent?: { key?: string } }) => {
-    const key = e.key ?? e.nativeEvent?.key;
+  type Key = { key: string; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; preventDefault?: () => void };
+  const onKeyDown = (e: Key) => {
+    // Alt+Left is the browser's Back, and so on: a modified key is not the handle's.
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const key = e.key;
     const wider = rtl ? "ArrowLeft" : "ArrowRight";
     const narrower = rtl ? "ArrowRight" : "ArrowLeft";
     const next = key === wider ? value + step : key === narrower ? value - step : key === "Home" ? min : key === "End" ? max : undefined;

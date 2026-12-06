@@ -131,3 +131,25 @@ for (const scheme of ["light", "dark"] as const) {
     expect(rail.violations).toEqual([]);
   });
 }
+
+// Review A M4b F1: the tree's selection goes with the drawer, so New session from the rail opens on
+// the open session's worktree (FR-010), not on a worktree selected out of sight.
+test("New session from the rail starts on the open session's worktree, not one selected in the hidden tree", async ({ page }) => {
+  await signIn(page);
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("quick-switcher-field").fill("project-11 main");
+  await page.keyboard.press("Enter");
+  // Selected after the session opened: a new history entry would start the page afresh.
+  const row = page.getByTestId("location-row").nth(2);
+  const selected = (await row.getByTestId("location-name").textContent()) ?? "";
+  await row.click();
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
+  const project = (await page.getByTestId("breadcrumb-project").textContent()) ?? "";
+  expect(selected).not.toBe("main");
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("rail").getByTestId("new-session-fab").click();
+  await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();
+  await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
+  await expect(page.getByTestId("breadcrumb-project")).toHaveText(project);
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
+});
