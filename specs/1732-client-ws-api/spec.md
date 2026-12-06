@@ -183,9 +183,11 @@ Requirement numbers are local to this spec; each names the parent requirement it
 - **FR-003**: Every change sent to a subscriber MUST carry a strictly increasing sequence number.
   A client reconnecting with "since N" MUST receive every change after N exactly once and in order,
   or an explicit "resync needed" answer when those changes are no longer held.
-- **FR-003a**: With subscribers and no change on any daemon, the feed MUST NOT open a daemon
-  conversation per poll: it keeps one watch conversation per online daemon and learns changes from
-  the catalogue the daemon pushes (**Bugfix**: 2026-12-06 — BUG-2213, FR-003 unchanged).
+- **FR-003a**: With subscribers and no change on any daemon, the feed MUST NOT make a daemon
+  attach a client every poll: a daemon sees the orchestrator attach to it a bounded number of
+  times however long the subscribers idle, and every change a daemon makes to what the feed lists
+  still reaches the subscribers within SC-006's 2 seconds (**Bugfix**: 2026-12-06 — BUG-2213,
+  FR-003 unchanged).
 - **FR-004**: The orchestrator MUST refuse a WebSocket upgrade whose `Origin` is not in a
   configured allow-list, before any protocol message is exchanged, and log the refused origin.
 - **FR-005**: The heartbeat MUST be an application-level JSON message (browsers cannot send or see
@@ -305,9 +307,9 @@ Requirement numbers are local to this spec; each names the parent requirement it
   already pulled, and the cargo target and pnpm store already built, so only changed sources rebuild),
   and survives an orchestrator pod restart. In CI (cold cache) the bound is 15 min for the whole
   job and 120 s from `helm upgrade` returning to the session being listed.
-- **SC-009**: With a client subscribed and nothing changing, a daemon sees at most one attach per
-  watch (re)open, not one per second; a dropped watch reopens with growing delays (1 s doubling to a
-  30 s cap), never in a tight loop (BUG-2213).
+- **SC-009**: With a client subscribed and nothing changing for 30 seconds, a daemon sees at most
+  one attach from the orchestrator, not one per second; after the orchestrator loses its connection
+  to a daemon it reconnects with growing pauses, never in a tight loop (BUG-2213).
 
 ## Assumptions
 
