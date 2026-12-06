@@ -5,10 +5,10 @@
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2198
-- **Worktree branch**: claude/project-thread-yb6u8z
+- **Worktree branch**: claude/project-thread-abvqin
 - **Started**: 2026-12-06
-- **Phase**: M2 merged; next milestone M3
-- **Next step**: Milestone M3 (T020–T028) in a fresh thread with `/speckit-autopilot resume`
+- **Phase**: M3 implemented, gate running, reviews A and B pending (orchestrator)
+- **Next step**: dispatch review A and B from /tmp/scratch-2198 prompts, fix, push, orchestrator opens the PR
 
 ## Pull requests
 
@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|
 | M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | merged #2201 e3c2f6d52 |
 | M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | #2204 | merged #2204 3b64344ae |
-| M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
+| M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | in review |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
 
 ## Decisions
@@ -70,6 +70,7 @@
 
 ## Handover
 
+- 2026-12-06 M3: implemented T020-T028 on claude/project-thread-abvqin. Local: tsc, eslint, client Jest 1232 passed, Chromium mock e2e 162 of 163 (the one miss, worktree-session "a session that ended while its entry was behind", is an M1 test that failed once under full-suite load and passed 20 of 20 alone). Red e2e: tdd/logs/red-m3-e2e.txt. Terminal keys: `?` and Alt+N already reached a focused terminal (`keptByTarget`); the e2e is a regression guard only, no fix shipped. `{issue_body}` flows GithubIssue.body (additive; daemon wire IssueRow.body too) -> NewWorktreeDialog -> Sidebar firstPrompt -> NewSessionDialog -> renderPromptTemplate(issue_body) -> facts.issue_body; Jira tickets have no body. Alt+N toast reuses `session.new.noDaemon`. Firefox/WebKit and kind e2e not runnable in cloud: left to CI. Reviews A and B left to the orchestrator.
 - 2026-12-06: M2 merged #2204 3b64344ae (CI green incl. web client e2e and real-stack e2e; review A r2 CLEAN, B r2 drift row fixed). Next: M3 (T020–T028) in a fresh thread with `/speckit-autopilot resume`. Same cloud notes as below; reviewers run fine as `autopilot-reviewer` subagents from the orchestrator. Force-push is refused: hand over on a fresh branch.
 - 2026-12-06 M2: implemented on claude/project-thread-yb6u8z (T010-T019). Local: typecheck, lint, client Jest 1203 passed, Chromium mock e2e 152 passed (new M2 tests red before: tdd/logs/red-m2-e2e.txt). Firefox/WebKit e2e and the real-stack e2e (kind) cannot run in cloud: left to CI. No Agent tool: reviews A and B left to the orchestrator.
 

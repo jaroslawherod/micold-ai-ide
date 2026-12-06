@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionId } from "@micold/protocol";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { Drawer } from "react-native-paper";
+import { Drawer, Snackbar } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
 import { useSessionHistory } from "../../src/features/navigation/history";
@@ -176,6 +176,9 @@ function Home() {
   }, [wide, history.drawer, history.closeDrawer]);
   const online = snapshot?.daemons.some((d) => d.status === "online") ?? false;
   const newSession = useCallback(() => setOverviewDialog("session"), []);
+  // Alt+N with no daemon online opens no dialog and says why (#2198 FR-009).
+  const [noDaemonToast, setNoDaemonToast] = useState(false);
+  const newSessionShortcut = online ? newSession : () => setNoDaemonToast(true);
   const fab = (variant: "extended" | "icon" | "floating") => (
     <NewSessionFab
       variant={variant}
@@ -254,7 +257,7 @@ function Home() {
   );
   return (
     <>
-      <AppShell onGoTo={showSwitcher} onStep={step} {...(online ? { onNewSession: newSession } : {})} scrolled={scrolled} drawer={drawer}>
+      <AppShell onGoTo={showSwitcher} onStep={step} onNewSession={newSessionShortcut} scrolled={scrolled} drawer={drawer}>
         <View testID="home-body" style={{ flex: 1, minHeight: 0 }}>
           {open ? (
             // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a
@@ -294,6 +297,9 @@ function Home() {
       {overviewDialog === "session" ? <NewSessionDialog visible preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
       {overviewDialog === "add-project" ? <AddProjectDialog onDismiss={closeOverviewDialog} onAdded={closeOverviewDialog} /> : null}
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
+      <Snackbar testID="no-daemon-toast" visible={noDaemonToast} onDismiss={() => setNoDaemonToast(false)} duration={5000} accessibilityLiveRegion="polite">
+        {t("session.new.noDaemon")}
+      </Snackbar>
     </>
   );
 }

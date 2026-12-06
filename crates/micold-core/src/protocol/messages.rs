@@ -3500,6 +3500,10 @@ pub struct IssueRow {
     pub updated_at: String,
     /// Who opened it; empty when unknown.
     pub author: String,
+    /// Its whole body as plain text, for the default prompt's `{issue_body}` (#2198); empty when
+    /// there is none. Additive: an older daemon omits it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
 }
 
 /// The state of a worktree's pull request (#2061 M4c1).

@@ -26,6 +26,8 @@ export interface FirstPromptSource {
   daemon: DaemonId;
   project: ProjectId;
   issueTitle?: string;
+  /** The plain-text body of that issue, for `{issue_body}` (#2198). */
+  issueBody?: string;
 }
 
 export interface NewSessionDialogProps {
@@ -90,7 +92,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   // The first prompt: the rendered template until the user types in the field, then theirs (1161 FR-007).
   const [prompt, setPrompt] = useState("");
   const edited = useRef(false);
-  const { daemon: promptDaemon, project: promptProject, issueTitle } = firstPrompt ?? {};
+  const { daemon: promptDaemon, project: promptProject, issueTitle, issueBody } = firstPrompt ?? {};
   // Only an agent's session in the new worktree itself takes it: a plain terminal runs a shell.
   const offersPrompt = firstPrompt !== undefined && kind !== TERMINAL && (picked ?? firstChoice) === locationId;
 
@@ -98,14 +100,14 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     if (!visible || !promptDaemon || !promptProject || !locationId) return;
     let current = true;
     // No template, or a failed render, leaves the field empty: it never stops the start (1161 FR-012).
-    orchestrator.renderPromptTemplate(promptDaemon, promptProject, locationId, issueTitle).then(
+    orchestrator.renderPromptTemplate(promptDaemon, promptProject, locationId, issueTitle, issueBody).then(
       (text) => current && !edited.current && setPrompt(text ?? ""),
       () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [orchestrator, visible, promptDaemon, promptProject, locationId, issueTitle]);
+  }, [orchestrator, visible, promptDaemon, promptProject, locationId, issueTitle, issueBody]);
 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.

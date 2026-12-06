@@ -740,6 +740,7 @@
   "shell.account": "Account",
   "shell.signOut": "Sign out",
   "settings.sections": "Settings sections",
+  "settings.sections.open": "Open the settings sections",
   "settings.back": "All settings",
   "settings.section.appearance": "Appearance",
   "settings.section.integrations": "Integrations",

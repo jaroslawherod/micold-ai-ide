@@ -989,10 +989,17 @@ impl Connection {
                 project,
                 location,
                 issue_title,
+                issue_body,
             } => ServerBody::RenderedPrompt {
                 text: self
                     .directory
-                    .render_prompt_template(&daemon, &project, &location, issue_title.as_deref())
+                    .render_prompt_template(
+                        &daemon,
+                        &project,
+                        &location,
+                        issue_title.as_deref(),
+                        issue_body.as_deref(),
+                    )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },

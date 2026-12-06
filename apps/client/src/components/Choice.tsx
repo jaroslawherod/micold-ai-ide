@@ -13,6 +13,7 @@ export function Choice({ label, checked, onPress, role = "radio", disabled = fal
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ checked, disabled }}
+      aria-checked={checked}
       disabled={disabled}
       onPress={onPress}
       style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs, opacity: disabled ? 0.5 : 1 }}

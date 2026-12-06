@@ -2,13 +2,14 @@
 // Integrations and Tokens, the shown one named by `?section=`. Wide, the list of sections sits beside
 // the content; below 600 px the list is a level of its own and a section opens over it, with a way
 // back. Each online daemon's settings are read once for the page, whichever sections show them.
-import React from "react";
+import React, { useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { Button, Divider, Text, useTheme } from "react-native-paper";
 import { useApi } from "../../api/ApiProvider";
 import { useSession } from "../../auth/SessionProvider";
 import { ChoiceGroup } from "../../components/ChoiceGroup";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
+import { ModalDrawer } from "../../components/ModalDrawer";
 import { LocalePicker } from "../../components/LocalePicker";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -54,6 +55,8 @@ export function SettingsPage({ section, onSection }: SettingsPageProps) {
   const { wide } = useLayout();
   // Wide, a page with no section shows Account; narrow, it shows the list.
   const shown = section ?? (wide ? "account" : undefined);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const menu = useRef<React.ComponentRef<typeof View>>(null);
   const list = <SectionList selected={shown} onSelect={onSection} />;
   const content = shown ? (
     <ScrollView testID="settings-content" style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
@@ -78,8 +81,20 @@ export function SettingsPage({ section, onSection }: SettingsPageProps) {
         <>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xs }}>
             <IconAction icon={BACK_ICON} mirrored label={t("settings.back")} onPress={() => onSection(undefined)} testID="settings-back" />
+            <IconAction ref={menu} icon="menu" label={t("settings.sections.open")} onPress={() => setDrawerOpen(true)} testID="settings-drawer-open" />
           </View>
           {content}
+          <ModalDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} returnFocusTo={menu} label={t("settings.sections")}>
+            <View style={{ padding: spacing.sm }}>
+              <SectionList
+                selected={shown}
+                onSelect={(id) => {
+                  setDrawerOpen(false);
+                  onSection(id);
+                }}
+              />
+            </View>
+          </ModalDrawer>
         </>
       ) : (
         <ScrollView contentContainerStyle={{ padding: spacing.sm }}>{list}</ScrollView>

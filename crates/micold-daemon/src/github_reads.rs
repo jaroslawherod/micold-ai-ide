@@ -115,6 +115,7 @@ fn issue_row(issue: &Issue) -> IssueRow {
         labels: issue.labels().to_vec(),
         updated_at: issue.updated_at().to_owned(),
         author: issue.reporter().to_owned(),
+        body: issue.body().to_owned(),
     }
 }
 

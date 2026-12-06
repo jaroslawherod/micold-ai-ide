@@ -503,7 +503,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request(ask, GITHUB_READ_TIMEOUT_MS);
     if (reply.type !== "issues") throw new ApiError("internal");
     return {
-      issues: reply.issues.map((i) => ({ number: i.number, title: i.title, labels: [...i.labels], author: i.author, updatedAt: i.updated_at })),
+      issues: reply.issues.map((i) => ({ number: i.number, title: i.title, labels: [...i.labels], author: i.author, updatedAt: i.updated_at, ...(i.body ? { body: i.body } : {}) })),
       totalOpen: reply.total_open,
       complete: reply.complete,
     };
@@ -623,9 +623,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return settingsFromWire(reply.settings);
   }
 
-  async renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string): Promise<string | null> {
+  async renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null> {
     const body = { type: "render_prompt_template", daemon, project, location } as const;
-    const reply = await this.request(issueTitle ? { ...body, issue_title: issueTitle } : body);
+    const reply = await this.request({ ...body, ...(issueTitle ? { issue_title: issueTitle } : {}), ...(issueBody ? { issue_body: issueBody } : {}) });
     if (reply.type !== "rendered_prompt") throw new ApiError("internal");
     return reply.text ?? null;
   }

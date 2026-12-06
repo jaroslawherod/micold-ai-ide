@@ -1547,6 +1547,13 @@
               "description": "The daemon's id.",
               "type": "string"
             },
+            "issue_body": {
+              "description": "The plain-text body of that issue, when the client holds it (#2198).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "issue_title": {
               "description": "The title of the issue or ticket the worktree was made from, when the client holds it.",
               "type": [
@@ -3408,6 +3415,10 @@
       "properties": {
         "author": {
           "description": "Who opened it.",
+          "type": "string"
+        },
+        "body": {
+          "description": "Its whole body as plain text, for the prompt's `{issue_body}` (#2198); empty when absent.",
           "type": "string"
         },
         "labels": {

@@ -332,10 +332,10 @@ has not listed yet is kept, and the session opens once it appears.
 
 When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
 default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
-issue or ticket number and title, branch, type and name (the issue's body is not filled in here).
+issue or ticket number and title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none).
 Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
-With no template on the daemon the field starts empty. The issue's title is filled in only while the
-branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
+With no template on the daemon the field starts empty. The issue's title and body are filled in only while
+the branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
 first message at once. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
@@ -600,7 +600,9 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 menu or the phone's drawer is open, so they never take a character you are typing. **Alt+N** is the
 key marked N whatever your keyboard layout; **AltGr+N**, which types a letter such as *ń* on some
 layouts, does not open New session. Tooltips name the shortcut of the control they describe: **New
-session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face.
+session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face. With no daemon online, **Alt+N**
+opens no dialog and a short message says so. In a terminal that has the keyboard, **?** and **Alt+N**
+go to the terminal, not to the page.
 
 ## Moving between sessions
 
@@ -631,7 +633,8 @@ session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face.
 section in `?section=`, for example `/settings?section=tokens`), so you can bookmark a section, and
 the browser's **Back** returns to where you were. The page has five sections, listed beside the
 content on a wide window; below 600 px the list is a page of its own, a section opens over it, and
-the arrow at the top (or **Back**) returns to the list.
+the arrow at the top (or **Back**) returns to the list, and the menu button beside it opens a drawer
+with the sections, so you can go straight to another one.
 
 ### Account
 

@@ -35,7 +35,8 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
   const [failure, setFailure] = useState<MessageId | null>(null);
   // The script as it is edited, read when Edit is pressed (the inline text is not sent before).
   const [editing, setEditing] = useState<DaemonStartupScript | null>(null);
-  const [readOnly, setReadOnly] = useState(false);
+  // Whether the daemon lets its script be edited: unknown (undefined) until it has said, and Edit waits for it (#2198 FR-008).
+  const [editable, setEditable] = useState<boolean | undefined>();
   const opening = useRequest();
   const load = useCallback(() => {
     let current = true;
@@ -51,15 +52,24 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
   useEffect(() => {
     setStartup(undefined);
     setEditing(null);
-    setReadOnly(false);
-    return load();
-  }, [load]);
+    setEditable(undefined);
+    let current = true;
+    orchestrator.getStartupScript(daemon).then(
+      (s) => current && setEditable(s.editable),
+      () => undefined,
+    );
+    const stop = load();
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [load, orchestrator, daemon]);
   // The section keys this group by daemon, so an answer for another daemon never lands here.
   const edit = () =>
     opening.run(
       () => orchestrator.getStartupScript(daemon),
       (s) => {
-        setReadOnly(!s.editable);
+        setEditable(s.editable);
         setEditing(s.editable ? s : null);
       },
     );
@@ -103,7 +113,7 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
           {t("settings.startup.restartNeeded")}
         </Text>
       ) : null}
-      {readOnly ? (
+      {editable === false ? (
         <Text variant="bodySmall" testID={`startup-read-only-${daemon}`}>
           {t("settings.startup.notEditable")}
         </Text>
@@ -120,11 +130,11 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
           <Button compact onPress={load} accessibilityLabel={t("settings.startup.refresh")}>
             {t("settings.startup.refresh")}
           </Button>
-          {readOnly ? null : (
+          {editable === true ? (
             <Button compact disabled={opening.busy} onPress={edit} accessibilityLabel={t("settings.startup.edit")}>
               {t("settings.startup.edit")}
             </Button>
-          )}
+          ) : null}
         </View>
       )}
     </View>

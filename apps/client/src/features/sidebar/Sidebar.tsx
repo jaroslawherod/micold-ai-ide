@@ -412,7 +412,7 @@ export function Sidebar({
         <NewWorktreeDialog
           project={dialog.project}
           onDismiss={close}
-          onCreated={(location, issueTitle) =>
+          onCreated={(location, issueTitle, issueBody) =>
             setDialog({
               kind: "session",
               location,
@@ -420,6 +420,7 @@ export function Sidebar({
                 daemon: dialog.project.daemonId,
                 project: dialog.project.id,
                 issueTitle,
+                issueBody,
               },
             })
           }

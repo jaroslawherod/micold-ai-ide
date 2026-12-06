@@ -569,6 +569,10 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The plain-text body of that issue, when the client holds it (#2198).
+       */
+      issue_body?: string | null;
+      /**
        * The title of the issue or ticket the worktree was made from, when the client holds it.
        */
       issue_title?: string | null;
@@ -2722,6 +2726,10 @@ export interface GithubIssue {
    * Who opened it.
    */
   author: string;
+  /**
+   * Its whole body as plain text, for the prompt's `{issue_body}` (#2198); empty when absent.
+   */
+  body?: string;
   /**
    * Its label names.
    */
