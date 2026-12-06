@@ -49,7 +49,8 @@ The modal drawer pushes one history entry while open; Back pops it and closes th
 | Alt+Down / Alt+Up | global | next / previous session (existing) |
 | Alt+N (Option+N), `code === "KeyN"`, no Ctrl/Meta/Shift | global, not in a text field, no overlay open (R4 stack empty) | New session dialog |
 | `?` (typed character) | global, not in a text field, no overlay open (R4 stack empty) | shortcut sheet |
-| Ctrl/Cmd+Enter | composer | send (existing, now hinted) |
+| Enter (Ctrl/Cmd+Enter too) | composer | send (BUG-2208; hinted) |
+| Alt+Enter, Shift+Enter | composer | new line at the caret (BUG-2208) |
 | Up/Down/Left/Right/Home/End/Enter | sidebar tree | tree navigation |
 | Left/Right, Home/End | resize handle | width −/+ 16 px, min/max |
 

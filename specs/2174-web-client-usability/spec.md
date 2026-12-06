@@ -286,7 +286,8 @@ transcript scrolls; open a new terminal session: "Connecting…" shows until the
 2. **Given** an agent session with a transcript taller than the pane, **When** the user scrolls the
    transcript, **Then** the composer stays pinned at the bottom of the pane. (Q9)
 3. **Given** the composer, **When** it renders, **Then** the effort level shows as a compact chip
-   beside Send that opens the effort choices, and a "Ctrl+Enter to send" hint is shown. (Q9)
+   beside Send that opens the effort choices, and the hint "Enter to send, Alt+Enter for a new line"
+   (BUG-2208; the hint was "Ctrl+Enter to send"). (Q9)
 4. **Given** a terminal session with no output yet, **When** it renders, **Then** a framed surface
    shows "Connecting…" until the connection opens and "No output yet" once it is open but empty.
    (Q10)
@@ -406,7 +407,7 @@ collapsing the drawer to the rail widens the content pane by the difference.
 - **Sessions needing attention while open**: the session open in view is left out of "Need you"
   (as today for the attention flag) and counted again when the user leaves it.
 - **Browser differences (Principle VI)**: Escape, "?" (Shift+/ on US layouts, a different key on
-  others: match the typed character, not the key code), Ctrl+K, Ctrl+Enter and the resize drag
+  others: match the typed character, not the key code), Ctrl+K, Enter in the composer and the resize drag
   behave the same on Chromium, Firefox and Safari; on macOS, Cmd stands in for Ctrl and the hints
   say so. Safari's Escape-exits-fullscreen does not also close a dialog twice.
 - **Missing parent link**: an older orchestrator that sends no parent, or a parent id naming a
@@ -528,8 +529,14 @@ collapsing the drawer to the rail widens the content pane by the difference.
 
 - **FR-027**: In an agent session the composer MUST stay pinned to the bottom of the session pane
   while the transcript scrolls above it. (Q9)
-- **FR-028**: The effort picker MUST be a compact chip beside Send, and the composer MUST show a
-  "Ctrl+Enter to send" hint (Cmd on macOS). (Q9)
+- **FR-028**: The effort picker MUST be a compact chip beside Send, and the composer MUST show an
+  "Enter to send, Alt+Enter for a new line" hint (Option on macOS). (Q9; amended by BUG-2208)
+  Enter sends; Alt+Enter and Shift+Enter insert a new line at the caret; Ctrl/Cmd+Enter still sends;
+  nothing is sent while an IME composes or when the draft is blank; an open slash-command list still
+  takes Enter (not Alt/Shift+Enter, which add a new line) for the highlighted row. On a touch-only device (`(hover: none) and (pointer: coarse)`)
+  and on native, Enter keeps inserting a new line and Send sends, and the hint is not shown: the web
+  cannot tell that a hardware keyboard is attached. The `?` sheet lists Enter (send) and Alt/Option+Enter,
+  Shift+Enter (new line). The large editor keeps Ctrl/Cmd+Enter as Done.
 - **FR-029**: A terminal session MUST render in a framed surface, show "Connecting…" before the
   connection opens and "No output yet" while connected without output, and place Paste in its
   header row. (Q10)
