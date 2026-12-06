@@ -111,8 +111,9 @@ impl UpstreamHoldings {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Hold `grants` for `task` of `project` for `lease`, replacing an earlier holding of the task;
-    /// each gets a fresh random relay token.
+    /// Hold `grants` for `task` of `project` for `lease`, replacing an earlier holding of the task.
+    /// Each credential gets a fresh random relay token, except one the task already held: it keeps
+    /// its token, so a session already bound to it still works after a second order for the task.
     pub fn hold(
         &self,
         task: &TaskId,
@@ -120,6 +121,7 @@ impl UpstreamHoldings {
         grants: &[UpstreamGrant],
         lease: Duration,
     ) -> Vec<RelayEntry> {
+        let kept = self.entries_of(task);
         self.end(task);
         self.handed
             .lock()
@@ -135,11 +137,19 @@ impl UpstreamHoldings {
         let mut entries = Vec::new();
         for grant in grants {
             // 244 random bits from two v4 UUIDs: unguessable, never derived from a name or id.
-            let token = format!(
-                "{}{}",
-                uuid::Uuid::new_v4().simple(),
-                uuid::Uuid::new_v4().simple()
-            );
+            let token = kept
+                .iter()
+                .find(|e| e.name == grant.credential.name)
+                .map_or_else(
+                    || {
+                        format!(
+                            "{}{}",
+                            uuid::Uuid::new_v4().simple(),
+                            uuid::Uuid::new_v4().simple()
+                        )
+                    },
+                    |e| e.token.clone(),
+                );
             inner.by_token.insert(
                 token.clone(),
                 Held {
@@ -374,6 +384,18 @@ fn split_target(target: &str) -> Option<(&str, &str)> {
     Some((&rest[..end], &rest[end..]))
 }
 
+/// Whether a path suffix climbs out of the credential's base path: a `.` or `..` segment, plain or
+/// percent-encoded, or an encoded slash that a server may decode into one.
+fn escapes_base(suffix: &str) -> bool {
+    let path = suffix.split(['?', '#']).next().unwrap_or_default();
+    let lowered = path.to_ascii_lowercase();
+    lowered.contains("%2f") || lowered.contains("%5c") || lowered.contains('\\') || {
+        lowered
+            .split('/')
+            .any(|seg| matches!(seg, "." | ".." | "%2e" | "%2e%2e" | ".%2e" | "%2e."))
+    }
+}
+
 enum Incoming {
     Head(RelayHead, Vec<u8>),
     Reply(u16, &'static str),
@@ -414,8 +436,9 @@ async fn handle(mut stream: TcpStream, relay: &Relay) -> io::Result<()> {
     };
     let bearer = head
         .header("authorization")
-        .and_then(|v| v.strip_prefix(RELAY_SCHEME))
-        .map(str::trim);
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case(RELAY_SCHEME))
+        .map(|(_, token)| token.trim());
     let call = match (bearer, split_target(&head.target)) {
         (Some(token), Some((name, _))) => match relay.holdings.resolve(token, name) {
             Resolved::Call(call) => call,
@@ -453,6 +476,9 @@ async fn handle(mut stream: TcpStream, relay: &Relay) -> io::Result<()> {
         let message = format!("too many open streams for the upstream credential {name}");
         return text(&mut stream, 429, "Too Many Requests", &name, &message).await;
     };
+    if escapes_base(suffix) {
+        return crate::http::respond(&mut stream, 400, "Bad Request").await;
+    }
     let url = call.credential.url.join(suffix);
     let request = Outgoing {
         method: head.method.clone(),
@@ -467,10 +493,10 @@ async fn handle(mut stream: TcpStream, relay: &Relay) -> io::Result<()> {
         body,
     };
     let (tx, mut rx) = mpsc::channel::<Msg>(CHANNEL);
-    let worker = tokio::task::spawn_blocking(move || {
-        let _held = permit;
-        forward(request, &tx);
-    });
+    // The permit lives as long as this connection, not the blocking reader: a stalled upstream
+    // frees its stream slot when the agent is answered or gone.
+    let _held = permit;
+    let worker = tokio::task::spawn_blocking(move || forward(request, &tx));
     let first = tokio::time::timeout(relay.idle, rx.recv()).await;
     let (status, headers) = match first {
         Ok(Some(Msg::Head { status, headers })) => (status, headers),
@@ -501,15 +527,10 @@ async fn handle(mut stream: TcpStream, relay: &Relay) -> io::Result<()> {
     }
     out.push_str("Connection: close\r\n\r\n");
     stream.write_all(out.as_bytes()).await?;
-    loop {
-        match tokio::time::timeout(relay.idle, rx.recv()).await {
-            Ok(Some(Msg::Chunk(bytes))) => {
-                if stream.write_all(&bytes).await.is_err() {
-                    break;
-                }
-            }
-            // Finished, failed mid-body, or silent past the idle limit: end the stream.
-            _ => break,
+    // Ends when the upstream finished, failed mid-body, or was silent past the idle limit.
+    while let Ok(Some(Msg::Chunk(bytes))) = tokio::time::timeout(relay.idle, rx.recv()).await {
+        if stream.write_all(&bytes).await.is_err() {
+            break;
         }
     }
     let _ = stream.flush().await;
@@ -563,6 +584,8 @@ enum Msg {
 fn forward(mut request: Outgoing, tx: &mpsc::Sender<Msg>) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(CONNECT_TIMEOUT))
+        // An upstream that takes the call and never answers frees its reader after the idle limit.
+        .timeout_recv_response(Some(IDLE))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()
@@ -614,8 +637,13 @@ fn forward(mut request: Outgoing, tx: &mpsc::Sender<Msg>) {
 /// A failure's text, with the request's secrets removed (the transport error may echo a header).
 fn fail(tx: &mpsc::Sender<Msg>, error: &str, request: &Outgoing) {
     let mut text = error.to_owned();
-    for secret in [&request.auth.1] {
-        text = text.replace(secret.as_str(), "<redacted>");
+    // The whole header text (`Bearer <value>`) and the bare value after its scheme.
+    let (_, header) = &request.auth;
+    let bare = header.rsplit(' ').next().unwrap_or(header);
+    for secret in [header.as_str(), bare] {
+        if !secret.is_empty() {
+            text = text.replace(secret, "<redacted>");
+        }
     }
     let _ = tx.blocking_send(Msg::Fail(text));
 }
@@ -623,6 +651,24 @@ fn fail(tx: &mpsc::Sender<Msg>, error: &str, request: &Outgoing) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suffix_that_leaves_the_base_path_is_refused() {
+        for bad in [
+            "/../admin",
+            "/a/../../b",
+            "/%2e%2e/x",
+            "/a/%2E./b",
+            "/a%2fb",
+            "/a\\b",
+            "/./x",
+        ] {
+            assert!(escapes_base(bad), "{bad}");
+        }
+        for good in ["", "/tools/list", "/a.b/c..d", "/x?next=../y", "/x?a=%2f"] {
+            assert!(!escapes_base(good), "{good}");
+        }
+    }
 
     #[test]
     fn a_head_keeps_every_header_lower_cased() {

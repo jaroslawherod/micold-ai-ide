@@ -1147,7 +1147,7 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
   };
 }
 
-/** A wire token row as the web sees it (#2126). */
+/** An upstream credential's auth as the wire carries it (#2175). */
 function authToWire(auth: UpstreamAuth): Wire.UpstreamAuthSpec {
   const scheme = auth.scheme?.trim();
   return scheme ? { header: auth.header, scheme } : { header: auth.header };
@@ -1163,6 +1163,7 @@ function upstreamEntry(row: Wire.UpstreamCredentialRow): UpstreamEntry {
   };
 }
 
+/** A wire token row as the web sees it (#2126). */
 function tokenEntry(row: Wire.GithubTokenRow): GithubTokenEntry {
   return { id: row.id, name: row.name, owner: row.owner ?? null, saved: row.saved, mappedProjects: [...row.mapped_projects] };
 }

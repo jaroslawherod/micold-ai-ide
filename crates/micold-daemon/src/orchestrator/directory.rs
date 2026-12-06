@@ -1566,25 +1566,29 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            let Ok((mut conversation, _)) = self.welcome(&daemon).await else {
-                continue;
-            };
-            if conversation.send(&msg).is_err() {
-                continue;
-            }
-            // The daemon has read the message once it answers a later one.
-            let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
-            let _ = within(
-                LIST_DEADLINE,
-                answer(&mut conversation, |m| {
-                    matches!(m, DaemonMsg::Pong { .. }).then_some(())
-                }),
-            )
-            .await;
+            self.tell_daemon(&daemon, &msg).await;
         }
         if value.is_none() {
             self.handovers.forget_token(token);
         }
+    }
+
+    /// Send `msg` to `daemon` and wait until it has read it (it answers a later ping).
+    async fn tell_daemon(&self, daemon: &str, msg: &ClientMsg) {
+        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
+            return;
+        };
+        if conversation.send(msg).is_err() {
+            return;
+        }
+        let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        let _ = within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await;
     }
 
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
@@ -1602,21 +1606,7 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            let Ok((mut conversation, _)) = self.welcome(&daemon).await else {
-                continue;
-            };
-            if conversation.send(&msg).is_err() {
-                continue;
-            }
-            // The daemon has read the message once it answers a later one.
-            let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
-            let _ = within(
-                LIST_DEADLINE,
-                answer(&mut conversation, |m| {
-                    matches!(m, DaemonMsg::Pong { .. }).then_some(())
-                }),
-            )
-            .await;
+            self.tell_daemon(&daemon, &msg).await;
         }
         if value.is_none() {
             self.handovers.forget_upstream(name);

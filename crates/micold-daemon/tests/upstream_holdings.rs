@@ -68,16 +68,34 @@ fn ending_the_task_drops_its_upstream_tokens() {
 }
 
 #[test]
-fn a_second_order_for_the_same_task_replaces_the_tokens() {
+fn a_second_order_for_the_same_task_keeps_the_tokens_of_what_it_still_holds() {
     let dir = tempfile::tempdir().unwrap();
     let state = DaemonState::new(Catalog::ephemeral());
     let task = TaskId::new("t1");
     begin(&state, &task, dir.path(), &[grant("metrics")]);
     let first = state.task_tokens().upstreams().entries_of(&task);
-    begin(&state, &task, dir.path(), &[grant("metrics")]);
+    begin(
+        &state,
+        &task,
+        dir.path(),
+        &[grant("metrics"), grant("docs")],
+    );
     let second = state.task_tokens().upstreams().entries_of(&task);
-    assert_eq!(second.len(), 1);
-    assert_ne!(first[0].token, second[0].token);
+    assert_eq!(second.len(), 2);
+    let metrics = |e: &[micold_daemon::mcp_relay::RelayEntry]| {
+        e.iter()
+            .find(|e| e.name.as_str() == "metrics")
+            .unwrap()
+            .token
+            .clone()
+    };
+    assert_eq!(
+        metrics(&first),
+        metrics(&second),
+        "a bound session keeps working"
+    );
+    begin(&state, &task, dir.path(), &[grant("docs")]);
+    assert_eq!(state.task_tokens().upstreams().entries_of(&task).len(), 1);
 }
 
 #[test]

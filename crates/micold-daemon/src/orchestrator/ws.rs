@@ -828,6 +828,7 @@ impl Connection {
                 auth,
             } => {
                 let actor = self.actor();
+                let moved = url.is_some() || auth.is_some();
                 let (changed, new_value) = (
                     name.clone(),
                     value.as_ref().map(|v| {
@@ -847,7 +848,11 @@ impl Connection {
                     .await?;
                 // Work in hand holds the old value: it gets the new one before its next call
                 // (#2175 M16, FR-042).
-                if let Some(new_value) = new_value {
+                // A new URL or auth is not pushed to work in hand: its next call fails naming the
+                // credential rather than send the new value to the old host.
+                if moved {
+                    self.directory.upstream_changed(&changed, None).await;
+                } else if let Some(new_value) = new_value {
                     self.directory
                         .upstream_changed(&changed, Some(new_value))
                         .await;
