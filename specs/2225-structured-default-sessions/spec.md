@@ -65,7 +65,7 @@ created session's kind.
    omitted, **When** the request is served, **Then** the session is structured.
 5. **Given** a client that sends `structured: false`, **When** the request is served, **Then** the
    session is a terminal Claude Code session.
-6. **Given** the orchestrator creates a new session (dispatch, or a worktree session's first
+6. **Given** the orchestrator creates a new session (through the client API create path, or a work order carrying a session definition at its first
    start), **When** the session is new, **Then** it is structured. Resuming or restarting an
    existing session keeps its recorded kind (FR-004).
 7. **Given** a Claude Code session created by default (structured), **When** it starts, **Then** it
@@ -140,7 +140,7 @@ locale, its text.
 - **FR-002**: FR-001 MUST hold for each entry point: (1) web New session dialog, (2) web New
   session button, (3) web new-session shortcut, (4) worktree from issue, (5) client API
   create-session with `structured` omitted, (6) MCP create_session, (7) MCP create_worktree,
-  (8) orchestrator-started new sessions.
+  (8) orchestrator-started new sessions (work orders carrying a session definition).
 - **FR-003**: `structured` MUST be optional on the wire: omitted means structured for Claude Code;
   explicit `false` MUST create a terminal Claude Code session.
 - **FR-004**: Only newly created sessions get the default. A restored, resumed or restarted session

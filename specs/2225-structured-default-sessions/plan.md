@@ -89,6 +89,8 @@ crates/micold-core/src/{session.rs, client_api/messages.rs, mcp/tools.rs}
 crates/micold-daemon/src/{catalog.rs, state.rs, ops.rs, runs.rs, server.rs, mcp/tools.rs, orchestrator/directory.rs}
 crates/micold-daemon/tests/{structured_default.rs, mcp_create_session.rs, orchestrator/ws_structured.rs, work_order_session.rs, codex_opencode_start.rs}
 crates/micold-e2e/tests/tokens/{mcp_structured.rs, main.rs}
+docs/user-guide/{web-client.md, orchestrator-mode.md, agent-tools.md}
+generated client API schema/TS types (regenerated)
 crates/micold-core/src/protocol/messages.rs (doc comment only)
 docs/user-guide/web-client.md, MCP tool docs in docs/user-guide/
 apps/client/src/features/session/NewSessionDialog.tsx, apps/client/src/i18n/{en,pl}.json
