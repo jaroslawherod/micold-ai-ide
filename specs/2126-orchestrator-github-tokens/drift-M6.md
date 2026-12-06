@@ -68,6 +68,14 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-daemon/src/orchestrator_link/mod.rs`: announces `held-tokens/1`.
 - `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, `packages/protocol/tests/{api.test.ts,real/settings.test.ts}`: `getHeldTokens`, mock `setHeldTokens`.
 - `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 104 pins.
+- `apps/client/src/features/settings/HeldTokens.tsx`: the daemon's held-tokens list (T052).
+- `apps/client/src/features/settings/DaemonSettingsSection.tsx`: shows `HeldTokens`, falls back to the per-daemon block on `unsupported`.
+- `apps/client/src/i18n/{en,pl}.json`: the held-tokens and `github_tokens_moved` strings.
+- `apps/client/tests/settings/heldTokens.test.tsx`: the list and its `unsupported` fallback.
+- `crates/micold-core/src/client_api/classify.rs`: classifies the new `get_held_tokens` request.
+- `crates/micold-daemon/src/orchestrator/ws.rs`: routes `get_held_tokens` to `Directory::held_tokens`.
+- `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts`: `get_held_tokens` and `held_tokens` regenerated (`api-types.sh`).
+- `crates/micold-daemon/migrations/{sqlite,postgres}/0006_daemon_migrations.sql`: the `daemon_migrations` table migration step 1 records into (T050).
 - Part 5 (review fixes): `crates/micold-core/src/scoped_credential/git_env.rs` (`git_env_for_task`), `crates/micold-core/src/work_order.rs` (`TaskId::is_location`), `crates/micold-daemon/src/{state.rs,server.rs,work_orders.rs}` (location waits and ends), `crates/micold-daemon/tests/orchestrator/ws_migration.rs` (running session, no task token).
 
 ## Migration step 1 (T050, T053, T057)

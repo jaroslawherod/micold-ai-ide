@@ -2725,7 +2725,9 @@ impl DaemonState {
 
     /// Hold a `location` order's token for the sessions in `cwd` (#2126 M6, FR-008):
     /// [`Self::begin_session_task`], and a wait for the `SessionCreate` that `client` sends next,
-    /// so the last session leaving the location meanwhile does not end the task under it.
+    /// so the last session leaving the location meanwhile does not end the task under it. The wait
+    /// is set first: a vacancy check that runs between the two sees it and keeps the task, and one
+    /// that ran before it holds `task_session_env` until its end is done, so the task begins after.
     pub fn begin_location_task(
         &self,
         client: ClientId,
@@ -2734,45 +2736,78 @@ impl DaemonState {
         token: Option<&micold_core::work_order::HandedToken>,
         cwd: &Path,
     ) -> std::io::Result<()> {
-        self.begin_session_task(task, project, token, cwd)?;
+        let until = Instant::now() + LOCATION_WAIT;
         self.location_waits
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(cwd.to_path_buf())
             .or_default()
-            .push((client, Instant::now() + LOCATION_WAIT));
-        Ok(())
+            .push((client, until));
+        let begun = self.begin_session_task(task, project, token, cwd);
+        if begun.is_err() {
+            let mut first = true;
+            self.drop_location_waits(|at, c, u| {
+                let gone = first && at == cwd && c == client && u == until;
+                first &= !gone;
+                gone
+            });
+        }
+        begun
     }
 
-    /// `client`'s `SessionCreate` in `cwd` is answered, made or refused: its wait ends, and with
-    /// it a location's task that has no session there (a failed create).
+    /// `client`'s `SessionCreate` in `cwd` is answered, made, refused or turned away: its wait
+    /// ends, and with it a location's task that has no session there (a failed create).
     pub fn location_create_settled(&self, client: ClientId, cwd: &Path) {
-        {
-            let mut waits = self
-                .location_waits
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(list) = waits.get_mut(cwd) else {
-                return;
-            };
-            if let Some(at) = list.iter().position(|(c, _)| *c == client) {
-                list.remove(at);
-            }
-            if list.is_empty() {
-                waits.remove(cwd);
-            }
+        let mut first = true;
+        self.drop_location_waits(|at, c, _| {
+            let gone = first && at == cwd && c == client;
+            first &= !gone;
+            gone
+        });
+    }
+
+    /// Waits past their deadline at `now` end (review A round 2 F2), and with them a location's
+    /// task that has no session: the supervisor's tick runs it.
+    pub fn expire_location_waits_at(&self, now: Instant) {
+        self.drop_location_waits(|_, _, until| until <= now);
+    }
+
+    /// Drop the waits `gone` picks (by location, client and deadline); when one went, end the
+    /// locations left vacant.
+    fn drop_location_waits(&self, mut gone: impl FnMut(&Path, ClientId, Instant) -> bool) {
+        let mut any = false;
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|cwd, list| {
+                list.retain(|(client, until)| {
+                    let drop = gone(cwd, *client, *until);
+                    any |= drop;
+                    !drop
+                });
+                !list.is_empty()
+            });
+        if any {
+            self.end_vacant_locations();
         }
-        self.end_vacant_locations();
     }
 
     /// End every location's task whose location has no session in the catalog and no create on
     /// its way (FR-009, review A F2). Runs after any route that removes a session from the
     /// catalog, so the last session to go ends the task however it goes.
+    ///
+    /// One decision under `task_session_env` (review A round 2 F1): the lock is held from the
+    /// snapshot of the tasks to their removal, so a `location` order cannot begin a task between
+    /// the check and the end. The waits are read before the catalog: a create puts its session in
+    /// the catalog before it settles its wait, so whichever read comes second sees it. Lock order:
+    /// `task_session_env`, then `location_waits`, then `inner` (as `begin_session_task` takes
+    /// `inner` under `task_session_env`).
     fn end_vacant_locations(&self) {
-        let held: Vec<(PathBuf, micold_core::work_order::TaskId)> = self
+        let mut sessions = self
             .task_session_env
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held: Vec<(PathBuf, micold_core::work_order::TaskId)> = sessions
             .iter()
             .filter(|(_, (task, _, _))| task.is_location())
             .map(|(cwd, (task, _, _))| (cwd.clone(), task.clone()))
@@ -2780,6 +2815,18 @@ impl DaemonState {
         if held.is_empty() {
             return;
         }
+        let now = Instant::now();
+        let waiting: std::collections::HashSet<PathBuf> = {
+            let mut waits = self
+                .location_waits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            waits.retain(|_, list| {
+                list.retain(|(_, until)| *until > now);
+                !list.is_empty()
+            });
+            waits.keys().cloned().collect()
+        };
         let occupied: std::collections::HashSet<PathBuf> = {
             let inner = self.lock();
             inner
@@ -2794,21 +2841,10 @@ impl DaemonState {
                 })
                 .collect()
         };
-        let now = Instant::now();
-        let waiting: std::collections::HashSet<PathBuf> = {
-            let mut waits = self
-                .location_waits
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            waits.retain(|_, list| {
-                list.retain(|(_, until)| *until > now);
-                !list.is_empty()
-            });
-            waits.keys().cloned().collect()
-        };
         for (cwd, task) in held {
             if !occupied.contains(&cwd) && !waiting.contains(&cwd) {
-                self.end_task(&task);
+                self.task_tokens.end(&task);
+                sessions.retain(|_, (id, _, _)| *id != task);
             }
         }
     }
@@ -3453,6 +3489,9 @@ impl DaemonState {
         }
         // After `inner` is released: the lock order is `setup`, then `inner`.
         self.setup(|runs, _| runs.unwatch_all(id));
+        // A `location` order whose `SessionCreate` will never come now waits no more (#2126 M6,
+        // review A round 2 F2); after `inner`, which the vacancy check takes.
+        self.drop_location_waits(|_, client, _| client == id);
         self.presence
             .lock()
             .expect("presence mutex poisoned")
@@ -11269,4 +11308,59 @@ pub fn resolve_ssh_aliases_known(
         .then_some(host_ssh);
     let resolve = micold_core::github::known_github_aliases(known, fallback);
     micold_core::github::resolve_ssh_aliases_with(remotes, &resolve)
+}
+
+#[cfg(test)]
+mod location_wait_tests {
+    use super::*;
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::JsonFileStore;
+    use micold_core::work_order::TaskId;
+
+    /// A daemon, a location directory with no session, and a `location` order `client` sent for
+    /// it (its `SessionCreate` not yet arrived), already asked to end by the orchestrator.
+    fn waiting(store: &Path, client: ClientId) -> (DaemonState, PathBuf, TaskId) {
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.join("p.json"))),
+            Box::new(JsonFileSettingsStore::at(store.join("s.json"))),
+        ));
+        let cwd = store.join("loc");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let task = TaskId::for_location("p#");
+        state
+            .begin_location_task(client, &task, "github.com/o/r", None, &cwd)
+            .unwrap();
+        state.end_task_asked(&task);
+        assert_eq!(state.task_at(&cwd), Some(task.clone()), "the wait keeps it");
+        (state, cwd, task)
+    }
+
+    /// Review A round 2 F2: a client that drops its link before its `SessionCreate` waits no more,
+    /// so the location's task ends with it rather than outliving the orchestrator's `EndTask`.
+    #[test]
+    fn a_wait_ends_when_its_client_disconnects() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd, _) = waiting(store.path(), 7);
+        state.deregister(8);
+        assert!(
+            state.task_at(&cwd).is_some(),
+            "another client's leaving keeps it"
+        );
+        state.deregister(7);
+        assert_eq!(state.task_at(&cwd), None, "the task outlived its client");
+    }
+
+    /// Review A round 2 F2: a wait past its deadline ends a vacant location's task on the next
+    /// tick, with nothing else removing a session to run the check.
+    #[test]
+    fn an_expired_wait_ends_a_vacant_locations_task() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd, _) = waiting(store.path(), 7);
+        state.expire_location_waits_at(Instant::now());
+        assert!(state.task_at(&cwd).is_some(), "a live wait keeps it");
+        state.expire_location_waits_at(
+            Instant::now() + LOCATION_WAIT + std::time::Duration::from_secs(1),
+        );
+        assert_eq!(state.task_at(&cwd), None, "the expired wait kept the task");
+    }
 }

@@ -226,3 +226,16 @@ Review fixes (round 1, A and B), red first:
     location's task: nothing within 20s`) and passes with the note kept for location tasks.
   - Green: core `migration`, `scoped_credential`, `work_order`; daemon lib (500 pass, only the known
     `ssh-keygen` case fails in this container); `--test orchestrator` (all); `one_session_per_worktree`.
+- Part 6 (review A round 2 fixes), red first with `DaemonState::expire_location_waits_at` stubbed
+  to do nothing and the old waits code:
+  - A F2: `state::location_wait_tests::a_wait_ends_when_its_client_disconnects` failed at
+    `the task outlived its client` (`deregister` left the wait, so the task outlived `EndTask`);
+    `an_expired_wait_ends_a_vacant_locations_task` failed at `the expired wait kept the task`
+    (nothing re-ran the vacancy check past the deadline). Both pass with the waits dropped on
+    disconnect and on the supervisor tick. The `refuse_not_ready` route now settles its wait too;
+    it needs a project whose clone is not ready, which no test fixture provides, so no red.
+  - A F1: an interleaving of two threads; no deterministic red. Fixed by construction: the
+    vacancy check holds `task_session_env` from snapshot to removal, reads the waits before the
+    catalog, and `begin_location_task` sets its wait before it begins the task.
+  - Green: daemon lib (502 pass, only the known `ssh-keygen` case fails); `--test orchestrator ws_`
+    147 pass; clippy `-D warnings` daemon all targets and fmt clean.
