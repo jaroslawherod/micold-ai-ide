@@ -110,7 +110,7 @@ describe("TerminalView (web)", () => {
         },
       };
     };
-    const view = (online: boolean) => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} online={online} />;
+    const view = (online: boolean) => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} daemonStatus={online ? "online" : "offline"} />;
     const rendered = renderWithApi(view(true), mock);
     await rendered.view;
     const { rerender } = rendered;
@@ -138,10 +138,55 @@ describe("TerminalView (web)", () => {
     const mock = createMockApi();
     const opened = jest.fn();
     mock.api.orchestrator.openTerminal = opened;
-    const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} online={false} />, mock);
+    const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} daemonStatus="offline" />, mock);
     await view;
     expect(opened).not.toHaveBeenCalled();
     expect(screen.getByTestId("terminal-status")).toHaveTextContent("Connection lost. The terminal resumes when it is back.");
+  });
+
+  // #2198 FR-007: a needs-update daemon is not a lost connection.
+  it("says the daemon needs an update, not that the connection was lost, and opens no stream", async () => {
+    const mock = createMockApi();
+    const opened = jest.fn();
+    mock.api.orchestrator.openTerminal = opened;
+    const { view } = renderWithApi(<TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} daemonStatus="needs-update" />, mock);
+    await view;
+    expect(opened).not.toHaveBeenCalled();
+    expect(screen.getByTestId("terminal-status")).toHaveTextContent("The daemon needs an update; this terminal resumes once it is updated.");
+    expect(screen.queryByText(/Connection lost/)).toBeNull();
+  });
+
+  // #2198 FR-005: the terminal outlives the view; a returning view reuses it and resumes from `next`.
+  it("keeps its terminal when unmounted and resumes the stream from where it left off when shown again", async () => {
+    const { Terminal } = jest.requireMock("@xterm/xterm") as { Terminal: jest.Mock };
+    Terminal.mockClear();
+    mockTerm.dispose.mockClear();
+    const mock = createMockApi();
+    const opens: (TerminalPosition | undefined)[] = [];
+    let emit: (e: TerminalEvent) => void = () => undefined;
+    mock.api.orchestrator.openTerminal = (_ref, from) => {
+      opens.push(from);
+      return {
+        write: jest.fn(),
+        resize: jest.fn(),
+        close: jest.fn(),
+        onOutput: (cb) => {
+          emit = cb;
+          return () => undefined;
+        },
+      };
+    };
+    const view = () => <TerminalView daemon={daemonId("d1")} sessionId={"s9" as never} />;
+    const rendered = renderWithApi(view(), mock);
+    await rendered.view;
+    await act(async () => emit({ type: "opened", epoch: 1, start: 0, pos: 0 }));
+    await act(async () => emit({ type: "output", epoch: 1, pos: 0, data: bytes("abc") }));
+    await act(async () => rendered.rerender(<></>));
+    expect(Terminal).toHaveBeenCalledTimes(1);
+    expect(mockTerm.dispose).not.toHaveBeenCalled();
+    await act(async () => rendered.rerender(view()));
+    expect(Terminal).toHaveBeenCalledTimes(1);
+    expect(opens).toEqual([undefined, { epoch: 1, pos: 3 }]);
   });
 
   it("speaks Polish", async () => {

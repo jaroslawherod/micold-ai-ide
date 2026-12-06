@@ -114,6 +114,7 @@
   "terminal.label": "Terminal",
   "terminal.ended": "Sesja zakończona. Kod wyjścia {status}.",
   "terminal.endedNoStatus": "Sesja zakończona.",
+  "terminal.daemonNeedsUpdate": "Daemon wymaga aktualizacji; ten terminal wznowi się po aktualizacji.",
   "terminal.reconnecting": "Utracono połączenie. Terminal wznowi działanie po jego przywróceniu.",
   "terminal.gap": "[pominięto {count, plural, one {# bajt} few {# bajty} many {# bajtów} other {# bajta}} wyjścia]",
   "terminal.webOnly": "Terminal jest dostępny tylko w kliencie webowym.",
