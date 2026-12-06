@@ -86,6 +86,15 @@ test("the filter shows matches with their ancestors, says No matches, and cleari
   await expect(rows).toHaveCount(before);
 });
 
+test("the filter finds the default worktree by its label and by its own name (2198 FR-001)", async ({ page }) => {
+  await signIn(page);
+  const defaults = page.getByTestId("sidebar-tree").getByRole("treeitem", { name: "default worktree, branch main" });
+  await page.getByTestId("sidebar-filter").fill("default wor");
+  await expect(defaults.first()).toBeVisible();
+  await page.getByTestId("sidebar-filter").fill("main");
+  await expect(defaults.first()).toBeVisible();
+});
+
 for (const width of [240, 480]) {
   test(`a long project name is readable in full at a ${width} px drawer`, async ({ page }) => {
     await signIn(page);

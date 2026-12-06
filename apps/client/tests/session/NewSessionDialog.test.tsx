@@ -180,6 +180,8 @@ describe("NewSessionDialog defaults and search", () => {
     const search = screen.getByLabelText("Search locations");
     await act(async () => fireEvent.changeText(search, "PROJECT-12"));
     expect(locations()).toEqual(["project-12 / default worktree", "project-12 / feature-2", "project-12 / feature-3", "project-12 / feature-4", "project-12 / feature-5"]);
+    await act(async () => fireEvent.changeText(search, "DEFAULT worktree"));
+    expect(locations()).toContain("project-12 / default worktree");
     await act(async () => fireEvent.changeText(search, "Feature-3"));
     expect(locations()).toHaveLength(6);
     await act(async () => fireEvent.changeText(search, "feature/4"));

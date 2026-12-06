@@ -115,7 +115,7 @@ test("the pseudo-locale transforms the quick switcher", async ({ page }) => {
   await page.keyboard.press("Control+k");
   await expect(page.getByTestId("quick-switcher")).toBeVisible();
   expect(await plainTextIn(page, "quick-switcher")).toEqual([]);
-  await page.getByTestId("quick-switcher-field").fill("main");
+  await page.getByTestId("quick-switcher-field").fill("project");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
   await expect(page.getByTestId("overview-pane").getByRole("button").first()).toBeVisible();

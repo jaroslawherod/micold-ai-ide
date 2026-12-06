@@ -23,7 +23,7 @@ it("opens from the header and shows the picked session", async () => {
   await act(async () => {});
   expect(screen.getAllByTestId("overview-card").length).toBeGreaterThan(0);
   await fireEvent.press(screen.getByTestId("quick-switcher-open"));
-  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "main");
+  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "default");
   await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
   await act(async () => {});
   expect(screen.queryByTestId("overview-card")).toBeNull();
@@ -45,7 +45,7 @@ it("shows the breadcrumb, marks the open row and counts in the status bar", asyn
   expect(screen.getByTestId("need-you-jump")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.state === "waiting" || s.attention).length}`);
   await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
-  expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));
+  expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ default worktree$/));
   // The open session is the tree's current row, marked by its fill (2174 M4a); `aria-selected` stays the worktree's.
   const fill = (i: number) => StyleSheet.flatten(screen.getAllByTestId("session-row")[i]!.props.style).backgroundColor;
   expect(fill(0)).toBeDefined();
@@ -86,8 +86,9 @@ it("closes the Changes view when the switcher opens a session", async () => {
   await fireEvent.press(screen.getAllByTestId("location-changes")[0]!);
   await act(async () => {});
   expect(screen.getByTestId("changes-view")).toBeTruthy();
+  expect(screen.getByText("Changes of default worktree")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("quick-switcher-open"));
-  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "main");
+  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "default");
   await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
   await act(async () => {});
   expect(screen.queryByTestId("changes-view")).toBeNull();

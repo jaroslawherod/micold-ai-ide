@@ -168,7 +168,7 @@ export function WorktreeRowContent({
         {onOpenChanges && !stale ? (
           <IconAction
             icon="file-compare"
-            label={t("changes.actionLabel", { name: location.name })}
+            label={t("changes.actionLabel", { name: locationTitle(location, t) })}
             onPress={() => onOpenChanges(row)}
             tabbable={false}
             testID="location-changes"

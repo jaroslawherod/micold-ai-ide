@@ -7,19 +7,21 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
-- **Phase**: milestone M1 (review A and B pending)
-- **Next step**: M1 reviews A and B (prompts in /tmp/scratch-2198/m1-review-*-r1-prompt.txt), then PR (title/body in /tmp/scratch-2198/m1-pr-*)
+- **Phase**: milestone M1 (round 1 fixed, round 2 reviews A and B pending)
+- **Next step**: M1 round 2 reviews A and B (scoped, sonnet; prompts /tmp/scratch-2198/m1-review-*-r2-prompt.txt), then mark #2201 ready
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2200 | design (spec, plan, tasks) | merged | f28ed2bcac0a74e06cb385853291b040ec052832 |
+| #2201 | M1 worktree to session flow | draft, in review | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | | implemented, in review |
+| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | implemented, review round 1 fixed, round 2 pending (#2201) |
 | M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | pending |
 | M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
@@ -35,7 +37,7 @@
 | D5 | plan | `attentionSessions` (F6) | Dropped: already deleted in 2174 M4a | agent-resolved | drift-M4a.md:10 |
 | D6 | tasks | speckit-analyze | Forked skill needs an Agent (absent in cloud): consistency checked by hand. FR-001..011 each map to a task, a user-guide task sits in every milestone, all four tiers `full`. Round 2 fix: the orchestrator issue list has no body and the daemon renders the template, so T025 carries `{issue_body}` through the wire (GithubIssue.body, RenderPromptTemplate.issue_body), Api and dialogs; T020 mock fills it; all-offline fixture mode is a `?mock-daemons=offline` URL param (no `__micoldMock` hook). Tests precede code after tasks review round 1 fixes: M1 starts with the failing e2e (T001) and Jest (T002), then i18n and stores (T003-T004); M2-M4 each add a mock-fixture task (T010, T020, T029) before their e2e | agent-resolved | tasks.md |
 | D7 | tasks | Review cap | Round 3 (last allowed) returned only doc-consistency MAJORs (plan.md vs T025; M3 Verify). Fixed without a 4th review; M3's milestone reviews A/B are the check | agent-resolved | tasks.md, plan.md |
-| D8 | M1 | `?session=` drop (F3) | Not reproduced: the late-listed-session e2e passes on origin/main code (sign-in and push keep it); it stays as a guard. Failing cases found and fixed instead: a remount forgot `listed` (an ended session stayed in the address on Back) and the sidebar's opened/closed state, now module stores. `tree.ts rowNames` (filter) and the breadcrumb still use the worktree's own name; only the sidebar, Overview card and New session picker show the label | agent-resolved | e2e/worktree-session.spec.ts, /tmp/scratch-2198/red4.log |
+| D8 | M1 | `?session=` drop (F3) | Not reproduced: the late-listed-session e2e passes on origin/main code (sign-in and push keep it); it stays as a guard. Failing cases found and fixed instead: a remount forgot `listed` (an ended session stayed in the address on Back) and the sidebar's opened/closed state, now module stores. Round 1 fix (orchestrator): the default row reads "default worktree" everywhere the user sees or types it: sidebar, Overview card, picker, breadcrumb, switcher, Changes title and button, setup notification; filters (sidebar, picker, switcher) match the label, the sidebar and picker also the worktree's own name | agent-resolved | e2e/worktree-session.spec.ts, /tmp/scratch-2198/red4.log |
 
 ## Review rounds
 
@@ -48,6 +50,8 @@
 | tasks | 1 | tasks.md, milestones (opus) | e293a655c | c3d74aeb4fb85c8282b8ef030cce163d701e3b5e:13b15ac8fd701466bb49a623aea22c2bd1d1319d | CHANGES (F1-F2 MAJOR, F3-F5 MINOR; all fixed) |
 | tasks | 2 | tasks.md fixes (sonnet) | 29dad4768ee42179a55f786056acbff2e8aedc3b | 5f195afbfb04caf0286242d7195df9bdd6bb4d10:e293a655c3aeb9c683f64641fd46bd7d2defc0b8 | CHANGES (F1-F2 MAJOR: {issue_body} not carried by Api/wire, offline daemon not "no daemon online"; F3-F4 MINOR; all fixed in the next commit) |
 | tasks | 3 | tasks.md round 2 fixes (sonnet, scoped) | 076ed292dfec18a4164e9a9063506678ff4439da | 69316c8ae332bc08d946b0a1c1688a6ebd99e48f:076ed292dfec18a4164e9a9063506678ff4439da | CHANGES (F1-F2 MAJOR: plan.md not reflecting additive Rust/protocol change; M3 Verify/T028 lacking api-types, test-core, gate; F3-F4 MINOR: daemon prefill test, T020/T025 api.ts dependency; all fixed, no 4th review) |
+| review A | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR default label missing on Changes button and SetupTag; F2-F3 MINOR lost-session reset, test reset; all fixed) |
+| review B | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR plan drift undocumented; F2-F3 MINOR filter/switcher label, cycle-log; all fixed) |
 
 ## Declined review findings
 

@@ -75,7 +75,7 @@ describe("Sidebar tree", () => {
     const row = screen.getAllByTestId("location-row")[0]!;
     await act(async () => fireEvent.press(within(row).getByTestId("location-changes")));
     expect(onOpenChanges).toHaveBeenCalledWith(expect.objectContaining({ key: "d1/d1-p1/d1-p1-l1" }));
-    expect(within(row).getByLabelText("Show changes of main")).toBeTruthy();
+    expect(within(row).getByLabelText("Show changes of default worktree")).toBeTruthy();
     expect(screen.queryByText("Changes")).toBeNull();
   });
 

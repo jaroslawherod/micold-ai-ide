@@ -15,6 +15,7 @@ import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { isStale } from "../sidebar/store";
 import { locationTitle } from "../sidebar/worktreeLabel";
+import type { Translator } from "../../i18n/translator";
 
 const TERMINAL = "terminal";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
@@ -42,9 +43,9 @@ export interface NewSessionDialogProps {
 }
 
 /** Whether a location's project, worktree or branch name contains the query, ignoring case. */
-function matchesLocation(query: string, project: Project, location: Location): boolean {
+function matchesLocation(query: string, project: Project, location: Location, t: Translator["t"]): boolean {
   const q = query.trim().toLowerCase();
-  return q === "" || [project.name, location.name, location.branch].some((name) => name.toLowerCase().includes(q));
+  return q === "" || [project.name, location.name, locationTitle(location, t), location.branch].some((name) => name.toLowerCase().includes(q));
 }
 
 export function NewSessionDialog({ visible, locationId, preferredLocationId, openSession, firstPrompt, onDismiss, onCreated }: NewSessionDialogProps) {
@@ -72,7 +73,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   const [query, setQuery] = useState("");
   const pending = picked !== undefined && picked === locationId && !snapshot?.locations.some((l) => l.id === picked);
   const choice = choices.find((c) => c.location.id === (picked ?? firstChoice));
-  const matches = choices.filter((c) => matchesLocation(query, c.project, c.location));
+  const matches = choices.filter((c) => matchesLocation(query, c.project, c.location, t));
   // The checked location stays listed, first, when the search hides it: Start goes where the user sees.
   const shown = choice && !matches.includes(choice) ? [choice, ...matches] : matches;
   const daemon = choice?.project.daemonId;

@@ -13,6 +13,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useViewReport } from "../attention/useViewReport";
 import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { locationTitle } from "../sidebar/worktreeLabel";
 import { TerminalPasteAction } from "../terminal/paste";
 import { TranscriptView } from "../transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
@@ -80,7 +81,7 @@ export function SessionContent({
     });
     // Pruned when another session is shown; until then a gone one is only left out at render.
   }, [terminal, daemon, sessionId, companion?.id, companionDaemon]);
-  const place = snapshot && session ? breadcrumb(snapshot, sessionId) : undefined;
+  const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
 
@@ -96,7 +97,7 @@ export function SessionContent({
         >
           {project ? <Crumb testID="breadcrumb-project" label={project.name} onPress={onBack} /> : null}
           {project ? <Separator /> : null}
-          {location ? <Crumb testID="breadcrumb-worktree" label={location.name} onPress={onOpenChanges ? () => onOpenChanges(location.id) : undefined} /> : null}
+          {location ? <Crumb testID="breadcrumb-worktree" label={locationTitle(location, t)} onPress={onOpenChanges ? () => onOpenChanges(location.id) : undefined} /> : null}
           {location ? <Separator /> : null}
           <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1, minWidth: 0 }}>
             {session ? sessionLabel(session, t) : ""}

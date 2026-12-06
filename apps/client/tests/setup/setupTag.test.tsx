@@ -78,7 +78,7 @@ describe("setup row tag and failure notification (#2061 M6a2b)", () => {
     expect(notified).toHaveBeenCalledTimes(1);
     const [title, body, onClick] = notified.mock.calls[0]!;
     expect(title).toBe("Setup failed");
-    expect(body).toMatch(/^Setup failed in .+ of .+\. Open its Setup to see why\.$/);
+    expect(body).toMatch(/^Setup failed in default worktree of .+\. Open its Setup to see why\.$/);
     await act(async () => onClick?.());
     expect(screen.getByTestId("project-setup-dialog")).toBeTruthy();
     await act(async () => {});

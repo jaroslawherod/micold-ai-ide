@@ -282,7 +282,7 @@ export function Sidebar({
     for (const k of closed) keys.delete(k);
     return keys;
   }, [tree, opened, closed]);
-  const items = useMemo(() => visibleRows(tree, expanded, filter, (s) => sessionLabel(s, t)), [tree, expanded, filter, t]);
+  const items = useMemo(() => visibleRows(tree, expanded, filter, (s) => sessionLabel(s, t), t("worktree.default")), [tree, expanded, filter, t]);
   // Under a filter every row shown is forced open: opening and closing wait until it is cleared.
   const filtering = filter.trim() !== "";
   const onExpand = useCallback(
