@@ -173,8 +173,6 @@
   "editor.field": "Prompt text",
   "editor.hint": "Ctrl+Enter or Cmd+Enter keeps the text, Escape drops it. Pictures are not part of this editor.",
   "editor.done": "Done",
-  "session.new.structured": "Structured transcript",
-  "session.new.structuredHint": "Show the agent as a live transcript with a prompt box instead of a terminal.",
   "session.new.firstPrompt": "First prompt",
   "session.new.firstPromptHint": "Typed into the agent once it is ready. Prefilled from the daemon's default prompt template; leave it empty to type nothing.",
   "refusal.notPermitted": "You may not drive sessions on this daemon.",

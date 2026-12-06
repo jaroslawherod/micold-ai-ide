@@ -4711,6 +4711,7 @@ impl DaemonState {
                     worktree_dir,
                     cwd: &cwd,
                     cli,
+                    structured: None,
                     additional: micold_core::occupancy::Additional::No,
                 };
                 crate::ops::create_session_with_prompt(self, new, Some(first)).await
@@ -6231,22 +6232,19 @@ impl DaemonState {
 
     /// Create a new durable session in `project` at `worktree_dir` (empty = project root), returning
     /// the daemon-assigned id. Persists the catalog under the lock; the caller then `start_session`s
-    /// it and broadcasts the updated catalog. A terminal session: [`Self::create_session_of_kind`]
-    /// with [`SessionKind::Terminal`].
+    /// it and broadcasts the updated catalog. Its kind and mode come from `structured`
+    /// ([`crate::catalog::Catalog::create_session`], #2225).
     pub fn create_session(
         &self,
         project: &Path,
         worktree_dir: &str,
         provider: AiCli,
+        structured: Option<bool>,
         additional: micold_core::occupancy::Additional,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
-        self.create_session_of_kind(
-            project,
-            worktree_dir,
-            provider,
-            SessionKind::Terminal,
-            additional,
-        )
+        self.lock()
+            .catalog
+            .create_session(project, worktree_dir, provider, structured, additional)
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when

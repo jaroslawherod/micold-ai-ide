@@ -21,7 +21,8 @@ export interface OrchestratorApi {
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
   listProviders(daemon: DaemonId): Promise<string[]>;
   /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
-   * `structured`: run the provider's CLI as a structured session (#2061 M3b).
+   * `structured`: run the provider's CLI as a structured session (#2061 M3b); absent lets the daemon decide,
+   *   structured for Claude Code, and `false` asks for a terminal one (#2225 FR-003).
    * `prompt`: the session's first input, typed once its CLI is ready; a blank one, or one for a plain terminal, types nothing (#2061 M6c3). */
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */

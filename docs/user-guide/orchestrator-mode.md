@@ -141,7 +141,9 @@ and the orchestrator logs `refused origin <origin>` as a warning. A program that
 (and so sends no origin) may connect from the same machine only.
 
 Through the API a page can list your daemons and sessions, read a structured session's conversation,
-and follow changes to the list. It cannot see a terminal session's screen. If the connection drops,
+and follow changes to the list. A `create_session` for Claude Code that leaves out `structured` starts
+a structured session in Auto; send `structured: false` for a terminal one. For any other provider,
+or a plain terminal, `structured: true` is refused with `not_structured`. It cannot see a terminal session's screen. If the connection drops,
 the page picks up where it left off, without missing or repeating a change; after an orchestrator
 restart it reloads the whole list instead.
 

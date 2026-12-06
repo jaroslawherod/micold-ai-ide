@@ -38,8 +38,8 @@ use micold_core::protocol::messages::{
 };
 use micold_core::protocol::routing::WireDaemonId;
 use micold_core::session::{
-    AiCli, KindRefusal, ModeRefusal, PermissionMode, Session, SessionId, SessionKind, SessionLabel,
-    SessionLifecycle, SessionLocation, TerminalMode,
+    resolve_new_kind, AiCli, KindRefusal, ModeRefusal, PermissionMode, Session, SessionId,
+    SessionKind, SessionLabel, SessionLifecycle, SessionLocation, TerminalMode,
 };
 use micold_core::structured::model::ModelChoice;
 
@@ -87,6 +87,22 @@ fn mark_conversation_archived(project: &Path, session: &Session, conversation: u
     if let Err(err) = provider.mark_archived(&config_dir, &cwd, conversation) {
         tracing::warn!(session = %session.id.0, %conversation, %err, "failed to write durable archive marker");
     }
+}
+
+/// The kind and permission mode of a new session of `provider` asked with `structured` (#2225):
+/// a structured Claude Code session starts in Auto (FR-008, never Bypass), falling back as #2206
+/// does when the CLI reports Auto unavailable; every other session in Default.
+pub fn new_session_kind(
+    provider: AiCli,
+    structured: Option<bool>,
+) -> Result<(SessionKind, PermissionMode), CreateSessionError> {
+    let kind = resolve_new_kind(Some(provider), structured).map_err(CreateSessionError::Kind)?;
+    let mode = if kind == SessionKind::Structured && provider == AiCli::ClaudeCode {
+        PermissionMode::Auto
+    } else {
+        PermissionMode::Default
+    };
+    Ok((kind, mode))
 }
 
 /// Why [`Catalog::create_session`] created nothing (feature 776).
@@ -933,6 +949,10 @@ impl Catalog {
     /// location), persist the catalog, and return the daemon-assigned id (FR-009). The daemon owns
     /// the id and the durable record; the client learns it via `OperationOk`/`CatalogChanged`.
     ///
+    /// Its kind comes from `structured` by [`resolve_new_kind`] (#2225 FR-001): omitted is a
+    /// structured session in Auto for Claude Code (FR-008, never Bypass), a terminal one for every
+    /// other CLI; `Some(false)` is a terminal one in Default.
+    ///
     /// Refused when the location already has an un-archived session (feature 776, FR-001): the
     /// check and the push happen under this one `&mut self`, so concurrent callers (every one of
     /// which holds the daemon's state lock) cannot both succeed (FR-005).
@@ -941,15 +961,11 @@ impl Catalog {
         project: &Path,
         worktree_dir: &str,
         provider: AiCli,
+        structured: Option<bool>,
         additional: Additional,
     ) -> Result<SessionId, CreateSessionError> {
-        self.create_session_of_kind(
-            project,
-            worktree_dir,
-            provider,
-            SessionKind::Terminal,
-            additional,
-        )
+        let (kind, mode) = new_session_kind(provider, structured)?;
+        self.create_session_in_mode(project, worktree_dir, provider, kind, mode, additional)
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when

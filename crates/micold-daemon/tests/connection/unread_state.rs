@@ -31,6 +31,7 @@ impl Service {
                 self.project.path(),
                 "",
                 AiCli::ClaudeCode,
+                Some(false),
                 micold_core::occupancy::Additional::No,
             )
             .expect("the session is created");

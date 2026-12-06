@@ -130,9 +130,12 @@ its ⋮ menu.
 
 ## Structured agent sessions
 
-A Claude Code session can run as a structured transcript instead of a terminal: in **New session**,
-pick **claude_code**; **Structured transcript** is ticked already (untick it for a terminal), then
-**Start**. The option is offered only for providers that support it (today Claude Code).
+Every new Claude Code session runs as a structured transcript instead of a terminal: in **New
+session**, pick **claude_code**, then **Start**. There is no checkbox: the New session button, the
+new-session shortcut and a worktree started from an issue all start a structured session. Other
+providers, and **Terminal** (a plain shell), start in a terminal. A terminal Claude Code session is
+still available to API clients, which send `structured: false` on `create_session`. Sessions you
+already had keep the kind they were created with.
 
 - **Not signed in**: when Claude Code on the daemon is not signed in, its reply says `Not logged in`
   and the transcript adds how to sign it in (`claude auth login` on the daemon's machine), which a
@@ -182,7 +185,7 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
   structured session starts in Auto**, so it can run unattended without Bypass: Claude's own
   classifier approves routine requests (reading files, edits and commands that are clearly safe) and
   blocks the risky ones, which then reach you as the permission cards above.
-  - **Choosing at the start**: in **New session**, once **Structured transcript** is ticked, a **Permission
+  - **Choosing at the start**: in **New session**, once **claude_code** is picked, a **Permission
     mode** list shows the five modes, each with a one-line description and **Auto** selected. Pick
     another to start the session in it. The list is not shown for a terminal session, which has no
     permission mode.
@@ -205,7 +208,8 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
     confirmation and the notice are in Polish too.
   - **Web API**: a client of the API picks the mode with `permission_mode` on `create_session`
     (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and changes a running session's with
-    `set_permission_mode`; a `create_session` of a structured Claude session that names none starts in Auto
+    `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
+    `structured: false`) that names none starts in Auto
     on a daemon that supports it, in Default on one that does not. The session's row carries
     `auto_unavailable` after a fallback, and choosing a mode clears it.
 - Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode and set effort.

@@ -8,22 +8,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2225
-- **Worktree branch**: claude/project-thread-qhnep7
+- **Worktree branch**: claude/project-thread-wa127u
 - **Started**: 2026-12-06
-- **Phase**: design-pr
-- **Next step**: orchestrator reviews tasks.md, merges design PR; then M1
+- **Phase**: implement
+- **Next step**: M1 gate, review, PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2228 | design | open (draft) | |
+| #2228 | design | merged | bacdd38 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T013, T009a | full | web and client-API Claude sessions start structured (Auto); no dialog checkbox | — | pending |
+| M1 | T001–T013, T009a, T020 | full | web and client-API Claude sessions start structured (Auto); no dialog checkbox | — | implementing |
 | M2 | T014–T020 | full | MCP and work-order sessions start structured; restore keeps kind | — | pending |
 
 ## Decisions
@@ -43,6 +43,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D12 | plan | Quickstart gate command? | `mise run gate` locally, `scripts/gate.sh` in cloud | orchestrator | plan round-1 finding 10 |
 | D13 | plan | Plan round 2 (3 MED) | orchestrator worktrees send `session: None` (6b dropped; daemon work-order test kept); MCP e2e in `tokens` suite (only kind suite with a daemon); daemon-picked Auto supersedes #2206 FR-005, messages.rs doc updated | orchestrator | plan round-2 findings 1-3 |
 | D14 | tasks | Milestones | US4 folded into M1 (same dialog change); US3 is one guard test, folded into M2; T021 (quickstart) left to close unit. speckit-analyze: C1 fixed by rewording spec FR-002(8)/US2 s6 to work-order session definitions; C2 T009a api-types; I1 plan file list; U1, C3, I3, A1, U2 applied. No fresh tasks reviewer: this unit has no Agent tool; orchestrator reviews before merge | unit | tasks.md |
+| D15 | implement | Review send to a new session: default? | inherits the core default (structured for Claude); two review tests pinned to an uninstalled default CLI (Pi) so their refusal no longer depends on PATH | unit | FR-001; ws_review.rs, ws_review_pr.rs |
+| D16 | implement | Non-boolean `structured` on client API | refused as the API's `malformed` error (existing serde path), not `bad_request` | unit | ws_structured.rs |
+| D17 | implement | Where T007 tests live | in tests/structured_default.rs beside T003 (same harness), not codex_opencode_start.rs | unit | crates/micold-daemon/tests/structured_default.rs |
+| D18 | implement | Real-stack e2e | apps/client/e2e/stack/structured-default.spec.ts (stack, not mock): FAB, shortcut, pl; red on the pre-change daemon (3 failed, no transcript), green after; issue-worktree path covered by promptPrefill unit test | unit | Playwright chromium (system Chrome) |
 | D9 | spec | Edge cases? | concurrency, browser, Out of Scope added; US3 s3 dropped | orchestrator | round-1 finding 6 |
 
 ## Review rounds

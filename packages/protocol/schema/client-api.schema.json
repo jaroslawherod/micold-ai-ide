@@ -722,8 +722,11 @@
               ]
             },
             "structured": {
-              "description": "Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).",
-              "type": "boolean"
+              "description": "Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).\nAbsent lets the daemon decide (#2225 FR-003): structured for Claude Code, a terminal\nfor any other CLI; `false` is a terminal session; `true` for a plain terminal or a CLI\nwith no structured mode is refused `not_structured`.",
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "type": {
               "const": "create_session",

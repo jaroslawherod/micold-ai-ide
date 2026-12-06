@@ -108,8 +108,11 @@ pub enum RequestBody {
         /// What runs in it.
         kind: NewSessionKind,
         /// Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        structured: bool,
+        /// Absent lets the daemon decide (#2225 FR-003): structured for Claude Code, a terminal
+        /// for any other CLI; `false` is a terminal session; `true` for a plain terminal or a CLI
+        /// with no structured mode is refused `not_structured`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        structured: Option<bool>,
         /// The session's first input, typed once its CLI is ready (a structured session's first
         /// user message); absent or blank types nothing, and a plain terminal takes none (#2061
         /// M6c3, contracts/prompt-prefill-ws.md).
@@ -2840,7 +2843,7 @@ mod tests {
                 project: "p1".into(),
                 location: "l1".into(),
                 kind: NewSessionKind::Provider("codex".into()),
-                structured: false,
+                structured: Some(false),
                 prompt: None,
                 permission_mode: None,
             }

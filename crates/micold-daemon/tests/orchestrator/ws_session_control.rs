@@ -71,7 +71,8 @@ async fn providers_are_listed_and_sessions_created_and_ended() {
     assert_eq!(created["type"], "session_created", "{created}");
     let session = created["session"].as_str().unwrap().to_owned();
     let upsert = change_where(&mut watcher, upsert_of(&session)).await;
-    assert_eq!(upsert["entity"]["value"]["kind"], "terminal", "{upsert}");
+    // #2225 FR-001: a Claude create with `structured` omitted is structured.
+    assert_eq!(upsert["entity"]["value"]["kind"], "structured", "{upsert}");
 
     let beside = ws
         .ask(create(

@@ -135,8 +135,9 @@ pub struct GithubTokensState {
 /// What a create asks beyond where it goes and what runs (#2061 M3a, M6c3; #2206).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CreateOptions<'a> {
-    /// Run the provider's CLI as a structured session.
-    pub structured: bool,
+    /// Run the provider's CLI as a structured session; `None` resolves it (#2225: structured for
+    /// Claude Code).
+    pub structured: Option<bool>,
     /// The session's first input.
     pub prompt: Option<&'a str>,
     /// The structured session's permission mode; absent is Default until the client chooses (#2206).
@@ -1159,14 +1160,12 @@ impl InProcess {
             prompt,
             permission_mode,
         } = options;
-        if structured && *kind == NewSessionKind::Terminal {
+        if structured == Some(true) && *kind == NewSessionKind::Terminal {
             return Err(ApiError::refused(
                 "not_structured",
-                "a terminal session cannot be structured",
+                micold_core::session::KindRefusal::PlainShell.to_string(),
             ));
         }
-        // #2206 FR-007: only a structured session has a permission mode; the sentence is 942
-        // FR-018's.
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -1176,6 +1175,21 @@ impl InProcess {
                     ApiError::refused("unknown_provider", format!("no provider {name}"))
                 })?,
         };
+        // #2225 FR-001, FR-003, FR-005: the core resolves the kind; omitted is structured for
+        // Claude Code.
+        let resolved = match kind {
+            NewSessionKind::Terminal => Ok(micold_core::session::SessionKind::Terminal),
+            NewSessionKind::Provider(_) => {
+                micold_core::session::resolve_new_kind(Some(provider), structured)
+            }
+        };
+        // A refused explicit `true` still counts as asking for structured below, so a mode on it
+        // is refused with the mode sentence first (#2206 FR-007).
+        let structured = resolved.as_ref().map_or(true, |k| {
+            *k == micold_core::session::SessionKind::Structured
+        });
+        // #2206 FR-007: only a structured session has a permission mode; the sentence is 942
+        // FR-018's.
         if permission_mode.is_some()
             && (!structured || *kind == NewSessionKind::Terminal || provider != AiCli::ClaudeCode)
         {
@@ -1184,6 +1198,7 @@ impl InProcess {
                 ModeRefusal::NotStructured.to_string(),
             ));
         }
+        resolved.map_err(|refusal| ApiError::refused("not_structured", refusal.to_string()))?;
         self.check_auto_capability(daemon, permission_mode)?;
         let first_prompt = prompt
             .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())

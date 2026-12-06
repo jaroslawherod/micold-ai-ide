@@ -361,7 +361,13 @@ async fn a_comment_is_anchored_on_a_pull_request_and_its_send_reads_the_pull_req
         // send_review 30 finds it; 31 is not the branch's.
         .with_list_answer(vec![branch_pr(30)])
         .with_list_answer(vec![]);
-    let (api, _daemon) = linked_with(dir.path(), scripted(prs), true).await;
+    let (api, daemon) = linked_with(dir.path(), scripted(prs), true).await;
+    // The send would start a new session of the default CLI; one that is not installed refuses it
+    // whatever another test put on PATH (a stand-in `claude` now starts structured, #2225).
+    daemon
+        .state
+        .set_default_ai_cli(micold_core::session::AiCli::Pi)
+        .unwrap();
     let mut ws = api.client().await;
     let (project, root) = project_and_root(&mut ws).await;
     let location = spike(&mut ws, &project).await;

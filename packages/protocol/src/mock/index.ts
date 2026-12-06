@@ -276,7 +276,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         created += 1;
         const id = toSessionId(`new-${created}`);
         const name = kind === "terminal" ? `terminal ${created}` : `${kind.provider} ${created}`;
-        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind === "terminal" ? "terminal" : "structured", state: "idle", ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind !== "terminal" && kind.provider === "claude_code" && options?.structured !== false ? "structured" : "terminal", state: "idle", ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
         // As the daemon: a structured session gets its first prompt as its first user message, once
         // (ws_prompt_prefill `a_created_sessions_prompt_reaches_its_cli`; 2198 M4).
         if (kind !== "terminal" && options?.prompt?.trim()) addEntry(id, "user", "text", options.prompt);

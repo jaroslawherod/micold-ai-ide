@@ -1,0 +1,121 @@
+//! #2225 T003 (FR-001, FR-008): the daemon's core create path decides a new session's kind. A
+//! Claude Code session created with `structured` omitted is structured in Auto, never Bypass; an
+//! explicit `false` keeps today's terminal session in Default. Non-Claude CLIs (T007) stay
+//! terminal when omitted and are refused, with nothing written, on an explicit `true` (FR-005).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use micold_core::occupancy::Additional;
+use micold_core::project::{Availability, Project};
+use micold_core::session::{AiCli, KindRefusal, PermissionMode, SessionId, SessionKind};
+use micold_core::settings::JsonFileSettingsStore;
+use micold_core::store::{JsonFileStore, ProjectStore};
+use micold_core::workspace::Workspace;
+use micold_daemon::catalog::{Catalog, CreateSessionError};
+use micold_daemon::state::DaemonState;
+
+/// A daemon whose saved catalog has `project` and no session.
+fn daemon(store: &Path, project: &Path) -> DaemonState {
+    JsonFileStore::at(store.join("projects.json"))
+        .save(&Workspace {
+            projects: vec![Project::new(
+                project.to_path_buf(),
+                true,
+                Availability::Available,
+            )],
+            active: Some(project.to_path_buf()),
+            sessions: BTreeMap::new(),
+            worktree_names: BTreeMap::new(),
+            ..Default::default()
+        })
+        .unwrap();
+    DaemonState::new(load(store))
+}
+
+/// The kind and permission mode `id` was persisted with, read back from `store`.
+fn recorded(store: &Path, project: &Path, id: SessionId) -> (SessionKind, PermissionMode) {
+    let catalog = load(store);
+    let session = catalog
+        .sessions_for(project)
+        .iter()
+        .find(|s| s.id == id)
+        .cloned()
+        .expect("the session is recorded");
+    (session.kind, session.permission_mode)
+}
+
+/// The number of sessions persisted for `project`.
+fn count(store: &Path, project: &Path) -> usize {
+    load(store).sessions_for(project).len()
+}
+
+fn load(store: &Path) -> Catalog {
+    Catalog::load(
+        Box::new(JsonFileStore::at(store.join("projects.json"))),
+        Box::new(JsonFileSettingsStore::at(store.join("settings.json"))),
+    )
+}
+
+#[test]
+fn a_claude_session_with_structured_omitted_is_structured_in_auto() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let state = daemon(store.path(), project.path());
+    let id = state
+        .create_session(project.path(), "", AiCli::ClaudeCode, None, Additional::No)
+        .expect("created");
+    let (kind, mode) = recorded(store.path(), project.path(), id);
+    assert_eq!(kind, SessionKind::Structured);
+    assert_eq!(mode, PermissionMode::Auto, "Auto, never Bypass (FR-008)");
+    assert_eq!(state.session_kind(id), Some(SessionKind::Structured));
+}
+
+#[test]
+fn a_claude_session_with_structured_false_stays_terminal_in_default() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let state = daemon(store.path(), project.path());
+    let id = state
+        .create_session(
+            project.path(),
+            "",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::No,
+        )
+        .expect("created");
+    assert_eq!(
+        recorded(store.path(), project.path(), id),
+        (SessionKind::Terminal, PermissionMode::Default)
+    );
+}
+
+/// T007 (FR-005): a CLI with no structured mode is terminal when omitted or `false`, and an
+/// explicit `true` is refused with the reason before anything is written.
+#[test]
+fn a_cli_without_a_structured_mode_is_terminal_and_refuses_an_explicit_true() {
+    for cli in [AiCli::Codex, AiCli::OpenCode, AiCli::Copilot, AiCli::Pi] {
+        let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let state = daemon(store.path(), project.path());
+        for structured in [None, Some(false)] {
+            let id = state
+                .create_session(project.path(), "", cli, structured, Additional::Yes)
+                .expect("created");
+            assert_eq!(
+                recorded(store.path(), project.path(), id),
+                (SessionKind::Terminal, PermissionMode::Default),
+                "{cli:?} {structured:?}"
+            );
+        }
+        let before = count(store.path(), project.path());
+        let refused = state.create_session(project.path(), "", cli, Some(true), Additional::Yes);
+        assert!(
+            matches!(refused, Err(CreateSessionError::Kind(KindRefusal::NotSupported(c))) if c == cli),
+            "{cli:?}: {refused:?}"
+        );
+        assert_eq!(
+            count(store.path(), project.path()),
+            before,
+            "no record written"
+        );
+    }
+}

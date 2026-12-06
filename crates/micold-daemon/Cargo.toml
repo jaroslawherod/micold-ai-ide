@@ -555,6 +555,14 @@ name = "structured_permission"
 path = "tests/structured_permission.rs"
 
 [[test]]
+name = "restore_keeps_kind"
+path = "tests/restore_keeps_kind.rs"
+
+[[test]]
+name = "structured_default"
+path = "tests/structured_default.rs"
+
+[[test]]
 name = "structured_permission_mode"
 path = "tests/structured_permission_mode.rs"
 

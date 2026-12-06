@@ -2212,6 +2212,7 @@ async fn create_session(
             worktree_dir: &dir,
             cwd: &cwd,
             cli,
+            structured: None,
             additional,
         },
         first,

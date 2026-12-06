@@ -660,6 +660,8 @@ pub struct NewSession<'a> {
     pub cwd: &'a Path,
     /// The AI CLI it runs.
     pub cli: AiCli,
+    /// Whether it is structured; `None` lets the core decide (#2225: structured for Claude Code).
+    pub structured: Option<bool>,
     /// An explicit request for a session beside the entry's existing one (feature 776, FR-015).
     pub additional: micold_core::occupancy::Additional,
 }
@@ -728,7 +730,13 @@ pub async fn create_session_with_prompt(
     new: NewSession<'_>,
     prompt: Option<FirstPrompt<'_>>,
 ) -> Result<(SessionId, Result<(), FirstPromptUndelivered>), crate::catalog::CreateSessionError> {
-    let session = state.create_session(new.project, new.worktree_dir, new.cli, new.additional)?;
+    let session = state.create_session(
+        new.project,
+        new.worktree_dir,
+        new.cli,
+        new.structured,
+        new.additional,
+    )?;
     // The record exists, so the creation's own check (FR-002) has passed or was waived: the
     // start is not asked again about another live session of the location.
     let additional = micold_core::occupancy::Additional::Yes;
@@ -1037,6 +1045,7 @@ pub async fn create_worktree_with_session(
             worktree_dir: &dir_name,
             cwd: &cwd,
             cli: definition.cli,
+            structured: None,
             // A worktree this call just made is free: its session is the main one.
             additional: micold_core::occupancy::Additional::No,
         },

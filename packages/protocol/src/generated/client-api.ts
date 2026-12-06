@@ -142,8 +142,11 @@ export type ClientRequest1 =
       prompt?: string | null;
       /**
        * Run the provider's CLI as a structured session, not in a terminal (#2061 M3a).
+       * Absent lets the daemon decide (#2225 FR-003): structured for Claude Code, a terminal
+       * for any other CLI; `false` is a terminal session; `true` for a plain terminal or a CLI
+       * with no structured mode is refused `not_structured`.
        */
-      structured?: boolean;
+      structured?: boolean | null;
       type: "create_session";
     }
   | {
