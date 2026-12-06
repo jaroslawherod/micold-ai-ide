@@ -5,6 +5,7 @@
 //! request, and `GET /__requests` returns that log, so a test can say which token each request used.
 //!
 //!   micold-fake-github [--listen 0.0.0.0:8080] [--repos /srv/git] [--private-git]
+//!                      [--seed owner/repo]... [--seed-private owner/repo]...
 //!
 //! A bearer token starting with `fake-good` is accepted; any other gets 401, and one named
 //! `fake-<status>` (for example `fake-403`) gets that status. A request with no `Authorization`
@@ -17,6 +18,9 @@
 //! `[{"repo":"octo/repo","ref":"refs/heads/x","commit":"<sha>","token":"fake-good..."}]`.
 //! `--private-git` (and [`start`] with `private_git`): git needs a `fake-good*` token, as a private
 //! repository does; a client without a credential helper gets 401 (#2126 M5b, add by URL).
+//! `--seed owner/repo` adds a public repository, `--seed-private owner/repo` one that needs a
+//! `fake-good*` token whatever `--private-git` says ([`seed_private`], #2126 M7: a project of each
+//! owner on one fake, only the private ones proving which token cloned them).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -138,6 +142,33 @@ pub fn seed_repo(repos: &Path, name: &str) {
     let bare_arg = bare.to_str().expect("a UTF-8 path");
     git(&work, &["clone", "-q", "--bare", ".", bare_arg]);
     std::fs::remove_dir_all(&work).expect("the seed removed");
+}
+
+/// The file inside a bare repository that makes the fake treat it as private.
+const PRIVATE_MARKER: &str = "micold-private";
+
+/// [`seed_repo`], and git needs a `fake-good*` token for it (a private repository).
+pub fn seed_private(repos: &Path, name: &str) {
+    seed_repo(repos, name);
+    let (owner, repo) = name.split_once('/').expect("owner/repo");
+    std::fs::write(
+        repos.join(format!("{owner}/{repo}.git/{PRIVATE_MARKER}")),
+        "",
+    )
+    .expect("marker");
+}
+
+/// The token a git request's `Authorization` carries: a bearer token, or the password of a Basic
+/// header (what git sends from a credential helper). `None` when it carries neither.
+pub fn git_token(authorization: &str) -> Option<String> {
+    if let Some(token) = authorization.strip_prefix("Bearer ") {
+        return Some(token.to_owned());
+    }
+    let decoded = base64_decode(authorization.strip_prefix("Basic ")?.trim());
+    let decoded = String::from_utf8_lossy(&decoded).into_owned();
+    decoded
+        .split_once(':')
+        .map(|(_, password)| password.to_owned())
 }
 
 fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_git: bool) {
@@ -382,8 +413,13 @@ fn git_http(
     if !is_git {
         return None;
     }
+    let private = private_git
+        || repos
+            .join(owner)
+            .join(format!("{repo}.git/{PRIVATE_MARKER}"))
+            .exists();
     let receive = is_receive_pack(request) || request.query().contains("service=git-receive-pack");
-    if (private_git || receive) && !git_authorised(authorization) {
+    if (private || receive) && !git_authorised(authorization) {
         return Some(Reply {
             status: 401,
             headers: vec![(

@@ -25,6 +25,9 @@ through chart value `orchestrator.env`, daemons clone through it; `deploy/helm/m
    client showed one notice (SC-005, SC-010). Cut the link mid-migration and reconnect: no duplicates.
 4. Version pairs both ways start a session (SC-012).
 
+Steps 1 and 2 are `tests/tokens/b_flow.rs`, step 3 `migration.rs`, step 4 `pairs.rs` (new daemon with an
+older orchestrator: in-process `ws_*` tests, see drift-M7.md); all run by `scripts/e2e-kind.sh tokens`.
+
 ## C. Stateless daemon (M8 to M10)
 
 1. Edit a project's default branch and git identity in the client; the next work order carries them.

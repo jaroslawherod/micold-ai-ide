@@ -11,10 +11,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epics**: A #2128 (M1-M3), B #2129 (M4-M7, M5 cut into M5a and M5b), C #2130 (M8-M10)
 - **Sub-epic D**: remote daemons with resource limits (M11-M14), issue #2142, design PR #2141 (branch claude/project-thread-9hn06y)
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
-- **Worktree branch**: claude/project-thread-61txfj
+- **Worktree branch**: claude/project-thread-wvpeky
 - **Started**: 2026-12-04
-- **Phase**: implement (M6 reviews clean; CI and merge of #2184)
-- **Next step**: scoped re-review of the merge of main 4e241b222 into #2184, then merge on green; then M7 (kind e2e of B) in a fresh thread with `/speckit-autopilot resume`
+- **Phase**: pr (M7 PR open, CI kind job decides)
+- **Next step**: wait for CI (kind job), then merge; M8 next
 
 ## Pull requests
 
@@ -27,7 +27,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2144 | M4 | merged | 1545dc5b1 |
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
-| #2184 | M6 | draft, round-2 findings fixed, A round 3 owed | |
+| #2184 | M6 | merged | 270285475 |
+| #2196 | M7 | draft, CI running | |
 
 ## Milestones
 
@@ -39,8 +40,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
-| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | all tasks done (part 4: notice T055, docs T056); round 1 A and B CHANGES, fixed in part 5; round 2 A CHANGES (fixed in part 6), B CLEAN; A round 3 owed |
-| M7 | T058–T061 | full | e2e of B on kind | | pending |
+| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
+| M7 | T058–T061 | full | e2e of B on kind | #2196 | reviews clean (A, B round 3 on 92bb007e6); CI and merge |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
@@ -111,6 +112,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 2 | 2184 | 2359fcc374471ad05e03fc8f04b02882f96056fe | ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 | CHANGES: 2 MAJOR (F1 atomic end, F2 waits on refused create, disconnect, expiry) fixed in 6b8b243c1; F3 MINOR accepted (Follow-ups) |
 | B conformance | 2 | 2184 | 2359fcc374471ad05e03fc8f04b02882f96056fe | ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 | CLEAN: 1 MINOR (drift-M6.md files) fixed in 6b8b243c1 |
 | A code-review | 3 | 2184 | 7e605fb84bb2737cecead157e6c6b56f3f653d36 | 45e44abcd713c7793b2297a1f82c4094cf71af76:7e605fb84bb2737cecead157e6c6b56f3f653d36 | CLEAN: atomic end, waits settle, merge to protocol 105 consistent |
+| A | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: rounds 1-2 fixed) |
+| B | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: plan-drift clean) |
 
 - M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
 - M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
@@ -128,6 +131,12 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - M6 part 6 gate (scripts/gate.sh with `cargo test` for nextest, on df9be23cc): fmt and clippy `-D warnings` (core, workspace) green; `cargo test --workspace --no-fail-fast` green but the known `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen`) and `ws_migration::an_upgraded_pair_migrates_projects_and_token_and_keeps_the_projects_file`, a race in M6's own test (asserted the marker gone once the token file went; the daemon removes it last): fixed in the next commit, the test now waits for both, 3 + 1 green runs of `ws_migration`; doctests green. The gate stops at the first failure, so its tail ran by hand on the fixed tree: `api-types.sh --check` current; `scripts/tests/*.test.sh` green but `container-runtime` and `local-stack-kind` (container tooling: `rm` missing in shims, no docker/kind) and `autopilot.test.sh` 1 of 362 (`facts: caps the callers shown and flags truncation`, review-facts.py; the branch changes no script). No green full gate recorded a tree: CI validates.
 - M6 merge of main 4e241b222 (#2185 M15, #2174 M3a/M3b/M4a; 16 conflicted files): needs scoped re-review. Protocol 105 -> 106 and migration 0006 -> 0008 (fixture v0008.sql); location orders carry the project allowlist and their vacancy end drops it; settings tests moved to the Settings page helper. See drift-M6.md, *Merge of main 4e241b222*.
 
+- M7 (unit, 2026-12-06): reviews A and B not run: this cloud unit has no Agent tool. Snapshot for round 1: `git diff 94e158c1a^..HEAD` of the M7 commits (tests/tokens b_flow, migration, pairs; support.rs; e2e_link.rs; fake_github.rs). The orchestrator must dispatch both. Scoped gate: fmt, clippy `-D warnings` (micold-e2e, micold-daemon all targets), micold-e2e tests (skip without a cluster) and daemon `e2e_link` unit tests green. The kind suites have never run: CI is their first run.
+- M7 review round 1 (run by the orchestrator, snapshot 62d2aaf51797e13a32a2cf6eae44b0c9cd5d20d5:d8180e3eb8a2fae9fd8082c207e03f11608199ec): A (opus) CHANGES 2 MAJOR 2 MINOR; B (sonnet) CHANGES 2 MAJOR 2 MINOR. All held, none declined. A-F1 fixed: `b_flow` types `git fetch origin` into the acme terminal (`Ws::tell` of `terminal_input`), waits for the fake's request count to grow and asserts every new request carried ACME; docs and test comment corrected. A-F2 fixed: a real third daemon `local-2` announces only `sessions` (`MICOLD_LINK_CAPABILITIES`, chart `daemons.envByIndex`, red-green unit test); `pairs` clones public `olden/repo`, starts and ends a terminal on it, asserts no token on the fake's log and `get_held_tokens` refused `unsupported`. A-F3 fixed: `ws_migration::a_daemon_that_relinks_between_two_polls_is_migrated_again`, red on c517cd251^ and green. A-F4 fixed: the confirmed id is asserted. B-F1/F2/F3/F4 fixed: drift-M7.md lists the paths and reasons, `MICOLD_GITHUB_GIT_URL` and `MICOLD_LINK_CAPABILITIES` documented in docs/development/kube-e2e.md, cycle-log has the runs (the git_env rewrite has green only, stated), T060 annotated; `plan-drift.sh` printed no drift then, but drift-M7.md used short file names (see round 2 F1). Round 2 to be run by the orchestrator on `git diff d8180e3eb..HEAD`; kind job green on 9d2ee6e25 (the first push failed b_flow: the terminal had to be opened before typing).
+- M7 round 2 (scoped, sonnet, snapshot 9047468e48ad40487eb79575963dcc6eab6f0072:2e13e700759948ec78d0e77beae3b3e1db00e8e5): CHANGES 1 MAJOR 2 MINOR; F1 drift paths, F2 warn when MICOLD_LINK_CAPABILITIES is set, F3 envByIndex schema keys; all fixed in the M7 round 2 fixes commit.
+
+- M7 CI (orchestrator, 6a5e708f6): all jobs green but `build + test`, where `mcp_relay::a_stateful_upstream_gets_its_session_id_back_and_the_reply_is_unchanged` (from #2195, not touched by M7) failed twice with a 502: its fake upstream replied and closed before reading the request body, so the relay could see a TCP reset. Fixed in the test fake (reads the body first); merge of origin/main resolved a `fake_github.rs` conflict (private-repo marker and #2203's push auth both kept). Test-only changes after the round-3 verdict.
+
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
@@ -136,7 +145,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M7 part 3 (round at c517cd251): kind tokens suite had flow, b_flow, pairs green and migration failing only at a wrong test assertion (after daemon 0 alone the registry lists `local-0`, not both); fixed in the next commit. Remaining untested on kind: migration's retry and daemon-1 steps. The ops/restart/link failures in the job log are e2e-kind.sh's expected breakage runs. Next: read the kind job on the new head; if green, M7 is done: update the milestone table and return DONE for the orchestrator's reviews A and B (none run: no Agent tool), snapshot `git diff 94e158c1a^..HEAD`.
 
 ## Follow-ups not done
 

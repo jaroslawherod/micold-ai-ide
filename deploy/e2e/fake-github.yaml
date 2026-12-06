@@ -21,7 +21,8 @@ spec:
     - name: fake-github
       image: micold-fake-github:local
       imagePullPolicy: Never
-      args: ["--listen", "0.0.0.0:8080", "--repos", "/srv/git"]
+      # acme/lib and globex/app are private: only the owner's token clones them (#2126 M7).
+      args: ["--listen", "0.0.0.0:8080", "--repos", "/srv/git", "--seed", "olden/repo", "--seed-private", "acme/lib", "--seed-private", "globex/app", "--seed-private", "initech/core"]
       env:
         - name: HOME
           value: /tmp

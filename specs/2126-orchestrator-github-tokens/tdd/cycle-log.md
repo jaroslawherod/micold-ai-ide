@@ -318,6 +318,32 @@ that ran green against the final code and the e2e below covers each change with 
   green with it. Core `a_location_order_carries_the_projects_allowlist` was written with its line
   (no red run).
 
+## M7 — kind e2e of B (T058–T061)
+
+Kind-only tests: no cluster here, so no red run is possible locally (the Rust compile-red exception
+of M1 applies: a test that needs kind is red where it cannot run). The new tests are written to fail
+on a wrong token: `only_own` asserts every git request of a repository carries its own token and
+that there were some (a clone of a private repository without a token fails at the fake with 401,
+which `cloned_project` reports as a failed clone). Unit-tested pieces (`fake_github` private
+repositories and `git_token`, `e2e_link` announce flags) have their own red-green tests in M7
+part 1 (94e158c1a). CI's kind job is the first run; failures print `Api::diagnostics()`.
+
+### M7 review round 1 fixes
+
+- A-F3 `ws_migration::a_daemon_that_relinks_between_two_polls_is_migrated_again` (relink inside one
+  poll of `migrate_linked`): red with `registry.rs` and `directory.rs` as of c517cd251^ (the
+  `token_file_gone` wait of the second daemon timed out, 21 s), green with the c517cd251 change
+  (`ws_migration`: 8 passed). The relink change itself (c517cd251, found by the first kind run) had
+  no red run when made; this test is its evidence.
+- `orchestrator_link::capability_tests::unset_announces_everything_and_a_list_announces_only_that`
+  (the `MICOLD_LINK_CAPABILITIES` knob, added for A-F2): red with the knob ignored, green with it.
+- Git forge rewrite (`git_env.rs`, `project_clone::forge_base`): the unit test
+  `a_task_on_another_forge_rewrites_github_urls_to_it` and `forge_base_from` tests cover it; no red
+  run was recorded when written (found by kind round 2). Re-run now: `git_env` 10 passed.
+- A-F1 (`b_flow` real fetch via `terminal_input` `git fetch origin`), A-F2 (`pairs` with the real
+  daemon `local-2`), A-F4 (`.expect`-style assert on the confirmed id): kind-only, no local red run;
+  they fail where the token is wrong, a request count does not grow, or the daemon errors.
+
 ## M17 (#2175): a session's location order carries the project's upstream credentials
 
 - Behaviour: `create_session` on a project with a mapped upstream credential holds the credential with the location's task, so the session's AI CLI gets relay entries (US12 scenario 1).

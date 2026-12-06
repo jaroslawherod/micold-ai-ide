@@ -507,6 +507,12 @@ impl Registry {
         (LinkAction::Idle, Some(self.snapshot()))
     }
 
+    /// The link `id` is confirmed on now: a daemon that relinks has another, even when its record
+    /// never showed offline in between (#2126 M7: a quick restart is not seen by a poll).
+    pub fn confirmed_link(&self, id: &WireDaemonId) -> Option<LinkToken> {
+        self.links.get(id).and_then(|slot| slot.confirmed)
+    }
+
     /// Every record, sorted by id.
     pub fn list(&self) -> Vec<DaemonRecord> {
         self.records.values().cloned().collect()
@@ -847,6 +853,19 @@ mod tests {
             registry.claim(&old("c"), at(0)),
             Claim::NeedsUpdate { .. }
         ));
+    }
+
+    #[test]
+    fn a_relinked_daemon_has_another_confirmed_link() {
+        let mut registry = Registry::new();
+        let id = WireDaemonId::new("a").unwrap();
+        assert_eq!(registry.confirmed_link(&id), None);
+        let first = online(&mut registry, "a", 100);
+        assert_eq!(registry.confirmed_link(&id), Some(first));
+        registry.closed(first);
+        let second = online(&mut registry, "a", 101);
+        assert_eq!(registry.confirmed_link(&id), Some(second));
+        assert_ne!(first, second);
     }
 
     #[test]

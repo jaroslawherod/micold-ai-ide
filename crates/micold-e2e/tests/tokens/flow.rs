@@ -6,24 +6,12 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ok, online_daemon, Api, IDENTITY};
+use crate::support::{cloned_project, ok, ready, token_id, Api, DAEMONS, IDENTITY};
 
 const WORK: &str = "fake-good-work-0123456789";
 const OTHER: &str = "fake-good-other-9876543210";
 /// A value the fake answers 401 to.
 const REVOKED: &str = "fake-401";
-
-fn token_id(list: &Value, name: &str) -> String {
-    list["tokens"]
-        .as_array()
-        .unwrap_or_else(|| panic!("a token list: {list}"))
-        .iter()
-        .find(|t| t["name"] == name)
-        .unwrap_or_else(|| panic!("token {name} is not listed: {list}"))["id"]
-        .as_str()
-        .expect("an id")
-        .to_owned()
-}
 
 fn list_issues(ws: &mut Ws, daemon: &str, project: &str) -> Value {
     ws.ask(json!({"type":"list_issues","daemon":daemon,"project":project}))
@@ -35,19 +23,18 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
     let Some(cluster) = cluster_or_skip("tokens::flow") else {
         return;
     };
-    cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready");
+    ready(&cluster);
     let api = Api::open(&cluster);
     let mut ws = api.connect();
 
-    let daemon = online_daemon(&api, &mut ws);
+    let daemon = DAEMONS[0].to_owned();
+    api.wait_online(&daemon, Duration::from_secs(120));
     ok(
         ws.ask(json!({"type":"update_settings","daemon":daemon,"pull_requests":true,"github_issues":true}))
             .expect("update_settings"),
         "update_settings",
     );
-    let project = cloned_project(&api, &mut ws, &daemon);
+    let project = cloned_project(&api, &mut ws, &daemon, "https://github.com/octo/repo");
 
     // No token yet: the read is refused, and says so (US6, FR-018).
     let refused = list_issues(&mut ws, &daemon, &project);

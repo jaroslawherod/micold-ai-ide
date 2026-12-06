@@ -244,9 +244,7 @@ impl Clones {
 
     /// The forge base the clones and the task helper use: GitHub unless a test set another.
     pub fn base_or_github(&self) -> String {
-        self.base
-            .clone()
-            .unwrap_or_else(|| micold_core::scoped_credential::GITHUB_BASE.to_owned())
+        self.base.clone().unwrap_or_else(forge_base)
     }
 
     fn root(&self) -> Option<PathBuf> {
@@ -254,6 +252,26 @@ impl Clones {
             .clone()
             .or_else(crate::repo_clone::configured_root)
     }
+}
+
+/// The environment variable that points the daemon's git at a forge other than GitHub: the kind
+/// e2e's fake GitHub (#2126 M7), the way `MICOLD_GITHUB_API_URL` does for the orchestrator's reads.
+pub const GIT_URL_ENV: &str = "MICOLD_GITHUB_GIT_URL";
+
+/// The forge base for `configured` (the value of [`GIT_URL_ENV`]): GitHub when unset or blank.
+pub fn forge_base_from(configured: Option<&str>) -> String {
+    configured
+        .map(|v| v.trim().trim_end_matches('/'))
+        .filter(|v| !v.is_empty())
+        .map_or_else(
+            || micold_core::scoped_credential::GITHUB_BASE.to_owned(),
+            str::to_owned,
+        )
+}
+
+/// [`forge_base_from`] the process environment.
+pub fn forge_base() -> String {
+    forge_base_from(std::env::var(GIT_URL_ENV).ok().as_deref())
 }
 
 /// The identity a project cloned from `repo` has from the start (FR-009).
@@ -348,13 +366,7 @@ impl Job {
 /// **Blocking**: it reads every project's identity.
 pub fn register(state: &DaemonState, url: &str) -> Result<Registered, Refusal> {
     let repo = parse_github_url(url).map_err(|_| Refusal::InvalidUrl)?;
-    let (root, base) = state.with_clones(|clones, _| {
-        let base = clones
-            .base
-            .clone()
-            .unwrap_or_else(|| "https://github.com".to_owned());
-        (clones.root(), base)
-    });
+    let (root, base) = state.with_clones(|clones, _| (clones.root(), clones.base_or_github()));
     let root = root.ok_or(Refusal::NoCloneRoot)?;
     std::fs::create_dir_all(&root).map_err(Refusal::Io)?;
     let root = std::fs::canonicalize(&root).map_err(Refusal::Io)?;
@@ -523,6 +535,16 @@ mod tests {
 
     fn repo() -> RepoIdentity {
         parse_github_url("https://github.com/o/r").unwrap()
+    }
+
+    #[test]
+    fn the_forge_base_follows_the_environment_knob() {
+        assert_eq!(forge_base_from(None), "https://github.com");
+        assert_eq!(forge_base_from(Some("  ")), "https://github.com");
+        assert_eq!(
+            forge_base_from(Some("http://fake-github:8080/")),
+            "http://fake-github:8080"
+        );
     }
 
     #[test]

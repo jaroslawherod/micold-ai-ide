@@ -55,6 +55,68 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_PERMISSION_AUTO,
 ];
 
+/// Kind e2e only (#2126 M7, SC-012): a comma list that replaces the capabilities this daemon
+/// announces, so the orchestrator meets a daemon of an older release on a lagging host. Unset
+/// (production), the daemon announces everything it can do.
+const CAPABILITIES_ENV: &str = "MICOLD_LINK_CAPABILITIES";
+
+/// The capabilities announced: the names in `only` (the knob's value, split on commas) when it
+/// names any, else all.
+fn announced_capabilities(only: Option<&str>) -> BTreeSet<String> {
+    let named: BTreeSet<String> = only
+        .into_iter()
+        .flat_map(|list| list.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if named.is_empty() {
+        CAPABILITIES.iter().map(|c| (*c).to_owned()).collect()
+    } else {
+        named
+    }
+}
+
+/// The announced capabilities, warning when the e2e knob overrides them.
+fn announced_from_env() -> BTreeSet<String> {
+    let knob = std::env::var(CAPABILITIES_ENV).ok();
+    let announced = announced_capabilities(knob.as_deref());
+    if knob.is_some() {
+        tracing::warn!(
+            ?announced,
+            env = CAPABILITIES_ENV,
+            "announcing overridden link capabilities; this knob is for e2e tests only"
+        );
+    }
+    announced
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use super::*;
+
+    #[test]
+    fn unset_announces_everything_and_a_list_announces_only_that() {
+        assert!(announced_capabilities(None).contains(micold_core::work_order::CAP_WORK_ORDER));
+        assert_eq!(
+            announced_capabilities(Some("sessions")),
+            BTreeSet::from(["sessions".to_owned()])
+        );
+        assert_eq!(
+            announced_capabilities(Some(" sessions , startup-edit/1,")),
+            BTreeSet::from(["sessions".to_owned(), "startup-edit/1".to_owned()])
+        );
+        assert_eq!(
+            announced_capabilities(Some("")),
+            announced_capabilities(None)
+        );
+        assert_eq!(
+            announced_capabilities(Some(" , ")),
+            announced_capabilities(None)
+        );
+    }
+}
+
 /// This process's boot id: one fresh value per daemon process, announced on every link.
 fn boot_id() -> String {
     static BOOT_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -274,10 +336,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
         kind: config.daemon.kind,
         name: config.daemon.name.clone(),
         protocol_version: PROTOCOL_VERSION,
-        capabilities: CAPABILITIES
-            .iter()
-            .map(|c| (*c).to_owned())
-            .collect::<BTreeSet<_>>(),
+        capabilities: announced_from_env(),
         tenant: None,
         streams: Vec::new(),
         boot_id: Some(boot_id()),

@@ -28,10 +28,11 @@ The script:
    `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/image-smoke.sh` on the daemon
    image (it fails naming a program of `scripts/image-binaries.list` that the image lacks), loads
    both, applies `deploy/e2e/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
-   store, the client API, one daemon sidecar). The suite adds tokens, maps a project, reads the
+   store, the client API, three daemon sidecars `local-0`, `local-1` and `local-2`, which announces `sessions` only). The suite (`--test-threads=1`, in
+   this order) adds tokens, maps a project, reads the
    issue list, review status and a pull request's files through `/api/ws`, and checks from the
    fake's request log which token each read used and from the logs and the daemon's `/proc` argv and
-   environment that no token value leaked (SC-003, SC-008). Its `relay` test (#2175 M17, SC-018 to
+   environment that no token value leaked (SC-003, SC-008); see *The `tokens` suite, sub-epic B*. Its `relay` test (#2175 M17, SC-018 to
    SC-020) starts a real Claude Code session in the cloned project (no model call: Claude Code is
    not signed in in CI), reads the MCP binding file the daemon gave the CLI, calls the relay at the
    address and with the session's token found there, and checks from the fake upstream's log that the
@@ -234,3 +235,47 @@ image lacks (`scripts/tests/image-smoke.test.sh` removes `gh` and expects that),
 `crates/micold-daemon/tests/image_binaries.rs` fails when a `Command::new("<literal>")` in the daemon
 or core sources names a program that list does not. The `tokens` suite reads the issue list
 against the fake.
+
+## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
+
+`ci/tokens.yaml` runs three daemon sidecars (`local-0`, `local-1`, `local-2`; containers `daemon-0` to `daemon-2`; `local-2` announces only `sessions` through `MICOLD_LINK_CAPABILITIES`, set per daemon by the chart's `daemons.envByIndex`, so the orchestrator meets a daemon of an older release;
+data dir `/var/lib/micold-daemons/daemon-<i>`, each with its own `/tmp`) in the real daemon image. The suite never starts a fake `claude`:
+sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
+`--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
+`deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`), and the suite reads
+which token each git request carried from `GET /__requests` (`micold_e2e::fake_github::git_token`).
+
+- `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on `local-0`.
+- `tests/tokens/b_flow.rs` (T058): `acme-token` and `globex-token` by owner; clone, fetch (a terminal
+  of the project runs `git fetch origin` with its task's token; the fake's count for the repository
+  grows and every new request carries that token; forgetting a project and adding it again finds the
+  clone and asks git nothing), a worktree from a new `issue-7-...`
+  branch, and a terminal in three locations. Every git request for a repository carries that
+  repository's token only; `get_held_tokens` lists three tasks with their project and token name and
+  no value; no reply, log, argv or environment holds a value (SC-003); ending the sessions empties
+  the list and leaves no `micold-tasks-*` directory (SC-004).
+- `tests/tokens/migration.rs` (T059): the same private repository on both daemons; each daemon's
+  `github/token` is seeded by `exec` and the daemon restarted (`kill -TERM 1`; the emptyDir
+  survives), then the suite waits for the token file to go. The token list grows by `daemon-local-N`,
+  the registry keeps one row with two placements, and a retry (confirmation deleted, token and
+  marker restored with the same id) changes neither. A terminal on `local-1` survives `local-0`'s
+  migrations. A daemon's own sessions end with its process: that is not tested.
+- `tests/tokens/pairs.rs` (T060): `local-2`, a real daemon announcing `sessions` only, clones a
+  public repository (`olden/repo`) and starts a terminal the old way: no error, no token on the fake's
+  log, and `get_held_tokens` for it is refused `unsupported` (the client's "needs a newer daemon").
+  `Cluster::hold_announcing` links a test daemon that announces another
+  protocol version and capability set. Protocol 97 with no capability is online, listed with what it
+  announced, and `get_held_tokens` for it is refused `unsupported` while `local-0` answers; 97 with
+  `work-order/1` lists exactly that; 96 is `needs_update`, never online.
+
+**Daemon git base.** `MICOLD_GITHUB_GIT_URL` (daemon environment; unset in production) points the
+daemon's clones and a task's git at another forge than `https://github.com`, as the orchestrator's
+`MICOLD_GITHUB_API_URL` does for its reads. `ci/tokens.yaml` sets it to the fake GitHub; a task's git
+gets `url.<base>/.insteadOf = https://github.com/` so the remote's identity stays GitHub's.
+`MICOLD_LINK_CAPABILITIES` (comma list, unset in production) replaces the capabilities a daemon
+announces; kind only.
+
+**Not covered on kind.** The new daemon against an older orchestrator: there is no older orchestrator
+image and, by design, no production knob to make this one act older. The in-process `ws_*` tests
+(`crates/micold-daemon/tests`) and `version_mismatch.rs` cover that direction. Failures print
+`Api::diagnostics()`: both daemons' logs, the fake's log and its request list.

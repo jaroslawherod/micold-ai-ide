@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{http_get, Cluster, PortForward};
+use micold_e2e::fake_github::git_token;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
@@ -16,8 +17,11 @@ pub const ORIGIN: &str = "http://127.0.0.1:8081";
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
 
+/// The sidecar daemons `ci/tokens.yaml` runs (`daemons.count`), by listing id.
+pub const DAEMONS: [&str; 2] = ["local-0", "local-1"];
+
 pub struct Api {
-    cluster: Cluster,
+    pub cluster: Cluster,
     _forward: PortForward,
     addr: std::net::SocketAddr,
 }
@@ -71,15 +75,21 @@ impl Api {
 
     /// What explains a timeout: the daemon's and the fake GitHub's logs and the requests the fake
     /// saw (method, path, whether it carried an `Authorization` header; never its value).
-    fn diagnostics(&self) -> String {
+    pub fn diagnostics(&self) -> String {
         let tail = |text: String| {
             let lines: Vec<&str> = text.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let daemon = self
-            .cluster
-            .logs("daemon-0", false)
-            .map_or_else(|e| format!("unavailable: {e}"), tail);
+        let daemon = (0..DAEMONS.len())
+            .map(|i| {
+                let log = self
+                    .cluster
+                    .logs(&format!("daemon-{i}"), false)
+                    .map_or_else(|e| format!("unavailable: {e}"), tail);
+                format!("--- daemon-{i} log (tail) ---\n{log}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         let fake_log = self
             .cluster
             .kubectl(["logs", FAKE_TARGET, "--tail=40"])
@@ -94,6 +104,11 @@ impl Api {
                     )
                 },
             );
+        let orchestrator = self
+            .cluster
+            .logs("orchestrator", false)
+            .map_or_else(|e| format!("unavailable: {e}"), tail);
+        let daemon = format!("{daemon}\n--- orchestrator log (tail) ---\n{orchestrator}");
         let requests = self.fake_requests().map_or_else(
             |e| format!("unavailable: {e}"),
             |rows| {
@@ -112,11 +127,11 @@ impl Api {
             },
         );
         format!(
-            "--- daemon-0 log (tail) ---\n{daemon}\n--- fake-github log (tail) ---\n{fake_log}\n--- fake-github /__requests ---\n{requests}"
+            "{daemon}\n--- fake-github log (tail) ---\n{fake_log}\n--- fake-github /__requests ---\n{requests}"
         )
     }
 
-    fn fake_requests(&self) -> Result<Vec<Value>, String> {
+    pub fn fake_requests(&self) -> Result<Vec<Value>, String> {
         let forward = self
             .cluster
             .port_forward(FAKE_TARGET, FAKE_PORT)
@@ -138,6 +153,67 @@ impl Api {
     }
 }
 
+impl Api {
+    /// `reply` unless it is an error; an error panics with it and [`Self::diagnostics`].
+    pub fn check(&self, reply: Value, what: &str) -> Value {
+        assert_ne!(
+            reply["type"],
+            "error",
+            "{what} was refused: {reply}\n{}",
+            self.diagnostics()
+        );
+        reply
+    }
+
+    /// Waits until daemon `id` is listed `online`.
+    pub fn wait_online(&self, id: &str, within: Duration) {
+        self.until(&format!("daemon {id} online"), within, || {
+            let reply = self.connect().ask(json!({"type":"list_daemons"})).ok()?;
+            reply["rows"]
+                .as_array()?
+                .iter()
+                .any(|d| d["id"] == id && d["status"] == "online")
+                .then_some(())
+        });
+    }
+
+    /// The tokens git presented to the fake GitHub for repository `owner/repo` (clone, fetch,
+    /// push), one per request that carried one, oldest first.
+    pub fn git_tokens(&self, repo: &str) -> Vec<String> {
+        let prefix = format!("/{repo}.git/");
+        let rows = self.fake_requests().expect("the fake's log");
+        rows.iter()
+            .filter(|r| r["path"].as_str().is_some_and(|p| p.starts_with(&prefix)))
+            .filter_map(|r| git_token(r["authorization"].as_str().unwrap_or_default()))
+            .collect()
+    }
+
+    /// Runs `command` in daemon container `daemon-<index>` and returns its stdout.
+    pub fn exec_daemon(&self, index: usize, command: &[&str]) -> String {
+        let pod = self
+            .cluster
+            .orchestrator_pod()
+            .expect("the orchestrator pod");
+        let out = self
+            .cluster
+            .exec(&pod, &format!("daemon-{index}"), command)
+            .unwrap_or_else(|e| panic!("exec {command:?} in daemon-{index}: {e}"));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// Every process's argv and environment in daemon `index`, one entry per line.
+    pub fn scan_processes(&self, index: usize) -> String {
+        self.exec_daemon(
+            index,
+            &[
+                "sh",
+                "-c",
+                "for p in /proc/[0-9]*; do cat $p/cmdline $p/environ 2>/dev/null | tr '\\0' '\\n'; done",
+            ],
+        )
+    }
+}
+
 /// The identity of the project cloned from `https://github.com/octo/repo` (the snapshot's rows
 /// carry none: the daemon names it `remote:github.com/<owner>/<repo>`).
 pub const IDENTITY: &str = "remote:github.com/octo/repo";
@@ -148,21 +224,21 @@ pub fn ok(reply: Value, what: &str) -> Value {
     reply
 }
 
-/// The id of the first online daemon, once there is one.
-pub fn online_daemon(api: &Api, ws: &mut Ws) -> String {
-    api.until("an online daemon", Duration::from_secs(120), || {
-        let reply = ws.ask(json!({"type":"list_daemons"})).ok()?;
-        reply["rows"]
-            .as_array()?
-            .iter()
-            .find(|d| d["status"] == "online")
-            .map(|d| d["id"].as_str().unwrap_or_default().to_owned())
-    })
+pub fn token_id(list: &Value, name: &str) -> String {
+    list["tokens"]
+        .as_array()
+        .unwrap_or_else(|| panic!("a token list: {list}"))
+        .iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("token {name} is not listed: {list}"))["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned()
 }
 
-/// The id of the project cloned from `https://github.com/octo/repo` on `daemon` (added here unless
-/// an earlier test of the suite did), once its clone is done.
-pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
+/// The id of the project cloned from `url` on `daemon` (added here unless an earlier test of the
+/// suite did), once its clone is done.
+pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String {
     let row_of = |api: &Api, matches: &dyn Fn(&str) -> bool| -> Option<Value> {
         // One subscribe per connection: a fresh one each time.
         let mut sub = api.connect();
@@ -173,13 +249,18 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
             .find(|p| p["id"].as_str().is_some_and(matches))
             .cloned()
     };
-    let of_daemon =
-        |id: &str| id.starts_with(daemon) && id.ends_with(":remote:github.com/octo/repo");
+    let repo = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .trim_end_matches(".git");
+    let identity = format!(":remote:{repo}");
+    let of_daemon = |id: &str| id.starts_with(daemon) && id.ends_with(&identity);
     let project = match row_of(api, &of_daemon) {
         Some(row) => row["id"].as_str().expect("a project id").to_owned(),
         None => {
-            let added = ok(
-                ws.ask(json!({"type":"add_project","daemon":daemon,"url":"https://github.com/octo/repo"}))
+            let added = api.check(
+                ws.ask(json!({"type":"add_project","daemon":daemon,"url":url}))
                     .expect("add_project"),
                 "add_project",
             );
@@ -189,10 +270,41 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str) -> String {
     };
     api.until("the clone to finish", Duration::from_secs(120), || {
         let row = row_of(api, &|id| id == project)?;
-        assert_ne!(row["clone"]["state"], "failed", "the clone failed: {row}");
+        assert_ne!(
+            row["clone"]["state"],
+            "failed",
+            "the clone failed: {row}\n{}",
+            api.diagnostics()
+        );
         row["clone"].is_null().then_some(())
     });
     project
+}
+
+/// Waits for the orchestrator pod to be Ready; when it is not, panics with what says why: the
+/// pods, their description and the tail of every container's log.
+pub fn ready(cluster: &Cluster) {
+    if cluster.wait_ready(Duration::from_secs(180)).is_ok() {
+        return;
+    }
+    let show = |args: &[&str]| {
+        cluster.kubectl(args).output().map_or_else(
+            |e| format!("unavailable: {e}"),
+            |o| {
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                )
+            },
+        )
+    };
+    panic!(
+        "no Ready orchestrator pod within 180s\n--- pods ---\n{}\n--- describe ---\n{}\n--- logs ---\n{}",
+        show(&["get", "pods", "-o", "wide"]),
+        show(&["describe", "pods", "-l", "app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator"]),
+        show(&["logs", "-l", "app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator", "--all-containers", "--prefix", "--tail=30"]),
+    );
 }
 
 impl Api {

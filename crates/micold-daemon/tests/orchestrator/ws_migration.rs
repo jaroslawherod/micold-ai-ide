@@ -179,6 +179,21 @@ async fn a_relink_after_the_confirmation_changes_nothing() {
     assert_one_token_mapped(&tokens(&mut ws).await, "daemon-d1");
 }
 
+/// #2126 M7 (review A F3): a daemon that relinks inside one poll of `migrate_linked`, as an upgrade
+/// restart does, is never seen offline, and still gets a second migration run on its new link.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_relinks_between_two_polls_is_migrated_again() {
+    let first = Box::new();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let daemon = link(&api, "d1", &first, false).await;
+    token_file_gone(&first.github()).await;
+    // Closed and linked again with no wait: its files hold a token and no confirmation.
+    daemon.drop_link();
+    let second = Box::new();
+    let _again = link(&api, "d1", &second, false).await;
+    token_file_gone(&second.github()).await;
+}
+
 /// FR-024: two daemons on one repository give one registry entry with both placements, and each
 /// daemon's token under its own name.
 #[tokio::test(flavor = "multi_thread")]

@@ -15,7 +15,7 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ok, online_daemon, Api, IDENTITY};
+use crate::support::{cloned_project, ok, Api, DAEMONS, IDENTITY};
 
 const PROBE_NAME: &str = "SECRET_PROBE";
 /// What `ci/tokens.yaml` puts in the daemon's environment.
@@ -244,13 +244,14 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         .expect("the orchestrator pod is Ready");
     let api = Api::open(&cluster);
     let mut ws = api.connect();
-    let daemon = online_daemon(&api, &mut ws);
+    let daemon = DAEMONS[0].to_owned();
+    api.wait_online(&daemon, Duration::from_secs(120));
     ok(
         ws.ask(json!({"type":"update_settings","daemon":daemon,"pull_requests":true,"github_issues":true}))
             .expect("update_settings"),
         "update_settings",
     );
-    let project = cloned_project(&api, &mut ws, &daemon);
+    let project = cloned_project(&api, &mut ws, &daemon, "https://github.com/octo/repo");
     let providers = ok(
         ws.ask(json!({"type":"list_providers","daemon":daemon}))
             .expect("providers"),

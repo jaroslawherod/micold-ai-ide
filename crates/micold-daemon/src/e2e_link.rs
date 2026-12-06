@@ -34,24 +34,52 @@ pub enum Verb {
         name: String,
         hold: bool,
         socket: PathBuf,
+        announce: Announce,
     },
     /// Print the orchestrator's listing as JSON.
     List { socket: PathBuf },
 }
 
-const USAGE: &str =
-    "usage: e2e-link idle | register --name <name> [--hold] --socket <path> | list --socket <path>";
+/// What a registering test daemon announces beyond its name: a daemon of another release (#2126
+/// M7, FR-025, SC-012). Absent: the current protocol version and no capability, as it always did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Announce {
+    /// `--protocol-version <n>`.
+    pub protocol_version: Option<u32>,
+    /// `--capabilities <a,b>`; `none` or an empty value announces none.
+    pub capabilities: Vec<String>,
+}
+
+const USAGE: &str = "usage: e2e-link idle | register --name <name> [--hold] [--protocol-version <n>] [--capabilities <a,b>] --socket <path> | list --socket <path>";
 
 /// Reads the arguments after `e2e-link`.
 pub fn parse(args: &[OsString]) -> Result<Verb, String> {
     let mut args = args.iter().map(|a| a.to_string_lossy().into_owned());
     let verb = args.next().ok_or(USAGE)?;
     let (mut name, mut hold, mut socket) = (None, false, None);
+    let mut announce = Announce::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--hold" if verb == "register" => hold = true,
             "--name" if verb == "register" => {
                 name = Some(args.next().ok_or("--name needs a value")?)
+            }
+            "--protocol-version" if verb == "register" => {
+                let value = args.next().ok_or("--protocol-version needs a value")?;
+                announce.protocol_version = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("--protocol-version: '{value}' is no number"))?,
+                );
+            }
+            "--capabilities" if verb == "register" => {
+                announce.capabilities = args
+                    .next()
+                    .ok_or("--capabilities needs a value")?
+                    .split(',')
+                    .filter(|c| !c.is_empty() && *c != "none")
+                    .map(str::to_owned)
+                    .collect();
             }
             "--socket" if verb != "idle" => {
                 socket = Some(PathBuf::from(args.next().ok_or("--socket needs a value")?))
@@ -70,6 +98,7 @@ pub fn parse(args: &[OsString]) -> Result<Verb, String> {
             name: name.ok_or(format!("register needs --name; {USAGE}"))?,
             hold,
             socket: socket()?,
+            announce,
         }),
         "list" => Ok(Verb::List { socket: socket()? }),
         other => Err(format!("unknown verb '{other}'; {USAGE}")),
@@ -98,9 +127,12 @@ pub fn main(args: &[OsString]) -> i32 {
     let result = runtime.block_on(async {
         match verb {
             Verb::Idle => idle().await,
-            Verb::Register { name, hold, socket } => {
-                register(&socket, &name, hold, tokio::io::stdin()).await
-            }
+            Verb::Register {
+                name,
+                hold,
+                socket,
+                announce,
+            } => register_announcing(&socket, &name, hold, &announce, tokio::io::stdin()).await,
             Verb::List { socket } => {
                 println!("{}", list(&socket).await?);
                 Ok(())
@@ -138,7 +170,7 @@ async fn connect(socket: &Path) -> io::Result<Stream> {
     Stream::connect(name).await
 }
 
-fn announcement(name: &str) -> io::Result<LinkAnnouncement> {
+fn announcement(name: &str, announce: &Announce) -> io::Result<LinkAnnouncement> {
     let id = WireDaemonId::new(name.to_ascii_lowercase())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("--name: {e}")))?;
     Ok(LinkAnnouncement {
@@ -146,8 +178,8 @@ fn announcement(name: &str) -> io::Result<LinkAnnouncement> {
         id,
         kind: Kind::Kubernetes,
         name: name.to_owned(),
-        protocol_version: PROTOCOL_VERSION,
-        capabilities: Default::default(),
+        protocol_version: announce.protocol_version.unwrap_or(PROTOCOL_VERSION),
+        capabilities: announce.capabilities.iter().cloned().collect(),
         tenant: None,
         streams: Vec::new(),
         boot_id: None,
@@ -161,9 +193,20 @@ pub async fn register(
     socket: &Path,
     name: &str,
     hold: bool,
+    stdin: impl tokio::io::AsyncRead + Unpin,
+) -> io::Result<()> {
+    register_announcing(socket, name, hold, &Announce::default(), stdin).await
+}
+
+/// [`register`] announcing `announce`: the protocol version and capabilities of another release.
+pub async fn register_announcing(
+    socket: &Path,
+    name: &str,
+    hold: bool,
+    announce: &Announce,
     mut stdin: impl tokio::io::AsyncRead + Unpin,
 ) -> io::Result<()> {
-    let announcement = announcement(name)?;
+    let announcement = announcement(name, announce)?;
     let framed = match attempt(connect(socket).await?, &announcement).await? {
         Handshake::Linked(framed) => framed,
         Handshake::Refused { reason, message } => {
@@ -228,7 +271,8 @@ mod tests {
             Ok(Verb::Register {
                 name: "A".into(),
                 hold: false,
-                socket: "/s".into()
+                socket: "/s".into(),
+                announce: Announce::default()
             })
         );
         assert_eq!(
@@ -238,7 +282,47 @@ mod tests {
             Ok(Verb::Register {
                 name: "b".into(),
                 hold: true,
-                socket: "/s".into()
+                socket: "/s".into(),
+                announce: Announce::default()
+            })
+        );
+        assert_eq!(
+            parse(&args(&[
+                "register",
+                "--name",
+                "old",
+                "--protocol-version",
+                "97",
+                "--capabilities",
+                "work-order/1,sessions",
+                "--socket",
+                "/s"
+            ])),
+            Ok(Verb::Register {
+                name: "old".into(),
+                hold: false,
+                socket: "/s".into(),
+                announce: Announce {
+                    protocol_version: Some(97),
+                    capabilities: vec!["work-order/1".into(), "sessions".into()]
+                }
+            })
+        );
+        assert_eq!(
+            parse(&args(&[
+                "register",
+                "--name",
+                "o",
+                "--capabilities",
+                "none",
+                "--socket",
+                "/s"
+            ])),
+            Ok(Verb::Register {
+                name: "o".into(),
+                hold: false,
+                socket: "/s".into(),
+                announce: Announce::default()
             })
         );
         assert_eq!(
@@ -259,6 +343,14 @@ mod tests {
             (vec!["list"], "--socket"),
             (vec!["list", "--hold", "--socket", "/s"], "--hold"),
             (vec!["idle", "--socket", "/s"], "--socket"),
+            (
+                vec!["register", "--name", "a", "--protocol-version", "x"],
+                "no number",
+            ),
+            (
+                vec!["list", "--capabilities", "a", "--socket", "/s"],
+                "--capabilities",
+            ),
         ] {
             let err = parse(&args(&bad)).unwrap_err();
             assert!(err.contains(needle), "{bad:?}: {err}");
