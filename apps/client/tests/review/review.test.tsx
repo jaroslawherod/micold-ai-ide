@@ -9,6 +9,7 @@ import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { expandTree } from "../support/sidebar";
 
 jest.setTimeout(20_000);
 
@@ -22,6 +23,7 @@ async function sidebar(mock = createMockApi()) {
   await view;
   await act(async () => {});
   await act(async () => {});
+  await expandTree();
   return mock;
 }
 

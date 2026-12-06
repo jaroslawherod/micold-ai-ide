@@ -98,6 +98,8 @@ test("the pseudo-locale transforms the project and worktree dialogs", async ({ p
     ["new-worktree-action", "new-worktree-dialog", "new-worktree-cancel"],
     ["forget-project-action", "forget-project-dialog", "forget-project-cancel"],
   ] as const) {
+    // Forget is in the project row's overflow menu (2174 FR-023).
+    if (action === "forget-project-action") await page.getByTestId("project-actions").first().click();
     await page.getByTestId(action).first().click();
     await expect(page.getByTestId(testId)).toBeVisible();
     expect(await plainTextIn(page, testId)).toEqual([]);
@@ -204,7 +206,7 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   expect(await plainTextIn(page, "session-content")).toEqual([]);
 
   // The first project's second worktree, feature-2 (its label is transformed, its name is data).
-  await page.getByTestId("project-section").first().getByTestId("location-changes").and(page.locator('[aria-label*="feature-2"]')).click();
+  await page.getByTestId("sidebar-tree").getByTestId("location-changes").and(page.locator('[aria-label*="feature-2"]')).first().click();
   await expect(page.getByTestId("changes-view")).toBeVisible();
   await expect(page.getByTestId("diff-line-added").first()).toBeVisible();
   expect(await plainTextIn(page, "changes-view")).toEqual([]);

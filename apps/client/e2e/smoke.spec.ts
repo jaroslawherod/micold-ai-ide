@@ -102,7 +102,8 @@ test("the keyboard reaches sign-in, the locale control in Settings and the sideb
   await expect(page.locator("html")).toHaveAttribute("lang", "pl");
   while (new URL(page.url()).pathname.startsWith("/settings")) await page.goBack();
   await expect(page.getByTestId("sidebar")).toBeVisible();
-  await focusTo(/^main,/);
+  // The sidebar tree is one tab stop, its first row (2174 SC-003).
+  await focusTo(/^workstation, /);
 });
 
 test("the sign-in and home screens have no axe violations", async ({ page }) => {

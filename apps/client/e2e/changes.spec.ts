@@ -12,7 +12,7 @@ async function openChanges(page: Page, root: boolean, label = (name: string) => 
   // Below 600 px the tree is in the modal drawer (2174 FR-005).
   if ((await page.getByTestId("drawer").count()) === 0) await page.getByTestId("nav-toggle").click();
   const name = root ? "main" : "feature-2";
-  await page.getByTestId("project-section").first().getByRole("button", { name: label(name) }).click();
+  await page.getByTestId("sidebar-tree").getByRole("button", { name: label(name) }).first().click();
   await expect(page.getByTestId("changes-view")).toBeVisible();
 }
 

@@ -5,16 +5,25 @@ import { signIn } from "./helpers";
 
 // A session in a worktree that is not the project's default one, so Rename is offered.
 const openSession = async (page: Page) => {
+  // feature-2 is closed in the tree (2174 FR-018): open it, then its first session is the third.
+  await page.getByRole("treeitem", { name: /^feature-2, branch/ }).first().click();
+  await page.keyboard.press("ArrowRight");
   await page.getByTestId("session-row").nth(2).click();
   await expect(page.getByTestId("session-title")).toBeVisible();
 };
+
+/** A project row's Setup and Forget are in its overflow menu (2174 FR-023). */
+async function projectAction(page: Page, id: string): Promise<void> {
+  await page.getByTestId("project-actions").first().click();
+  await page.getByTestId(id).click();
+}
 
 const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }[] = [
   { name: "New session", testID: "new-session-dialog", open: (page) => page.getByRole("button", { name: "New session", exact: true }).first().click() },
   { name: "Add project", testID: "add-project-dialog", open: (page) => page.getByTestId("add-project-action").click() },
   { name: "New worktree", testID: "new-worktree-dialog", open: (page) => page.getByTestId("new-worktree-action").first().click() },
-  { name: "Setup", testID: "project-setup-dialog", open: (page) => page.getByTestId("project-setup-action").first().click() },
-  { name: "Forget project", testID: "forget-project-dialog", open: (page) => page.getByTestId("forget-project-action").first().click() },
+  { name: "Setup", testID: "project-setup-dialog", open: (page) => projectAction(page, "project-setup-action") },
+  { name: "Forget project", testID: "forget-project-dialog", open: (page) => projectAction(page, "forget-project-action") },
   {
     name: "Rename",
     testID: "rename-session-dialog",

@@ -23,10 +23,12 @@ export interface OverflowMenuProps {
   items: readonly OverflowMenuItem[];
   /** The button's icon; "dots-vertical" unless the menu is the account's or the like. */
   icon?: string;
+  /** False: the button is out of the tab order (see IconAction). */
+  tabbable?: boolean;
   testID?: string;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", testID }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, testID }: OverflowMenuProps) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const entry = useRef<OverlayEntry>({ onDismiss: () => setOpen(false) });
@@ -47,7 +49,7 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", testID }: O
     }
     wasOpen.current = open;
   }, [open]);
-  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} testID={testID} />;
+  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} testID={testID} />;
   // Mounted only while open, as ChoiceChip's: Paper's Menu shows and hides on animation frames.
   if (!open) return anchor;
   return (

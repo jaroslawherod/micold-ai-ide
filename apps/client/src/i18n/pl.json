@@ -323,7 +323,6 @@
   "project.clone.reason.diskFull": "dysk demona jest pełny.",
   "project.clone.reason.interrupted": "klonowanie zostało przerwane.",
   "project.clone.reason.other": "git zgłosił błąd.",
-  "project.clone.retry": "Ponów",
   "project.clone.retryLabel": "Ponów klonowanie {name}",
   "project.clone.removeLabel": "Usuń projekt {name}",
   "project.forget.cloneBody": "{name} znika z listy. Klonowanie zostaje anulowane, a folder klonu usunięty.",
@@ -709,5 +708,10 @@
   "session.back": "Wróć do przeglądu",
   "session.menu": "Więcej działań sesji",
   "session.endedElsewhere": "Otwarta sesja została zakończona.",
-  "changes.file.back": "Wróć do zmienionych plików"
+  "changes.file.back": "Wróć do zmienionych plików",
+  "sidebar.filter": "Filtruj drzewo",
+  "sidebar.filterClear": "Wyczyść filtr",
+  "sidebar.noMatches": "Brak wyników",
+  "sidebar.projectActions": "Więcej działań dla {name}",
+  "sidebar.lastKnown": "ostatni znany stan"
 }
