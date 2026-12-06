@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
 - **Phase**: implement (M1)
-- **Next step**: M1 implemented (T001-T018 ticked); run full gate, review A (code-review high) and review B (conformance) via the orchestrator, then push
+- **Next step**: M1 implemented, local test gate green except container-only failures; reviews A (/tmp/scratch-2206/m1-reviewA-prompt.txt) and B (m1-reviewB-prompt.txt) dispatched by the orchestrator; fix findings, record verdicts, write PR body (/tmp/scratch-2206/m1-pr-body.md), push
 
 ## Pull requests
 
@@ -51,6 +51,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2206 | 2 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 97c9c796f2d2c39d20be2d7c249faf52ce1e4411) |
 | Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | pending |
 | Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | CLEAN |
+| Milestone M1 A | 1 | M1 diff | 07e130882494c3f31f0696debb2309f0b70bd115 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | pending |
+| Milestone M1 B | 1 | M1 diff | 07e130882494c3f31f0696debb2309f0b70bd115 | 81b4bed9ffa29b942331fbb74000889c3a1263fa:07e130882494c3f31f0696debb2309f0b70bd115 | pending |
 
 ## Declined review findings
 
