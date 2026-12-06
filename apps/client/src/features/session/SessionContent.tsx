@@ -120,6 +120,11 @@ export function SessionContent({
           />
         ) : null}
       </View>
+      {session?.envReceived?.length ? (
+        <Text testID="session-env-received" variant="labelSmall">
+          {t("session.envReceived", { names: session.envReceived.join(", ") })}
+        </Text>
+      ) : null}
       {daemon && asking === "end" ? (
         <EndSessionDialog
           visible

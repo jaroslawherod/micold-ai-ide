@@ -1,7 +1,7 @@
 // #2061 M5g3a: the daemons in Settings › Daemons: details from the registry, reconnect, and forget
 // for a daemon that is not linked (refused while it is online).
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
-import { MOCK_PROTOCOL_VERSION } from "@micold/protocol/mock";
+import { createMockApi, MOCK_PROTOCOL_VERSION } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
 import { localeStore } from "../../src/i18n/localeStore";
 import { openSettings } from "../support/settings";
@@ -65,5 +65,46 @@ describe("daemon connections (#2061 M5g3a)", () => {
     await openSettings();
     expect(screen.getByText("Demony")).toBeTruthy();
     expect(within(row("d1")).getByRole("button", { name: "Połącz ponownie" })).toBeTruthy();
+  });
+});
+
+describe("upgrade notice of the explicit session environment (#2175, FR-046)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("lists the dropped names, names only, on the daemon that reported them", async () => {
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK"]);
+    await openSettings(mock);
+    expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/: AWS_SECRET_ACCESS_KEY, SSH_AUTH_SOCK\./);
+    expect(screen.queryByTestId("daemon-env-notice-d2")).toBeNull();
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["TOKEN_X"]);
+    await openSettings(mock);
+    expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/^Sesje nie dziedziczą już tych zmiennych/);
+  });
+
+  it("dismisses the notice: the orchestrator forgets it and the row stops showing it", async () => {
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["TOKEN_X"]);
+    await openSettings(mock);
+    const dismiss = jest.spyOn(mock.api.orchestrator, "dismissEnvNotice");
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Dismiss the notice of workstation" })));
+    expect(dismiss).toHaveBeenCalledWith(daemonId("d1"));
+    expect(screen.queryByTestId("daemon-env-notice-d1")).toBeNull();
+    // Gone for good: a fresh read of the details carries no notice.
+    const details = await mock.api.orchestrator.listDaemonDetails();
+    expect(details.find((d) => d.id === daemonId("d1"))?.envNotice).toBeUndefined();
+  });
+
+  it("renders the notice a local-mode daemon sent with the orchestrator's local sign-in (no orchestrator service of its own)", async () => {
+    // Local mode is the orchestrator in the daemon's process, signed in as "Local": its details carry the same `envNotice`.
+    const mock = createMockApi();
+    mock.control.setEnvNotice(daemonId("d1"), ["AWS_SECRET_ACCESS_KEY"]);
+    await openSettings(mock);
+    expect(screen.getByTestId("daemon-env-notice-d1")).toHaveTextContent(/AWS_SECRET_ACCESS_KEY/);
   });
 });

@@ -127,6 +127,17 @@ describe("RealOrchestratorApi settings (#2061 M5d)", () => {
     await expect(refused).rejects.toEqual(new ApiError("refused", "invalid_token"));
   });
 
+  it("reads a daemon's held tokens, never a value, and passes on an older daemon's refusal (#2126 M6)", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.getHeldTokens(d1);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "get_held_tokens", daemon: "d1" });
+    transport.deliver({ id: lastId(), type: "held_tokens", tokens: [{ name: "org", project: "github.com/o/r", task: "location:d1:p#" }] });
+    expect(await read).toEqual([{ name: "org", project: "github.com/o/r", task: "location:d1:p#" }]);
+    const old = api.getHeldTokens(d1);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "unsupported", message: "x" });
+    await expect(old).rejects.toEqual(new ApiError("refused", "unsupported"));
+  });
+
   it("reads and replaces the label mapping", async () => {
     const { api, transport, lastId } = await connected();
     const read = api.getLabelMapping(d1);

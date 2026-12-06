@@ -1,7 +1,7 @@
 // Quick switcher entries (#2061 US4 scenario 2, FR-040): every session of the snapshot in sidebar
 // order, each matched by every typed word against its project, worktree and session names.
 import type { Session, Snapshot } from "@micold/protocol";
-import { sidebarTree } from "../sidebar/store";
+import { buildTree, worktreesInOrder } from "../sidebar/tree";
 
 export interface SwitcherEntry {
   session: Session;
@@ -11,14 +11,10 @@ export interface SwitcherEntry {
 
 /** With more than one daemon, each label starts with its daemon's name, so equal names stay apart. */
 export function switcherEntries(snapshot: Snapshot, sessionName: (session: Session) => string): SwitcherEntry[] {
-  const tree = sidebarTree(snapshot);
-  const prefix = (name: string) => (tree.length > 1 ? `${name} / ` : "");
-  return tree.flatMap((d) =>
-    d.projects.flatMap((p) =>
-      p.locations.flatMap((l) =>
-        l.sessions.map(({ session }) => ({ session, label: `${prefix(d.daemon.name)}${p.project.name} / ${l.location.name} / ${sessionName(session)}` })),
-      ),
-    ),
+  const prefix = (name: string) => (buildTree(snapshot).length > 1 ? `${name} / ` : "");
+  // The tree's order (2174 FR-018): Alt+Up/Down step through sessions as the sidebar lists them.
+  return worktreesInOrder(snapshot).flatMap((w) =>
+    w.sessions.map(({ session }) => ({ session, label: `${prefix(w.daemon.name)}${w.project.name} / ${w.row.location.name} / ${sessionName(session)}` })),
   );
 }
 

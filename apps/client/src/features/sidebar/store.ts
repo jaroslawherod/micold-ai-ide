@@ -14,6 +14,7 @@ import {
   type Session,
   type Snapshot,
 } from "@micold/protocol";
+import { worktreesInOrder, type SessionTreeRow, type WorktreeTreeRow } from "./tree";
 
 export interface SnapshotState {
   snapshot: Snapshot | null;
@@ -72,12 +73,22 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
   }));
 }
 
-/** Row key to index, in render order: the sidebar tree flattened (a location, then its sessions). */
+/** Row key to index, in the tree's order (2174 FR-018): a worktree, its sessions, then the worktrees under it. */
 export function orderIndex(snapshot: Snapshot): Map<RowKey, number> {
-  const keys = sidebarTree(snapshot).flatMap((d) =>
-    d.projects.flatMap((p) => p.locations.flatMap((l) => [l.key, ...l.sessions.map((s) => s.key)])),
-  );
+  const keys = worktreesInOrder(snapshot).flatMap((w) => [w.row.key, ...w.sessions.map((s) => s.key)]);
   return new Map(keys.map((key, i) => [key, i]));
+}
+
+const models = new WeakMap<WorktreeTreeRow, LocationRowModel>();
+
+/** A tree's worktree row as the row model its actions take (memoised per row, so callbacks see one object). */
+export function locationModel(row: WorktreeTreeRow): LocationRowModel {
+  const cached = models.get(row);
+  if (cached) return cached;
+  const sessions = row.children.filter((c): c is SessionTreeRow => c.kind === "session").map((c) => ({ key: c.key, session: c.session }));
+  const model: LocationRowModel = { key: row.key, location: row.location, project: row.project, sessions };
+  models.set(row, model);
+  return model;
 }
 
 /** A daemon's rows are stale while it is offline or the orchestrator connection is not up (FR-013). */

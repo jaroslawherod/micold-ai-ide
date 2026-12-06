@@ -13,8 +13,8 @@ generated (`scripts/api-types.sh`); `classify.rs` lists each request's access cl
 | `map_project_token {project, token}` | write | `github_token_list` | M1 server side: `project` is a project identity, `token` an id or `null`; superseded in the client by `update_project` (M4) |
 | `list_project_registry` | read | `project_registry {projects: [{identity, name, repository_url?, default_branch?, git_identity?, token?, token_choice, placements: [{daemon, path}]}]}` | M4; `token_choice` is `mapped`, `by_owner`, `ambiguous` or `none` (FR-006); `get_project` (FR-026) is M8 |
 | `update_project {project, patch}` | write | `project_registry` | M4: `project` is the identity (`id` is the request's); adds the project when new; patch: `token` (id or `null`), `repository_url`, `default_branch`, `git_identity` (`{name, email}` or `null`), `placements` (replaces all); absent fields kept; unknown token (checked inside the write transaction) or identity `not_found`; `refused` for a bad git identity, a `repository_url` that is not `https://`, `ssh://`, `git://` or `git@host:path` or holds credentials, control characters, whitespace or a leading `-`, a `default_branch` with a leading `-`, whitespace or control characters, more than 64 placements, a daemon id over 128 or a path over 1024 characters; an empty `path` means the daemon's own checkout location; Jira and review are M8 |
-| `get_held_tokens {daemon}` | read | `held_tokens {tokens: [{name, project, task}]}` | `unsupported` for a daemon without `work-order/1` |
-| existing `get_github_tokens`, `set_github_tokens`, `set_github_token` | unchanged scope | `unsupported {message_key: "github_tokens.moved"}` for a capable daemon (M6); old behaviour otherwise | FR-013 |
+| `get_held_tokens {daemon}` | read | `held_tokens {tokens: [{name, project, task}]}` | `unsupported` for a daemon without `held-tokens/1` (M6: `ClientMsg::HeldTokensList`, `OperationResult::HeldTokens`, protocol 106) |
+| existing `get_github_tokens`, `set_github_tokens`, `set_github_token` | unchanged scope | refused `github_tokens_moved` for a daemon with `work-order/1` (M6, see drift-M6.md); old behaviour otherwise | FR-013 |
 
 **Error codes** (added to `ErrorCode`): `forbidden` (D11: Owner only for the writes above),
 `duplicate_name`, `invalid_token`, `token_in_use_confirm`, `no_token` (private repository, names the
@@ -51,7 +51,9 @@ Audit: #1729's enrollment events, plus `session.limit_hit`.
 | `remove_upstream_credential {name}` | write | ok | clears mappings; revoke to running work |
 | `map_project_upstreams {project, names}` | write | `project` | explicit; zero or more |
 | `update_project {id, patch}` | write | `project` | patch adds `env_allowlist` |
-| `set_daemon_env_allowlist {daemon, names}` | write (Owner) | `daemon` | daemon-wide default |
+| `get_daemon_env_allowlist {daemon}` | read | `daemon_env_allowlist {editable, names}` | the daemon's `session.env_allowlist`; `editable` false without a configuration file and for a container or pod daemon |
+| `set_daemon_env_allowlist {daemon, names}` | write (Owner) | `daemon_env_allowlist {editable, names}` | daemon-wide default, written by the daemon into its own configuration file; refusals `env_reserved`, `env_name_invalid`, `not_editable`, `unsupported` (a daemon without `session-env/1`) |
+| `dismiss_env_notice {daemon}` | write | ok | the owner has seen the daemon's one-time upgrade notice (`DaemonDetail.env_notice`); the orchestrator forgets it |
 
 `list_session_env` is not a request: the names a session received are `SessionSummary.env_received`
 (`serde(default)`, names only, FR-047), read with the session.

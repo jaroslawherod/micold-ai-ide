@@ -1,0 +1,143 @@
+//! The orchestrator's side of migration step 1 (#2126 M6, FR-012, FR-024, contracts/migration.md):
+//! import a daemon's upload into the registry and the token store by the merge rules of
+//! `micold_core::migration`, record it under the daemon's migration id, and answer a retry from
+//! that record.
+//!
+//! The token is mapped only to the uploaded projects that have no mapping yet: a mapping the user
+//! chose is never replaced by an import (drift-M6.md).
+
+use micold_core::client_api::messages::ProjectPatch;
+use micold_core::github_token_store::TokenId;
+use micold_core::migration::{self, KnownProject, MigrationAck, MigrationUpload, TokenImport};
+use micold_core::project_registry::Placement;
+use micold_core::protocol::messages::SecretText;
+
+use super::db::daemon_migrations::{MigrationRow, CONFIRMED, IMPORTED};
+use super::tokens::{TokenFailure, TokenService};
+
+/// The audit actor of an import: the daemon it came from.
+fn actor(daemon: &str) -> String {
+    format!("daemon:{daemon}")
+}
+
+impl TokenService {
+    /// Import `upload` from `daemon` and answer what was imported. An upload already recorded is
+    /// answered from its record and imported again by nothing; one recorded for another daemon is
+    /// refused.
+    pub fn import_migration(
+        &self,
+        daemon: &str,
+        upload: &MigrationUpload,
+    ) -> Result<MigrationAck, TokenFailure> {
+        let _one_at_a_time = self
+            .importing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if upload.format != migration::FORMAT_1 {
+            return Err(TokenFailure::Invalid("an unknown migration format"));
+        }
+        if let Some(row) = self.migrations.get(&upload.migration_id)? {
+            if row.daemon_id != daemon {
+                return Err(TokenFailure::Invalid("a migration id of another daemon"));
+            }
+            return Ok(ack_of(&row));
+        }
+        let actor = actor(daemon);
+        let rows = self.projects.list()?;
+        let known: Vec<KnownProject> = rows
+            .iter()
+            .map(|row| KnownProject {
+                identity: row.identity.clone(),
+                placements: row
+                    .placements
+                    .iter()
+                    .map(|(daemon, path)| Placement {
+                        daemon: daemon.clone(),
+                        path: path.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let tokens = self.rows.list()?;
+        let value = upload.token.as_ref().map(|t| t.expose().trim().to_owned());
+        let token_named = |name: &str| {
+            let row = tokens.iter().find(|row| row.name == name)?;
+            let held = TokenId::parse(&row.id)
+                .and_then(|id| self.files.read(&id).ok().flatten())
+                .map(|v| v.expose().trim().to_owned());
+            Some(held.is_some() && held == value)
+        };
+        let plan = migration::plan(daemon, upload, &known, token_named);
+        for project in plan.projects.iter().filter(|p| p.changed) {
+            let patch = ProjectPatch {
+                repository_url: project.repository_url.clone().filter(|_| project.new),
+                default_branch: project.default_branch.clone().filter(|_| project.new),
+                placements: Some(project.placements.clone()),
+                ..ProjectPatch::default()
+            };
+            self.update_project(&actor, &project.identity, &patch)?;
+        }
+        if let (Some(import), Some(value)) = (&plan.token, &value) {
+            if let TokenImport::Add { name, .. } = import {
+                self.add(&actor, name, &SecretText::new(value.clone()), None)?;
+            }
+            let id = self
+                .rows
+                .list()?
+                .into_iter()
+                .find(|row| row.name == import.name())
+                .map(|row| row.id)
+                .ok_or(TokenFailure::UnknownToken)?;
+            let mapped = self.projects.list()?;
+            for project in &plan.projects {
+                let unmapped = mapped
+                    .iter()
+                    .find(|row| row.identity == project.identity)
+                    .is_none_or(|row| row.token.is_none());
+                if unmapped {
+                    self.map(&actor, &project.identity, Some(&id))?;
+                }
+            }
+        }
+        let row = MigrationRow {
+            migration_id: upload.migration_id.clone(),
+            daemon_id: daemon.to_owned(),
+            state: IMPORTED.to_owned(),
+            project_ids: plan.projects.iter().map(|p| p.identity.clone()).collect(),
+            token_name: plan.token.as_ref().map(|t| t.name().to_owned()),
+            renamed: matches!(plan.token, Some(TokenImport::Add { renamed: true, .. })),
+        };
+        self.migrations.put(&row)?;
+        Ok(ack_of(&row))
+    }
+
+    /// Record `daemon`'s migration `migration_id` confirmed (step 3): the daemon may delete its
+    /// token file now. Confirming again changes nothing.
+    pub fn confirm_migration(&self, daemon: &str, migration_id: &str) -> Result<(), TokenFailure> {
+        let mut row = self
+            .migrations
+            .get(migration_id)?
+            .filter(|row| row.daemon_id == daemon)
+            .ok_or(TokenFailure::Invalid("no such migration"))?;
+        if row.state != CONFIRMED {
+            row.state = CONFIRMED.to_owned();
+            self.migrations.put(&row)?;
+            self.audit(
+                &actor(daemon),
+                "daemon.migrated",
+                row.token_name.as_deref().unwrap_or(""),
+                &row.project_ids.join(" "),
+            );
+        }
+        Ok(())
+    }
+}
+
+fn ack_of(row: &MigrationRow) -> MigrationAck {
+    MigrationAck {
+        migration_id: row.migration_id.clone(),
+        project_ids: row.project_ids.clone(),
+        token_name: row.token_name.clone(),
+        renamed: row.renamed,
+    }
+}

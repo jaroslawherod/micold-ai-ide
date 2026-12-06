@@ -1,10 +1,12 @@
 // An MD3 icon button (2174 FR-036, FR-039, contracts/client-ui.md IconAction): Paper's IconButton with
-// a 48 px target, named by `label`, which its tooltip shows on hover, focus and long press. Disabled,
+// a 48 px target, named by `label`, which its tooltip shows on hover, focus and long press, with the
+// keys of its `shortcut` after it. Disabled,
 // it is out of the tab order as any disabled button; hovering it still shows the tooltip, which then
 // says why (`disabledReason`).
 import React, { forwardRef } from "react";
 import { Pressable, type View } from "react-native";
 import { IconButton, useTheme } from "react-native-paper";
+import { withShortcut, type ShortcutId } from "../features/navigation/shortcuts";
 import { useFocusRing } from "../platform/focusRing";
 import { Tooltip } from "./Tooltip";
 
@@ -22,6 +24,10 @@ export interface IconActionProps {
   expanded?: boolean;
   /** Mirrored under a right-to-left locale: a back arrow points the way back. */
   mirrored?: boolean;
+  /** A shortcut that does the same: the tooltip names its keys after the label (FR-032). */
+  shortcut?: ShortcutId;
+  /** False: out of the tab order (a tree row's button, reached with Shift+F10); still focusable by script. */
+  tabbable?: boolean;
   testID?: string;
 }
 
@@ -32,13 +38,13 @@ export const BACK_ICON = "arrow-left";
 export const ICON_TARGET = 48;
 
 export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
-  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, testID },
+  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, shortcut, tabbable = true, testID },
   ref,
 ) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   // No translator here: an IconAction may render in a portal outside the IntlProvider (a menu in a dialog).
-  const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : label;
+  const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : withShortcut(label, shortcut);
   const button = (
     <IconButton
       ref={ref as never}
@@ -47,6 +53,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
       selected={selected}
       disabled={disabled}
       testID={testID}
+      {...(tabbable ? {} : { focusable: false, tabIndex: -1 })}
       accessibilityLabel={label}
       aria-expanded={expanded}
       aria-selected={selected}
@@ -57,7 +64,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
       style={[{ margin: 0, width: ICON_TARGET, height: ICON_TARGET }, ring.style]}
     />
   );
-  if (!disabled) return <Tooltip title={label}>{button}</Tooltip>;
+  if (!disabled) return <Tooltip title={tip}>{button}</Tooltip>;
   // A disabled pressable takes no hover: a plain one around it does, for the tooltip.
   return (
     <Tooltip title={tip}>

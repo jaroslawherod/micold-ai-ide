@@ -182,10 +182,11 @@ mapped to those projects, and the daemon's token file, `projects.json` and setti
 2a. **Given** an upgraded daemon and an older orchestrator, **When** they connect, **Then** the daemon
    behaves as its previous version: it keeps its own files, uploads no migration and removes nothing.
 3. **Given** a request `get_github_tokens` or `set_github_tokens` (the per-daemon requests) for a
-   daemon that announces work-order capability, **When** the upgraded orchestrator receives it,
-   **Then** it replies `unsupported` with a translated message that points to the orchestrator's
-   GitHub tokens section, and changes nothing. For an older daemon (US4-2) the requests keep
-   working per daemon, as before.
+   daemon that announces work-order and task-token capability, **When** an upgraded orchestrator
+   with its token store receives it, **Then** it refuses it with reason `github_tokens_moved` and a
+   translated message that points to the orchestrator's GitHub tokens section, and changes nothing.
+   For an older daemon (US4-2), a daemon that cannot hold a task token, or an orchestrator with no
+   token store, the requests keep working per daemon, as before.
 
 ---
 
@@ -517,12 +518,13 @@ script that print their environment do not show it; add it to the allowlist and 
   orchestrator as a named token, mapped to the projects that daemon served, and then removed from the
   daemon. The user MUST be told once. If import fails, the daemon's file stays and the failure is
   reported.
-- **FR-013**: For a daemon that announces work-order capability (FR-025), the per-daemon "GitHub
-  token" block of the web client MUST be replaced by the orchestrator-level section and the
-  per-project choice, and the old per-daemon requests (`get_github_tokens`, `set_github_tokens`) MUST
-  be refused `unsupported` with a translated message pointing to the orchestrator's GitHub tokens
-  section, and change nothing. For a daemon that does not announce it, the block and the two
-  requests stay and keep working per daemon (FR-025).
+- **FR-013**: For a daemon that announces work-order and task-token capability (FR-025), served by an
+  orchestrator with its token store, the per-daemon "GitHub token" block of the web client MUST be
+  replaced by the orchestrator-level section and the per-project choice, and the old per-daemon
+  requests (`get_github_tokens`, `set_github_tokens`) MUST be refused with reason
+  `github_tokens_moved` and a translated message pointing to the orchestrator's GitHub tokens
+  section, and change nothing. For a daemon that does not announce both, or an orchestrator with no
+  token store, the block and the two requests stay and keep working per daemon (FR-025).
 - **FR-014**: All new texts, including errors and the security note, MUST exist in English and Polish.
 - **FR-015**: An orchestrator and a daemon of different versions MUST keep working: the side that
   lacks the feature behaves as it did. Lockstep upgrade is not assumed: the chart's sidecar daemons
@@ -842,7 +844,7 @@ order is fixed (A, then B, then C); each sub-epic ships working software.
 - M4 orchestrator project registry (identity, URL, branch, git identity, mapping, placement); the mapping of M1 moves into it, and the client gets the mapping control (US3, FR-005, SC-001, FR-023 part).
 - M5a work orders: work order, capability announcement of FR-025, the old-daemon path (work started the old way), worktree creation from an issue (US2, FR-007, FR-019).
 - M5b per-task hand-over: git credential helper, session git environment, `gh` shim, lease, sweep on start (US2, FR-008 to FR-011, SC-002 to SC-004).
-- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), in two steps (step 1 here: projects and token, only the token file is deleted; step 2 in M8: Jira and review settings; `projects.json` and settings are deleted only in M9), then retirement of the per-daemon token block and requests, only for a daemon that announces work-order capability (`unsupported` message, FR-013); an older daemon keeps both, daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
+- M6 migration of daemon projects, settings and token (idempotent, resumable, dedupe by identity), in two steps (step 1 here: projects and token, only the token file is deleted; step 2 in M8: Jira and review settings; `projects.json` and settings are deleted only in M9), then retirement of the per-daemon token block and requests, only for a daemon that announces work-order and task-token capability (`github_tokens_moved` refusal, FR-013); an older daemon keeps both, daemon token list (US4, US5, FR-012, FR-013, FR-017, FR-024, FR-025).
 - M7 e2e of B on kind: token per project, worktree from an issue, a daemon never receiving another project's token, migration (including two daemons on one repository, interruption and retry, sessions in flight), old and new version pairs both ways (FR-015, FR-025, SC-012).
 
 **Sub-epic C, stateless daemon (3 milestones)**

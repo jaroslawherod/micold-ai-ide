@@ -1641,6 +1641,68 @@
           "type": "object"
         },
         {
+          "description": "The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and\nwhether the daemon may change it; answered `daemon_env_allowlist` (#2175, FR-045).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_daemon_env_allowlist",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace the daemon-wide environment allowlist in the daemon's configuration file; answered\n`daemon_env_allowlist` read back. Names only; a reserved name is refused `env_reserved`\nand a malformed one `env_name_invalid` (#2175, FR-045). Sessions started afterwards get\nit.",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "names": {
+              "description": "The names.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "set_daemon_env_allowlist",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "names"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The owner has seen the daemon's one-time upgrade notice (`DaemonDetail.env_notice`): the\norchestrator forgets it; answered `ok` (#2175, FR-046).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_env_notice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Whether the project's Jira API token is stored on its daemon's machine; answered\n`jira_token` (#2061 M5c2).",
           "properties": {
             "daemon": {
@@ -1706,6 +1768,24 @@
             },
             "type": {
               "const": "get_github_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The GitHub tokens the daemon holds for its work now: name, project and task, never a value\n(#2126 M6, FR-017); answered `held_tokens`, refused `unsupported` by a daemon too old to\nreport them.",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_held_tokens",
               "type": "string"
             }
           },
@@ -2415,6 +2495,13 @@
           },
           "type": "array"
         },
+        "env_notice": {
+          "description": "The names of the variables it no longer passes on to sessions, from its one-time upgrade\nnotice (#2175, FR-046): names only; absent when it sent none or none is pending.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "id": {
           "description": "Its id.",
           "type": "string"
@@ -2792,6 +2879,16 @@
           "const": "invalid_token",
           "description": "A GitHub token value is blank or has whitespace inside (#2126).",
           "type": "string"
+        },
+        {
+          "const": "env_reserved",
+          "description": "An allowlist name is set by the daemon or carries a credential (#2175, FR-045).",
+          "type": "string"
+        },
+        {
+          "const": "env_name_invalid",
+          "description": "An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).",
+          "type": "string"
         }
       ]
     },
@@ -2978,6 +3075,29 @@
         "name",
         "saved",
         "mapped_projects"
+      ],
+      "type": "object"
+    },
+    "HeldToken": {
+      "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
+      "properties": {
+        "name": {
+          "description": "The token's name.",
+          "type": "string"
+        },
+        "project": {
+          "description": "The identity of the project the work is for.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "project",
+        "task"
       ],
       "type": "object"
     },
@@ -3675,6 +3795,16 @@
             "null"
           ]
         },
+        "env_allowlist": {
+          "description": "The environment allowlist, replacing the old one; a reserved or malformed name is refused\n`env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "git_identity": {
           "anyOf": [
             {
@@ -3949,6 +4079,13 @@
             "string",
             "null"
           ]
+        },
+        "env_allowlist": {
+          "description": "The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "git_identity": {
           "anyOf": [
@@ -5492,6 +5629,32 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).",
+          "properties": {
+            "editable": {
+              "description": "The daemon may change it: it started with a configuration file and is not a container\nor pod daemon.",
+              "type": "boolean"
+            },
+            "names": {
+              "description": "The names, sorted.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "daemon_env_allowlist",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "editable",
+            "names"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).",
           "properties": {
             "saved": {
@@ -5529,6 +5692,27 @@
             "type",
             "enabled",
             "saved"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_held_tokens` (#2126 M6, FR-017): in task order, never a value.",
+          "properties": {
+            "tokens": {
+              "description": "The held tokens.",
+              "items": {
+                "$ref": "#/definitions/HeldToken"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "held_tokens",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens"
           ],
           "type": "object"
         },
@@ -5874,6 +6058,13 @@
             "string",
             "null"
           ]
+        },
+        "env_received": {
+          "description": "The names of the allowlisted daemon variables it received (#2175, FR-047): names only.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "exit_status": {
           "description": "How its process ended, once it has (#2061, FR-007).",

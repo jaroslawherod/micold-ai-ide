@@ -223,6 +223,8 @@ pub trait EnvTarget {
     fn set_var(&mut self, key: std::ffi::OsString, value: std::ffi::OsString);
     /// Leave `key` out of the child's environment.
     fn remove_var(&mut self, key: std::ffi::OsString);
+    /// Start the child with no environment at all, inherited or carried.
+    fn clear_vars(&mut self);
 }
 
 impl EnvTarget for CommandBuilder {
@@ -239,6 +241,9 @@ impl EnvTarget for CommandBuilder {
     }
     fn remove_var(&mut self, key: std::ffi::OsString) {
         self.env_remove(key);
+    }
+    fn clear_vars(&mut self) {
+        self.env_clear();
     }
 }
 
@@ -260,6 +265,9 @@ impl EnvTarget for std::process::Command {
     }
     fn remove_var(&mut self, key: std::ffi::OsString) {
         self.env_remove(key);
+    }
+    fn clear_vars(&mut self) {
+        self.env_clear();
     }
 }
 
@@ -485,6 +493,25 @@ pub(crate) fn shell_word(word: &str) -> String {
     }
 }
 
+/// The daemon's own environment as UTF-8 pairs (a name or value with other bytes is not passed).
+pub(crate) fn inherited_env() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect()
+}
+
+/// Start `target` with the explicit environment of a session or a setup script (#2175, FR-044):
+/// nothing inherited, then the basics of the daemon's environment, then [`env_hygiene`]. What the
+/// daemon sets for the session and the allowlisted variables are added by the caller afterwards.
+#[doc(hidden)]
+pub fn apply_session_base(target: &mut impl EnvTarget) {
+    target.clear_vars();
+    for (key, value) in micold_core::session_env::build(&inherited_env(), &[], &[]) {
+        target.set_var(key.into(), value.into());
+    }
+    apply_env_hygiene(target);
+}
+
 /// Apply [`env_hygiene`] to `target`.
 #[doc(hidden)]
 pub fn apply_env_hygiene(target: &mut impl EnvTarget) {
@@ -627,7 +654,7 @@ impl PtySession {
     ) -> io::Result<Self> {
         ensure_cwd_exists(&spec.cwd)?;
         let mut cmd = CommandBuilder::new(spec.provider.provider().command());
-        apply_env_hygiene(&mut cmd);
+        apply_session_base(&mut cmd);
         cmd.cwd(&spec.cwd);
         for (k, v) in &spec.env {
             cmd.env(k, v);
@@ -669,7 +696,7 @@ impl PtySession {
         let shell = std::env::var("SHELL").ok();
         let command = default_shell_command(shell.as_deref());
         let mut cmd = CommandBuilder::new(command);
-        apply_env_hygiene(&mut cmd);
+        apply_session_base(&mut cmd);
         cmd.cwd(cwd);
         for (k, v) in env {
             cmd.env(k, v);

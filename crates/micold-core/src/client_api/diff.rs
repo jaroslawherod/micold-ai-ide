@@ -227,6 +227,7 @@ mod tests {
             reachable: true,
             attention: false,
             agents: Vec::new(),
+            env_received: Vec::new(),
         }
     }
 

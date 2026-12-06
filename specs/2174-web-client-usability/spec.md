@@ -324,7 +324,7 @@ shortcut opens New session.
 **Why this priority**: Shortcuts exist (Ctrl+K, Alt+Up/Down) but nothing tells the user.
 
 **Independent Test**: Press "?" outside a text field: a sheet lists every shortcut; hover the
-Settings and Go to controls: their tooltips name their shortcuts; press Alt+N: the New session
+New session FAB and look at Go to: they name their shortcuts (Settings has none, D20); press Alt+N: the New session
 dialog opens.
 
 **Acceptance Scenarios**:
@@ -492,7 +492,8 @@ collapsing the drawer to the rail widens the content pane by the difference.
 
 - **FR-018**: The sidebar MUST be a tree daemon › project › worktree › session, with worktrees
   nested under their parent worktree (FR-022), whose daemon, project and worktree rows expand and
-  collapse. (B2)
+  collapse. Opening a session opens the rows above its row once, so the open session's row shows
+  wherever its worktree nests; a row the user closes afterwards stays closed. (B2; D19)
 - **FR-019**: The tree MUST be a single Tab stop and support Up, Down, Left, Right, Home, End and
   Enter as in User Story 6, scenario 2. (B2)
 - **FR-020**: A filter box MUST narrow the tree to matching rows and their ancestors, and clearing it

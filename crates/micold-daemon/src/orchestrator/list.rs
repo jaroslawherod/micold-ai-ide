@@ -21,7 +21,7 @@ use micold_core::protocol::messages::{
 };
 use micold_core::protocol::routing::{
     control_body, control_payload, decode_routed_payload, encode_opaque_payload, ConnectionId,
-    ListKind, MissingReason, RoutedBody, RoutedHeader, Sequence, WireDaemonId,
+    ListKind, MissingReason, RoutedBody, RoutedHeader, Sequence, StreamEndReason, WireDaemonId,
 };
 use micold_core::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
@@ -119,6 +119,10 @@ pub(crate) struct Conversation {
     /// The catalog and settings of the last `Welcome` read, for the orchestrator's own GitHub
     /// reads (#2126, FR-018).
     welcomed: Option<(CatalogSnapshot, DaemonSettings)>,
+    /// The build named in its `Hello`, for [`Self::reopen`].
+    build: String,
+    /// The hub ended its route because it read too slowly (`slow-consumer`).
+    too_slow: bool,
 }
 
 impl Conversation {
@@ -148,6 +152,8 @@ impl Conversation {
             seq: 0,
             answers,
             welcomed: None,
+            build: build.to_owned(),
+            too_slow: false,
         };
         conversation.link_conn = match shared.hub().open_route(&conversation.key, false) {
             Some(Opened::Route { link_conn }) => link_conn,
@@ -155,6 +161,17 @@ impl Conversation {
         };
         conversation.send(&hello(build))?;
         Ok(conversation)
+    }
+
+    /// A new conversation with the same daemon, under the same build name, its `Hello` sent.
+    pub(crate) fn reopen(&self) -> Result<Self, MissingReason> {
+        Self::open_as(&self.shared, &self.key.daemon, &self.build)
+    }
+
+    /// Whether the hub ended this conversation as `slow-consumer`: it fell behind what the daemon
+    /// sent, and what followed was dropped (#2192).
+    pub(crate) fn too_slow(&self) -> bool {
+        self.too_slow
     }
 
     /// Send `msg` to the daemon.
@@ -193,7 +210,29 @@ impl Conversation {
                     Err(MissingReason::Error(format!("refused: {reason:?}")))
                 }
                 DaemonMsg::StreamEnded { reason } => {
+                    self.too_slow = reason == StreamEndReason::SlowConsumer;
                     Err(MissingReason::Error(format!("ended: {reason:?}")))
+                }
+                // The daemon's one-time upgrade notice (#2175, FR-046): keep the names for the
+                // owner, once per daemon, and tell the daemon so it stops sending them.
+                DaemonMsg::EnvNotice { names } => {
+                    // Acknowledged only once kept: a notice the store could not take stays
+                    // pending on the daemon and comes again with the next conversation (FR-046).
+                    let shared = Arc::clone(&self.shared);
+                    let daemon = self.key.daemon.as_str().to_owned();
+                    let kept =
+                        tokio::task::spawn_blocking(move || shared.note_env_notice(&daemon, names))
+                            .await;
+                    match kept {
+                        Ok(Ok(())) => self.send(&ClientMsg::EnvNoticeAck)?,
+                        Ok(Err(e)) => {
+                            tracing::warn!(error = %e, "an environment notice could not be kept");
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "an environment notice could not be kept");
+                        }
+                    }
+                    continue;
                 }
                 other => Ok(other),
             };

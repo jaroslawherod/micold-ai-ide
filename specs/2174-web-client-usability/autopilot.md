@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-ba58fp
+- **Worktree branch**: claude/project-thread-rxqud6
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M3b review A and B (prompts in /tmp/scratch-2174), then the PR
+- **Next step**: M4b PR (orchestrator opens it from the scratchpad pr-title/pr-body); review B M4b not run (no Agent tool here; orchestrator may dispatch it); then close
 
 ## Pull requests
 
@@ -22,6 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
 | #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
 | #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
+| #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
+| #2189 | M4a | merged (squash) | 4e241b222a22875c719141fd404793a7bae7aa04 |
 
 ## Milestones
 
@@ -31,9 +33,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
-| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | implemented; reviews pending |
-| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
-| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
+| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | merged 4e241b222 |
+| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | implemented, in review |
 
 ## Decisions
 
@@ -55,7 +57,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
 | D15 | tasks | Plan's M1, M3, M4 exceed one session (31, 50, 23 tasks): split now or keep four? | Split at the plan's own lines into M1a/M1b, M3a/M3b, M4a/M4b: seven PRs. Departs from the 3-4 milestone preference; the constitution's task-size gate is a MUST and plan.md pre-authorised the M3/M4 split. Interim: M3a's navigation icon hides the sidebar, M3b adds the modal drawer below 600 px, M4b the rail. Tasks review 1 F4 (M3a has 27 tasks): kept whole, no further split: the user prefers fewer milestones/PRs, and M3a's two stories share one shell (AppShell's Settings icon opens the page), so a split would add an eighth PR for no new deliverable | agent-resolved | speckit-analyze C1 (HIGH); constitution Task-size gate; plan.md Milestones |
 | D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
+| D18 | milestone | FR-024 "a worktree with changes": the client has no changed-file count per worktree | The Changes icon button shows on every reachable worktree row, as the "Changes" line it replaces did; a count would need a request per worktree or a wire field | agent-resolved | packages/protocol/src/types.ts Location; drift-M4a.md |
 | D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. spec.md FR-030 and US9 scenario 2 now say "when the Changes pane is 600 px or wider" (Review B M1b r2 F1); the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; Review B M1b r2 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
+
+| D19 | milestone | M4a open question: a session in a non-default worktree is hidden until its rows are opened | Opening a session opens its worktree and the rows above it once per session opened; a row closed afterwards stays closed. spec.md FR-018 says so | agent-resolved | M4a unit; e2e/sidebar.spec.ts "open by themselves" |
+| D20 | milestone | US10 Independent Test and T114 say the Settings tooltip names its shortcut, but data-model *Shortcut* lists no Settings shortcut | No Settings shortcut: inventing one (Ctrl+,) would add an unspecified binding that Safari and Chrome on macOS keep for their own settings. spec.md US10 and T114/T117 now name Go to and the FAB only | agent-resolved | data-model.md *Shortcut*; plan.md FR-032 row |
 
 ## Review rounds
 
@@ -82,26 +88,48 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M3a (code-review high) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CHANGES (opus; 1 MAJOR, 2 MINOR); F1 (provider never re-read a returning or failed daemon) fixed test-first in 389ba5324, F2 (narrow Back went home after a wide pick) and F3 (scrolled tone kept on a new view) fixed there too |
 | Review B M3a (conformance, sonnet) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CLEAN (sonnet; Verify: lint 0, typecheck 0, jest 1063; Chromium topbar, settings, settings-tokens, screenshots, pseudo 33 passed; drift UNPLANNED lines explained in drift-M3a.md); no re-run: no fixes to its own findings |
 | Review A M3a (code-review high) | 2 | M3a | b4ced270e4481fae8ca138e5e44794a04e1f7270 | 345ff2f2a75b9461f49b9eb906397c5b473131b0:389ba53249262a70ad2218d599b20300c514ff49 | MINOR-ONLY (sonnet, scoped; F1 browser Back left the pushed flag set: fixed in b4ced270e, effect clears it on the list, e2e added; no new round). Client lint 0, typecheck 0, jest 1065, Chromium settings/topbar/settings-tokens 17 passed |
+| Review A M4a (code-review high) | 1 | M4a | 732f7a7a3e4b1f6d5fe1183cd7f4ffe361740557 | 66c73a459a3cdc7419f5e4e7454616ddc2efee28:732f7a7a3e4b1f6d5fe1183cd7f4ffe361740557 | CHANGES (forked code-review skill; 4 important, 4 nit). F1 row buttons still tab stops (tabIndex -1 now; clone Retry/Remove became IconActions), F2 Enter toggled twice on the web (Enter left to the Pressable there), F3 no pointer way to open a row (chevron), F4 daemon/project labels lost status (labels built from status, stale, clone, review), F5 rows re-rendered on every change (Row memoised, `sameRow`, `deps`), F6 open session hid the selected worktree (`currentKey`), F7 collapse under a filter leaked (ignored while filtering): fixed in the M4a fix commit; F8 declined (see Declined) |
+| Review A M4a (code-review high) | 2 | M4a fixes | e157d3318099bbaad123b1085ba37cea0383c42d | 23b0fbb9486997aa6bc18b4b31a293468ce30cf5:e157d3318099bbaad123b1085ba37cea0383c42d | CHANGES (forked code-review skill, scoped; 2 important, 5 nit). F1 a chevron click left focus on the chevron (it now focuses its row), F2 project row's Setup kept a stale group in a memoised row (reads the group when pressed), F4 Tab into the tree lands on the open session, F5 `sameRow` compares `parentKey`, F6 "last known" only with a timestamp, F7 unused `project.clone.retry` removed: fixed in the r2 fix commit. F3 (Left under a filter does nothing on a forced-open row) left: see Follow-ups |
+| Review A M4a (code-review) | 3 | M4a r2 fixes | 94ddf0f7d | e157d3318:94ddf0f7d | MINOR-ONLY (forked code-review skill, medium, scoped; 3 nits): F1 e2e waits for the row to open before ArrowDown (fixed); F2 Setup item shown when no group (every project row has one; kept); F3 chevron under a filter does nothing (same follow-up as r2 F3) |
 | Review A M3b (code-review high) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F8 MAJOR/MINOR, fixed in c6f0b0c2e; cycle-log C5) |
 | Review A M3b (code-review high) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-A-M3b-r2.md (sonnet) |
 | Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F3 MAJOR, F4 MINOR; red evidence C3/C4, drift rows, slide added in c6f0b0c2e) |
 | Review B M3b (conformance, sonnet) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-B-M3b-r2.md (sonnet) |
+| Review A M4b | 1 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 3757cd4f7d7c773e8599a8727616ffc20be43aec:80cdb4d5bf7967836922ea5f925d12f97141fffc | CHANGES (forked code-review skill, high; 1 important, 7 nit). F1 rail New session used a worktree selected in the hidden tree: fixed (ea894a898, e2e drawer.spec "hidden tree", red proved); F2 same session after the Overview not re-revealed: fixed; F3 modified arrows on the resize handle: fixed; F4, F5, F6, F7, F8 declined (see Declined) |
+| Review A M4b | 2 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | f3f94730a7827fd92fc8f908f7abcd97284af883:ae5f6c58e2db252d84044e1642f96243fe3e5397 | CHANGES (forked code-review, medium, scoped; 1 important, 3 nit). F1 r1's unmount cleanup cleared a phone's modal-drawer pick: moved to the home screen on collapse (b3504187d); F3 comment fixed; F4 e2e finds the row by name; F2 (`nativeEvent.key` fallback) declined: react-native-web passes `key` at the top level, e2e keyboard resize green |
+| Review A M4b | 3 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 414ff0587d954c5a01bd06619eb4be06dd1d05d0:b3504187df8836a4f330313e2ad0791b11711298 | MINOR-ONLY (forked code-review, medium, scoped). F1 "important": a selection kept when the window narrows below 600 px; the same on origin/main (no cleanup there), so not a defect of this diff, yet fixed (b181503d4, e2e drawer.spec "narrows"); F2-F4 nits fixed (comment, effect block body, e2e asserts the row is selected). Round limit reached; no further round |
+| Review B M4b (conformance, sonnet) | 1 | M4b | 0e604b6df | 4e241b222:0e604b6df | MINOR-ONLY (F1 T109 RTL e2e not possible on react-native-web, drift-M4b.md; F2 no e2e for Alt+N with no daemon online, nor `?`/Alt+N typed into the terminal; F3 Firefox/WebKit left to CI; F4 nit Go to tooltip). Left as follow-ups |
 
 ## Declined review findings
+
+- Review A M4b r1 F4 [nit] (Alt+N on Dvorak matches the physical N): declined, FR-033 and the clarification require `code === "KeyN"`. F5 [nit] (pane width estimate lags during a drag): kept, it reflows on release. F6 [nit] (shortcut in tooltips on native): the guard broke the native-rendered components jest project and the client ships to the web only; reverted (ae5f6c58e). F7 [nit] (sheet lists shortcuts with no handler on Settings): declined, SC-010 asks for 100% of shortcuts. F8 [nit] (`clamp` beside `clampWidth`): kept, the handle is generic over its bounds.
 
 - Review A M1a r1 F6 [MINOR] (dialogStack: `defaultPrevented` can never be true in the window capture listener, so inner widgets cannot take Escape first): comment corrected (3858b50); behaviour kept. The capture phase is required because react-native-web's TextInput stops Escape from bubbling (research R4), and no M1a widget inside a dialog needs Escape for itself. The check still covers another capture listener on `window` that ran first.
 - Review B M1a r1 F3 [MINOR] (latency.test.tsx rewritten): the reviewer asked for no fix; the change narrows the query to the tree's rows only, reason in drift-M1a.md.
 - Review B M1a r2 F1 [MINOR] (`attentionSessions` in attention.ts has no production caller now that AttentionList reads `triage().needsYou`; only tests use it): kept. Deleting it and repointing two tests is a code change after both round-2 CLEAN verdicts, which would void them for a MINOR; it is a one-line filter over `needsYou` and harmless. Listed under *Follow-ups not done*.
 
+- Review A M4a r1 F8 [nit] (`buildTree` duplicates `sidebarTree`'s grouping): kept both. `sidebarTree` feeds the Overview's triage, the Setup dialog's project group and the old row model; folding it into `buildTree` reshapes those callers for no behaviour change, outside M4a's tasks. Both are memoised per snapshot.
+
 ## Handover
 
-None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
+None.
 
 ## Open escalation
 
 None.
 
 ## Follow-ups not done
+
+- M4b Review B MINOR: T109's RTL e2e is not possible (react-native-web pins isRTL false); rail/breadcrumb/FAB mirroring untested. No e2e for Alt+N with no daemon online, or for `?`/Alt+N typed into the xterm terminal.
+
+- M4b unit (review A r2): below 600 px a worktree picked in the modal drawer is lost when the drawer closes (its history entry pops and the router remounts the home screen), so the floating FAB opens on the open session's worktree; pre-existing on origin/main, not fixed here.
+- M4b unit: no RTL e2e for the drawer, rail and resize handle (react-native-web pins `I18nManager.isRTL` to false and no RTL locale exists; jest covers the mirrored keys). M4a's review B MINORs on the pseudo-locale tree and the sticky header are folded into M4b; the Settings route drawer is still not (drift-M4b.md). M4a's Review B conformance re-dispatch not run (left noted). Drawer and shortcuts e2e ran in Chromium only locally.
+
+- M4a unit (red CI): real-stack e2e failed because sessions in non-default worktrees are collapsed by default (by design, `defaultExpanded`); stack.spec/terminal.spec now reveal the row via the sidebar filter. Product question left open: should the open session's worktree auto-expand? Not in spec. Review B MINORs not done: pseudo-locale assertion over sidebar-tree incl. filtered state (e2e/pseudo.spec.ts) and a check that filter/FAB/Add project stay visible while the tree scrolls.
+- M4a unit: local checks at the PR head: client jest 1122, lint 0, typecheck 0, Chromium mock e2e 112 passed before the r2 fixes and sidebar/dialogs/projects/smoke after; Firefox/WebKit left to CI. No Rust changed since 40c0eec1c and `scripts/gate.sh` stops at `cargo nextest` here, so it was not run: CI runs the full gate.
+- M4a unit: under a filter, Left on a forced-open row does nothing (opening and closing wait for the filter to clear); WAI-ARIA would move to the parent. Review A r2 F3, nit.
+- M4a unit: Review B (conformance) not run: this unit had no subagent tool (no `Agent`), and review A ran through the forked `code-review` skill. The orchestrator should dispatch review B on the PR's head.
+- M4a unit: the Settings route still has no drawer (M3b follow-up), not folded: it needs the filter state and the home screen's navigation lifted out of `index.tsx`. Fits M4b.
 
 - M3b unit (r1 fixes): client jest 1101, lint 0, typecheck 0, Chromium mock phone+md3 25 passed. No Rust changed since the M3b gate run (fmt/clippy green; env-only red `a_signed_commit_succeeds_with_the_delivered_key`), so `scripts/gate.sh` not re-run.
 
@@ -125,3 +153,6 @@ None.
 - M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.
 - Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
 
+
+
+M3b merged as PR #2188 (squash 40c0eec1c). Reviews: A r1 CHANGES (8 MAJOR fixed), r2 CLEAN (2 of 3 MINOR fixed); B r1 CHANGES, r2 drift rows added. CI fixes: phone scroll-restore e2e tapped an off-screen row and raced WebKit smooth scroll; real-stack e2e used End session/Rename now in session-menu and role names duplicated by FAB/Overview (now testIDs); US3-3 counts session-attention. Flakes re-run: daemon ws_terminal::an_evicted_position_starts_with_a_gap, client tests/sidebar/latency.test.tsx (102 ms vs 100). Next: M4a; merge this branch's ledger in. Same cloud orchestration as the M3a note.

@@ -317,19 +317,19 @@ Changes badge.
 **Independent Test**: one Tab enters the tree, arrows move, expand and collapse; the filter keeps
 matches and ancestors; one more Tab leaves.
 
-- [ ] T097 [P] [US6] Write failing jest tests in `tests/sidebar/tree.test.ts` for `buildTree(snapshot)` and `visibleRows(tree, expanded, filter)` (data-model *Sidebar tree row*, contracts/location-parent.md *Client rule*): daemon › project › worktree › session; the project's only top-level child is its `default` row; worktrees nest by `parentId`; absent, unlisted, other-project and cycle-closing parent ids nest under `default`; a worktree's children are its sessions, then its child worktrees; keys reuse `store.ts`'s `RowKey`; default expansion daemons, projects, `default` rows; the filter is a case-insensitive substring on the row name (project, worktree display name or branch, session label), keeps matches and ancestors forced open, returns "No matches" when empty, and clearing restores the saved expansion; rows under an offline daemon are greyed but focusable; 500 rows build and filter in under 16 ms.
-- [ ] T098 [P] [US6] Write failing Testing Library tests in `tests/components/TreeView.test.tsx`: `role="tree"`/`"treeitem"` with `aria-level`, `aria-expanded`, `aria-setsize`/`aria-posinset`; one roving `tabIndex`; Up/Down, Right (expand or first child), Left (collapse or parent), Home/End, Enter per US6 scenario 2, Left/Right mirrored under RTL; focus stays on the same key when rows move and goes to the parent when its row disappears.
-- [ ] T099 [P] [US6] Write failing Testing Library tests in `tests/sidebar/Sidebar.test.tsx`: the `sidebar-filter` box and the drawer's FAB and Add project stay visible while the tree (`sidebar-tree`) scrolls; a project row has a New worktree `IconAction` (`new-worktree-action`) and an `OverflowMenu` with Setup (`project-setup-action`) and Forget (`forget-project-action`), and its full name wraps or shows in a tooltip; a worktree row with changes shows a Changes badge `IconAction` that opens its Changes, and no "Changes" text line exists; Alt+Up/Down follow the tree's visible order.
-- [ ] T100 [US6] Write failing Playwright mock e2e in `e2e/sidebar.spec.ts` (three browsers): one Tab enters the tree and one more leaves it (SC-003); arrows, Home/End and Enter work; the filter shows matches with ancestors and "No matches"; worktrees nest under their mock parents and the unlisted-parent one under `default`; project names are readable at 240 and 480 px; axe `aria-*`, `button-name` and `color-contrast` pass on the tree in light and dark, and its rows and icon buttons show a focus indicator.
-- [ ] T101 [US6] Create `src/features/sidebar/tree.ts` with `buildTree` and `visibleRows`, memoised per snapshot (T097).
-- [ ] T102 [US6] Create `src/components/TreeView.tsx` (T098).
-- [ ] T103 [US6] Rebuild `src/features/sidebar/Sidebar.tsx` on `TreeView` with the filter in the `NavigationDrawer` header and in the modal drawer, and project rows with the New worktree `IconAction` and the Setup/Forget `OverflowMenu` (T099, T100).
-- [ ] T104 [US6] Add the Changes badge `IconAction` to `src/components/LocationRow.tsx` and remove the "Changes" text line; make `orderIndex` in `src/features/sidebar/store.ts` follow the tree's visible order (T099).
-- [ ] T105 [US6] Add every new M4a string to `src/i18n/en.json` and `src/i18n/pl.json` (catalog parity green) and run `e2e/pseudo.spec.ts` over the sidebar (SC-009).
+- [x] T097 [P] [US6] Write failing jest tests in `tests/sidebar/tree.test.ts` for `buildTree(snapshot)` and `visibleRows(tree, expanded, filter)` (data-model *Sidebar tree row*, contracts/location-parent.md *Client rule*): daemon › project › worktree › session; the project's only top-level child is its `default` row; worktrees nest by `parentId`; absent, unlisted, other-project and cycle-closing parent ids nest under `default`; a worktree's children are its sessions, then its child worktrees; keys reuse `store.ts`'s `RowKey`; default expansion daemons, projects, `default` rows; the filter is a case-insensitive substring on the row name (project, worktree display name or branch, session label), keeps matches and ancestors forced open, returns "No matches" when empty, and clearing restores the saved expansion; rows under an offline daemon are greyed but focusable; 500 rows build and filter in under 16 ms.
+- [x] T098 [P] [US6] Write failing Testing Library tests in `tests/components/TreeView.test.tsx`: `role="tree"`/`"treeitem"` with `aria-level`, `aria-expanded`, `aria-setsize`/`aria-posinset`; one roving `tabIndex`; Up/Down, Right (expand or first child), Left (collapse or parent), Home/End, Enter per US6 scenario 2, Left/Right mirrored under RTL; focus stays on the same key when rows move and goes to the parent when its row disappears.
+- [x] T099 [P] [US6] Write failing Testing Library tests in `tests/sidebar/Sidebar.test.tsx`: the `sidebar-filter` box and the drawer's FAB and Add project stay visible while the tree (`sidebar-tree`) scrolls; a project row has a New worktree `IconAction` (`new-worktree-action`) and an `OverflowMenu` with Setup (`project-setup-action`) and Forget (`forget-project-action`), and its full name wraps or shows in a tooltip; a worktree row with changes shows a Changes badge `IconAction` that opens its Changes, and no "Changes" text line exists; Alt+Up/Down follow the tree's visible order.
+- [x] T100 [US6] Write failing Playwright mock e2e in `e2e/sidebar.spec.ts` (three browsers): one Tab enters the tree and one more leaves it (SC-003); arrows, Home/End and Enter work; the filter shows matches with ancestors and "No matches"; worktrees nest under their mock parents and the unlisted-parent one under `default`; project names are readable at 240 and 480 px; axe `aria-*`, `button-name` and `color-contrast` pass on the tree in light and dark, and its rows and icon buttons show a focus indicator.
+- [x] T101 [US6] Create `src/features/sidebar/tree.ts` with `buildTree` and `visibleRows`, memoised per snapshot (T097).
+- [x] T102 [US6] Create `src/components/TreeView.tsx` (T098).
+- [x] T103 [US6] Rebuild `src/features/sidebar/Sidebar.tsx` on `TreeView` with the filter in the `NavigationDrawer` header and in the modal drawer, and project rows with the New worktree `IconAction` and the Setup/Forget `OverflowMenu` (T099, T100).
+- [x] T104 [US6] Add the Changes badge `IconAction` to `src/components/LocationRow.tsx` and remove the "Changes" text line; make `orderIndex` in `src/features/sidebar/store.ts` follow the tree's visible order (T099).
+- [x] T105 [US6] Add every new M4a string to `src/i18n/en.json` and `src/i18n/pl.json` (catalog parity green) and run `e2e/pseudo.spec.ts` over the sidebar (SC-009).
 
 ### M4a documentation
 
-- [ ] T106 Update `docs/user-guide/web-client.md` for M4a: the sidebar tree and its keys, nesting by parent, the filter, project-row actions and the Changes badge.
+- [x] T106 Update `docs/user-guide/web-client.md` for M4a: the sidebar tree and its keys, nesting by parent, the filter, project-row actions and the Changes badge.
 
 ---
 
@@ -340,11 +340,11 @@ matches and ancestors; one more Tab leaves.
 
 **Independent Test**: drag to 400 px, collapse, reload: collapsed to the rail; expand: 400 px.
 
-- [ ] T107 [P] [US7] Write failing Testing Library tests in `tests/components/ResizeHandle.test.tsx`: `role="separator"`, `aria-orientation="vertical"`, `aria-valuemin/max/now`; Left/Right change the value by `step` (16) clamped to `min`/`max`, mirrored under RTL; Home/End go to the bounds; `onCommit` fires on release and on a key change; `drawer-resize`.
-- [ ] T108 [P] [US7] Write failing Testing Library tests in `tests/components/NavigationRail.test.tsx`: at most 80 px wide; order icon-only FAB, destinations, expand control; the expand control calls `onExpand`; `rail`.
-- [ ] T109 [US7] Write failing Playwright mock e2e in `e2e/drawer.spec.ts` (three browsers): dragging the edge and the keyboard resize within 240–480 px; the navigation icon collapses to the rail and expands back; width and collapsed state survive a reload (SC-008); Tab order top app bar, rail (FAB first), content, and axe passes on the rail and the resize handle in light and dark; under `dir="rtl"` the drawer side, resize direction, back arrow, breadcrumb, rail and phone FAB mirror; and add the rail gate (content pane ≥ 1340 px at 1440 × 900, SC-011) to `e2e/screenshots.spec.ts`.
-- [ ] T110 [P] [US7] Create `src/components/ResizeHandle.tsx` (`PanResponder` drag, keyboard, `I18nManager.isRTL`) (T107).
-- [ ] T111 [P] [US7] Create `src/components/NavigationRail.tsx` (T108).
+- [x] T107 [P] [US7] Write failing Testing Library tests in `tests/components/ResizeHandle.test.tsx`: `role="separator"`, `aria-orientation="vertical"`, `aria-valuemin/max/now`; Left/Right change the value by `step` (16) clamped to `min`/`max`, mirrored under RTL; Home/End go to the bounds; `onCommit` fires on release and on a key change; `drawer-resize`.
+- [x] T108 [P] [US7] Write failing Testing Library tests in `tests/components/NavigationRail.test.tsx`: at most 80 px wide; order icon-only FAB, destinations, expand control; the expand control calls `onExpand`; `rail`.
+- [x] T109 [US7] Write failing Playwright mock e2e in `e2e/drawer.spec.ts` (three browsers): dragging the edge and the keyboard resize within 240–480 px; the navigation icon collapses to the rail and expands back; width and collapsed state survive a reload (SC-008); Tab order top app bar, rail (FAB first), content, and axe passes on the rail and the resize handle in light and dark; under `dir="rtl"` the drawer side, resize direction, back arrow, breadcrumb, rail and phone FAB mirror; and add the rail gate (content pane ≥ 1340 px at 1440 × 900, SC-011) to `e2e/screenshots.spec.ts`.
+- [x] T110 [P] [US7] Create `src/components/ResizeHandle.tsx` (captured pointer drag, keyboard, `I18nManager.isRTL`) (T107).
+- [x] T111 [P] [US7] Create `src/components/NavigationRail.tsx` (T108).
 
 ---
 
@@ -355,20 +355,20 @@ matches and ancestors; one more Tab leaves.
 **Independent Test**: `?` outside a text field lists every shortcut; Settings and Go to tooltips name
 their keys; Alt+N opens New session.
 
-- [ ] T112 [P] [US10] Write failing jest tests in `tests/navigation/shortcuts.test.ts` (data-model *Shortcut*): Alt+N matches `code === "KeyN"` with `altKey` and no Ctrl/Meta/Shift, so AltGr+N (Ctrl+Alt) and "ń" do not; `?` matches the typed `key === "?"`; both are skipped in a text field and while `dialogStack` is not empty; the moved `isSessionStepKey` and Ctrl/Cmd+K matchers behave as before; display keys use Cmd/Option on macOS; every registered matcher has a sheet row (SC-010).
-- [ ] T113 [P] [US10] Write failing Testing Library tests in `tests/components/ShortcutSheet.test.tsx` (an `AppDialog` listing the registry with platform keys, `shortcut-sheet`, Escape closes it) and extend `tests/components/IconAction.test.tsx` (the `shortcut` prop appends the shortcut's keys to the tooltip) and `tests/components/NewSessionFab.test.tsx` (the FAB's tooltip names Alt+N, Option+N on macOS).
-- [ ] T114 [US10] Write failing Playwright mock e2e in `e2e/shortcuts.spec.ts` (three browsers): `?` opens the sheet and Escape closes it; Alt+N opens New session, AltGr+N does not, neither fires in a text field or with a menu open; the Settings, Go to and FAB tooltips name their keys; axe passes on the open sheet.
+- [x] T112 [P] [US10] Write failing jest tests in `tests/navigation/shortcuts.test.ts` (data-model *Shortcut*): Alt+N matches `code === "KeyN"` with `altKey` and no Ctrl/Meta/Shift, so AltGr+N (Ctrl+Alt) and "ń" do not; `?` matches the typed `key === "?"`; both are skipped in a text field and while `dialogStack` is not empty; the moved `isSessionStepKey` and Ctrl/Cmd+K matchers behave as before; display keys use Cmd/Option on macOS; every registered matcher has a sheet row (SC-010).
+- [x] T113 [P] [US10] Write failing Testing Library tests in `tests/components/ShortcutSheet.test.tsx` (an `AppDialog` listing the registry with platform keys, `shortcut-sheet`, Escape closes it) and extend `tests/components/IconAction.test.tsx` (the `shortcut` prop appends the shortcut's keys to the tooltip) and `tests/components/NewSessionFab.test.tsx` (the FAB's tooltip names Alt+N, Option+N on macOS).
+- [x] T114 [US10] Write failing Playwright mock e2e in `e2e/shortcuts.spec.ts` (three browsers): `?` opens the sheet and Escape closes it; Alt+N opens New session, AltGr+N does not, neither fires in a text field or with a menu open; the Go to and FAB tooltips name their keys (Settings has no shortcut, D20); axe passes on the open sheet.
 
 ### Implementation for User Stories 7 and 10
 
-- [ ] T115 [US7] Put `ResizeHandle` on the `NavigationDrawer` end edge writing `preferences.drawerWidth` on commit, and in `src/features/shell/AppShell.tsx` show `NavigationRail` (icon-only `NewSessionFab`, Overview destination, expand control) instead of hiding the drawer when `drawerCollapsed` (T109, T110, T111).
-- [ ] T116 [US10] Create `src/features/navigation/shortcuts.ts`, moving `isSessionStepKey` from `src/features/navigation/keys.ts` and Ctrl/Cmd+K from `src/features/navigation/QuickSwitcher.tsx` into it, with the new `?` and Alt+N entries and one global handler (T112).
-- [ ] T117 [US10] Create `src/components/ShortcutSheet.tsx`, add the `shortcut` prop to `src/components/IconAction.tsx`, and set it on Go to, Settings and the FAB in `src/features/shell/AppShell.tsx` and `src/components/NewSessionFab.tsx` (T113, T114).
-- [ ] T118 [US10] Add every new M4b string to `src/i18n/en.json` and `src/i18n/pl.json` (catalog parity green) and run `e2e/pseudo.spec.ts` over the rail and the shortcut sheet (SC-009).
+- [x] T115 [US7] Put `ResizeHandle` on the `NavigationDrawer` end edge writing `preferences.drawerWidth` on commit, and in `src/features/shell/AppShell.tsx` show `NavigationRail` (icon-only `NewSessionFab`, Overview destination, expand control) instead of hiding the drawer when `drawerCollapsed` (T109, T110, T111).
+- [x] T116 [US10] Create `src/features/navigation/shortcuts.ts`, moving `isSessionStepKey` from `src/features/navigation/keys.ts` and Ctrl/Cmd+K from `src/features/navigation/QuickSwitcher.tsx` into it, with the new `?` and Alt+N entries and one global handler (T112).
+- [x] T117 [US10] Create `src/components/ShortcutSheet.tsx`, add the `shortcut` prop to `src/components/IconAction.tsx`, and name the shortcuts of Go to and the FAB in `src/features/shell/AppShell.tsx` and `src/components/NewSessionFab.tsx` (T113, T114).
+- [x] T118 [US10] Add every new M4b string to `src/i18n/en.json` and `src/i18n/pl.json` (catalog parity green) and run `e2e/pseudo.spec.ts` over the rail and the shortcut sheet (SC-009).
 
 ### M4b documentation
 
-- [ ] T119 Update `docs/user-guide/web-client.md` for M4b: resizing the drawer and the rail, the shortcut sheet and Alt+N, shortcut tooltips.
+- [x] T119 Update `docs/user-guide/web-client.md` for M4b: resizing the drawer and the rail, the shortcut sheet and Alt+N, shortcut tooltips.
 
 **Checkpoint**: every story works.
 

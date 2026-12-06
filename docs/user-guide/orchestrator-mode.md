@@ -176,7 +176,19 @@ directory, readable only by the user the orchestrator runs as (directory mode `0
 machine or the volume holding its data directory, can read the values. Give each token the least
 access it needs.
 
-The per-daemon *GitHub token* in each daemon's settings still works as before.
+The per-daemon *GitHub token* in each daemon's settings still works for a daemon that takes no work
+orders from the orchestrator (an older daemon). A daemon that does is refused it (*This daemon takes
+its GitHub tokens from the orchestrator*); its settings show instead the tokens it holds for work in
+progress, by name, never by value.
+
+**Moving from a daemon's own token.** When an upgraded daemon links, the orchestrator takes over what
+the daemon had: its projects go into the registry below (a project already there gains the daemon as a
+placement) and its stored GitHub token becomes the orchestrator's token `daemon-<daemon id>`, mapped to
+those projects that had no mapping. A name already taken by another value gets the daemon's id added
+(`daemon-d1-d1`); an equal value is kept as it is. *Orchestrator GitHub tokens* then shows a notice,
+once, naming the token and its projects; *Got it* dismisses it in this browser. The daemon deletes its
+token file only after the orchestrator confirmed the import; a cut link or a restart retries it, and
+nothing is imported twice. Its `projects.json` stays for now.
 
 ### Projects and their tokens
 
@@ -192,8 +204,23 @@ to be connected: the registry, the mappings and the tokens are the orchestrator'
 - **Placements**: the daemons that may run the project's work, each with the project's path on it.
   Type a daemon's id and the path, press *Add placement*; *Remove* drops one.
 
-The registry, its mappings and placements are kept in the orchestrator's database and survive a
-restart. A mapping made before this version is in the registry after the upgrade.
+- **Environment variables**: under each project, the names of the daemon's variables that its
+  sessions and setup scripts also get, besides `PATH`, `HOME`, `LANG` and the other basics. Type a
+  name under *Variable name* and press *Add variable*; *Remove* drops one. A name is trimmed and may
+  hold letters, digits and underscores, not starting with a digit. A reserved name (`GH_TOKEN`,
+  `GITHUB_TOKEN`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_CONFIG_*`,
+  `MICOLD_*` and the other names the daemon owns) is refused with *This variable is set by the daemon
+  or carries a credential; use the token store or an upstream credential instead*, and nothing is
+  saved. The order carries the names only; the value is the daemon's own. A daemon's own default
+  list (`session.env_allowlist` in its configuration file) is edited under that daemon in *Settings*,
+  *Variables for every project of this daemon*; the two are added together.
+
+After an upgrade, a daemon that dropped variables it used to pass on lists their names once under
+its row in *Daemons* (names only, never values), with a *Dismiss the notice* button; the orchestrator
+keeps it until you press it, across a restart. The session view shows the names a session received.
+
+The registry, its mappings, allowlists and placements are kept in the orchestrator's database and
+survive a restart. A mapping made before this version is in the registry after the upgrade.
 
 ### GitHub reads need no `gh`
 

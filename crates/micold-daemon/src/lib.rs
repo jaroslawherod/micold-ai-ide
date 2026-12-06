@@ -21,6 +21,8 @@ pub mod credential_config;
 pub mod e2e_link;
 /// Tailing a provider's own append-only event log for busy/idle evidence (feature 026, T064).
 pub mod enroll;
+pub mod env_allowlist_edit;
+pub mod env_notice;
 pub mod event_log;
 pub mod framer;
 pub mod gh_shim;
@@ -36,6 +38,7 @@ pub mod input_driver;
 pub mod jira_reads;
 pub mod logging;
 pub mod mcp;
+pub mod migration_files;
 pub mod ops;
 pub mod orchestrator;
 pub mod orchestrator_link;

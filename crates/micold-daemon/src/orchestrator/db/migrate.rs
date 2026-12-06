@@ -63,7 +63,7 @@ pub async fn check_not_newer(
 
 /// Apply every migration of `migrator` the database lacks, forward only. PostgreSQL serialises
 /// starters with sqlx's advisory lock. SQLite has none in sqlx's migrator, so a second starter
-/// can lose the race with `table … already exists` or a busy database: it retries, re-reading
+/// can lose the race with `table … already exists`, `duplicate column name` (an `ALTER TABLE … ADD COLUMN`, migration 0006) or a busy database: it retries, re-reading
 /// `_sqlx_migrations`, until the other starter's work is recorded and the run finds nothing to do.
 pub async fn run_forward(migrator: &'static Migrator, pool: &AnyPool) -> Result<(), StoreError> {
     run_forward_with(migrator, || migrator.run(pool)).await
@@ -97,7 +97,10 @@ where
 /// Whether another starter created what this one tried to create, or holds the write lock.
 fn lost_the_race(error: &sqlx::Error) -> bool {
     let text = error.to_string();
-    text.contains("already exists") || text.contains("locked") || text.contains("busy")
+    text.contains("already exists")
+        || text.contains("duplicate column")
+        || text.contains("locked")
+        || text.contains("busy")
 }
 
 fn schema_error(migrator: &Migrator, error: MigrateError) -> StoreError {

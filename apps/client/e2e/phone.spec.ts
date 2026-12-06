@@ -101,7 +101,7 @@ test("a session chosen in the modal drawer closes it and opens the session", asy
 
 test("in Changes a tapped file opens as its own level, and its back arrow returns to the list", async ({ page }) => {
   await page.getByTestId("nav-toggle").click();
-  await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click();
+  await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
   await expect(page.getByTestId("changes-list")).toBeVisible();
   await expect(page.getByTestId("changes-diff")).toHaveCount(0);
   await page.getByTestId("changed-file").first().click();
@@ -126,7 +126,7 @@ test("F1: the back arrow from a session opened over another session returns to t
 
 test("F4: a file the Changes list does not hold shows the list, not an empty diff level", async ({ page }) => {
   await page.getByTestId("nav-toggle").click();
-  await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click();
+  await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
   await expect(page.getByTestId("changes-list")).toBeVisible();
   const url = new URL(page.url());
   url.searchParams.set("file", "no/such/file.ts");

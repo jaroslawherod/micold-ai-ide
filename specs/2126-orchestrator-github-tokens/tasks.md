@@ -90,15 +90,18 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 Migration is two steps, so no milestone deletes what a later one still needs: step 1 (here, `migration/1`) uploads projects and the token and deletes only the token file; step 2 (M8, `migration/2`) uploads Jira and review settings; `projects.json` and per-project settings are deleted only in M9, when the daemon runs stateless (contracts/migration.md).
 
-- [ ] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test
-- [ ] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
-- [ ] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests answer `unsupported` only for a work-order-capable daemon, an older daemon keeps them
-- [ ] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
-- [ ] T053 [US4] Implement `migration.rs`, `orchestrator/migrate_daemon.rs`, `migrations` table, daemon `migration.pending` marker, Upload/Ack/Complete/Confirmed messages (contracts/migration.md, format 1)
-- [ ] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
-- [ ] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
-- [ ] T056 [US4] User guide migration note and `daemon-configuration.md` update
-- [ ] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept
+- [x] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test (a seeded 500-case generator in a plain `#[test]`, `a_retried_upload_changes_nothing`: `proptest` is no dev-dependency of micold-core; drift-M6.md)
+- [x] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
+- [x] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests are refused `github_tokens_moved` only for a daemon announcing work-order and task-token capability, with the token store; an older daemon keeps them (drift-M6.md)
+- [x] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
+- [x] T053 [US4] Implement `migration.rs`, `orchestrator/migrate_daemon.rs`, `migrations` table, daemon `migration.pending` marker, Upload/Ack/Complete/Confirmed messages (contracts/migration.md, format 1)
+- [x] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
+- [x] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
+- [x] T056 [US4] User guide migration note and `daemon-configuration.md` update
+- [x] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept
+- [x] T057a [US2] Session orders from the orchestrator (M5b follow-up): a session created in an existing location is preceded by a `location` work order (`WorkOrderKind::Location`, task id `location:<location id>`, one task per location, a second session re-holds it keeping its socket); the orchestrator sends `EndTask` when the last session of the location ends or a lone create fails (`ws_session_token.rs`: two projects with two tokens over `/api/ws`, an older daemon gets none)
+- [x] T057b [US2] Session shells get the task's git environment and, with a token and `[git] ssh_to_https`, the SSH-to-HTTPS rewrite (drift-M5b.md gap; `state.rs` `shell_env_for` unit test)
+- [x] T057c [US2] Worktree orders keep working with a private GitHub submodule fetched by `git submodule update --init --recursive` with the handed-over token (`ws_worktree_token.rs`, kept green)
 
 ### M7 e2e of B on kind (US7, FR-015, FR-025, SC-012)
 
@@ -180,17 +183,17 @@ Issue #2175; plan D19 to D24. Starts after M5a and M5b (work order, `task_tokens
 
 ### M15 explicit session environment and allowlist (US13, FR-044 to FR-048, SC-020; after M4 and M5a)
 
-- [ ] T101 [US13] Red tests: `session_env::build` (basics, daemon-set, allowlist union, absent name left unset, `is_reserved_env_name` parity with `daemon_config::validate::is_reserved` plus `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, name validation) (`crates/micold-core/src/session_env.rs` tests)
-- [ ] T102 [US13] `session_env.rs`: pure builder, platform basics, `is_reserved_env_name`; `is_reserved` made `pub(crate)` and re-exported from `daemon_config`, not copied
-- [ ] T103 [US13] Red tests per spawn site (terminal, structured, setup script `setup_env_for`/`run_blocking`, local mode): a `SECRET_PROBE` in the daemon environment is absent, present when allowlisted (`crates/micold-daemon/tests/`)
-- [ ] T104 [US13] `env_clear()` then the builder at every spawn in `supervisor.rs`, `structured.rs`, `setup.rs`; `apply_env_hygiene` kept as a safety net; `session.env_allowlist` daemon-wide default in the daemon configuration; capability `session-env/1`
-- [ ] T104a [US13] Red tests: `update_project` with a reserved name gets `env_reserved {name}`; a work order with a reserved name gets `WorkOrderAck {code: env_reserved}`; `SessionSummary.env_received` lists names only and leaves out absent names; the `env_allowlist` migration round-trips; `session.env_allowlist` in the daemon configuration with a reserved name is refused (`crates/micold-daemon/tests/orchestrator/`, `crates/micold-daemon/tests/`, `crates/micold-core/src/daemon_config/` tests)
-- [ ] T105 [US13] Registry: migration for `projects.env_allowlist`, `update_project` patch, `env_reserved {name}` refusal on save, `WorkOrder.env_allowlist` (names only, `serde(default)`), daemon refusal `WorkOrderAck {code: env_reserved}`, `SessionSummary.env_received`; generated TS (`scripts/api-types.sh`)
-- [ ] T106 [US13] Red tests for the upgrade notice: marker `env-notice` written after the notice, once, `env-notice.pending` resent on connect until `EnvNoticeAck`, a crash repeats it, names only, orchestrator dedupes per daemon (`crates/micold-daemon/`)
-- [ ] T107 [US13] `DaemonMsg::EnvNotice`, `ClientMsg::EnvNoticeAck`, attention item in `attention.rs`, orchestrator once-per-daemon item
-- [ ] T107a [US13] Red client tests (FR-048): allowlist editor, daemon default, received-names view and notice item in `apps/client/tests/settings/orchestratorProjects.test.tsx`; en/pl keys and no hard-coded strings in `apps/client/tests/i18n/catalog.test.ts`; Playwright flow in `apps/client/e2e/settings-allowlist.spec.ts` (chromium, firefox, webkit, geometry gates)
-- [ ] T108 [US13] Client (names validated with the generated validator from the shared types, plan D23, Principle V; no client copy of the rule): allowlist control on the project page and the daemon default, received-names view, notice item (shared name-list editor if none exists); `en`/`pl`; makes T107a pass (`apps/client/src/features/settings/`, `apps/client/src/i18n/`, `apps/client/e2e/`)
-- [ ] T109 [US13] Docs: `docs/user-guide/orchestrator-mode.md` and `daemon-configuration.md` (allowlist, basics, reserved names, notice); migration note in `contracts/migration.md`
+- [x] T101 [US13] Red tests: `session_env::build` (basics, daemon-set, allowlist union, absent name left unset, `is_reserved_env_name` parity with `daemon_config::validate::is_reserved` plus `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, name validation) (`crates/micold-core/src/session_env.rs` tests)
+- [x] T102 [US13] `session_env.rs`: pure builder, platform basics, `is_reserved_env_name`; `is_reserved` made `pub(crate)` and re-exported from `daemon_config`, not copied
+- [x] T103 [US13] Red tests per spawn site (terminal, structured, setup script `setup_env_for`/`run_blocking`, local mode): a `SECRET_PROBE` in the daemon environment is absent, present when allowlisted (`crates/micold-daemon/tests/`)
+- [x] T104 [US13] `env_clear()` then the builder at every spawn in `supervisor.rs`, `structured.rs`, `setup.rs`; `apply_env_hygiene` kept as a safety net; `session.env_allowlist` daemon-wide default in the daemon configuration; capability `session-env/1`
+- [x] T104a [US13] Red tests: `update_project` with a reserved name gets `env_reserved {name}`; a work order with a reserved name gets `WorkOrderAck {code: env_reserved}`; `SessionSummary.env_received` lists names only and leaves out absent names; the `env_allowlist` migration round-trips; `session.env_allowlist` in the daemon configuration with a reserved name is refused (`crates/micold-daemon/tests/orchestrator/`, `crates/micold-daemon/tests/`, `crates/micold-core/src/daemon_config/` tests)
+- [x] T105 [US13] Registry: migration for `projects.env_allowlist`, `update_project` patch, `env_reserved {name}` refusal on save, `WorkOrder.env_allowlist` (names only, `serde(default)`), daemon refusal `WorkOrderAck {code: env_reserved}`, `SessionSummary.env_received`; generated TS (`scripts/api-types.sh`)
+- [x] T106 [US13] Red tests for the upgrade notice: marker `env-notice` written after the notice, once, `env-notice.pending` resent on connect until `EnvNoticeAck`, a crash repeats it, names only, orchestrator dedupes per daemon (`crates/micold-daemon/`)
+- [x] T107 [US13] `DaemonMsg::EnvNotice`, `ClientMsg::EnvNoticeAck`, attention item in `attention.rs`, orchestrator once-per-daemon item
+- [x] T107a [US13] Red client tests (FR-048): allowlist editor, daemon default, received-names view and notice item in `apps/client/tests/settings/orchestratorProjects.test.tsx`; en/pl keys and no hard-coded strings in `apps/client/tests/i18n/catalog.test.ts`; Playwright flow in `apps/client/e2e/settings-allowlist.spec.ts` (chromium, firefox, webkit, geometry gates)
+- [x] T108 [US13] Client (names validated with the generated validator from the shared types, plan D23, Principle V; no client copy of the rule): allowlist control on the project page and the daemon default, received-names view, notice item (shared name-list editor if none exists); `en`/`pl`; makes T107a pass (`apps/client/src/features/settings/`, `apps/client/src/i18n/`, `apps/client/e2e/`)
+- [x] T109 [US13] Docs: `docs/user-guide/orchestrator-mode.md` and `daemon-configuration.md` (allowlist, basics, reserved names, notice); migration note in `contracts/migration.md`
 
 ### M16 credential relay for MCP tools (US12, FR-037 to FR-043, SC-019; after M5a and M5b)
 

@@ -31,7 +31,7 @@ async function textButtonsIn(page: Page, testId: string): Promise<number> {
 const views: { name: string; open: (page: Page) => Promise<void> }[] = [
   { name: "Overview", open: async () => {} },
   { name: "session", open: async (page) => void (await page.getByTestId("session-row").first().click()) },
-  { name: "Changes", open: async (page) => void (await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click()) },
+  { name: "Changes", open: async (page) => void (await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click()) },
   { name: "Settings", open: async (page) => void (await page.getByTestId("settings-open").click()) },
 ];
 
@@ -87,7 +87,7 @@ test("each pane header and Overview card shows at most one text button", async (
   for (let i = 0; i < 5; i++) expect(await textButtonsIn(page, "overview-card").then((n) => n)).toBeLessThanOrEqual(1);
   await page.getByTestId("session-row").first().click();
   expect(await textButtonsIn(page, "session-header")).toBeLessThanOrEqual(1);
-  await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click();
+  await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
   await expect(page.getByTestId("changes-view")).toBeVisible();
   expect(await textButtonsIn(page, "changes-pane-header")).toBeLessThanOrEqual(1);
 });
