@@ -22,8 +22,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T015 | full | explicit Auto: core, daemon, API, kind e2e | | pending |
-| M2 | T016–T022 | full | web control and Auto default | | pending |
+| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | pending |
+| M2 | T019–T025 | full | web control and Auto default | | pending |
 
 ## Decisions
 
