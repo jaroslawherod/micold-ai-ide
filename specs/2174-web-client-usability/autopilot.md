@@ -98,6 +98,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M4b | 1 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 3757cd4f7d7c773e8599a8727616ffc20be43aec:80cdb4d5bf7967836922ea5f925d12f97141fffc | CHANGES (forked code-review skill, high; 1 important, 7 nit). F1 rail New session used a worktree selected in the hidden tree: fixed (ea894a898, e2e drawer.spec "hidden tree", red proved); F2 same session after the Overview not re-revealed: fixed; F3 modified arrows on the resize handle: fixed; F4, F5, F6, F7, F8 declined (see Declined) |
 | Review A M4b | 2 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | f3f94730a7827fd92fc8f908f7abcd97284af883:ae5f6c58e2db252d84044e1642f96243fe3e5397 | CHANGES (forked code-review, medium, scoped; 1 important, 3 nit). F1 r1's unmount cleanup cleared a phone's modal-drawer pick: moved to the home screen on collapse (b3504187d); F3 comment fixed; F4 e2e finds the row by name; F2 (`nativeEvent.key` fallback) declined: react-native-web passes `key` at the top level, e2e keyboard resize green |
 | Review A M4b | 3 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 414ff0587d954c5a01bd06619eb4be06dd1d05d0:b3504187df8836a4f330313e2ad0791b11711298 | MINOR-ONLY (forked code-review, medium, scoped). F1 "important": a selection kept when the window narrows below 600 px; the same on origin/main (no cleanup there), so not a defect of this diff, yet fixed (b181503d4, e2e drawer.spec "narrows"); F2-F4 nits fixed (comment, effect block body, e2e asserts the row is selected). Round limit reached; no further round |
+| Review B M4b (conformance, sonnet) | 1 | M4b | 0e604b6df | 4e241b222:0e604b6df | MINOR-ONLY (F1 T109 RTL e2e not possible on react-native-web, drift-M4b.md; F2 no e2e for Alt+N with no daemon online, nor `?`/Alt+N typed into the terminal; F3 Firefox/WebKit left to CI; F4 nit Go to tooltip). Left as follow-ups |
 
 ## Declined review findings
 
@@ -118,6 +119,8 @@ None.
 None.
 
 ## Follow-ups not done
+
+- M4b Review B MINOR: T109's RTL e2e is not possible (react-native-web pins isRTL false); rail/breadcrumb/FAB mirroring untested. No e2e for Alt+N with no daemon online, or for `?`/Alt+N typed into the xterm terminal.
 
 - M4b unit (review A r2): below 600 px a worktree picked in the modal drawer is lost when the drawer closes (its history entry pops and the router remounts the home screen), so the floating FAB opens on the open session's worktree; pre-existing on origin/main, not fixed here.
 - M4b unit: no RTL e2e for the drawer, rail and resize handle (react-native-web pins `I18nManager.isRTL` to false and no RTL locale exists; jest covers the mirrored keys). M4a's review B MINORs on the pseudo-locale tree and the sticky header are folded into M4b; the Settings route drawer is still not (drift-M4b.md). M4a's Review B conformance re-dispatch not run (left noted). Drawer and shortcuts e2e ran in Chromium only locally.
