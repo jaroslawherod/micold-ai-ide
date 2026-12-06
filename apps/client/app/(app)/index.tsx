@@ -197,7 +197,7 @@ function Home() {
         project={changesOf.project}
         location={changesOf.location}
         width={estimatedWidth}
-        onClose={() => history.replace(undefined)}
+        onClose={() => (history.file === undefined ? history.up() : history.replace(undefined))}
         {...(history.file !== undefined ? { file: history.file } : {})}
         onFile={history.openFile}
       />

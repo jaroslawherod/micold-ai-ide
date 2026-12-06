@@ -51,8 +51,11 @@ function parentOf(v: HomeView): HomeView {
  * The entries this page went through, in module state so a remount of the home screen keeps it
  * (2174 review F7). `pos` is the entry shown; a `popstate` is told Back from Forward by whether the
  * URL it lands on is the entry below or above (F6). `pending` holds a `router.back()` until the URL
- * changes, so a double tap goes up one level (F5).
+ * changes (or on a `popstate`, or after `PENDING_MS`), so a double tap goes up one level (F5).
  */
+const PENDING_MS = 500;
+let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+
 export const trail = {
   keys: [] as string[],
   pos: 0,
@@ -105,6 +108,7 @@ export function useSessionHistory(): SessionHistory {
     const listener = () => {
       popped.current = true;
       asked.current = null;
+      trail.pending = false;
     };
     window.addEventListener("popstate", listener);
     return () => window.removeEventListener("popstate", listener);
@@ -161,6 +165,11 @@ export function useSessionHistory(): SessionHistory {
     if (trail.pos > 0 && trail.keys[trail.pos - 1] === parent) {
       popped.current = true;
       trail.pending = true;
+      // A back that never changes the URL must not leave the arrow dead.
+      clearTimeout(pendingTimer);
+      pendingTimer = setTimeout(() => {
+        trail.pending = false;
+      }, PENDING_MS);
       router.back();
     } else navigate(parentOf(current), "replace");
   }, [navigate, router]);

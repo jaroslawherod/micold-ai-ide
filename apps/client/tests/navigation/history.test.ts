@@ -184,6 +184,26 @@ describe("useSessionHistory", () => {
     expect(routerCalls.replace).not.toHaveBeenCalled();
   });
 
+  it("F5: a back that never changes the URL stops blocking after 500 ms", () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = renderHook();
+      act(() => result.current.openChanges(loc));
+      act(() => result.current.openFile("src/a.ts"));
+      routerCalls.back.mockImplementationOnce(() => undefined);
+      act(() => result.current.up());
+      act(() => result.current.up());
+      expect(routerCalls.back).toHaveBeenCalledTimes(1);
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+      act(() => result.current.up());
+      expect(routerCalls.back).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("F6: after the browser's Back then Forward, the in-app back still pops the entry below", () => {
     const { result } = renderHook();
     act(() => result.current.openChanges(loc));

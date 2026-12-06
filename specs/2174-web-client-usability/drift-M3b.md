@@ -26,3 +26,13 @@
 | `apps/client/src/features/changes/ChangesView.tsx` (review A r1) | A comment opened from the review drawer in the narrow levels goes through `onFile` (F3); a `&file=` the loaded list does not hold goes back to the list (F4). |
 | `apps/client/app/(app)/index.tsx` (review A r1) | The narrow Changes close replaces the entry with the list (F8, one press); the saved list offset is restored once and then cleared; the ended-session notice clears when another session opens. |
 | `apps/client/e2e/md3.spec.ts` | The filled-button count is a heuristic: a labelled `role=button` on an opaque, saturated fill (Paper puts no mode in the DOM); the old `data-mode` check could never match. |
+| `apps/client/src/components/NavigationDrawer.tsx` | New (T078): the MD3 standard drawer, `width` wide on `surfaceContainerLow` with an end-edge divider; `header` stays put, `children` scroll in `drawer-body`, `footer?` below. No `onResize` yet (M4b). |
+| `apps/client/src/components/NewSessionFab.tsx` | New (T077): `extended`, `icon` and `floating` variants over Paper's `FAB`, with a tooltip and `disabledReason`; exports `FAB_RESERVE` (the list's free room below its last row). |
+| `apps/client/tests/components/ModalDrawer.test.tsx`, `NavigationDrawer.test.tsx`, `NewSessionFab.test.tsx` | New (T074-T076): the three drawer components' contracts, written before them. |
+| `apps/client/tests/navigation/history.test.ts` | Extended (T080): `up()`/back, `popstate` Back vs Forward, the pending-back block (review A r1 F1, F5-F7). Round 2 adds the 500 ms clear of a pending back. |
+| `apps/client/tests/session/sessionHeader.test.tsx` | Extended (T086): `session-back` back arrow and breadcrumb in place of the "Overview" text button. |
+| `apps/client/tests/shell/AppShell.test.tsx` | Extended (T081, T087; T060's file): phone list/detail levels, saved scroll offset, and the wide `NavigationDrawer` with its FAB and Overview destination. |
+| `apps/client/e2e/phone.spec.ts` | New (T082): phone levels at 390 x 844, browser Back and the back arrow, scroll restore. |
+| `apps/client/app/(app)/index.tsx` (review A r2) | The narrow Changes close is `history.up()` when no file is open (a replace when one is). |
+| `apps/client/src/features/navigation/history.ts` (review A r2) | `trail.pending` also clears on `popstate` and after 500 ms, so the back arrow cannot go dead. |
+| Note | `scripts/autopilot/plan-drift.sh` does not expand brace shorthand such as `e2e/{a,b}.spec.ts`; the rows above that use it are matched by hand. |
