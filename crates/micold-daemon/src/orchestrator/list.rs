@@ -29,6 +29,7 @@ use micold_core::protocol::version::{
 use tokio::sync::mpsc;
 
 use super::hub::{Opened, WRITER_QUEUE};
+use super::watch::Watches;
 use super::Shared;
 
 /// How long one daemon has to answer a list (FR-002: the whole list answers within 2.5 s).
@@ -36,23 +37,45 @@ pub const LIST_DEADLINE: Duration = Duration::from_secs(2);
 
 /// The merged `kind` list of every daemon the registry knows.
 pub async fn gather(shared: &Arc<Shared>, kind: ListKind) -> Merged {
+    gather_watched(shared, kind, None).await
+}
+
+/// [`gather`], reading each online daemon's projects from its watch when `watches` is given
+/// (BUG-2213): a daemon with no rows from a watch is asked once instead.
+pub async fn gather_watched(
+    shared: &Arc<Shared>,
+    kind: ListKind,
+    watches: Option<&Watches>,
+) -> Merged {
     let records = shared.registry().list();
-    let asks = records.into_iter().map(|record| {
-        let shared = Arc::clone(shared);
-        async move {
-            let answer = match record.health {
-                Health::Offline => Err(MissingReason::Offline),
-                Health::NeedsUpdate => Err(MissingReason::NeedsUpdate),
-                Health::Online => {
-                    tokio::time::timeout(LIST_DEADLINE, ask(&shared, &record.id, kind))
-                        .await
-                        .unwrap_or(Err(MissingReason::Timeout))
-                }
-            };
-            (record.id, answer) as DaemonAnswer
-        }
+    let asks = records.into_iter().map(|record| async move {
+        let answer = match record.health {
+            Health::Offline => Err(MissingReason::Offline),
+            Health::NeedsUpdate => Err(MissingReason::NeedsUpdate),
+            Health::Online => {
+                tokio::time::timeout(LIST_DEADLINE, answer(shared, &record.id, kind, watches))
+                    .await
+                    .unwrap_or(Err(MissingReason::Timeout))
+            }
+        };
+        (record.id, answer) as DaemonAnswer
     });
     merge_lists(kind, join_all(asks).await)
+}
+
+/// One online daemon's `kind` rows: from its watch for projects, else by asking.
+async fn answer(
+    shared: &Arc<Shared>,
+    daemon: &WireDaemonId,
+    kind: ListKind,
+    watches: Option<&Watches>,
+) -> Result<ListRows, MissingReason> {
+    if let (Some(watches), ListKind::Projects) = (watches, kind) {
+        if let Some(rows) = watches.rows(daemon).await {
+            return Ok(ListRows::Projects(rows));
+        }
+    }
+    ask(shared, daemon, kind).await
 }
 
 /// The orchestrator's `Hello` to a daemon it lists (it holds no token).

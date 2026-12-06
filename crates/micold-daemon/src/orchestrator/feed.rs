@@ -1,9 +1,12 @@
-//! The change feed of `/api/ws` (FR-003, research R5, R8). Daemons push no change events, so one
-//! poller lists every second (and at once when a daemon links or leaves), diffs the list against
-//! the last one and appends the differences to the [`ChangeLog`], which every subscriber reads
-//! from. It runs only while someone subscribes; its snapshot and log outlive a stop, so the first
-//! pass after a restart appends what changed meanwhile and a resume across the gap stays exact.
-//! The epoch is random per process: a resume against another orchestrator process resyncs.
+//! The change feed of `/api/ws` (FR-003, research R5, R8; BUG-2213). One poller lists every second
+//! (and at once when a daemon links or leaves, or a daemon's watch sees its catalogue change),
+//! diffs the list against the last one and appends the differences to the [`ChangeLog`], which
+//! every subscriber reads from. A list opens no conversation with a daemon: the directory reads
+//! the rows its per-daemon watches hold (`watch.rs`), which daemons keep current by pushing
+//! `CatalogChanged`. The poller runs only while someone subscribes, and ends the watches when the
+//! last one leaves; its snapshot and log outlive a stop, so the first pass after a restart
+//! appends what changed meanwhile and a resume across the gap stays exact. The epoch is random
+//! per process: a resume against another orchestrator process resyncs.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -15,7 +18,8 @@ use tokio::sync::broadcast;
 
 use super::directory::LinkDirectory;
 
-/// How often the poller lists.
+/// How often the poller lists: the safety net for a push the watches missed; it costs no daemon
+/// attach.
 pub const POLL: Duration = Duration::from_secs(1);
 
 /// The batches a subscriber may fall behind before it reads the log instead.
@@ -178,6 +182,8 @@ impl Feed {
                 let mut inner = self.lock();
                 if inner.subscribers == 0 {
                     inner.polling = false;
+                    drop(inner);
+                    self.directory.stop_watching();
                     return;
                 }
             }

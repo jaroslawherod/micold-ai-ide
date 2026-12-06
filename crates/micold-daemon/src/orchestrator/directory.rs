@@ -147,8 +147,11 @@ pub trait LinkDirectory: Send + Sync {
     fn github_token_store(&self) -> Option<Arc<super::tokens::TokenService>> {
         None
     }
-    /// Resolves when a daemon linked or left since the last call (the feed polls at once).
+    /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
+    /// call (the feed lists at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
+    /// Nobody subscribes to the feed any more: end the watches `list` started (BUG-2213).
+    fn stop_watching(&self) {}
     /// The AI CLIs `daemon` can start, as provider ids (#2061).
     fn list_providers<'a>(
         &'a self,
@@ -791,12 +794,15 @@ pub struct InProcess {
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: super::handovers::Handovers,
+    /// One watch per online daemon, the feed's source of rows (BUG-2213).
+    watches: super::watch::Watches,
 }
 
 impl InProcess {
     /// The directory over `shared`.
     pub fn new(shared: Arc<Shared>) -> Self {
         Self {
+            watches: super::watch::Watches::new(Arc::clone(&shared)),
             shared,
             last: Mutex::default(),
             serials: Mutex::default(),
@@ -3246,7 +3252,8 @@ impl LinkDirectory for InProcess {
     fn list(&self) -> BoxFuture<'_, Snapshot> {
         async move {
             let records = self.shared.registry().list();
-            let merged = list::gather(&self.shared, ListKind::Projects).await;
+            let merged =
+                list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)).await;
             let answered = match merged.rows {
                 ListRows::Projects(rows) => rows,
                 _ => Vec::new(),
@@ -3272,7 +3279,17 @@ impl LinkDirectory for InProcess {
     }
 
     fn changed(&self) -> BoxFuture<'_, ()> {
-        self.shared.changed().boxed()
+        async move {
+            tokio::select! {
+                () = self.shared.changed() => {}
+                () = self.watches.changed() => {}
+            }
+        }
+        .boxed()
+    }
+
+    fn stop_watching(&self) {
+        self.watches.stop();
     }
 
     fn list_providers<'a>(
