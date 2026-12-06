@@ -257,7 +257,7 @@ say(`worktree ${work.location} created on ${BRANCH}`);
 // The real claude of the image: nothing is planted yet, so /tmp/fake-bin holds none. It is not signed
 // in, so it draws its own first screen; "Claude Code" (the welcome banner, the theme and login
 // screens all name it) is the stable text asserted.
-const real = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" } }), "create_session (real claude)");
+const real = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" }, structured: false }), "create_session (real claude)");
 ok(await conn.ask({ type: "open_terminal", daemon, session: real.session }), "open_terminal (real claude)");
 await until("Claude Code's own screen in the terminal", async () => {
   const text = plain(terminalText(real.session));
@@ -309,7 +309,7 @@ CLI
   chmod +x /tmp/fake-bin/claude
 `);
 
-const created = ok(await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" } }), "create_session");
+const created = ok(await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" }, structured: false }), "create_session");
 const session = created.session;
 say(`session ${session} started`);
 
@@ -325,7 +325,7 @@ say("the fake claude ran in the cloned repository and printed its README");
 const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
 
 // The scripted session in the worktree: commit and push, as the session's git does.
-const pusher = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" } }), "create_session (scripted)");
+const pusher = ok(await conn.ask({ type: "create_session", daemon, project, location: work.location, kind: { provider: "claude_code" }, structured: false }), "create_session (scripted)");
 ok(await conn.ask({ type: "open_terminal", daemon, session: pusher.session }), "open_terminal (scripted)");
 const pushedLine = await until("the scripted session's push", async () => {
   const text = plain(terminalText(pusher.session));
@@ -468,9 +468,9 @@ await until("the switched row", async () => ((await rowOf(auto.session))?.permis
 say("API: set_permission_mode default on the Auto session");
 
 // A terminal session has no mode: no flag, and a mode on its create is refused.
-const terminal = await launch({});
+const terminal = await launch({ structured: false }); // structured is the default (#2225)
 expect(modeFlag(terminal.argv) === null, `a terminal session was launched with ${JSON.stringify(terminal.argv)}`);
-const modeOnTerminal = await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" }, permission_mode: "plan" });
+const modeOnTerminal = await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" }, structured: false, permission_mode: "plan" });
 expect(modeOnTerminal.type === "error" && modeOnTerminal.reason === "not_structured", `a mode on a terminal create answered ${JSON.stringify(modeOnTerminal)}`);
 say("API: a terminal create launches no --permission-mode and refuses a permission_mode");
 for (const s of [auto, none, dflt, plan, terminal]) await call({ type: "end_session", daemon, session: s.session });

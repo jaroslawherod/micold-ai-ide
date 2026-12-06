@@ -18,7 +18,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2228 | design | merged | bacdd38 |
-| #2229 | M1 | open (draft) | |
+| #2229 | M1 | open (draft); CI red on 441a848 (pseudo e2e checked the removed checkbox; kind probe created terminal sessions without `structured: false`), fixed | |
 
 ## Milestones
 
