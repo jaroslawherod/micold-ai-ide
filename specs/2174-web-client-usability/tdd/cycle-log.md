@@ -216,3 +216,12 @@ Red and green commands run from `apps/client`.
 - Red: `Expected number of calls: 2 / Received number of calls: 1` (both)
 - Green: client jest `1065 passed`; lint 0; typecheck 0; Chromium settings, settings-tokens, topbar,
   navigation, daemons `21 passed`
+
+## M3b
+
+### C1 — T074–T079 NewSessionFab, NavigationDrawer, ModalDrawer
+
+- Test: `tests/components/NewSessionFab.test.tsx` (4), `NavigationDrawer.test.tsx` (2),
+  `ModalDrawer.test.tsx` (5)
+- Red: `Cannot find module '../../src/components/NewSessionFab'` (and the two others)
+- Green: `tests/components` 51 passed
