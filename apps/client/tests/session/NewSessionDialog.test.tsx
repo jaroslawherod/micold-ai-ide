@@ -44,7 +44,7 @@ describe("NewSessionDialog", () => {
     expect(created).toHaveLength(1);
   });
 
-  it("offers Structured only for a provider that supports it, and starts it structured (#2061 T053)", async () => {
+  it("offers Structured only for a provider that supports it, checked, and starts it structured (#2061 T053, #2205)", async () => {
     const { mock, created } = await open();
     const calls: unknown[] = [];
     mock.api.orchestrator.createSession = async (_where, kind, options) => {
@@ -57,11 +57,14 @@ describe("NewSessionDialog", () => {
     expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
     const box = screen.getByRole("checkbox", { name: "Structured transcript" });
-    expect(box.props.accessibilityState).toMatchObject({ checked: false });
-    await act(async () => fireEvent.press(box));
+    expect(box.props.accessibilityState).toMatchObject({ checked: true });
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
     expect(calls).toEqual([[{ provider: "claude_code" }, { structured: true }]]);
-    expect(created).toEqual(["s-new"]);
+    // Unchecked, it starts in a terminal.
+    await act(async () => fireEvent.press(box));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
+    expect(calls[1]).toEqual([{ provider: "claude_code" }, undefined]);
+    expect(created).toEqual(["s-new", "s-new"]);
   });
 
   it("names the Structured choice in Polish", async () => {

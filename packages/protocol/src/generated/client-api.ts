@@ -2464,6 +2464,12 @@ export interface Session {
    */
   reachable: boolean;
   /**
+   * Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
+   * installed, its folder gone, the spawn refused. Without it a failed start showed only
+   * "Error" (#2205).
+   */
+  start_failure?: string | null;
+  /**
    * What it is doing.
    */
   state: SessionState;
@@ -2506,6 +2512,11 @@ export interface ContentEntry {
    * Its position, from 1.
    */
   seq: number;
+  /**
+   * The agent's CLI answered that it is not signed in (Claude Code's `authentication_failed`):
+   * the client says how to sign it in, which a structured session cannot do itself (#2205).
+   */
+  sign_in_needed?: boolean;
   /**
    * The text, at most [`MAX_ENTRY_TEXT`] bytes.
    */

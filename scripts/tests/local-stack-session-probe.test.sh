@@ -75,7 +75,20 @@ srv.on("upgrade", (req, sock) => {
       case "add_project": return reply({ type: "project_added", project: "p1" });
       case "subscribe": return reply({ type: "snapshot", snapshot: { projects: [{ id: "p1" }], locations: [{ id: "p1#", project_id: "p1", is_default: true }] } });
       case "create_worktree": return reply({ type: "worktree_created", location: "p1#probe-work" });
-      case "create_session": return reply({ type: "session_created", session: `s${++sessions}` });
+      // #2205: the structured session and the Codex one have ids of their own, so the terminal
+      // sessions keep their numbers.
+      case "create_session":
+        if (r.structured) return reply({ type: "session_created", session: "st1" });
+        if (r.kind?.provider === "codex") return reply({ type: "session_created", session: "cx1" });
+        return reply({ type: "session_created", session: `s${++sessions}` });
+      case "open_transcript": {
+        const entry = { seq: 2, role: "assistant", kind: "text", text: "Not logged in · Please run /login", truncated: false };
+        return reply({ type: "transcript_opened", session: r.session, entries: [process.env.STUB_NO_SIGN_IN ? entry : { ...entry, sign_in_needed: true }] });
+      }
+      case "list_sessions": {
+        const codex = { id: "cx1", state: "error", ...(process.env.STUB_NO_START_FAILURE ? {} : { start_failure: "Codex isn't in the image." }) };
+        return reply({ type: "sessions", rows: [{ id: "st1", state: "waiting" }, codex] });
+      }
       case "open_terminal": {
         reply({ type: "terminal_opened" });
         const data = Buffer.from(text[Number(r.session.slice(1)) - 1]).toString("base64");
@@ -127,6 +140,8 @@ else fail "order: $(cat "$tmp/log")"; fi
 grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude drew its own screen ("Claude Code")' "$tmp/o" \
   && pass "reports the worktree and the real claude's screen" || fail "report: $(cat "$tmp/o")"
 
+flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
+flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'

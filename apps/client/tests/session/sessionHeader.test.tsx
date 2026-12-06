@@ -133,6 +133,25 @@ describe("received environment names", () => {
     expect(screen.getByTestId("session-env-received")).toHaveTextContent("Environment received: SECRET_PROBE, OTHER");
   });
 
+  // #2205: a failed start said only "Error"; the daemon's reason is shown with it.
+  it("says why a session in error did not start, and nothing for a running one", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "terminal")!;
+    mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, state: "error", startFailure: "Claude Code isn't in micold-daemon:dev." } } });
+    mock.api.orchestrator.readSession = async () => [];
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    expect(screen.getByTestId("session-start-failure")).toHaveTextContent("This session did not start: Claude Code isn't in micold-daemon:dev.");
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, state: "idle", startFailure: "stale" } } }));
+    expect(screen.queryByTestId("session-start-failure")).toBeNull();
+  });
+
   it("shows nothing for a session that received none", async () => {
     await open("terminal");
     expect(screen.queryByTestId("session-env-received")).toBeNull();
