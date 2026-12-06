@@ -17,12 +17,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2227 | design | draft | - |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T009 | full | MCP session parameters end to end | - | pending |
+| M1 | T001–T009 | full | MCP session parameters end to end | #2227 (design) | pending |
 
 ## Decisions
 
@@ -45,6 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| #2227 | design | draft | - |
 
 ## Handover
 
