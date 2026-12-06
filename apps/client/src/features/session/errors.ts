@@ -23,6 +23,12 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   invalid_token: "error.invalidToken",
   env_reserved: "error.envReserved",
   env_name_invalid: "error.envNameInvalid",
+  upstream_name_taken: "error.upstreamNameTaken",
+  invalid_upstream_name: "error.invalidUpstreamName",
+  invalid_upstream_url: "error.invalidUpstreamUrl",
+  invalid_upstream_auth: "error.invalidUpstreamAuth",
+  invalid_upstream_value: "error.invalidUpstreamValue",
+  upstream_unsupported: "error.upstreamUnsupported",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {

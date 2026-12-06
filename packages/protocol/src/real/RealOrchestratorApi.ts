@@ -29,6 +29,10 @@ import {
   type StartupRun,
   type GithubTokensState,
   type GithubTokenEntry,
+  type UpstreamAuth,
+  type UpstreamEntry,
+  type UpstreamInput,
+  type UpstreamPatch,
   type RegistryPatch,
   type RegistryProjectEntry,
   type GithubTokenRemoval,
@@ -682,6 +686,38 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.tokens.map(tokenEntry);
   }
 
+  async listUpstreamCredentials(): Promise<UpstreamEntry[]> {
+    return this.upstreamList({ type: "list_upstream_credentials" });
+  }
+
+  async addUpstreamCredential(input: UpstreamInput): Promise<UpstreamEntry[]> {
+    return this.upstreamList({ type: "add_upstream_credential", name: input.name, url: input.url, auth: authToWire(input.auth), value: input.value });
+  }
+
+  async replaceUpstreamCredential(name: string, patch: UpstreamPatch): Promise<UpstreamEntry[]> {
+    return this.upstreamList({
+      type: "replace_upstream_credential",
+      name,
+      ...(patch.value === undefined ? {} : { value: patch.value }),
+      ...(patch.url === undefined ? {} : { url: patch.url }),
+      ...(patch.auth === undefined ? {} : { auth: authToWire(patch.auth) }),
+    });
+  }
+
+  async removeUpstreamCredential(name: string): Promise<UpstreamEntry[]> {
+    return this.upstreamList({ type: "remove_upstream_credential", name });
+  }
+
+  async mapProjectUpstreams(project: string, names: string[]): Promise<UpstreamEntry[]> {
+    return this.upstreamList({ type: "map_project_upstreams", project, names });
+  }
+
+  private async upstreamList(ask: Record<string, unknown>): Promise<UpstreamEntry[]> {
+    const reply = await this.request(ask);
+    if (reply.type !== "upstream_credential_list") throw new ApiError("internal");
+    return reply.upstreams.map(upstreamEntry);
+  }
+
   async listProjectRegistry(): Promise<RegistryProjectEntry[]> {
     return this.registry({ type: "list_project_registry" });
   }
@@ -1112,6 +1148,21 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
 }
 
 /** A wire token row as the web sees it (#2126). */
+function authToWire(auth: UpstreamAuth): Wire.UpstreamAuthSpec {
+  const scheme = auth.scheme?.trim();
+  return scheme ? { header: auth.header, scheme } : { header: auth.header };
+}
+
+function upstreamEntry(row: Wire.UpstreamCredentialRow): UpstreamEntry {
+  return {
+    name: row.name,
+    url: row.url,
+    auth: { header: row.auth.header, scheme: row.auth.scheme ?? null },
+    saved: row.saved,
+    mappedProjects: [...row.mapped_projects],
+  };
+}
+
 function tokenEntry(row: Wire.GithubTokenRow): GithubTokenEntry {
   return { id: row.id, name: row.name, owner: row.owner ?? null, saved: row.saved, mappedProjects: [...row.mapped_projects] };
 }
