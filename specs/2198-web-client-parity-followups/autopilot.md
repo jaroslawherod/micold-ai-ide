@@ -7,7 +7,7 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
-- **Phase**: milestone M1 (round 1 fixed, round 2 reviews A and B pending)
+- **Phase**: milestone M1 (reviews A r2 CLEAN, B r3 CLEAN; CI and merge)
 - **Next step**: M1 round 2 reviews A and B (scoped, sonnet; prompts /tmp/scratch-2198/m1-review-*-r2-prompt.txt), then mark #2201 ready
 
 ## Pull requests
@@ -21,7 +21,7 @@
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | implemented, review round 1 fixed, round 2 pending (#2201) |
+| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | reviews A r2 CLEAN, B r3 CLEAN (#2201) |
 | M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | pending |
 | M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
@@ -54,6 +54,7 @@
 | review B | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR plan drift undocumented; F2-F3 MINOR filter/switcher label, cycle-log; all fixed) |
 | review A | 2 | M1 round 1 fixes (sonnet) | cd7646211f9f86173d37051451474e5357363bf1 | 9e98048b8b81369d9ffe5bbc809d0e73ef15a2b8:cd7646211f9f86173d37051451474e5357363bf1 | CLEAN (1 MINOR: ProjectSetupDialog rows used location.name; fixed with a Jest assert) |
 | review B | 2 | M1 round 1 fixes (sonnet) | cd7646211f9f86173d37051451474e5357363bf1 | 9e98048b8b81369d9ffe5bbc809d0e73ef15a2b8:cd7646211f9f86173d37051451474e5357363bf1 | CHANGES (F1 MAJOR drift-M1.md not in the form plan-drift.sh accepts; F2 MINOR cycle-log red log uncited; fixed: full-path lines, red logs in tdd/logs) |
+| B | 3 | M1 | b3932c4f32d75dc6899ae82c5da16528bb774d16 | b3932c4f32d75dc6899ae82c5da16528bb774d16 | CLEAN |
 
 ## Declined review findings
 
