@@ -23,3 +23,5 @@ One line per changed file the tasks of M3 do not name. Paths are repo-relative.
 `shortcuts.ts` and `tests/navigation/shortcuts.test.ts` are unchanged: `isNewSessionKey` already had its KeyN cases, and the no-daemon toast lives in `app/(app)/index.tsx`, covered by the Alt+N e2e.
 
 T021: the terminal-key e2e passed on the pre-change code. `keptByTarget` already leaves `?` and Alt+N to `.xterm`, so no `shortcuts.ts` fix ships and the case stays as a regression guard (red log: `tdd/logs/red-m3-e2e.txt`, five of the seven cases fail without the change).
+
+- `crates/micold-daemon/tests/mcp_relay.rs` (not an M3 task): the fake upstream replied without reading the request body, so its close could reset the connection and drop the reply; CI failed `a_stateful_upstream_gets_its_session_id_back_and_the_reply_is_unchanged` twice on this PR (body missing after `content-length: 19`). The fake now reads the body first. Test-only.

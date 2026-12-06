@@ -55,6 +55,23 @@ fn serve_one(mut stream: TcpStream, key: &str, n: &AtomicUsize, log: &Mutex<Vec<
             Ok(k) => buf.extend_from_slice(&chunk[..k]),
         }
     }
+    // Read the whole request body before replying: closing with unread bytes sends a TCP RST,
+    // which can drop the reply before the relay reads it (seen in CI as an empty body).
+    let head_len = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0) + 4;
+    let want = String::from_utf8_lossy(&buf[..head_len])
+        .lines()
+        .find_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0);
+    while buf.len() < head_len + want {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => buf.extend_from_slice(&chunk[..k]),
+        }
+    }
     n.fetch_add(1, Ordering::SeqCst);
     let head = String::from_utf8_lossy(&buf).into_owned();
     log.lock().unwrap().push(head.clone());
