@@ -2280,6 +2280,11 @@ pub struct Session {
     /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_received: Vec<String>,
+    /// Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
+    /// installed, its folder gone, the spawn refused. Without it a failed start showed only
+    /// "Error" (#2205).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_failure: Option<String>,
 }
 
 /// One subagent run of a session (#2061 M3d).
@@ -2485,6 +2490,10 @@ pub struct ContentEntry {
     /// A turn outcome's usage (#2061 M3d).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
+    /// The agent's CLI answered that it is not signed in (Claude Code's `authentication_failed`):
+    /// the client says how to sign it in, which a structured session cannot do itself (#2205).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sign_in_needed: bool,
 }
 
 impl ContentEntry {
@@ -2508,6 +2517,7 @@ impl ContentEntry {
             parent_tool_use_id: None,
             turn_end: false,
             usage: None,
+            sign_in_needed: false,
         }
     }
 }

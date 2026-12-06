@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
 # naming Claude Code when the daemon image lacks it, fails on an unwritable HOME, and runs the real
-# `claude --version` with the image's own PATH (never the fake's).
+# `claude --version` with the image's own PATH (never the fake's), writing no fake CLI before the API.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -33,7 +33,10 @@ if run STUB_RO_HOME=1; then fail "passed with a read-only HOME"
 elif grep -q "HOME is not writable in daemon-0" "$tmp/o"; then pass "names the unwritable HOME"; else fail "ro home: $(cat "$tmp/o")"; fi
 
 : >"$tmp/log"
-run X=1; rc=$?
-if [ "$rc" = 42 ] && grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
-  pass "runs the real claude on the image's PATH, then goes on to the fake CLI"; else fail "good: rc $rc $(cat "$tmp/o") $(cat "$tmp/log")"; fi
+# Port 9 has no client API: the probe gets as far as the API, and has not written the fake CLI yet
+# (#2205: the real claude runs a structured session first).
+run MICOLD_LOCAL_API_PORT=9; rc=$?
+if [ "$rc" = 1 ] && grep -q "cannot connect to ws://127.0.0.1:9/api/ws" "$tmp/o" \
+  && grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep -q fake-bin "$tmp/log"; then
+  pass "runs the real claude on the image's PATH, then goes on to the API before any fake CLI"; else fail "good: rc $rc $(cat "$tmp/o") $(cat "$tmp/log")"; fi
 exit "$failures"

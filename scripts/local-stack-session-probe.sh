@@ -36,18 +36,9 @@ if ! out="$(kx sh -c 'd="${HOME:?HOME is not set}/.claude" && mkdir -p "$d" && t
   exit 1
 fi
 
-# The fake CLI, made inside the daemon's container: its /tmp is an emptyDir, the only writable place
-# besides the daemon's own data directory.
-kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrator" -c daemon-0 -- sh -eu -c '
-  mkdir -p /tmp/fake-bin
-  cat >/tmp/fake-bin/claude <<"CLI"
-#!/bin/sh
-echo "fake-claude: ready in $(pwd)"
-echo "fake-claude: readme: $(cat README.md)"
-exec sleep 3600
-CLI
-  chmod +x /tmp/fake-bin/claude
-'
+# The fake CLI is written inside the daemon's container (its /tmp is an emptyDir, the only writable
+# place besides the daemon's own data directory) only after the real one has run a structured session
+# (#2205), so that session gets the image's real `claude`.
 
 export ctx ns release
 exec node - "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
@@ -128,6 +119,51 @@ const location = await until("the clone to finish", async () => {
 });
 say(`cloned: ${location}`);
 
+const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
+  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
+
+// ---- #2205: the web client's "new worktree from an issue", structured, with the REAL claude ----
+// A new worktree, then a structured Claude Code session in it with a first prompt, as the dialog
+// starts it. CI's daemon is not signed in to Claude Code, so the real CLI answers "Not logged in":
+// that entry must carry `sign_in_needed`, which the client turns into the sign-in steps. A signed-in
+// stack gets an answer instead. Before #2205 nothing said why such a session showed only "Error".
+inDaemon("rm -f /tmp/fake-bin/claude"); // a rerun on the same stack must not find the fake
+{
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "issue-probe", from: "new" }), "create_worktree");
+  const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
+  const opened = ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript");
+  const answer = await until("the real claude's answer in the structured transcript", async () => {
+    const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
+    const row = rows.find((r) => r.id === s.session);
+    if (row?.state === "error") fail(`the structured session did not start: ${row.start_failure ?? "(no start_failure: the client would show only Error)"}`);
+    const entries = [...(opened.entries ?? []), ...conn.frames.filter((f) => f.type === "transcript_entries" && f.session === s.session).flatMap((f) => f.entries)];
+    return entries.find((e) => e.role === "assistant" && e.kind === "text");
+  });
+  if (/not logged in/i.test(answer.text) && !answer.sign_in_needed) fail(`the signed-out answer lacks sign_in_needed: ${JSON.stringify(answer)}`);
+  say(answer.sign_in_needed ? "the real claude, signed out, answered with sign_in_needed" : `the real claude answered: ${answer.text.slice(0, 80)}`);
+  await conn.ask({ type: "end_session", daemon, session: s.session });
+}
+// A start that fails says why: the image has no Codex, so its session is `error` with the reason.
+{
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "start-failure-probe", from: "new" }), "create_worktree");
+  const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "codex" } }), "create_session codex");
+  const row = await until("the codex session's failed start", async () => {
+    const r = (await conn.ask({ type: "list_sessions" })).rows?.find((x) => x.id === s.session);
+    return r?.state === "error" ? r : undefined;
+  });
+  if (!/codex/i.test(row.start_failure ?? "")) fail(`a failed start carries no reason naming Codex: ${JSON.stringify(row)}`);
+  say(`a failed start says why: ${row.start_failure}`);
+  await conn.ask({ type: "end_session", daemon, session: s.session });
+}
+
+inDaemon(`mkdir -p /tmp/fake-bin && cat >/tmp/fake-bin/claude <<"CLI"
+#!/bin/sh
+echo "fake-claude: ready in $(pwd)"
+echo "fake-claude: readme: $(cat README.md)"
+exec sleep 3600
+CLI
+chmod +x /tmp/fake-bin/claude`);
+
 const created = ok(await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" } }), "create_session");
 const session = created.session;
 say(`session ${session} started`);
@@ -146,9 +182,6 @@ const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
 // ---- The web client's API (#2120) ----
 const expect = (cond, what) => { if (!cond) fail(`API: ${what}`); };
 const call = async (body) => ok(await conn.ask(body), body.type);
-const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
-
 // Sessions: listed, content readable, renamed.
 const listed = await call({ type: "list_sessions" });
 expect(listed.type === "sessions" && listed.rows.some((s) => s.id === session), `list_sessions lacks ${session}: ${JSON.stringify(listed)}`);

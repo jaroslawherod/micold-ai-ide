@@ -133,7 +133,12 @@ session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCA
 (`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
 probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
-terminal session's output. User guide:
+terminal session's output. Before it writes the stand-in (#2205), it starts a structured
+`claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
+an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
+carry `sign_in_needed`; and a `codex` session (not in the image) must show `state: error` with a
+`start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
+stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
 
 ### Web client API coverage (#2120)

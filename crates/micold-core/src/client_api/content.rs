@@ -6,6 +6,9 @@
 use super::messages::{ContentEntry, EntryKind, Role, TurnUsage};
 use crate::structured::{ContentBlock, SequencedEvent, StructuredEvent, Usage};
 
+/// The `error` of an assistant message Claude Code writes when it is not signed in (#943 R9).
+const AUTH_FAILED: &str = "authentication_failed";
+
 /// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
 /// by default: thinking, and the CLI's other lines, as written (#2061 T266). Status changes and
 /// control answers are never shown: the desktop drops them, and an `initialize` answer carries the
@@ -75,6 +78,11 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                         text,
                         parent_tool_use_id.as_ref(),
                     );
+                }
+                if error.as_deref() == Some(AUTH_FAILED) {
+                    for entry in &mut out[before..] {
+                        entry.sign_in_needed = true;
+                    }
                 }
                 // A message without blocks, or with an `error` and nothing else shown, is its line.
                 if raw && (blocks.is_empty() || (error.is_some() && out.len() == before)) {
@@ -429,6 +437,36 @@ mod tests {
                 output_tokens: Some(5),
                 cost_usd: Some(0.25),
             })
+        );
+    }
+
+    /// #2205: what Claude Code 2.1.337, not signed in, answers a structured session's first prompt
+    /// (captured from the real CLI): its entry asks the client to say how to sign in; an ordinary
+    /// answer does not.
+    #[test]
+    fn a_signed_out_claude_answer_is_marked_sign_in_needed() {
+        let line = r#"{"type":"assistant","message":{"id":"8a2b2614-dbcf-4f01-9f0c-29bc6d7966f1","model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","type":"message","content":[{"type":"text","text":"Not logged in · Please run /login"}]},"parent_tool_use_id":null,"session_id":"6962c86d-bbdd-4b51-a61f-161d4bfbf435","uuid":"0492a0e1-3c8d-40fc-8cad-4320f01c103a","error":"authentication_failed","is_api_error_message":true,"api_error":"no_credential"}"#;
+        let events = [
+            at(1, crate::structured::parse_line(line)),
+            at(
+                2,
+                assistant(
+                    vec![ContentBlock::Text {
+                        text: "fine".into(),
+                    }],
+                    "",
+                ),
+            ),
+        ];
+        let out = entries(&events, false);
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!(out[0].text, "Not logged in · Please run /login");
+        assert!(out[0].sign_in_needed, "{:?}", out[0]);
+        assert!(!out[1].sign_in_needed, "{:?}", out[1]);
+        let wire = serde_json::to_value(&out[1]).unwrap();
+        assert!(
+            wire.get("sign_in_needed").is_none(),
+            "absent when false: {wire}"
         );
     }
 

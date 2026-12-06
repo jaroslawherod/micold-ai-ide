@@ -72,6 +72,17 @@ describe("TranscriptView", () => {
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(2);
   });
 
+  // #2205: a signed-out Claude Code answers "Not logged in · Please run /login", which a structured
+  // transcript cannot do: the entry says how to sign in instead; an ordinary answer says nothing.
+  it("says how to sign in under an answer marked sign_in_needed", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "fine")] });
+    expect(screen.queryByTestId("transcript-sign-in-needed")).toBeNull();
+    await send({ type: "entries", entries: [{ ...e(2, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
+    expect(screen.getByTestId("transcript-sign-in-needed")).toHaveTextContent(/not signed in.*claude auth login.*-c daemon-0 -- claude auth login/);
+  });
+
   it("renders markdown: headings, code blocks, list items, bold and inline code", async () => {
     const { mock, send } = scripted();
     await show(mock);
