@@ -5,7 +5,7 @@
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2198
-- **Worktree branch**: claude/project-thread-sz5kvf
+- **Worktree branch**: claude/project-thread-yb6u8z
 - **Started**: 2026-12-06
 - **Phase**: M1 merged; next milestone M2
 - **Next step**: Milestone M2 (T010–T019) in a fresh thread with `/speckit-autopilot resume`
@@ -15,7 +15,7 @@
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2200 | design (spec, plan, tasks) | merged | f28ed2bcac0a74e06cb385853291b040ec052832 |
-| #2201 | M1 worktree to session flow | draft, in review | |
+| #2201 | M1 worktree to session flow | merged | e3c2f6d52 |
 
 ## Milestones
 
