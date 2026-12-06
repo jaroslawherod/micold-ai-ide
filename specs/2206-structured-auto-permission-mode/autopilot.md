@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
 - **Phase**: plan
-- **Next step**: fresh opus review of the plan (prompt /tmp/scratch-2206/plan-review-prompt.txt), then tasks unit
+- **Next step**: round-2 sonnet re-review of the plan (prompt /tmp/scratch-2206/plan-r2-prompt.txt), then tasks unit
 
 ## Pull requests
 
@@ -38,6 +38,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec 2206 | 2 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | pending |
 | Spec 2206 | 2 | spec.md | c499754f76999c868efecafde9afec8a2918eb8c | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | CLEAN (F1-F2 MINOR, fixed) |
 | Plan 2206 | 1 | design | 7bb1ca41225de3a9c640cf5ee492316dd826f305 | fa71fc2eaa79f5e8e6abbd295cae4a1ea645f671:7bb1ca41225de3a9c640cf5ee492316dd826f305 | pending |
+| Plan 2206 | 1 | design | e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | fa71fc2eaa79f5e8e6abbd295cae4a1ea645f671:7bb1ca41225de3a9c640cf5ee492316dd826f305 | CHANGES (F1-F5 MAJOR, F6-F8 MINOR; all fixed in e9557b88d60805a6eb75db5f4cbda0f66697f3b0) |
+| Plan 2206 | 2 | design | e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | d86cadda633acee651d64ef6e146a9feddbb91c4:e9557b88d60805a6eb75db5f4cbda0f66697f3b0 | pending |
 
 ## Declined review findings
 
