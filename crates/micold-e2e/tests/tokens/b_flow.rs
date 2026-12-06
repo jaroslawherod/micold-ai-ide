@@ -176,13 +176,15 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
             "find",
             "/",
             "-maxdepth",
-            "5",
-            "-name",
-            "micold-tasks-*",
+            "6",
+            "-path",
+            "*/micold-tasks-*/*",
+            "-type",
+            "s",
             "-not",
             "-path",
             "/proc/*",
         ],
     );
-    assert_eq!(left.trim(), "", "a task socket directory is left");
+    assert_eq!(left.trim(), "", "a task socket is left");
 }

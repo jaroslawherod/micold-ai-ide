@@ -139,7 +139,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M7 part 3 (round at 5bfb3868a): knob fixed, clone on kind works. Kind failures then: b_flow (re-add does not fetch: assertion fixed), pairs (too-old HeldDaemon dropped at once: bound), migration (data dir is `daemon-<i>/daemon/github`: fixed). Also failed in that job, probably unrelated to M7 or a flake: `endpoints::an_unknown_path...`/`smoke::healthz...` (port-forward connection refused on 9090 right after a pod restart; check if the suite order lets the orchestrator pod recover). Next: read the kind job on the new head. Untested still: migration beyond the first wait, `kill -TERM 1` restart. Reviews A and B owed (no Agent tool); snapshot `git diff 94e158c1a^..HEAD`.
+M7 part 3 (round at a84d9af28): kind tokens suite: `flow` and `pairs` pass, b_flow failed only at its last assert (the socket base dir `/tmp/micold-tasks-<uid>` stays by design: now the test looks for leftover socket files), migration still did not finish after the daemon restart. Cause found in `migrate_linked` (directory.rs): it ran once per daemon per online period, but a quick restart never shows offline to a 1 s poll; now keyed on `Registry::confirmed_link` (new, red-first core test) so a relink migrates again. The diagnostics now also print the orchestrator's log. The ops suite failures in that job (endpoints/smoke/security/persistence) are the expected breakage runs of e2e-kind.sh, not real. Next: read the kind job on the new head; migration, 96 `needs_update` in pairs (bound now) and the b_flow tail are the untested bits. Reviews A and B owed (no Agent tool); snapshot `git diff 94e158c1a^..HEAD`.
 
 ## Follow-ups not done
 

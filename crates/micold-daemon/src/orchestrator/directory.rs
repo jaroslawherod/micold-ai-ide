@@ -1854,21 +1854,24 @@ impl InProcess {
     /// daemon that goes offline is run again when it links next, so a cut migration resumes.
     /// Runs until dropped.
     pub async fn migrate_linked(self: Arc<Self>) {
-        let mut tried = std::collections::BTreeSet::new();
+        // The link each online daemon was last migrated on: a daemon that relinks, as an upgrade
+        // restart does, gets another run even when no poll saw it offline.
+        let mut tried = std::collections::BTreeMap::new();
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
             tick.tick().await;
-            let online: std::collections::BTreeSet<String> = self
-                .shared
-                .registry()
-                .list()
-                .into_iter()
-                .filter(|r| r.health == Health::Online)
-                .map(|r| r.id.to_string())
-                .collect();
-            tried.retain(|daemon| online.contains(daemon));
-            for daemon in online {
-                if tried.insert(daemon.clone()) {
+            let online: Vec<(String, Option<_>)> = {
+                let registry = self.shared.registry();
+                registry
+                    .list()
+                    .into_iter()
+                    .filter(|r| r.health == Health::Online)
+                    .map(|r| (r.id.to_string(), registry.confirmed_link(&r.id)))
+                    .collect()
+            };
+            tried.retain(|daemon: &String, _| online.iter().any(|(id, _)| id == daemon));
+            for (daemon, link) in online {
+                if tried.insert(daemon.clone(), link) != Some(link) {
                     let this = Arc::clone(&self);
                     tokio::spawn(async move {
                         if let Err(error) = this.migrate(&daemon).await {

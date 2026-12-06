@@ -91,6 +91,11 @@ impl Api {
                     )
                 },
             );
+        let orchestrator = self
+            .cluster
+            .logs("orchestrator", false)
+            .map_or_else(|e| format!("unavailable: {e}"), tail);
+        let daemon = format!("{daemon}\n--- orchestrator log (tail) ---\n{orchestrator}");
         let requests = self.fake_requests().map_or_else(
             |e| format!("unavailable: {e}"),
             |rows| {
