@@ -52,6 +52,8 @@
 | tasks | 3 | tasks.md round 2 fixes (sonnet, scoped) | 076ed292dfec18a4164e9a9063506678ff4439da | 69316c8ae332bc08d946b0a1c1688a6ebd99e48f:076ed292dfec18a4164e9a9063506678ff4439da | CHANGES (F1-F2 MAJOR: plan.md not reflecting additive Rust/protocol change; M3 Verify/T028 lacking api-types, test-core, gate; F3-F4 MINOR: daemon prefill test, T020/T025 api.ts dependency; all fixed, no 4th review) |
 | review A | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR default label missing on Changes button and SetupTag; F2-F3 MINOR lost-session reset, test reset; all fixed) |
 | review B | 1 | M1 | 8d6163f8540c36a3f447fbe16776e4080f25122a | ea369a81f46748d90f597f3178c9184d67072aa6:8d6163f8540c36a3f447fbe16776e4080f25122a | CHANGES (F1 MAJOR plan drift undocumented; F2-F3 MINOR filter/switcher label, cycle-log; all fixed) |
+| review A | 2 | M1 round 1 fixes (sonnet) | cd7646211f9f86173d37051451474e5357363bf1 | 9e98048b8b81369d9ffe5bbc809d0e73ef15a2b8:cd7646211f9f86173d37051451474e5357363bf1 | CLEAN (1 MINOR: ProjectSetupDialog rows used location.name; fixed with a Jest assert) |
+| review B | 2 | M1 round 1 fixes (sonnet) | cd7646211f9f86173d37051451474e5357363bf1 | 9e98048b8b81369d9ffe5bbc809d0e73ef15a2b8:cd7646211f9f86173d37051451474e5357363bf1 | CHANGES (F1 MAJOR drift-M1.md not in the form plan-drift.sh accepts; F2 MINOR cycle-log red log uncited; fixed: full-path lines, red logs in tdd/logs) |
 
 ## Declined review findings
 
