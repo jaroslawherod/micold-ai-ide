@@ -13,7 +13,7 @@ feed with resume. The message types are new, dedicated Rust types in `micold-cor
 daemon protocol's `ClientMsg` (binary-hash-bearing, byte arrays, many daemon-only variants). The orchestrator
 answers them from what it already has: `list::gather` (#1726) for daemons, projects, worktrees and sessions,
 and a one-shot conversation on the owning daemon's link for session content (a new read-only daemon request, R9), behind a `LinkDirectory` trait
-implemented in-process (FR-007). A single poller diffs successive snapshots into sequenced changes held in a
+implemented in-process (FR-007). A single poller (fed by one long-lived watch conversation per online daemon, `watch.rs`, FR-003a, BUG-2213) diffs successive snapshots into sequenced changes held in a
 bounded ring (resume); the ordering is the orchestrator's existing stable order, sent computed (FR-012).
 `schemars` derives a checked-in JSON Schema from the API types; `json-schema-to-typescript` turns it into the
 checked-in TypeScript types that replace the #1735 stand-in. In the web client a `RealOrchestratorApi`
@@ -43,7 +43,7 @@ Firefox, Safari.
 
 **Project Type**: workspace (core + daemon) plus the pnpm web client.
 
-**Performance Goals**: SC-006 change visible within 2 s (poll 1 s); SC-001 stack up and a session listed in 60 s;
+**Performance Goals**: SC-006 change visible within 2 s (daemon push through the watch, poll 1 s as safety net, no daemon attach per poll: SC-009); SC-001 stack up and a session listed in 60 s;
 SC-002 100 changes over 10 reconnects exactly once.
 
 **Constraints**: API listener loopback-only (non-loopback without TLS is refused at startup); no auth (#1733/#1734);
@@ -110,6 +110,7 @@ crates/micold-daemon/src/orchestrator/
 ├── ws.rs                        # NEW: listener, upgrade callback, per-socket session, heartbeat
 ├── directory.rs                 # NEW: LinkDirectory trait + InProcess impl (list, read_session)
 ├── feed.rs                      # NEW: poller task: gather, diff, ChangeLog, broadcast
+├── watch.rs                     # BUG-2213: one long-lived watch conversation per online daemon (rows, backoff reopen)
 ├── config.rs                    # --api-addr, --allow-origin, env twins
 crates/micold-daemon/tests/orchestrator/ws_*.rs   # NEW integration tests
 packages/protocol/
@@ -186,6 +187,8 @@ Added 2026-11-17. Reuses #1981 (`deploy/helm/micold`, `scripts/e2e-kind.sh`,
 
 | Requirement | Layer |
 |---|---|
+| watch rows from `Welcome` and `CatalogChanged`, backoff 1 s to 30 s, `last_seen`-only `answered` does not wake the feed (FR-003a, SC-009, BUG-2213) | core unit, daemon unit |
+| one conversation per daemon at idle, push reaches a subscriber without a poll, dropped watch reopens with growing delays (FR-003a, SC-009) | daemon integration (`ws_idle.rs`), Playwright stack (`idle.spec.ts`) |
 | diff, ring retention and boundaries (`since(epoch,0)` empty log, `n+1==oldest`), epoch, poller stop/restart, classify, origin match incl. port and `null`, schema current (FR-003, 004, 009, 011) | core unit |
 | upgrade refused for foreign origin and for right host with wrong port before any message (SC-003); accepted; no-Origin on loopback (FR-004, SC-003) | daemon integration, real listener |
 | ping/pong, dead-client release, typed errors, binary refusal, resume exact-once (FR-001..003, 005, 006, 008) | daemon integration |
@@ -204,3 +207,5 @@ Added 2026-11-17. Reuses #1981 (`deploy/helm/micold`, `scripts/e2e-kind.sh`,
 ## Complexity Tracking
 
 None.
+
+**Bugfix**: 2026-12-06 — BUG-2213 Updated from bugfix patch: `feed.rs` reads rows from per-daemon watches (`watch.rs`, new) instead of opening a conversation per pass; `Registry::answered` no longer wakes the feed for a `last_seen`-only change; see research R8 (amended).

@@ -61,6 +61,12 @@ least one subscriber exists: every 1 s it gathers daemons, projects, worktrees a
 2 s per-daemon deadline), diffs against the last snapshot, appends changes to the log and broadcasts. A link
 register or loss pokes it for an immediate pass. Worst case for SC-006 is the 1 s tick plus the gather; typical well
 under 2 s. Rejected: per-socket polling (N times the daemon load); push events from daemons (wire change).
+**Amended (BUG-2213, 2026-12-06)**: the premise above was wrong. The daemon already pushes `DaemonMsg::CatalogChanged`
+(the full catalogue, idempotent) to every attached client, no wire change. The poller's input is now one long-lived
+`orchestrator-watch` conversation per online daemon (rows from its `Welcome` and each `CatalogChanged`, reopened with
+backoff 1 s doubling to 30 s, reset after a healthy period; a daemon with no live watch falls back to the one-shot
+list). The 1 s tick stays as a safety net and costs no daemon attach. A registry change that only moves `last_seen`
+saves but does not wake the feed. The diff, log, epoch and resume are unchanged.
 
 ## R9 `LinkDirectory` and the content read (a daemon wire change)
 A trait in `orchestrator/directory.rs`: `list(kind)`, `read_session(daemon, project, session)`. `InProcess` wraps
