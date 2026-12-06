@@ -129,7 +129,7 @@ subagent and a duplicate prefill, and check the rendered state.
 - **FR-002**: The worktree of the open or just started session MUST be expanded in the sidebar;
   other worktrees keep their collapse state, and a user's manual collapse is kept until the open
   session changes (M1).
-- **FR-003**: A worktree picked in the modal drawer MUST persist after the drawer closes (M1).
+- **FR-003**: A worktree picked in the modal drawer MUST persist after the drawer closes, until the user opens a session elsewhere or reloads (M1).
 - **FR-004**: A `?session=` id absent from the first snapshot MUST NOT be dropped (M1).
 - **FR-005**: After switching away from a session and back, its terminal MUST show the same
   scrollback and process without reconnecting (M2).
