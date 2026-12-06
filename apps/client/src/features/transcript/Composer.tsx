@@ -1,7 +1,9 @@
-// The prompt box under a transcript (#2061 T052): Ctrl+Enter or Cmd+Enter sends, Enter alone makes a
-// new line. Nothing is sent while disconnected (FR-009); a refused prompt keeps its text and says so.
+// The prompt box under a transcript (#2061 T052): Enter sends, Alt+Enter or Shift+Enter makes a new line,
+// Ctrl+Enter or Cmd+Enter sends too (#2208). On a touch-only device and on native Enter makes a new line and
+// Send sends (platform/composerKeys). Nothing is sent while disconnected (FR-009); a refused prompt keeps
+// its text and says so.
 // Pictures are picked or dropped (#2061 T060), checked against the daemon's limits, and sent with it.
-// Below the field: the effort chip beside Send, and a hint naming the send shortcut (2174 FR-028).
+// Below the field: the effort chip beside Send, and a hint naming the keys (2174 FR-028).
 import React, { useEffect, useRef, useState } from "react";
 import { View, type TextInputKeyPressEvent } from "react-native";
 import { Button, Chip, Text, TextInput, useTheme } from "react-native-paper";
@@ -11,7 +13,8 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { ChoiceChip } from "../../components/ChoiceChip";
-import { modKeyLabel } from "../../platform/keyboard";
+import { enterSends } from "../../platform/composerKeys";
+import { isMac } from "../../platform/keyboard";
 import { errorKeyOf } from "../session/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../platform/files";
 import { admitPicture, promptImages, type Picture } from "./attachments";
@@ -20,7 +23,10 @@ import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
 
 /** On the web the key event carries its modifiers. */
-type KeyPress = TextInputKeyPressEvent & { nativeEvent: { ctrlKey?: boolean; metaKey?: boolean }; preventDefault?(): void };
+type KeyPress = TextInputKeyPressEvent & {
+  nativeEvent: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean; isComposing?: boolean; keyCode?: number };
+  preventDefault?(): void;
+};
 
 /** A terminal-only command that was typed to be sent: not sent, and why. */
 type Refused = { name: string; why: MessageId };
@@ -108,7 +114,10 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
   const [terminalRefused, setTerminalRefused] = useState<Refused | null>(null);
   const query = closedFor === text ? null : paletteQuery(text);
   const rows = query === null ? [] : narrow(query);
+  const sendsOnEnter = enterSends();
   const canSend = enabled && !busy && text.trim() !== "";
+  // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const dropZone = useRef<React.ComponentRef<typeof View>>(null);
 
   // Read through a ref by the drop listener and the picker, so each sees the pictures held now.
@@ -173,8 +182,18 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
     );
   };
 
+  /** A new line at the caret, replacing any selection (Alt+Enter: a browser adds none of its own). */
+  const insertNewline = () => {
+    const start = Math.min(selection?.start ?? text.length, text.length);
+    const end = Math.min(selection?.end ?? text.length, text.length);
+    edit(`${text.slice(0, start)}\n${text.slice(end)}`);
+    setSelection({ start: start + 1, end: start + 1 });
+  };
+
   const onKeyPress = (e: KeyPress) => {
-    const { key, ctrlKey, metaKey } = e.nativeEvent;
+    const { key, ctrlKey, metaKey, altKey, shiftKey, isComposing, keyCode } = e.nativeEvent;
+    // An IME's Enter confirms its candidate; it is not the user's.
+    if (isComposing || keyCode === 229) return;
     if (query !== null && !(ctrlKey || metaKey)) {
       const stop = () => e.preventDefault?.();
       if (key === "Escape") {
@@ -196,9 +215,17 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
         }
       }
     }
-    if (key !== "Enter" || !(ctrlKey || metaKey)) return;
-    e.preventDefault?.();
-    send();
+    if (key !== "Enter") return;
+    if (ctrlKey || metaKey) {
+      e.preventDefault?.();
+      send();
+    } else if (altKey) {
+      e.preventDefault?.();
+      insertNewline();
+    } else if (!shiftKey && sendsOnEnter) {
+      e.preventDefault?.();
+      send();
+    }
   };
 
   return (
@@ -213,6 +240,8 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
         value={text}
         onChangeText={edit}
         onKeyPress={onKeyPress}
+        onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
+        {...(selection ? { selection } : {})}
       />
       {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
       {pictures.length > 0 ? (
@@ -245,9 +274,11 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
           {t("editor.open")}
         </Button>
         <View style={{ flex: 1 }} />
-        <Text testID="composer-hint" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-          {t("composer.hint", { key: modKeyLabel() })}
-        </Text>
+        {sendsOnEnter ? (
+          <Text testID="composer-hint" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+            {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
+          </Text>
+        ) : null}
         <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected} />
         <Button testID="composer-send" mode="contained" onPress={send} disabled={!canSend} accessibilityLabel={t("composer.send")}>
           {t("composer.send")}

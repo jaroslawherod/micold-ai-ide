@@ -7,6 +7,7 @@ import { daemonId, projectId, sessionId, type TranscriptEvent } from "@micold/pr
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
+import { enterSends } from "../../src/platform/composerKeys";
 import { isMac } from "../../src/platform/keyboard";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -14,6 +15,7 @@ jest.mock("../../src/platform/keyboard", () => {
   const mac = jest.fn(() => false);
   return { isMac: mac, modKeyLabel: () => (mac() ? "Cmd" : "Ctrl") };
 });
+jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
@@ -32,6 +34,7 @@ async function show(effort?: string) {
 
 describe("composer layout", () => {
   afterEach(() => {
+    jest.mocked(enterSends).mockReturnValue(true);
     jest.mocked(isMac).mockReturnValue(false);
     localeStore.getState().setLocale("en");
   });
@@ -62,19 +65,25 @@ describe("composer layout", () => {
 
   it("shows the send hint with Ctrl", async () => {
     await show();
-    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Ctrl+Enter to send");
+    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Enter to send, Alt+Enter for a new line");
   });
 
   it("shows the send hint with Cmd on macOS", async () => {
     jest.mocked(isMac).mockReturnValue(true);
     await show();
-    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Cmd+Enter to send");
+    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Enter to send, Option+Enter for a new line");
+  });
+
+  it("shows no send hint where Enter adds a line (touch-only or native)", async () => {
+    jest.mocked(enterSends).mockReturnValue(false);
+    await show();
+    expect(screen.queryByTestId("composer-hint")).toBeNull();
   });
 
   it("shows the hint and the chip in Polish", async () => {
     localeStore.getState().setLocale("pl");
     await show();
-    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Ctrl+Enter, aby wysłać");
+    expect(screen.getByTestId("composer-hint")).toHaveTextContent("Enter wysyła, Alt+Enter dodaje nowy wiersz");
     expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });

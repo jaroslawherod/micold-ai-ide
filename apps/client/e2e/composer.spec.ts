@@ -36,7 +36,7 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   const actions = page.getByTestId("composer-actions");
   await expect(actions.getByTestId("effort-chip")).toBeVisible();
   await expect(actions.getByTestId("composer-send")).toBeVisible();
-  await expect(page.getByTestId("composer-hint")).toHaveText(/^(Ctrl|Cmd)\+Enter to send$/);
+  await expect(page.getByTestId("composer-hint")).toHaveText(/^Enter to send, (Alt|Option)\+Enter for a new line$/);
 });
 
 test("in a short window the session pane scrolls as a whole, so Send stays reachable", async ({ page }) => {

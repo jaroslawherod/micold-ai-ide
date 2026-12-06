@@ -517,3 +517,11 @@ The feature is not done until T122-T124 (the HIGH findings) are cleared. No beha
 - [x] T127 [TDD-F6] Replace `toBeTruthy()` on `getBy*` results in `tests/shell/AppShell.test.tsx`, `tests/session/sessionHeader.test.tsx` and `tests/settings/SettingsPage.test.tsx` with value assertions (text, role, state). Prove it: `pnpm test --testPathPatterns "AppShell|sessionHeader|SettingsPage"`. NOT done: left as a follow-up (vacuous `toBeTruthy` on getBy*, which already throws when absent).
 - [x] T128 [TDD-F7] Make `tests/sidebar/latency.test.tsx` deterministic (assert render counts or use fake timers instead of a 100 ms wall bound). Prove it: `pnpm test --testPathPatterns latency` 10 runs green under `--runInBand` and in the full suite. NOT done: the 100 ms latency bound flaked once in CI; left as a follow-up.
 - [x] T129 [TDD-F8] Run `pnpm e2e` for firefox and webkit (CI or a machine that can download them) and record SC-004 and SC-008 results in the close PR. NOT done here: Firefox and WebKit cannot be downloaded in the cloud container; CI runs all three.
+
+---
+
+## Phase 18: BUG-2208 (composer Enter sends)
+
+- [x] T130 [BUG-2208] Red first: `apps/client/e2e/composer-enter.spec.ts` (Enter sends, Ctrl+Enter sends, Alt+Enter and Shift+Enter add a line and do not send, a blank draft is not sent, the hint) and the jest cases in `tests/transcript/TranscriptView.test.tsx`, `composerLayout.test.tsx`, `commandPalette.test.tsx`, `tests/platform/composerKeys.test.ts`. Prove it: they fail on `origin/main`.
+- [x] T131 [BUG-2208] Fix: `src/platform/composerKeys.ts` (`enterSends`), `Composer.tsx` key handling and caret tracking, `shortcuts.ts` ("send" is Enter, new "newline"), `composer.hint`, `composer.placeholder`, `commands.none`, `shortcuts.newline` in en and pl. Prove it: `pnpm --dir apps/client test`, lint, typecheck and the chromium e2e `composer-enter`, `composer`, `shortcuts` specs pass.
+
