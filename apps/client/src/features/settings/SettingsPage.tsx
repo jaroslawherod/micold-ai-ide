@@ -90,7 +90,7 @@ export function SettingsPage({ section, onSection }: SettingsPageProps) {
 function SectionList({ selected, onSelect }: { selected: SettingsSectionId | undefined; onSelect(id: SettingsSectionId): void }) {
   const t = useT();
   return (
-    <View accessibilityRole="list" accessibilityLabel={t("settings.sections")} style={{ gap: spacing.xs }}>
+    <View accessibilityRole="tablist" accessibilityLabel={t("settings.sections")} style={{ gap: spacing.xs }}>
       {SETTINGS_SECTIONS.map((id) => (
         <SectionItem key={id} id={id} label={t(TITLES[id])} selected={id === selected} onPress={() => onSelect(id)} />
       ))}
@@ -104,7 +104,7 @@ function SectionItem({ id, label, selected, onPress }: { id: SettingsSectionId; 
   return (
     <Pressable
       testID={`settings-section-${id}`}
-      accessibilityRole="button"
+      accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       aria-selected={selected}

@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { openSettings, pickLocale, signIn, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -18,7 +18,7 @@ function plainTextIn(page: Page, testId: string): Promise<string[]> {
 test("the pseudo-locale transforms every string and clips no indicator", async ({ page }) => {
   await signIn(page);
   const english = await page.evaluate(() => document.body.innerText.length);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
+  await pickLocale(page, "Pseudo (test)");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByTestId("state-text").first()).not.toHaveText("Working");
   // Catalog strings carry an accented letter; data (names, branches, counts) is not from the catalog.
@@ -39,8 +39,8 @@ test("the pseudo-locale transforms every string and clips no indicator", async (
 // #2061 T028 (SC-005 for this slice): the new-session dialog, the terminal view and the end dialog
 // show no untransformed catalog string.
 test("the pseudo-locale transforms the new-session dialog, the terminal view and the end dialog", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   const plainIn = (testId: string) => plainTextIn(page, testId);
   await page.getByTestId("sidebar").getByRole("button").first().click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
@@ -71,8 +71,8 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
 
 // #2061 T054: the Structured choice, the transcript and the composer show no untransformed string.
 test("the pseudo-locale transforms the structured choice, the transcript and the composer", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   await page.getByTestId("sidebar").getByRole("button").first().click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
@@ -89,8 +89,8 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
 
 // #2061 T071: the add-project, forget-project and new-worktree dialogs show no untransformed string.
 test("the pseudo-locale transforms the project and worktree dialogs", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   for (const [action, testId, cancel] of [
     ["add-project-action", "add-project-dialog", "add-project-cancel"],
     ["new-worktree-action", "new-worktree-dialog", "new-worktree-cancel"],
@@ -106,8 +106,8 @@ test("the pseudo-locale transforms the project and worktree dialogs", async ({ p
 
 // #2061 T086: the quick switcher opens with Ctrl+K, shows no untransformed string, and Enter opens a session.
 test("the pseudo-locale transforms the quick switcher", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   await page.keyboard.press("Control+k");
   await expect(page.getByTestId("quick-switcher")).toBeVisible();
   expect(await plainTextIn(page, "quick-switcher")).toEqual([]);
@@ -119,29 +119,51 @@ test("the pseudo-locale transforms the quick switcher", async ({ page }) => {
 
 // #2061 T091: the status bar and the session breadcrumb show no untransformed string.
 test("the pseudo-locale transforms the status bar and the session header", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   expect(await plainTextIn(page, "status-bar")).toEqual([]);
   await page.getByTestId("session-row").first().click();
   await expect(page.getByTestId("session-breadcrumb")).toBeVisible();
   expect(await plainTextIn(page, "session-content")).toEqual([]);
 });
 
-// #2061 T102 (SC-005 for settings): the settings dialog shows no untransformed catalog string.
-test("the pseudo-locale transforms the settings dialog", async ({ page }) => {
+// #2061 T102, 2174 T072 (SC-009): every section of the Settings page shows no untransformed string;
+// the language names stay as each language writes itself (FR-015).
+test("the pseudo-locale transforms the Settings page", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
-  await page.getByTestId("settings-open").click();
-  await expect(page.getByTestId("settings-dialog")).toBeVisible();
-  await expect(page.getByTestId("settings-pr-off").or(page.getByRole("switch").first())).toBeVisible();
-  expect(await plainTextIn(page, "settings-dialog")).toEqual([]);
+  for (const section of ["account", "appearance", "daemons", "integrations", "tokens"]) {
+    await openSettings(page, section);
+    if (section === "integrations") await expect(page.getByTestId("settings-pr-off").or(page.getByRole("switch").first())).toBeVisible();
+    expect(await plainTextIn(page, "settings-page")).toEqual([]);
+    while (new URL(page.url()).pathname.startsWith("/settings")) await page.goBack();
+  }
+  await openSettings(page, "appearance");
+  await expect(page.getByRole("radio", { name: "English" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Polski" })).toBeVisible();
+});
+
+// 2174 T072 (SC-009): the top app bar, its account menu and the sign-in card show no untransformed string.
+test("the pseudo-locale transforms the top app bar and the sign-in card", async ({ page }) => {
+  await startInLocale(page, "pseudo");
+  await page.goto("/");
+  await expect(page.getByTestId("sign-in-card")).toBeVisible();
+  expect(await plainTextIn(page, "sign-in-card")).toEqual([]);
+  await page.getByTestId("sign-in-card").getByRole("button").first().click();
+  await expect(page.getByTestId("top-app-bar")).toBeVisible();
+  expect(await plainTextIn(page, "top-app-bar")).toEqual([]);
+  const names = await page.getByTestId("top-app-bar").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  expect(names.filter((n) => /^(Settings|Account|Hide navigation|Show navigation)$/.test(n))).toEqual([]);
+  await page.getByTestId("account-menu").click();
+  await expect(page.getByTestId("sign-out")).toBeVisible();
+  await expect(page.getByTestId("sign-out")).not.toHaveText("Sign out");
 });
 
 // 2174 T021 (SC-009): the triage Overview, the Need-you jump and the New session search show no
 // untransformed string.
 test("the pseudo-locale transforms the triage Overview and the New session search", async ({ page }) => {
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   await expect(page.getByTestId("triage-counts")).not.toContainText("Needs you");
   expect(await plainTextIn(page, "overview-pane")).toEqual([]);
   expect(await plainTextIn(page, "status-bar")).toEqual([]);
@@ -160,8 +182,8 @@ test("the pseudo-locale transforms the triage Overview and the New session searc
 // the Changes view show no untransformed string.
 test("the pseudo-locale transforms the composer, the terminal frame and the Changes view", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByRole("radio", { name: "Pseudo (test)" }).click();
   // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
   await page.getByTestId("session-row").first().click();
   await expect(page.getByTestId("composer-hint")).toBeVisible();

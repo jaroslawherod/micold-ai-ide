@@ -444,9 +444,35 @@ comments stay.
 To comment on several lines, press the **+** of the first line, then hold **Shift** and press the
 **+** of the last line (same side, same hunk). The comment then reads "new lines 2–4".
 
+## The top app bar
+
+A slim bar, 48 px tall, runs across the top of every page once you are signed in. From the start
+edge it holds:
+
+- **The navigation icon** (☰). It hides the sidebar beside the home screen and shows it again; the
+  client remembers your choice in this browser, so the sidebar stays hidden after a reload until you
+  show it. Its tooltip says what it will do (**Hide navigation** or **Show navigation**).
+- **Micold**, the app's name.
+- **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
+- **Settings** (the gear icon), which opens the Settings page.
+- **Account** (the person icon), whose menu offers **Sign out**. Signing out ends the session and
+  shows the sign-in page. **Esc**, or a click outside the menu, closes it and returns the keyboard to
+  the icon.
+
+Every icon button shows its name in a tooltip when you point at it or reach it with Tab, and on a
+long press on a touch screen. When content scrolls under the bar, the bar takes a slightly darker
+tone so you can see where the page continues.
+
+## Signing in
+
+The sign-in page shows one card in the middle of the window, at most 400 px wide (the full width less
+a margin on a phone), with a button per sign-in provider the orchestrator offers. It has no language
+picker: before you have chosen a language in Settings, it follows your browser's language (Polish
+for a browser set to Polish, English otherwise).
+
 ## Going to a session quickly
 
-Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the header, to open the quick switcher. It
+Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the top app bar, to open the quick switcher. It
 lists every session as *project / worktree / session* (with the daemon's name first when more than
 one daemon is connected). Type part of any of those names (several
 words narrow it further, in any order and case), move with the arrow keys, and press **Enter** to
@@ -476,9 +502,33 @@ open the picked session; **Esc** closes it.
 
 ## Settings
 
-**Settings** in the header opens a dialog with one section per online daemon. Each switch is saved on
-that daemon as soon as you flip it, and shows what the daemon answered: when the daemon cannot write
-its settings file, the switch stays where it was and the dialog says it did not save.
+**Settings** in the top app bar opens the Settings page. It has its own address (`/settings`, with the
+section in `?section=`, for example `/settings?section=tokens`), so you can bookmark a section, and
+the browser's **Back** returns to where you were. The page has five sections, listed beside the
+content on a wide window; below 600 px the list is a page of its own, a section opens over it, and
+the arrow at the top (or **Back**) returns to the list.
+
+### Account
+
+Who you are signed in as, and **Sign out**.
+
+### Appearance
+
+- **Language.** English or Polski. Each language is named in its own language, whatever language the
+  client is in. The whole client switches at once, and the choice is kept in this browser, so it
+  survives a reload. This is the only place to choose the language.
+- **Theme.** **System** (the default) follows your operating system's light or dark setting, and
+  changes with it while the page is open; **Light** and **Dark** fix it. The client changes colour at
+  once, and the choice is kept in this browser.
+
+### Daemons
+
+The daemons the orchestrator knows, then, for each online daemon, its switches for the worktree
+guard, notifications and saving terminal history, the agent a new session runs by default (shown,
+not changed here), its default first prompt, its environment include and its start script. Each
+switch is saved on that daemon as soon as you flip it, and shows what the daemon answered: when the
+daemon cannot write its settings file, the switch stays where it was and the page says it did not
+save.
 
 - **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
   starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
@@ -509,18 +559,22 @@ its settings file, the switch stays where it was and the dialog says it did not 
   since the owner set that file on the machine. The script runs at the daemon's next start, not
   on save; the restart note then shows. A container or pod daemon, and a daemon started without a
   configuration file, cannot be changed here: its script is set where it is provisioned.
-- **Daemons.** The top of the dialog lists every daemon the orchestrator knows, online or not, with
-  its kind, protocol version and when it last answered. **Reconnect** ends a linked daemon's link;
+- **Daemons.** The top of the section lists every daemon the orchestrator knows, online or not, with
+  its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
+  ago"); point at it or reach it with Tab for the full date and time. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
   and a daemon that is still running links again by itself. A linked daemon cannot be forgotten.
   Adding a new daemon from here is not available yet (enrollment is tracked in #1729); a daemon
   is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
-- **Switches.** Pull request status, GitHub issues, Jira, worktree guard, notifications and saving
-  terminal history. While pull request status is off, the section says **PR status off** (and the
-  sidebar says so under each project): nothing is wrong, the daemon just does not read pull requests.
-  The agent a new session runs by default is shown, not changed here.
+### Integrations
+
+For each online daemon:
+
+- **Switches.** Pull request status, GitHub issues and Jira, each saved on the daemon as you flip it.
+  While pull request status is off, the section says **PR status off** (and the sidebar says so under
+  each project): nothing is wrong, the daemon just does not read pull requests.
 - **Branch type from issue label.** The daemon's mapping from an issue label to a branch type
   (`bug` to `fix`, and so on). The first label an issue or ticket has that is in the list picks the
   type of the worktree branch made from it; the New worktree dialog reads this mapping from the
@@ -529,6 +583,10 @@ its settings file, the switch stays where it was and the dialog says it did not 
 - **Jira tokens.** With Jira on, paste a project's Jira API token to save it on the daemon's
   machine, or remove it. The token is sent one way: the field is cleared once saved, and the page
   never shows it again, only whether one is saved.
+
+### Tokens
+
+The orchestrator's own named GitHub tokens, then each online daemon's GitHub token:
 
 - **GitHub token.** A daemon with no `gh` sign-in of its own, such as the one the local stack runs in
   the cluster, cannot clone a private repository or push. Paste a fine-grained GitHub token for the
@@ -584,5 +642,5 @@ is for design and testing work, not for your real sessions.
 
 ## Language
 
-Choose English or Polish with the language picker at the top; every message of the connection and
-session views is translated.
+Choose English or Polski in **Settings › Appearance**; every message of the client is translated.
+Until you choose, the client follows your browser's language.

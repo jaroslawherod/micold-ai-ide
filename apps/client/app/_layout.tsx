@@ -3,6 +3,7 @@ import { Slot } from "expo-router";
 import { PaperProvider } from "react-native-paper";
 import { ApiProvider } from "../src/api/ApiProvider";
 import { SessionProvider } from "../src/auth/SessionProvider";
+import { paperSettings } from "../src/components/AppIcon";
 import { ConnectionBanner } from "../src/components/ConnectionBanner";
 import { IntlProvider } from "../src/i18n/IntlProvider";
 import { loadBundledFonts } from "../src/platform/fonts";
@@ -20,7 +21,7 @@ export default function RootLayout() {
     void loadBundledFonts();
   }, []);
   return (
-    <PaperProvider theme={theme}>
+    <PaperProvider theme={theme} settings={paperSettings}>
       <IntlProvider>
         <ApiProvider>
           <SessionProvider>

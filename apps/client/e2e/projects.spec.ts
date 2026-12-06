@@ -2,7 +2,7 @@
 // Polish text, the UI behaviour the real-stack suite used to assert. The mock refuses a path with a
 // `not-a-repo` part as a path that is not a git repository.
 import { expect, test } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, startInLocale } from "./helpers";
 
 test("a refused path shows an alert and keeps the dialog; a valid one adds the project", async ({ page }) => {
   await signIn(page);
@@ -19,8 +19,8 @@ test("a refused path shows an alert and keeps the dialog; a valid one adds the p
 });
 
 test("the dialog is in Polish after the locale changes", async ({ page }) => {
+  await startInLocale(page, "pl");
   await signIn(page);
-  await page.getByTestId("locale-pl").click();
   await page.getByTestId("add-project-action").first().click();
   await expect(page.getByTestId("add-project-dialog")).toContainText("Dodaj projekt");
   await expect(page.getByTestId("add-project-dialog")).toContainText("Ścieżka na demonie");

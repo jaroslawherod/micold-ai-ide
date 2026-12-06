@@ -160,3 +160,52 @@ Red and green commands run from `apps/client`.
 - Green: `types.ts` `parentId`, `wire.ts` mapping, fixture `parentOf`; `Tests: 209 passed, 209 total`;
   `typecheck` 0; client `pnpm test`: `Tests: 982 passed, 982 total`, client typecheck 0
 
+
+## M3a
+
+### C1 — guarded storage and browser preferences (T047, T054)
+- Tests: `tests/platform/storage.test.ts` (3), `tests/platform/preferences.test.ts` (19)
+- Red: `Cannot find module '../../src/platform/preferences'`, `Cannot find module '../../src/platform/storage'`
+- Green: `src/platform/storage.ts`, `src/platform/preferences.ts`, `localeStore.ts` re-pointed; the
+  existing `tests/i18n/localeStore.test.ts` stays green
+
+### C2 — the icon font (T048, T053)
+- Test: `tests/theme/fonts.test.ts` "bundles the MaterialCommunityIcons font …"
+- Red: `expect(received).toHaveProperty(path) Expected path: "MaterialCommunityIcons"` (then keyed by
+  the family `material-community` the icon set renders with)
+- Green: `@expo/vector-icons` 15.1.1, its `.ttf` in `fontAssets`
+
+### C3 — IconAction, OverflowMenu, TopAppBar, RelativeTime (T049–T051, T055–T057)
+- Tests: `tests/components/{IconAction,OverflowMenu,TopAppBar,RelativeTime}.test.tsx` (20)
+- Red: `Cannot find module '../../src/components/IconAction'` (and the other three)
+- First green attempts failed: Paper's IconButton overrides `accessibilityState` (disabled lost),
+  Paper's Appbar.Header puts the testID on an inner surface at 64 px, a translator inside an
+  IconAction broke a menu rendered in a dialog's portal. Fixed: disabled IconAction wraps a
+  hoverable Pressable, TopAppBar is a plain row, IconAction takes no translator.
+- Green: `Tests: 20 passed`
+
+### C4 — colour-literal lint (T052, T058, T059)
+- Test: `tests/lint/colourLiterals.test.ts` (9, ESLint CLI in a child process)
+- Red: `Tests: 6 failed, 3 passed` (every literal case unreported; the allow and physical-layout cases pass)
+- Green: four selectors appended to the one `no-restricted-syntax` entry, a `src/theme/**` block with
+  physical layout only; `pnpm lint` clean with no source change (no colour literal outside the theme)
+
+### C5 — app shell and sign-in card (T060–T063)
+- Tests: `tests/shell/AppShell.test.tsx` (8), `tests/app/signIn.test.tsx` (+2)
+- Red: `Tests: 9 failed, 10 passed` (no `top-app-bar`, a radiogroup on both pages, no `sign-in-card`)
+- Green: `src/features/shell/AppShell.tsx`, `signOut.ts`, home screen inside it, sign-in as a card
+
+### C6 — Settings page, Appearance, last seen (T064–T066, T068–T071)
+- Tests: `tests/settings/SettingsPage.test.tsx` (10), `tests/settings/lastSeen.test.tsx` (2),
+  `tests/components/LocalePicker.test.tsx` (+2), `tests/app/layout.test.tsx` (+5)
+- Red: `Cannot find module '../../src/features/settings/SettingsPage'`; `LANGUAGE_NAMES` undefined;
+  the root layout ignored the theme preference (5 failed)
+- Green: client `pnpm test`: `Tests: 1063 passed, 1063 total`; lint 0; typecheck 0
+
+### C7 — e2e (T061, T067, T072)
+- Specs: `e2e/topbar.spec.ts` (7), `e2e/settings.spec.ts` (6), the 48 px gate in
+  `e2e/screenshots.spec.ts`, Settings and top-bar cases in `e2e/pseudo.spec.ts`; every spec that used
+  the home page's language picker or the settings dialog moved to Settings
+- Red (first run): the account menu did not give the keyboard back to its button (Paper's IconButton
+  ref is its container); axe `role-img-alt` on Paper's icons and `aria-allowed-attr` on the section list
+- Green: Chromium `76 passed` (`PW_CHROMIUM_CHANNEL=chrome`, mock export)

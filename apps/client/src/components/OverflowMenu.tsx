@@ -40,7 +40,10 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", testID }: O
     // Closed with the keyboard still on the menu (now gone): put it back on the button.
     if (wasOpen.current && !open) {
       const active = typeof document === "undefined" ? null : document.activeElement;
-      if (!active || active === document.body) (button.current as { focus?: () => void } | null)?.focus?.();
+      // The ref is Paper's button container; on the web the focusable pressable is inside it.
+      type Focusable = { focus?: () => void; querySelector?: (s: string) => Focusable | null };
+      const container = button.current as unknown as Focusable | null;
+      if (!active || active === document.body) (container?.querySelector?.("[tabindex]") ?? container)?.focus?.();
     }
     wasOpen.current = open;
   }, [open]);
