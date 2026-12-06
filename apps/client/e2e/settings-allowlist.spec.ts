@@ -18,7 +18,9 @@ test("adds and removes an allowlist name and refuses a reserved one", async ({ p
   await expect(editor.getByLabel("Variable name for app", { exact: true })).toHaveValue("");
   await editor.getByLabel("Variable name for app", { exact: true }).fill("GH_TOKEN");
   await editor.getByRole("button", { name: "Add variable to app" }).click();
-  await expect(project.getByRole("alert")).toContainText("set by the daemon or carries a credential");
+  // The refusal is shown under the projects section, not inside the project card.
+  const refusal = page.getByTestId("settings-dialog").getByRole("alert");
+  await expect(refusal.filter({ hasText: "set by the daemon or carries a credential" })).toBeVisible();
   await editor.getByRole("button", { name: "Remove SECRET_PROBE from app" }).click();
   await expect(editor).not.toContainText("SECRET_PROBE");
 });
