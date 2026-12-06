@@ -116,6 +116,30 @@ impl SessionKind {
 pub enum KindRefusal {
     /// The CLI has no structured mode.
     NotSupported(AiCli),
+    /// A plain shell runs no AI CLI, so it cannot be structured (#2225 FR-005).
+    PlainShell,
+}
+
+/// The kind of a **new** session (#2225 FR-001, FR-003, FR-005; data-model *New-session kind
+/// resolution*): `provider` is `None` for a plain shell, `structured` is the request's optional
+/// flag. Omitted means structured for a CLI that can run structured (Claude Code) and terminal for
+/// every other; explicit `false` is terminal; explicit `true` is refused where it cannot run.
+/// Restore, resume and restart read the record instead (FR-004).
+pub fn resolve_new_kind(
+    provider: Option<AiCli>,
+    structured: Option<bool>,
+) -> Result<SessionKind, KindRefusal> {
+    match (provider, structured) {
+        (_, Some(false)) | (None, None) => Ok(SessionKind::Terminal),
+        (None, Some(true)) => Err(KindRefusal::PlainShell),
+        (Some(cli), Some(true)) => SessionKind::Structured
+            .check(cli)
+            .map(|()| SessionKind::Structured),
+        (Some(cli), None) => Ok(match SessionKind::Structured.check(cli) {
+            Ok(()) => SessionKind::Structured,
+            Err(_) => SessionKind::Terminal,
+        }),
+    }
 }
 
 impl fmt::Display for KindRefusal {
@@ -126,6 +150,7 @@ impl fmt::Display for KindRefusal {
                 "{} has no structured mode: only Claude Code sessions can be structured",
                 provider.provider().display_name()
             ),
+            Self::PlainShell => f.write_str("a terminal session cannot be structured"),
         }
     }
 }
@@ -1012,5 +1037,41 @@ mod resume_handle_tests {
         session.conversation = Some(cleared);
         assert_eq!(session.resume_handle(), cleared);
         assert_eq!(session.id, id, "the session's own identity never changes");
+    }
+}
+
+#[cfg(test)]
+mod resolve_new_kind_tests {
+    use super::*;
+
+    /// #2225 T001 (data-model *New-session kind resolution*): the 3×3 table. `None` is a plain
+    /// shell; Copilot stands for every CLI with no structured mode.
+    #[test]
+    fn a_new_session_resolves_its_kind_from_the_table() {
+        use SessionKind::{Structured, Terminal};
+        let claude = Some(AiCli::ClaudeCode);
+        let other = Some(AiCli::Copilot);
+        assert_eq!(resolve_new_kind(claude, None), Ok(Structured));
+        assert_eq!(resolve_new_kind(claude, Some(false)), Ok(Terminal));
+        assert_eq!(resolve_new_kind(claude, Some(true)), Ok(Structured));
+        assert_eq!(resolve_new_kind(other, None), Ok(Terminal));
+        assert_eq!(resolve_new_kind(other, Some(false)), Ok(Terminal));
+        assert_eq!(
+            resolve_new_kind(other, Some(true)),
+            Err(KindRefusal::NotSupported(AiCli::Copilot))
+        );
+        assert_eq!(resolve_new_kind(None, None), Ok(Terminal));
+        assert_eq!(resolve_new_kind(None, Some(false)), Ok(Terminal));
+        assert_eq!(
+            resolve_new_kind(None, Some(true)),
+            Err(KindRefusal::PlainShell)
+        );
+        assert!(!KindRefusal::PlainShell.to_string().is_empty());
+    }
+
+    /// Research R1: the stored default, read by restore for a record with no kind, stays Terminal.
+    #[test]
+    fn the_recorded_default_kind_stays_terminal() {
+        assert_eq!(SessionKind::default(), SessionKind::Terminal);
     }
 }

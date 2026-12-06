@@ -980,9 +980,12 @@ pub enum ClientMsg {
         #[serde(default)]
         kind: SessionKind,
         /// The structured session's permission mode (#942, FR-013). Absent means
-        /// [`PermissionMode::Default`]: the daemon never picks Auto itself (#2206 FR-005), the
-        /// creator (the orchestrator, from a client's choice) names it. Another mode with `kind: Terminal` is refused with the
-        /// `ModeRefusal` sentence and writes no record (FR-018).
+        /// [`PermissionMode::Default`]; an explicit mode here is kept as sent (the orchestrator
+        /// names it from a client's choice). The daemon's own creates of a new session with no
+        /// kind given (MCP, work-order session definitions) resolve it as structured for Claude
+        /// Code and pick Auto themselves, superseding #2206 FR-005 for those (#2225 FR-008); this
+        /// field stays a [`SessionKind`] on the wire. Another mode with `kind: Terminal` is
+        /// refused with the `ModeRefusal` sentence and writes no record (FR-018).
         #[serde(default)]
         permission_mode: PermissionMode,
         /// The session's first input, typed once its CLI is ready, as a new worktree's session

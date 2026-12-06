@@ -622,6 +622,88 @@ async fn default_mode_of_a_create_naming_none_is_auto_for_structured_claude_on_a
     row_in_mode(&mut ws, &session, "default").await;
 }
 
+/// #2225 T008 (FR-002 (5), FR-003, FR-008, US2 s4-s5): a Claude create with `structured` omitted
+/// starts structured in Auto; an explicit `false` is a terminal session; a non-boolean is a
+/// malformed request; an omitted `structured` with an explicit mode is accepted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_create_without_structured_is_structured_in_auto() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let create = |id: u64, extra: Value| {
+        let mut request = json!({"id":id,"type":"create_session","daemon":"d1",
+            "project":project,"location":root,"kind":{"provider":"claude_code"}});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        request
+    };
+
+    let created = ws.ask(create(2, json!({}))).await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let session = created["session"].as_str().unwrap().to_owned();
+    let row = row_in_mode(&mut ws, &session, "auto").await;
+    assert_eq!(row["entity"]["value"]["kind"], "structured", "{row}");
+
+    let terminal = ws.ask(create(3, json!({"structured":false}))).await;
+    assert_eq!(terminal["type"], "session_created", "{terminal}");
+    let session = terminal["session"].as_str().unwrap().to_owned();
+    let row = change_where(&mut ws, |c| {
+        c["kind"] == "upsert" && c["entity"]["value"]["id"] == session.as_str()
+    })
+    .await;
+    assert_eq!(row["entity"]["value"]["kind"], "terminal", "{row}");
+
+    // A non-boolean is the client API's malformed request, and creates nothing.
+    let bad = ws.ask(create(4, json!({"structured":"yes"}))).await;
+    assert_eq!(bad["code"], "malformed", "{bad}");
+
+    let explicit = ws.ask(create(5, json!({"permission_mode":"plan"}))).await;
+    assert_eq!(explicit["type"], "session_created", "{explicit}");
+    let session = explicit["session"].as_str().unwrap().to_owned();
+    row_in_mode(&mut ws, &session, "plan").await;
+}
+
+/// #2225 T008 (FR-003, spec edge case *concurrency*): two creates at once, one with an explicit
+/// `false` and one with `structured` omitted, are terminal and structured: one request's flag does
+/// not reach the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_creates_each_keep_their_own_structured_flag() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let (mut one, mut two) = (api.client().await, api.client().await);
+    let (project, root) = project_and_root(&mut one).await;
+    let _ = project_and_root(&mut two).await;
+    let request = |id: u64, extra: Value| {
+        let mut request = json!({"id":id,"type":"create_session","daemon":"d1",
+            "project":project,"location":root,"kind":{"provider":"claude_code"}});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        request
+    };
+    let (terminal, structured) = tokio::join!(
+        one.ask(request(2, json!({"structured":false}))),
+        two.ask(request(2, json!({}))),
+    );
+    let terminal = terminal["session"].as_str().expect("created").to_owned();
+    let structured = structured["session"].as_str().expect("created").to_owned();
+    let row = row_in_mode(&mut one, &structured, "auto").await;
+    assert_eq!(row["entity"]["value"]["kind"], "structured", "{row}");
+    let row = change_where(&mut one, |c| {
+        c["kind"] == "upsert" && c["entity"]["value"]["id"] == terminal.as_str()
+    })
+    .await;
+    assert_eq!(row["entity"]["value"]["kind"], "terminal", "{row}");
+}
+
 /// #2206 T023 (FR-005, FR-011): on a daemon that did not announce `permission-auto/1` the same
 /// create starts in Default, and is not refused.
 #[tokio::test(flavor = "multi_thread")]
@@ -660,7 +742,7 @@ async fn a_permission_mode_on_a_terminal_create_is_refused_with_the_mode_sentenc
         json!({"id":2,"type":"create_session","daemon":"d1","project":project,"location":root,
             "kind":"terminal","permission_mode":"plan"}),
         json!({"id":3,"type":"create_session","daemon":"d1","project":project,"location":root,
-            "kind":{"provider":"claude_code"},"permission_mode":"auto"}),
+            "kind":{"provider":"claude_code"},"structured":false,"permission_mode":"auto"}),
         json!({"id":4,"type":"create_session","daemon":"d1","project":project,"location":root,
             "kind":{"provider":"codex"},"permission_mode":"auto"}),
         // A structured create of another provider has no mode either (FR-007).

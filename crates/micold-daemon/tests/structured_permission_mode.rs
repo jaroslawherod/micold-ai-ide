@@ -379,7 +379,7 @@ fn the_catalog_sets_a_structured_sessions_mode_and_refuses_a_terminal_one() {
         )
         .expect("structured created");
     let terminal = catalog
-        .create_session(dir, "", AiCli::ClaudeCode, Additional::Yes)
+        .create_session(dir, "", AiCli::ClaudeCode, Some(false), Additional::Yes)
         .expect("terminal created");
 
     assert!(matches!(

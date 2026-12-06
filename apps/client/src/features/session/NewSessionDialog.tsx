@@ -89,13 +89,13 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   // Start waits for the daemon's providers and settings, so it never starts Terminal in their place (FR-010).
   const [kindKnown, setKindKnown] = useState(false);
   const kind = pickedKind ?? (defaultKind && providers.includes(defaultKind) ? defaultKind : TERMINAL);
-  // Checked by default: the structured transcript is the way sessions run for now (#2205).
-  const [structured, setStructured] = useState(true);
+  // A provider that can run structured always does: the daemon starts it structured when the request
+  // names no `structured` (#2225 FR-001, FR-006), so the dialog has no checkbox and sends none.
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
   // The mode of a structured session: Auto until the user picks another, never Bypass unasked (FR-010).
   const [mode, setMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
   const [confirmingBypass, setConfirmingBypass] = useState(false);
-  const offersMode = offersStructured && structured;
+  const offersMode = offersStructured;
   const { busy, failure, run } = useRequest();
   // The first prompt: the rendered template until the user types in the field, then theirs (1161 FR-007).
   const [prompt, setPrompt] = useState("");
@@ -122,7 +122,6 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     setProviders([]);
     setKind(undefined);
     setDefaultKind(undefined);
-    setStructured(true);
     setMode(DEFAULT_PERMISSION_MODE);
     setConfirmingBypass(false);
     setKindKnown(false);
@@ -152,7 +151,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id };
     // Exactly what the field holds; a blank one is no prompt (1161 FR-006, FR-007).
-    const options = { ...(offersMode ? { structured: true, permissionMode: mode } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
+    const options = { ...(offersMode ? { permissionMode: mode } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
     run(() => (Object.keys(options).length ? orchestrator.createSession(where, chosen, options) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
@@ -178,12 +177,6 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
                   <Choice key={p} checked={kind === p} onPress={() => setKind(p)} label={p} />
                 ))}
               </View>
-              {offersStructured ? (
-                <View>
-                  <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
-                  <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
-                </View>
-              ) : null}
               {offersMode ? (
                 <View testID="new-session-mode">
                   <Text variant="labelLarge">{t("mode.label")}</Text>

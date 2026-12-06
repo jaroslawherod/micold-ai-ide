@@ -238,7 +238,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
     const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
-    const reply = await this.request(options.structured ? { ...body, structured: true, ...prompt, ...mode } : { ...body, ...prompt, ...mode });
+    // Absent `structured` lets the daemon decide: structured for Claude Code (#2225 FR-003).
+    const structured = options.structured === undefined ? {} : { structured: options.structured };
+    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }

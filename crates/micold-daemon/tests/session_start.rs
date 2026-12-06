@@ -292,6 +292,7 @@ fn create_session_adds_a_daemon_owned_session_to_the_catalog() {
             &project,
             "",
             AiCli::ClaudeCode,
+            Some(false),
             micold_core::occupancy::Additional::No,
         )
         .expect("create must succeed");
@@ -585,6 +586,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             &project,
             "",
             AiCli::ClaudeCode,
+            Some(false),
             micold_core::occupancy::Additional::No,
         )
         .expect("create must succeed");
@@ -593,6 +595,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             &project,
             "feat-x",
             AiCli::Copilot,
+            Some(false),
             micold_core::occupancy::Additional::No,
         )
         .expect("create must succeed");

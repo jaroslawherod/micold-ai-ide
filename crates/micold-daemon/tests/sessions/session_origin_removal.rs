@@ -46,11 +46,11 @@ fn tree(catalog: &mut Catalog, project: &Path) -> Tree {
     // The origin is the worktree's main session; its children are helpers added beside it on
     // purpose (feature 776), each with the origin the provider reported.
     let origin = catalog
-        .create_session(project, WT, AiCli::ClaudeCode, Additional::No)
+        .create_session(project, WT, AiCli::ClaudeCode, Some(false), Additional::No)
         .unwrap();
     let mut child = |origin| {
         let id = catalog
-            .create_session(project, WT, AiCli::ClaudeCode, Additional::Yes)
+            .create_session(project, WT, AiCli::ClaudeCode, Some(false), Additional::Yes)
             .unwrap();
         assert!(catalog.record_origin(id, origin, true).unwrap());
         id

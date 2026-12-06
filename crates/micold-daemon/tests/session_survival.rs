@@ -186,6 +186,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
                 &project,
                 "feat-x",
                 AiCli::Copilot,
+                Some(false),
                 micold_core::occupancy::Additional::No,
             )
             .expect("create must succeed");
@@ -194,6 +195,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
                 &project,
                 "",
                 AiCli::ClaudeCode,
+                Some(false),
                 micold_core::occupancy::Additional::No,
             )
             .expect("create must succeed");
@@ -351,6 +353,7 @@ async fn a_session_outlives_the_client_that_was_connected_when_it_started() {
             &project,
             "feat-x",
             AiCli::ClaudeCode,
+            Some(false),
             micold_core::occupancy::Additional::No,
         )
         .expect("create must succeed");

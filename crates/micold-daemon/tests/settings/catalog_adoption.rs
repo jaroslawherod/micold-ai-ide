@@ -673,7 +673,7 @@ fn adopt_into(catalog: &mut Catalog, project: &Path, wt: &str) -> SessionId {
     // Several sessions in one location (a parent and its children) exist only beside one another
     // on purpose now (feature 776): `Additional::Yes`, as an explicit request.
     catalog
-        .create_session(project, wt, AiCli::ClaudeCode, Additional::Yes)
+        .create_session(project, wt, AiCli::ClaudeCode, Some(false), Additional::Yes)
         .unwrap()
 }
 
@@ -691,7 +691,13 @@ fn origins_and_nesting_survive_a_restart_and_a_live_child_comes_back_resumable()
     let (projects, settings, project) = origin_paths(dir.path());
     let mut catalog = empty_project_catalog(&projects, &settings, &project);
     let a = catalog
-        .create_session(&project, "feat-x", AiCli::ClaudeCode, Additional::No)
+        .create_session(
+            &project,
+            "feat-x",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::No,
+        )
         .unwrap();
     let b = adopt_child(&mut catalog, &project, "feat-x", a);
     let c = adopt_child(&mut catalog, &project, "feat-x", a);
@@ -720,7 +726,13 @@ fn an_origin_is_recorded_once_and_the_same_origin_again_is_idempotent() {
     let (projects, settings, project) = origin_paths(dir.path());
     let mut catalog = empty_project_catalog(&projects, &settings, &project);
     let a = catalog
-        .create_session(&project, "w", AiCli::ClaudeCode, Additional::No)
+        .create_session(
+            &project,
+            "w",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::No,
+        )
         .unwrap();
     let other = adopt_into(&mut catalog, &project, "w");
     let child = adopt_into(&mut catalog, &project, "w");
@@ -741,10 +753,22 @@ fn an_origin_that_fails_validation_leaves_the_session_top_level() {
     let (projects, settings, project) = origin_paths(dir.path());
     let mut catalog = empty_project_catalog(&projects, &settings, &project);
     let elsewhere = catalog
-        .create_session(&project, "other", AiCli::ClaudeCode, Additional::No)
+        .create_session(
+            &project,
+            "other",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::No,
+        )
         .unwrap();
     let gone = catalog
-        .create_session(&project, "w", AiCli::ClaudeCode, Additional::No)
+        .create_session(
+            &project,
+            "w",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::No,
+        )
         .unwrap();
     catalog.archive_session(gone).unwrap();
     let unknown = SessionId::from_uuid(Uuid::from_u128(0xdead));

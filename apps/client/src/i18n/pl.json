@@ -173,8 +173,6 @@
   "editor.field": "Tekst polecenia",
   "editor.hint": "Ctrl+Enter lub Cmd+Enter zachowuje tekst, Escape go odrzuca. Obrazy nie są częścią tego edytora.",
   "editor.done": "Gotowe",
-  "session.new.structured": "Transkrypcja strukturalna",
-  "session.new.structuredHint": "Pokaż agenta jako transkrypcję na żywo z polem polecenia zamiast terminala.",
   "session.new.firstPrompt": "Pierwsze polecenie",
   "session.new.firstPromptHint": "Wpisywane do agenta, gdy będzie gotowy. Wypełnione z domyślnego szablonu polecenia demona; zostaw puste, aby nic nie wpisywać.",
   "refusal.notPermitted": "Nie możesz sterować sesjami na tym daemonie.",

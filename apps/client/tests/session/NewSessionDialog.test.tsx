@@ -44,27 +44,20 @@ describe("NewSessionDialog", () => {
     expect(created).toHaveLength(1);
   });
 
-  it("offers Structured only for a provider that supports it, checked, and starts it structured (#2061 T053, #2205)", async () => {
+  it("has no Structured checkbox and sends no `structured`: the daemon starts Claude structured (#2225 FR-006)", async () => {
     const { mock, created } = await open();
     const calls: unknown[] = [];
     mock.api.orchestrator.createSession = async (_where, kind, options) => {
       calls.push([kind, options]);
       return "s-new" as SessionId;
     };
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
-    expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "codex" })));
-    expect(screen.queryByRole("checkbox", { name: "Structured transcript" })).toBeNull();
-    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
-    const box = screen.getByRole("checkbox", { name: "Structured transcript" });
-    expect(box.props.accessibilityState).toMatchObject({ checked: true });
+    for (const kind of ["Terminal", "codex", "claude_code"]) {
+      await act(async () => fireEvent.press(screen.getByRole("radio", { name: kind })));
+      expect(screen.queryByRole("checkbox")).toBeNull();
+    }
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
-    expect(calls).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "auto" }]]);
-    // Unchecked, it starts in a terminal.
-    await act(async () => fireEvent.press(box));
-    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Start" })));
-    expect(calls[1]).toEqual([{ provider: "claude_code" }, undefined]);
-    expect(created).toEqual(["s-new", "s-new"]);
+    expect(calls).toEqual([[{ provider: "claude_code" }, { permissionMode: "auto" }]]);
+    expect(created).toEqual(["s-new"]);
   });
 
   // #2206 T019 (FR-010, FR-012, FR-017): the permission mode of a structured session.
@@ -84,7 +77,7 @@ describe("NewSessionDialog", () => {
     await openStructured(sent);
     expect(["Auto", "Default", "Accept edits", "Plan", "Bypass"].map((n) => screen.getByRole("radio", { name: n }).props.accessibilityState?.checked)).toEqual([true, false, false, false, false]);
     await start();
-    expect(sent).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "auto" }]]);
+    expect(sent).toEqual([[{ provider: "claude_code" }, { permissionMode: "auto" }]]);
   });
 
   it("sends the mode the user chose", async () => {
@@ -92,7 +85,7 @@ describe("NewSessionDialog", () => {
     await openStructured(sent);
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Plan" })));
     await start();
-    expect(sent).toEqual([[{ provider: "claude_code" }, { structured: true, permissionMode: "plan" }]]);
+    expect(sent).toEqual([[{ provider: "claude_code" }, { permissionMode: "plan" }]]);
   });
 
   it("asks before Bypass and keeps Auto when the user cancels", async () => {
@@ -103,7 +96,7 @@ describe("NewSessionDialog", () => {
     await act(async () => fireEvent.press(screen.getByTestId("bypass-cancel")));
     expect(screen.getByRole("radio", { name: "Auto" }).props.accessibilityState?.checked).toBe(true);
     await start();
-    expect(sent[0]![1]).toEqual({ structured: true, permissionMode: "auto" });
+    expect(sent[0]![1]).toEqual({ permissionMode: "auto" });
   });
 
   it("sends Bypass only after the confirmation", async () => {
@@ -113,18 +106,17 @@ describe("NewSessionDialog", () => {
     await act(async () => fireEvent.press(screen.getByTestId("bypass-confirm-use")));
     expect(screen.getByRole("radio", { name: "Bypass" }).props.accessibilityState?.checked).toBe(true);
     await start();
-    expect(sent[0]![1]).toEqual({ structured: true, permissionMode: "bypass" });
+    expect(sent[0]![1]).toEqual({ permissionMode: "bypass" });
   });
 
-  it("shows no mode control for Terminal, another provider or a plain Claude session", async () => {
+  it("shows no mode control for Terminal or another provider", async () => {
     await open();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
     expect(screen.queryByTestId("new-session-mode")).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
     expect(screen.getByTestId("new-session-mode")).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "codex" })));
     expect(screen.queryByTestId("new-session-mode")).toBeNull();
-    await act(async () => fireEvent.press(screen.getByRole("checkbox", { name: "Structured transcript" })));
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "Terminal" })));
     expect(screen.queryByTestId("new-session-mode")).toBeNull();
   });
@@ -142,11 +134,11 @@ describe("NewSessionDialog", () => {
     expect(src).toMatch(/DEFAULT_PERMISSION_MODE: PermissionMode = "auto"/);
   });
 
-  it("names the Structured choice in Polish", async () => {
+  it("has no Structured checkbox in Polish either (#2225 FR-006)", async () => {
     localeStore.getState().setLocale("pl");
     await open();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
-    expect(screen.getByRole("checkbox", { name: "Transkrypcja strukturalna" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("is disabled with a reason when no daemon is online", async () => {

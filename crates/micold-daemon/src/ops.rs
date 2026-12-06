@@ -660,6 +660,8 @@ pub struct NewSession<'a> {
     pub cwd: &'a Path,
     /// The AI CLI it runs.
     pub cli: AiCli,
+    /// Whether it is structured; `None` lets the core decide (#2225: structured for Claude Code).
+    pub structured: Option<bool>,
     /// An explicit request for a session beside the entry's existing one (feature 776, FR-015).
     pub additional: micold_core::occupancy::Additional,
     /// The model, effort and permission mode the caller picked (#2226); `None`, or none given,
@@ -757,7 +759,13 @@ fn create_record(
 ) -> Result<SessionId, crate::catalog::CreateSessionError> {
     use micold_core::session::{PermissionMode, SessionKind};
     let Some(picks) = new.parameters.filter(|p| p.forces_structured()) else {
-        return state.create_session(new.project, new.worktree_dir, new.cli, new.additional);
+        return state.create_session(
+            new.project,
+            new.worktree_dir,
+            new.cli,
+            new.structured,
+            new.additional,
+        );
     };
     let session = state.create_session_in_mode(
         new.project,
@@ -1083,6 +1091,9 @@ pub async fn create_worktree_with_session(
             worktree_dir: &dir_name,
             cwd: &cwd,
             cli: definition.cli,
+            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
+            // and client-API creates.
+            structured: Some(false),
             // A worktree this call just made is free: its session is the main one.
             additional: micold_core::occupancy::Additional::No,
             parameters: definition.parameters,
