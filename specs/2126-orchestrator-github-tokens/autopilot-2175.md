@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: M16 in progress (unit 1 handed over)
+- **Phase**: M16 gate and review (unit 2: code done)
 - **Next step**: M16 (credential relay, T110–T119, T112a, T115a, T116a) in a fresh thread with `/speckit-autopilot resume`; jaro approved merging every #2175 PR on green (2026-12-06).
 
 ## Pull requests
@@ -68,21 +68,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-M16 unit 1 stopped at the context cap, no PR open. Branch claude/project-thread-0a8mhv holds the commits. User requirement (jaro): every change ships with e2e on real components and the PR body says which e2e covers it; M17 (kind) adds the cluster run.
-
-Done (committed, green: `cargo test -p micold-core --lib upstream_credentials relay_tests work_order`; `cargo test -p micold-daemon --test main mcp_relay::`):
-- T110/T111 core: `crates/micold-core/src/upstream_credentials.rs` (UpstreamName, UpstreamUrl, UpstreamAuth non_exhaustive, UpstreamCredential, UpstreamGrant, parse_value, value_files over `github_token_store::ValueFiles`, 8 unit tests incl. no value in Debug/serialisation).
-- T113 core part: `WorkOrder.upstreams` (serde default, skipped when empty; constructors set `Vec::new()`), `CAP_MCP_RELAY` ("mcp-relay/1"), `takes_mcp_relay`.
-- T116 core part: `binding::plan_relay`, `RelayServer`, `SkipReason::RelayUnavailable(Vec<String>)` with tests.
-- T114/T115/T118 daemon relay: `crates/micold-daemon/src/mcp_relay.rs` (`UpstreamHoldings` hold/end/update/revoke/renew/rows/entries_of, `Relay::bind/serve/url_for/with_idle`, `parse_relay_head`, streaming writer over a bounded channel, 60 s idle, 413/411/429/403/401/502/504) and `crates/micold-daemon/tests/mcp_relay.rs` (real relay + real ureq + real-socket fake upstream; plan tests a-g, 403/401/502/redirect/replace/revoke, SC-018 scan of replies and holding rows). Wired in `lib.rs` and `tests/main.rs`.
-
-Next, in order:
-1. Protocol: add `ClientMsg::UpstreamUpdate {upstream_name, value, task_ids}` and `UpstreamRevoke {upstream_name, task_ids}` in `protocol/messages.rs` after `TokenRevoke`; bump `PROTOCOL_VERSION` 105 -> 106 with the doc line (version.rs); run `scripts/api-types.sh`; fix `schema_hash`/roundtrip tests; handle in `server.rs` near the `TokenUpdate` arm by `state.task_tokens().upstreams()`.
-2. Daemon wiring (T113/T116): `TaskTokens` owns `Arc<UpstreamHoldings>` (`upstreams()`), `end` and `renew` delegate; `begin_session_task` takes `&[UpstreamGrant]` (callers: `work_orders.rs` lines ~100 and ~174, order.upstreams, empty unless capability); bind `Relay` in `server.rs` beside the tool server (store on `DaemonState`, OnceLock); `tool_server_binding` in `state.rs` (~line 2404) calls `plan_relay` with `entries_of(task)` for the task whose cwd is `spec.cwd` (`task_session_env` is keyed by cwd), logs `SkipReason::RelayUnavailable` and adds a session notice when the relay is unbound; announce `CAP_MCP_RELAY` in the daemon's `LinkAnnouncement.capabilities` (find where `CAP_SESSION_ENV` is announced). Red tests T112a/T115a in `crates/micold-daemon/tests/` (plan_relay entries hold only address and token; lease and sweep; `end_task` drops tokens; version pair).
-3. Orchestrator (T111/T112): migration `0008_upstream_credentials.sql` in BOTH `migrations/sqlite` and `migrations/postgres` (tables `upstream_credentials` id/name/url/auth_json and `project_upstreams` mapping; update `store_migrations` test); `SqlUpstreamStore` in `orchestrator/db/`; `UpstreamService` in `orchestrator/` modelled on `tokens.rs` (`TokenService`: add/replace/remove/map, audit `upstream.added|replaced|removed|mapped|handed|revoked` with name and project only); client requests and replies in `client_api` (list, add, replace, remove, map; `may_write_settings`; error codes from `UpstreamRefusal::code`), `scripts/api-types.sh`; hand `upstreams` in the work order built in `orchestrator/directory.rs` only when `takes_mcp_relay(capabilities)` (record in `Handovers` and send `UpstreamUpdate`/`UpstreamRevoke` like `tell_holders`), else reply `upstream_unsupported` for the project's mapping; ws tests in `tests/orchestrator/` (T112, T112a) incl. value in no reply, viewer forbidden, only the mapped project's upstreams, unmapped gets none.
-4. Client (T116a/T117): `apps/client/tests/settings/upstreamCredentials.test.tsx`, extend `orchestratorProjects.test.tsx`, en/pl keys + `tests/i18n/catalog.test.ts`, `apps/client/e2e/settings-upstreams.spec.ts` (chromium, firefox, webkit; Playwright runs locally in chromium via the browsers-path symlink, project memory cloud-playwright-browsers); component reusing `OrchestratorGithubTokens.tsx` primitives and `SecretInput.tsx`; mapping control; `upstream_unsupported` notice.
-5. T119 docs `docs/user-guide/orchestrator-mode.md`; cycle-log M16 section (tests were written with the code, say so); drift-M16.md (deviations: `upstream.used` count is held per call in the daemon but reporting it to the orchestrator is not done unless step 3 adds it; relay entries are added only when the tool server binding itself is bound; `UpstreamUpdate`/`UpstreamRevoke` are their own messages, not a `TokenUpdate` field).
-6. Review A (code-review high, opus), review B (conformance), `scripts/gate.sh`, push, open PR as draft titled `#2175: <issue title>` with the attribution header; PR body must name the e2e: the daemon-level `mcp_relay` tests (real relay, real ureq, real-socket fake upstream), the ws orchestrator tests, and Playwright `settings-upstreams.spec.ts`; M17 adds the kind run with a fake upstream and a probe variable.
+None.
 
 ## Open escalation
 

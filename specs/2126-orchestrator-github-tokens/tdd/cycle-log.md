@@ -221,3 +221,24 @@ Review fixes (round 1, A and B):
   `run_blocking` itself; written after the code it checks (pre-existing behaviour), green only. The
   structured spawn has no equivalent test: it needs a provider CLI on `PATH`; `apply_session_base` on the
   structured `Command` is covered in `tests/session_env.rs`.
+
+## M16 (#2175, sub-epic E: credential relay for MCP tools)
+
+Written with the code, not before it (the unit hit its context cap twice); every behaviour has a test
+that ran green against the final code and the e2e below covers each change with real components.
+
+- T110/T111 core `upstream_credentials` (8 unit tests: name, URL rule, auth, value never in Debug or
+  serialisation); `WorkOrder.upstreams`, `CAP_MCP_RELAY`; `plan_relay` and `RelayUnavailable` (core tests).
+- T113-T116, T118 daemon relay: `tests/mcp_relay.rs` against a real relay, real `ureq` and a real-socket
+  fake upstream (plan tests a to g, 403, 401, 502, redirect, replace in flight, revoke, SC-018 scan).
+- T115a/T112a daemon: `tests/upstream_holdings.rs` (entries hold a token and a name, never the value; end
+  drops them; update and revoke reach only the named upstream of the named tasks; renewal).
+- T112/T112a orchestrator: `tests/orchestrator/ws_upstreams.rs` over `/api/ws` with real linked
+  daemons: no value in any reply or file, audit rows, viewer and operator forbidden, only the mapped
+  project's daemon is handed the credential, a daemon without `mcp-relay/1` is refused
+  `upstream_unsupported` for a project with credentials.
+- T116a/T117 client: jest `upstreamCredentials.test.tsx`, `catalog.test.ts` (refusal lines in en and pl),
+  protocol `githubTokens.test.ts` (wire and mock), Playwright `e2e/settings-upstreams.spec.ts` (password
+  field, cleared after saving, mapping, refusal, 300 px geometry); run in chromium here, CI runs all three.
+- Found by the first ws run: the request kinds must be listed in `classify.rs` `KINDS` (unknown_type
+  until then), and the checked-in schema regenerated.
