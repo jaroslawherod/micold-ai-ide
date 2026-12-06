@@ -170,8 +170,8 @@ without `--permission-mode`; the terminal session's command line is as before.
    line has no `--permission-mode` from the app and creating it with a mode other than Default is
    refused as before (feature 942 FR-018).
 3. **Given** a daemon that predates this feature and a newer client that creates a session in Auto,
-   **When** the peers connect, **Then** the protocol version check refuses the connection and no
-   session is created or mis-read (FR-011).
+   **When** the peers connect or the create is sent, **Then** the protocol version check or the
+   capability gate refuses it and no session is created or mis-read (FR-011).
 
 ---
 
@@ -212,8 +212,8 @@ session without `--permission-mode auto`.
 - **A mode change while a request is pending**: unaffected, as in feature 942 FR-017.
 - **Plan approval inside an Auto session**: "Approve and accept edits" sets Accept edits as in
   feature 942 (FR-016); it does not return to Auto.
-- **A daemon older than this feature** receiving an Auto create from a newer client: the peer
-  version check (FR-011) refuses it rather than mis-reading the frame.
+- **A daemon older than this feature** receiving an Auto create from a newer client: the protocol
+  version check or the capability gate (FR-011) refuses it rather than mis-reading the frame.
 - **Browser differences (Principle VI)**: the mode control works with keyboard and touch and in
   every supported browser; it is the same component the rest of the client uses (Principle VIII).
 - **Auto for a non-Claude provider or a terminal session**: not offered, and refused if sent
@@ -268,7 +268,7 @@ session without `--permission-mode auto`.
 
 - **FR-011**: The wire's addition of Auto MUST NOT change what any existing mode means on the
   wire or on disk, and a peer that cannot read Auto MUST be refused by the protocol version
-  check, not mis-decoded. A stored record without Auto reads exactly as before.
+  check or the capability gate, not mis-decoded. A stored record without Auto reads exactly as before.
 - **FR-012**: The web client's New session dialog MUST offer a mode control for a structured
   session with Auto pre-selected and the other four modes choosable (FR-010 for Bypass), and its
   choice MUST reach the daemon as the created session's mode. The mode control MUST NOT show for a

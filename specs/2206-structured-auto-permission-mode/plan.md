@@ -11,15 +11,16 @@ postcard index of every existing mode is unchanged. The launch (`structured::per
 then passes `--permission-mode auto` through the existing non-Default path, `encode_set_mode` already
 sends `set_permission_mode` with `cli_name()`, and `from_cli("auto")` maps the CLI's report because
 `ALL` lists it. The daemon wire stays Default-when-absent. The **creators** choose Auto: the
-orchestrator's client API `create_session` gains an optional `permission_mode` and, when absent for a
-structured Claude session, asks the daemon for Auto (`orchestrator/directory.rs:1109` today passes
-`PermissionMode::default()`); the web client's New session dialog gets a mode control, pre-selected
+orchestrator's client API `create_session` gains an optional `permission_mode` and, **from M2**, when
+absent for a structured Claude session on a daemon announcing `permission-auto/1`, asks the daemon for
+Auto (`orchestrator/directory.rs:1109` today passes `PermissionMode::default()`; M1 keeps Default for an
+absent mode); the web client's New session dialog gets a mode control, pre-selected
 Auto, and always sends its choice. The client API gains `set_permission_mode`, and its session row
 gains `permission_mode` and `auto_unavailable` (the FR-009 notice). A report of Default for a session
 that asked for Auto is a fallback: the daemon follows the report (stored mode Default) and sets a
 persisted `auto_unavailable` flag, cleared by the next user mode change. The wire bump 107 → 108 moves
 the schema hash; an older daemon is kept from ever seeing `Auto` by a new capability
-`permission-auto/1` (the orchestrator refuses an Auto create or switch to a daemon without it). The
+`permission-auto/1` (the orchestrator refuses an explicit Auto create or switch to a daemon without it; an absent mode resolves to Default there). The
 session view gets a mode chip beside the effort chip, and the notice. The kind e2e extends the existing
 black-box probe (`scripts/local-stack-session-probe.sh`), which already runs the real daemon image on
 kind with a stand-in `claude` that now records its argv. Details: [research.md](research.md),
@@ -68,7 +69,7 @@ Gate before research; re-checked after design (unchanged).
 | IV. Local-First | PASS | No service or network; the kind e2e is CI-only. Local mode launches the same flag. |
 | V. TS client, Rust core | PASS | The client reads the mode only through the orchestrator API; its types are generated (`scripts/api-types.sh`), not hand-written; invalid mode names are unrepresentable (a Rust enum, a closed TS union). |
 | VI. Linux daemons, web reach | PASS | The control is the shared `ChoiceChip`/`Choice` components, keyboard and touch reachable; the existing browser matrix runs the new tests. |
-| VII. Documentation | PASS | `docs/user-guide/web-client.md` (*Structured agent sessions*) gains the Auto section in M1 and the control in M2; `docs/daemon.md` (*Permission prompts of structured sessions*) is amended. |
+| VII. Documentation | PASS | `docs/user-guide/web-client.md` (*Structured agent sessions*) gains the Auto default, control and notice in M2 (M1 adds only the explicit-Auto API text); `docs/daemon.md` (*Permission prompts of structured sessions*) is amended. |
 | VIII. Reusable UI | PASS | The mode chip reuses `components/ChoiceChip` (as the effort chip does) and the dialog's options reuse `components/Choice`; a shared `PermissionModeChoice` data module (names, order, i18n keys) is used by both, not copied. No bespoke widget. |
 
 No violation, so Complexity Tracking is empty.
@@ -119,13 +120,15 @@ scripts/local-stack-session-probe.sh                    argv-recording stand-in 
 docs/development/kube-e2e.md, docs/user-guide/web-client.md, docs/daemon.md
 ```
 
-**Structure Decision**: two milestones on one stack. **M1 — Rust, API, e2e, docs of the default**
-(core enum, wire bump and capability, daemon launch/report/fallback, orchestrator create default and
-`set_permission_mode`, generated types, probe extension, user-guide and daemon docs). **M2 — web client
-control** (dialog control, session-view chip and notice, i18n en/pl, mocks, docs of the control). M1
-alone is correct and shippable: new structured sessions start in Auto through the API and the
-existing web client (which sends no mode), and a switch is available to any API client; M2 adds the
-user-facing choice. One milestone would mix a Rust wire bump with a TS UI in a diff too large to
+**Structure Decision**: two milestones on one stack. **M1 — Rust, API, probe, docs of explicit Auto**
+(core enum, wire bump and capability, daemon launch/report/fallback, orchestrator explicit
+`permission_mode` on create and `set_permission_mode`, generated types, probe extension for explicit
+modes, daemon docs and the guide's API text). An absent mode still creates Default in M1. **M2 — web
+client and the default** (dialog control, session-view chip and notice, i18n en/pl, mocks, **the flip of
+the absent-mode default to Auto** with its probe assertion, docs of the control and the default). The
+flip waits for M2 so no session falls back to Default without the notice (FR-009) and without the mode
+display (FR-001). M1 alone is correct and shippable: an API client can create in or switch to Auto
+explicitly. One milestone would mix a Rust wire bump with a TS UI in a diff too large to
 review well (research R8).
 
 ## Requirement map
@@ -136,7 +139,7 @@ review well (research R8).
 | FR-002 | `launch_args` non-Default branch emits `--permission-mode auto` on every launch (all launches go through it; test per launch kind: fresh, resume, restart). |
 | FR-003 | `encode_set_mode` (`cli_name()`), `state.set_permission_mode` (state.rs:6026) keeps refusal-leaves-mode behavior of 942 FR-017; client API `set_permission_mode`. |
 | FR-004 | `launch_args(mode, prompt_tool)`: prompt tool and `--allow-dangerously-skip-permissions` unchanged; test asserts both beside `auto`. |
-| FR-005 | Wire absent stays `Default` (`#[serde(default)]` at messages.rs:986 untouched); creators: directory.rs create (R3 lists every creator found), web dialog. |
+| FR-005 | Wire absent stays `Default` (`#[serde(default)]` at messages.rs:986 untouched); creators: directory.rs create (R3 lists every creator found; the absent-mode flip is M2), web dialog. |
 | FR-006 | No migration code; `store.rs` fixture of the four old modes (SC-003) and a Default session resumed without the flag. |
 | FR-007 | `SessionKind::check_mode` refuses any non-Default for Terminal (already, `Auto` included as `!is_default()`); orchestrator refuses `permission_mode` on a terminal or non-Claude create with the 942 FR-018 sentence. |
 | FR-008 | `from_cli("auto") = Some(Auto)`; `dontAsk`, `manual`, unknown stay `None` and log once (state.rs:8074). Fixture + test. |
@@ -148,7 +151,7 @@ review well (research R8).
 | FR-015 | Core and daemon tests against the stand-in CLI (list in R7). |
 | FR-016 | Probe extension, [contracts/e2e.md](contracts/e2e.md). |
 | FR-017 | M2 web tests. |
-| FR-018 | `docs/user-guide/web-client.md`, `docs/daemon.md`. |
+| FR-018 | `docs/daemon.md` and the guide's explicit-Auto API text in M1; `docs/user-guide/web-client.md` (default, control, notice) in M2. |
 
 ## Test strategy
 
@@ -156,7 +159,7 @@ review well (research R8).
 |---|---|
 | FR-001, 002, 004, 008 | core unit (`session.rs`, `permission/mod.rs`, `control.rs`) and the recorded-fixture test `tests/structured_permission.rs` with an `auto` case added to `mode-change.json` |
 | FR-003, 006, 007, 009 | daemon integration with the stand-in CLI (`tests/structured_permission_mode.rs`, `structured_switch.rs`, `structured_session.rs`): launch args per mode and per launch kind; fallback report; refused switch; persisted Default catalog; terminal refusal |
-| FR-005, 011 | orchestrator ws tests (`tests/orchestrator/`): absent mode creates Auto for structured Claude, explicit mode kept, daemon without capability refused; `protocol_roundtrip.rs`, `schema_hash.rs` (bump moves the hash), `session_store.rs` |
+| FR-005, 011 | orchestrator ws tests (`tests/orchestrator/`): M2: absent mode creates Auto for structured Claude on a daemon with the capability and Default on one without; M1: explicit mode kept, explicit `auto` to a daemon without the capability refused (`daemon_needs_upgrade`); `protocol_roundtrip.rs`, `schema_hash.rs` (bump moves the hash), `session_store.rs` |
 | FR-001 client API | `client_api_schema.rs`, `scripts/api-types.sh --check`, `messages.rs` round-trip examples |
 | FR-012–014, 017 | web `jest`: `NewSessionDialog.test.tsx`, a new chip test beside `transcript/composerLayout.test.tsx`, `i18n/catalog.test.ts`; quickstart §B visual pass for the dialog and chip in both languages and both themes |
 | FR-016 | kind e2e (`mise run local-stack-kind` CI job, probe) |

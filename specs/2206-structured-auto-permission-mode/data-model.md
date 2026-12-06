@@ -28,7 +28,7 @@ for a terminal session. Wire: one new field on `SessionSummary` (postcard layout
 | Item | Shape |
 |---|---|
 | `ClientPermissionMode` | enum, snake_case: `auto`, `default`, `accept_edits`, `plan`, `bypass`; `JsonSchema`; `From` both ways with `PermissionMode` |
-| `CreateSession.permission_mode` | `Option<ClientPermissionMode>`; absent = Auto for a structured claude_code session, else Default; present with a terminal or non-structured create = refused (942 FR-018 sentence) |
+| `CreateSession.permission_mode` | `Option<ClientPermissionMode>`; absent = Default in M1; from M2 Auto for a structured claude_code session on a daemon announcing the capability, else Default; present with a terminal or non-structured create = refused (942 FR-018 sentence) |
 | `SetPermissionMode` request | `{daemon, session, mode}`; `ok` or `refused{reason}`; routed like `SetEffort` |
 | `Session.permission_mode` | `Option<ClientPermissionMode>`: present for a structured session |
 | `Session.auto_unavailable` | bool, omitted when false |
@@ -36,7 +36,7 @@ for a terminal session. Wire: one new field on `SessionSummary` (postcard layout
 ## Capability
 
 `work_order::CAP_PERMISSION_AUTO = "permission-auto/1"`: a daemon announcing it reads `Auto`. The
-orchestrator sends `Auto` only to such a daemon (research R2).
+orchestrator sends `Auto` only to such a daemon (research R2); an explicit `auto` to another is refused, an absent mode resolves to Default.
 
 ## Mode report (derived, not stored)
 
