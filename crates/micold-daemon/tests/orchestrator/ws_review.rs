@@ -357,13 +357,7 @@ async fn a_changed_file_is_marked_on_its_change_and_goes_stale_when_it_changes()
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unchanged_file_cannot_be_marked_and_a_send_without_a_session_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let (api, daemon) = linked(dir.path()).await;
-    // The send would start a new session of the default CLI; one that is not installed refuses it
-    // whatever another test put on PATH (a stand-in `claude` now starts structured, #2225).
-    daemon
-        .state
-        .set_default_ai_cli(micold_core::session::AiCli::Pi)
-        .unwrap();
+    let (api, _daemon) = linked(dir.path()).await;
     let mut ws = api.client().await;
     let (project, root) = project_and_root(&mut ws).await;
 

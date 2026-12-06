@@ -2843,7 +2843,7 @@ mod tests {
                 project: "p1".into(),
                 location: "l1".into(),
                 kind: NewSessionKind::Provider("codex".into()),
-                structured: Some(false),
+                structured: None,
                 prompt: None,
                 permission_mode: None,
             }

@@ -1045,7 +1045,9 @@ pub async fn create_worktree_with_session(
             worktree_dir: &dir_name,
             cwd: &cwd,
             cli: definition.cli,
-            structured: None,
+            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
+            // and client-API creates.
+            structured: Some(false),
             // A worktree this call just made is free: its session is the main one.
             additional: micold_core::occupancy::Additional::No,
         },

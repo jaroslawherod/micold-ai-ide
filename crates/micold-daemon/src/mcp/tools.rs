@@ -2212,7 +2212,9 @@ async fn create_session(
             worktree_dir: &dir,
             cwd: &cwd,
             cli,
-            structured: None,
+            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
+            // and client-API creates.
+            structured: Some(false),
             additional,
         },
         first,

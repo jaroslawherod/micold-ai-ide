@@ -482,7 +482,9 @@ async fn run_one(
             worktree_dir: &run.names.dir_name,
             cwd: &cwd,
             cli,
-            structured: None,
+            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
+            // and client-API creates.
+            structured: Some(false),
             additional: micold_core::occupancy::Additional::No,
         },
         Some(first),
