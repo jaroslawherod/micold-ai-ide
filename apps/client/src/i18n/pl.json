@@ -688,6 +688,7 @@
   "error.envNameInvalid": "Nazwa zmiennej ma litery, cyfry i podkreślenia i nie zaczyna się od cyfry.",
   "session.envReceived": "Otrzymane środowisko: {names}",
   "session.startFailure": "Ta sesja się nie uruchomiła: {reason}",
+  "transcript.cliExited": "Agent zatrzymał się przed końcem swojej tury.",
   "transcript.signInNeeded": "Claude Code na tym demonie nie jest zalogowany, a transkrypcja strukturalna nie może go zalogować. Zaloguj się raz na maszynie demona poleceniem claude auth login (w lokalnym stosie kind: kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login). Logowanie zostaje dla wszystkich kolejnych sesji.",
   "settings.daemons.envNotice": "Sesje nie dziedziczą już tych zmiennych tego demona: {names}. Dodaj potrzebne do listy projektu.",
   "settings.daemons.envNoticeDismiss": "Zamknij powiadomienie demona {name}",

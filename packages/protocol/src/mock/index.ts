@@ -277,6 +277,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const id = toSessionId(`new-${created}`);
         const name = kind === "terminal" ? `terminal ${created}` : `${kind.provider} ${created}`;
         pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind === "terminal" ? "terminal" : "structured", state: "idle", ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
+        // As the daemon: a structured session gets its first prompt as its first user message, once
+        // (ws_prompt_prefill `a_created_sessions_prompt_reaches_its_cli`; 2198 M4).
+        if (kind !== "terminal" && options?.prompt?.trim()) addEntry(id, "user", "text", options.prompt);
         return id;
       },
       async endSession(ref) {
@@ -405,9 +408,35 @@ export function createMockApi(): { api: Api; control: MockControl } {
           });
           return;
         }
-        // "subagent" runs an Explore subagent first, its entries under its call (#2061 T268).
+        // 2198 M4 (FR-010) triggers, checked before "subagent":
+        // - "crash": a subagent starts, then the CLI exits mid-turn: a `cli_exited` turn outcome and
+        //   no `result`, as the daemon writes a `TurnEndedWithoutResult` note.
+        // - "background subagent": a background run (`run_in_background`) whose launch is answered at
+        //   once, the turn ends, and the run reports finished 1.5 s later with a second result.
+        if (/crash/i.test(text)) {
+          const id = `toolu_mock_agent_${nextAgent++}`;
+          const call = addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"general-purpose","description":"Run the checks","prompt":"Run the checks."}', id);
+          const step = addEntry(ref.session, "assistant", "text", "Running the checks.", undefined, id);
+          const exited = addEntry(ref.session, "system", "status", "");
+          exited.turn_end = true;
+          exited.cli_exited = true;
+          queueMicrotask(() => tell(ref.session, { type: "entries", entries: [said, call, step, exited] }));
+          return;
+        }
         const run: ContentEntry[] = [];
-        if (/subagent/i.test(text)) {
+        if (/background subagent/i.test(text)) {
+          const id = `toolu_mock_agent_${nextAgent++}`;
+          run.push(
+            addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"general-purpose","description":"Watch the build","prompt":"Watch the build.","run_in_background":true}', id),
+            addEntry(ref.session, "system", "tool_result", "Async agent launched successfully.", id),
+          );
+          setTimeout(() => {
+            const note = addEntry(ref.session, "assistant", "text", "The build passed.", undefined, id);
+            const finished = addEntry(ref.session, "system", "tool_result", "The build passed.", id);
+            tell(ref.session, { type: "entries", entries: [note, finished] });
+          }, 1500);
+        } else if (/subagent/i.test(text)) {
+        // "subagent" runs an Explore subagent first, its entries under its call (#2061 T268).
           const id = `toolu_mock_agent_${nextAgent++}`;
           const read = `${id}_read`;
           run.push(

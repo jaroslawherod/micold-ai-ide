@@ -2690,6 +2690,10 @@ pub struct ContentEntry {
     /// the client says how to sign it in, which a structured session cannot do itself (#2205).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sign_in_needed: bool,
+    /// The agent's CLI exited mid-turn (a turn outcome with no `result`): every subagent run it
+    /// started, a background one included, ended with it (#2198 FR-010).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cli_exited: bool,
 }
 
 impl ContentEntry {
@@ -2714,6 +2718,7 @@ impl ContentEntry {
             turn_end: false,
             usage: None,
             sign_in_needed: false,
+            cli_exited: false,
         }
     }
 }

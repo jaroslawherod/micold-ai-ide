@@ -1,0 +1,80 @@
+
+Running 3 tests using 1 worker
+
+[1/3] [chromium] › e2e/transcript-state.spec.ts:15:1 › a CLI that exits mid-turn leaves no subagent shown running
+  1) [chromium] › e2e/transcript-state.spec.ts:15:1 › a CLI that exits mid-turn leaves no subagent shown running 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTestId('transcript-cli-exited')
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByTestId('transcript-cli-exited') with timeout 5000ms
+      - waiting for getByTestId('transcript-cli-exited')
+
+
+      16 |   await signIn(page);
+      17 |   await send(page, "crash");
+    > 18 |   await expect(page.getByTestId("transcript-cli-exited")).toBeVisible();
+         |                                                           ^
+      19 |   const runs = page.getByTestId("spawn-run");
+      20 |   await expect(runs).toHaveCount(1);
+      21 |   await expect(runs.first()).toHaveText("general-purpose, finished: Run the checks");
+        at /home/user/micold-ai-ide/apps/client/e2e/transcript-state.spec.ts:18:59
+
+    Error Context: test-results/transcript-state-a-CLI-tha-03e48-s-no-subagent-shown-running-chromium/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/transcript-state-a-CLI-tha-03e48-s-no-subagent-shown-running-chromium/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/transcript-state-a-CLI-tha-03e48-s-no-subagent-shown-running-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[2/3] [chromium] › e2e/transcript-state.spec.ts:24:1 › a background subagent stays running past its turn until it reports finished
+  2) [chromium] › e2e/transcript-state.spec.ts:24:1 › a background subagent stays running past its turn until it reports finished 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByTestId('spawn-run').first()
+    Expected: "general-purpose, running: Watch the build"
+    Received: "general-purpose, finished: Watch the build"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveText" getByTestId('spawn-run').first() with timeout 5000ms
+      - waiting for getByTestId('spawn-run').first()
+        14 × locator resolved to <li dir="auto" role="listitem" data-testid="spawn-run" class="css-146c3p1 r-fdjqy7" aria-label="general-purpose, finished: Watch the build">general-purpose, finished: Watch the build</li>
+           - unexpected value "general-purpose, finished: Watch the build"
+
+
+      28 |   await expect(page.getByTestId("transcript-scroll")).toContainText("Echo: background subagent");
+      29 |   const run = page.getByTestId("spawn-run").first();
+    > 30 |   await expect(run).toHaveText("general-purpose, running: Watch the build");
+         |                     ^
+      31 |   await expect(run).toHaveText("general-purpose, finished: Watch the build", { timeout: 10_000 });
+      32 | });
+      33 |
+        at /home/user/micold-ai-ide/apps/client/e2e/transcript-state.spec.ts:30:21
+
+    Error Context: test-results/transcript-state-a-backgro-b0d72-n-until-it-reports-finished-chromium/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/transcript-state-a-backgro-b0d72-n-until-it-reports-finished-chromium/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/transcript-state-a-backgro-b0d72-n-until-it-reports-finished-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[3/3] [chromium] › e2e/transcript-state.spec.ts:34:1 › a first prompt identical to the template text shows exactly once
+  2 failed
+    [chromium] › e2e/transcript-state.spec.ts:15:1 › a CLI that exits mid-turn leaves no subagent shown running 
+    [chromium] › e2e/transcript-state.spec.ts:24:1 › a background subagent stays running past its turn until it reports finished 
+  1 passed (19.5s)

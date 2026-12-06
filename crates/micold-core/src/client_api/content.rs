@@ -114,6 +114,21 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     last.turn_end = true;
                 }
             }
+            // The CLI exited mid-turn: a turn outcome with no text of its own; the client says so in
+            // its language, and ends every subagent run, a background one too (#2198 FR-010).
+            StructuredEvent::TurnEndedWithoutResult => {
+                push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::Status,
+                    (String::new(), None),
+                    None,
+                );
+                if let Some(last) = out.last_mut() {
+                    last.turn_end = true;
+                    last.cli_exited = true;
+                }
+            }
             StructuredEvent::Unreadable { text } => push(
                 &mut out,
                 Role::System,
@@ -437,6 +452,27 @@ mod tests {
                 output_tokens: Some(5),
                 cost_usd: Some(0.25),
             })
+        );
+    }
+
+    /// #2198 FR-010: a CLI that exited mid-turn is a turn outcome marked `cli_exited`, absent from
+    /// any other entry on the wire.
+    #[test]
+    fn an_exit_mid_turn_is_a_cli_exited_turn_outcome() {
+        let out = entries(&[at(1, StructuredEvent::TurnEndedWithoutResult)], false);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!(out[0].kind, EntryKind::Status);
+        assert!(out[0].turn_end && out[0].cli_exited, "{:?}", out[0]);
+        let wire = serde_json::to_value(ContentEntry::new(
+            1,
+            Role::System,
+            EntryKind::Status,
+            "x".into(),
+        ))
+        .unwrap();
+        assert!(
+            wire.get("cli_exited").is_none(),
+            "absent when false: {wire}"
         );
     }
 

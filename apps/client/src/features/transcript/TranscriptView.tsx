@@ -67,9 +67,16 @@ function Entry({ entry }: { entry: ContentEntry }) {
   if (entry.kind === "status") {
     return (
       <View testID="transcript-entry" accessible style={{ gap: spacing.xs }}>
-        <Text variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
-          {entry.text}
-        </Text>
+        {entry.text ? (
+          <Text variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
+            {entry.text}
+          </Text>
+        ) : null}
+        {entry.cli_exited ? (
+          <Text testID="transcript-cli-exited" variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
+            {t("transcript.cliExited")}
+          </Text>
+        ) : null}
         {truncated}
       </View>
     );

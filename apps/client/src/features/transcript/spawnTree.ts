@@ -1,7 +1,10 @@
 // The spawn tree of a structured session (#2061 T268, plan.md *M6c3 design*, *Spawn tree*). Pure:
 // each agent tool call (`Task`, `Agent`) is a run; a run's parent is the run its call came from
 // (`parent_tool_use_id`, none: the main agent); it runs until a tool result names its call, a turn
-// outcome (`turn_end`) follows it, as when the agent was interrupted, or the transcript closed. A run's entries leave the main flow and show under its call. An entry is placed under a run
+// outcome (`turn_end`) follows it, as when the agent was interrupted, or the transcript closed. A
+// background run (`run_in_background`, 2198 FR-010) outlives its turn: its call's first result only
+// says it launched, so it runs until a second result names it; the CLI exiting mid-turn
+// (`cli_exited`) ends it with every other run. A run's entries leave the main flow and show under its call. An entry is placed under a run
 // only when that run's call came before it, so the tree has no cycles; any other entry stays in the
 // main flow, so nothing is hidden.
 import type { ContentEntry } from "@micold/protocol";
@@ -33,7 +36,7 @@ export interface SpawnTree {
 }
 
 /** The text of a tool call entry is `<name> <input JSON>`. */
-function agentCall(entry: ContentEntry): { agentType: string | null; description: string | null } | null {
+function agentCall(entry: ContentEntry): { agentType: string | null; description: string | null; background: boolean } | null {
   if (entry.kind !== "tool_call" || !entry.tool_use_id) return null;
   const space = entry.text.indexOf(" ");
   const name = space < 0 ? entry.text : entry.text.slice(0, space);
@@ -48,7 +51,8 @@ function agentCall(entry: ContentEntry): { agentType: string | null; description
     const v = input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
     return typeof v === "string" && v !== "" ? v : null;
   };
-  return { agentType: field("subagent_type"), description: field("description") };
+  const background = !!input && typeof input === "object" && (input as Record<string, unknown>).run_in_background === true;
+  return { agentType: field("subagent_type"), description: field("description"), background };
 }
 
 /** `ended`: the transcript has closed, so no run is shown going on. */
@@ -57,8 +61,11 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
   const parents = new Map<string, string | null>();
   /** The `seq` of each run's call. */
   const starts = new Map<string, number>();
-  const answered = new Set<string>();
+  /** How many tool results name each call. */
+  const answered = new Map<string, number>();
+  const background = new Set<string>();
   let lastOutcome = 0;
+  let lastExit = 0;
   /** The run `e` belongs to: its parent, when that is a run whose call came before it. */
   const runOf = (e: ContentEntry): string | null => {
     const parent = e.parent_tool_use_id;
@@ -66,19 +73,25 @@ export function spawnTree(entries: readonly ContentEntry[], ended = false): Spaw
     return parent && start !== undefined && start < e.seq ? parent : null;
   };
   for (const e of entries) {
-    if (e.kind === "tool_result" && e.tool_use_id) answered.add(e.tool_use_id);
+    if (e.kind === "tool_result" && e.tool_use_id) answered.set(e.tool_use_id, (answered.get(e.tool_use_id) ?? 0) + 1);
     // An unreadable line is a status entry too, but not a turn outcome: it ends no run.
     if (e.turn_end) lastOutcome = Math.max(lastOutcome, e.seq);
+    if (e.cli_exited) lastExit = Math.max(lastExit, e.seq);
     const found = agentCall(e);
     if (found && e.tool_use_id && !runs.has(e.tool_use_id)) {
-      runs.set(e.tool_use_id, { id: e.tool_use_id, ...found, running: true, children: [] });
+      const { background: bg, ...shown } = found;
+      if (bg) background.add(e.tool_use_id);
+      runs.set(e.tool_use_id, { id: e.tool_use_id, ...shown, running: true, children: [] });
       starts.set(e.tool_use_id, e.seq);
       parents.set(e.tool_use_id, runOf(e));
     }
   }
   const roots: SpawnRun[] = [];
   for (const [id, run] of runs) {
-    run.running = !ended && !answered.has(id) && lastOutcome < starts.get(id)!;
+    const start = starts.get(id)!;
+    const results = answered.get(id) ?? 0;
+    const finished = background.has(id) ? results > 1 || lastExit > start : results > 0 || lastOutcome > start;
+    run.running = !ended && !finished;
     const parent = parents.get(id);
     const holder = parent ? runs.get(parent) : undefined;
     (holder ? holder.children : roots).push(run);
