@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-hw22hg
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M3a PR (orchestrator opens it from /tmp/scratch-2174/pr-title and pr-body.md), CI, merge
+- **Next step**: milestone M3b (T074–T096), tier full; a fresh thread runs `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
 | #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
 | #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
+| #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
-| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | to-open | reviews done; pushed b4ced270e |
+| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
 | M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
@@ -90,7 +91,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M3a merged as PR #2187 (squash 5e93c69f2e366816d428ce2c7d01fb1ece282978). Reviews: A round 1 CHANGES (3 fixed), round 2 CLEAN with one MINOR fixed; B CLEAN. CI: `build + test` failed once on an unrelated daemon timing flake (micold-daemon ws_terminal::an_evicted_position_starts_with_a_gap, 21 s), passed on re-run of failed jobs; `ci complete` green. Next: M3b, T074–T096, tier full. Cloud orchestration unchanged: merge this branch's ledger in (claude/project-thread-hw22hg), set **Worktree branch**, dispatch autopilot-unit (model opus) with no branch-start.sh; units write reviewer prompts to /tmp/scratch-2174 and ESCALATE; orchestrator runs autopilot-reviewer subagents (A opus, B sonnet, re-reviews sonnet); orchestrator opens PR via REST, `POST pulls/<n>/ccr/ready_for_review`, squash PUT on green (jaro approved all #2174 PRs). Check `mergeable_state` right after opening.
 
 ## Open escalation
 
