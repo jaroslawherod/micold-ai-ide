@@ -69,7 +69,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-None.
+M16 merged as #2195 (95685c8), protocol 107, migration 0009. Review B fixes in; deferrals in drift-M16.md. Next: M17 (kind e2e with fake upstream and probe variable, T120-T122).
 
 ## Open escalation
 
