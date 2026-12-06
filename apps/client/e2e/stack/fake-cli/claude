@@ -17,7 +17,11 @@ const FIXTURES = join(__dirname, "../../../../../crates/micold-core/tests/fixtur
 const args = process.argv.slice(2);
 const at = Math.max(args.indexOf("--session-id"), args.indexOf("--resume"));
 const sessionId = at >= 0 ? args[at + 1] : "00000000-0000-4000-8000-000000000000";
-const fill = (line) => line.replaceAll("<SESSION_ID>", sessionId).replaceAll("<CWD>", JSON.stringify(process.cwd()).slice(1, -1));
+// The mode the CLI reports in its `init`, as the real one does: the launch's `--permission-mode`
+// (Default without it), then whatever a `set_permission_mode` request switched to (#2206).
+const modeAt = args.indexOf("--permission-mode");
+let mode = modeAt >= 0 ? args[modeAt + 1] : "default";
+const fill = (line) => line.replaceAll('"permissionMode":"default"', `"permissionMode":${JSON.stringify(mode)}`).replaceAll("<SESSION_ID>", sessionId).replaceAll("<CWD>", JSON.stringify(process.cwd()).slice(1, -1));
 const write = (line) => process.stdout.write(line.endsWith("\n") ? line : `${line}\n`);
 const lines = (name) => readFileSync(join(FIXTURES, name), "utf8").split("\n").filter((l) => l.trim() !== "");
 
@@ -41,6 +45,7 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
   }
   if (message.type === "control_request") {
     const id = message.request_id;
+    if (message.request?.subtype === "set_permission_mode") mode = message.request.mode;
     if (message.request?.subtype === "initialize") write(fill(initialize).replace('"request_id":"micold-1"', `"request_id":${JSON.stringify(id)}`));
     else write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: id, response: {} } }));
     return;

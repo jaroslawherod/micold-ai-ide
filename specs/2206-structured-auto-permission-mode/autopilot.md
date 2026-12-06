@@ -10,22 +10,29 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: implement (M2)
-- **Next step**: M2 implemented locally (T019-T025); review A and B prompts in /tmp/scratch-2206/m2-review{A,B}-prompt.txt run by the orchestrator; then fix, record verdicts, push, PR (title /tmp/scratch-2206/m2-pr-title.txt, body m2-pr-body.md)
+- **Phase**: done
+- **Next step**: handoff (merge #2217, then the close PR; close issue #2206)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| M1 | A r1 F2 (second half) | count only the first init of a run launched with auto | a later `default` init while Auto is stored means the CLI is not in Auto, which is what the flag states; no per-run state to key on. The counter half is fixed |
-| M1 | A r1 F4 | capability check before daemon resolution | unobservable: the ws layer answers not_permitted for an unknown daemon before the directory runs (test written for not_found failed with that answer) |
+| #2211 | Design | merged | 9d4f8a3 |
+| #2214 | M1 explicit Auto | merged | 4dc5169 |
+| #2217 | M2 web control and Auto default | open (CI running, not merged when the close unit started) | |
+| close | Close-out | PR opened by the orchestrator from the close branch (stacked on #2217) | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | implemented, in review |
-| M2 | T019–T025 | full | web control and Auto default | pending | reviews done, PR open after push |
+| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | #2214 | merged |
+| M2 | T019–T025 | full | web control and Auto default | #2217 | PR open, CI running |
+
+## Notes
+
+- During the main merge into M2 (`8e0022d`, `ed2756b`) the orchestrator resolved the #2207 conflicts (structured ticked by default) in `NewSessionDialog` and the `promptPrefill` tests; `89cb35b` then updated the prefill expectations to carry Auto.
+- Close: review B was CLEAN for M1 and M2, so `speckit-converge` was skipped; `drift-M1.md` and `drift-M2.md` hold the plan drift. `tdd/verification.md` is PASS_WITH_GAPS (quick audit, no mutation). The orchestrator added `4d1f224` (Playwright stack e2e `structured.spec.ts` "#2206 US1" and the stack stand-in `fake-cli/claude` reporting the launched mode; 6/6 chromium locally), so the close PR touches test code. Main-break fix `2040163` on M2: #2207's new `SessionSummary` test initializer lacked M1's `auto_unavailable`, which broke main's clippy after M1 merged.
 
 ## Decisions
 
@@ -63,11 +70,17 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Milestone M2 B | 1 | M2 | c08cd080f9f7b374d064f2b27014b96fb174d960 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | pending |
 | Milestone M2 A | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CHANGES (4 MINOR, all fixed: F1 re-pick, F2 enabled, F3 stale failure, F4 useChipRequest) |
 | Milestone M2 B | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CLEAN (2 MINOR: F1 test added, F2 noted in PR body) |
+| Close 2206 | 1 | close | b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | pending |
+| Close 2206 | 1 | close | 2d6a612bf317746bc8fd5bde8cceb36050219643 | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 2d6a612bf317746bc8fd5bde8cceb36050219643) |
+| Close 2206 | 2 | close | cc2173c5c968317f7dcb7b21be298c008206cad7 | 32a64c5129e98e9a4557b1d9df0d0c8c49a9d33f:cc2173c5c968317f7dcb7b21be298c008206cad7 | pending |
+| Close 2206 | 2 | close | cc2173c5c968317f7dcb7b21be298c008206cad7 | 32a64c5129e98e9a4557b1d9df0d0c8c49a9d33f:cc2173c5c968317f7dcb7b21be298c008206cad7 | CLEAN |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A r1 F2 (second half) | count only the first init of a run launched with auto | a later `default` init while Auto is stored means the CLI is not in Auto, which is what the flag states; no per-run state to key on. The counter half is fixed |
+| M1 | A r1 F4 | capability check before daemon resolution | unobservable: the ws layer answers not_permitted for an unknown daemon before the directory runs (test written for not_found failed with that answer) |
 
 ## Handover
 
@@ -79,4 +92,7 @@ None.
 
 ## Follow-ups not done
 
-- Facts for plan: `PermissionMode` (crates/micold-core/src/session.rs) gets `Auto` last (postcard indices); `launch_args` in crates/micold-core/src/structured/permission/mod.rs; report mapping in crates/micold-daemon/src/state.rs (~8074); web create path crates/micold-daemon/src/orchestrator/directory.rs:1109 passes `PermissionMode::default()`; the web client (apps/client) has no mode control yet; e2e suite `ui` is a placeholder blocked on #1954, so the kind assertion likely extends scripts/local-stack-session-probe.sh (stand-in claude records argv).
+- SC-002 (jaro): a real-account manual check that a structured session in Auto completes routine edits and commands with 0 permission cards from routine requests, and that a request the classifier hands over raises exactly one card. Cannot run in the cloud; record the result in the close PR.
+- SC-006: the one-off check that the kind probe fails on a build without the Auto default is not recorded.
+
+- Facts for plan: `PermissionMode` (crates/micold-core/src/session.rs) gets `Auto` last (postcard indices); `launch_args` in crates/micold-core/src/structured/permission/mod.rs; report mapping in crates/micold-daemon/src/state.rs (~8074); web create path crates/micold-daemon/src/orchestrator/directory.rs:1109 passes `PermissionMode::default()`; (historical, from design: the web client had no mode control and the `ui` suite was a placeholder, so the kind assertion extends scripts/local-stack-session-probe.sh; M2 added the control and `4d1f224` the Playwright stack e2e.)
