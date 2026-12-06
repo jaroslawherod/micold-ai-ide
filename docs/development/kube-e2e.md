@@ -143,6 +143,33 @@ probe adds a project by that URL over `/api/ws`, waits for the clone and reads a
 terminal session's output. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
 
+### The flow micold is for: worktree, session, change, push (#2199)
+
+The same run covers, against the real daemon image and the fake GitHub, in this order:
+
+1. the project's token is added (`add_github_token`, owner `octo`) and the project cloned by URL;
+2. `create_worktree` on a new branch (`probe-work`);
+3. a `claude_code` session in that worktree with the **real** `claude` of the image (the stand-in is
+   planted only afterwards): its terminal output must carry Claude Code's own first screen. Not signed
+   in, that is its welcome, theme or login text; the asserted text is `Claude Code`, with escape
+   sequences stripped;
+4. in the same worktree a second session, the stand-in CLI, commits a new file and runs
+   `git push origin HEAD:refs/heads/probe-pushed` with the session's own credential helper (the
+   daemon's `git-credential`, which asks the project's token over the task socket);
+5. the fake GitHub's `GET /__pushes` (read through the API server's service proxy) must list that
+   ref at the worktree's `HEAD` commit, pushed with the project's token (a push without a
+   `fake-good*` token is refused with 401 and not recorded); the worktree must be clean and
+   0 commits ahead of `origin/probe-pushed`.
+
+What it does not prove: the stand-in, not Claude Code, makes the commit and push (a signed-in Claude
+Code needs an account), and the rewrite of `https://github.com/` to the fake is added by the stand-in
+to its own git: a session's git environment is the daemon's (`GIT_CONFIG_*` is not inherited), so the
+rewrite the daemon's own git has through `ci/local-fakes.yaml` does not reach it. The helper, the
+token handed per task and the push itself are the product's. `crates/micold-daemon`'s
+`task_tokens_git` test runs the same push with a task's environment on any machine. Without a
+cluster, `scripts/tests/local-stack-session-probe.test.sh` runs the probe against a stub `kubectl`
+and a stub `/api/ws`.
+
 ### Web client API coverage (#2120)
 
 The web client talks to the orchestrator only over `/api/ws`; its HTTP side is the ops port
@@ -172,7 +199,9 @@ project is cloned and the fake `claude` session runs:
 git smart-HTTP through `git http-backend` over the bare repository `octo/repo` it creates at start.
 It answers a bearer token starting with `fake-good`, answers `fake-<status>` with that status and
 logs every request's `Authorization` header; `GET /__requests` returns that log. It never writes a
-token value to its own log. It also serves the fake upstream MCP server under `/mcp/<name>`
+token value to its own log. A git push (`git-receive-pack`) needs a `fake-good*` token even for a
+public repository and is served with `REMOTE_USER` set; `GET /__pushes` lists the pushes it served
+(`repo`, `ref`, `commit`, `token`). It also serves the fake upstream MCP server under `/mcp/<name>`
 (`micold_e2e::fake_upstream`, #2175 M17): `401` without an `X-Api-Key` starting with
 `fake-upstream-good`, `400` when the agent's own `Authorization` arrives, `initialize` answers an
 `Mcp-Session-Id` and any other call needs it. The log lists the credential each call carried (the

@@ -29,6 +29,7 @@ pub mod client;
 pub mod config;
 pub mod db;
 pub mod directory;
+pub mod enroll_api;
 pub mod enroll_http;
 pub mod feed;
 pub mod github_api;
@@ -298,6 +299,7 @@ pub async fn run(
                     data_dir: config.data_dir.clone(),
                     host,
                     lifetime: config.cert_lifetime,
+                    public_url: config.public_url.clone(),
                 },
             )
             .await?,
@@ -674,6 +676,12 @@ impl Detached {
     pub fn with_enrollment(self, service: Arc<EnrollmentService>) -> Self {
         self.shared.attach_enrollment(service);
         self
+    }
+
+    /// The directory the client API serves from this orchestrator's links and enrollment
+    /// service, for a test that drives `/api/ws` over it (#1729).
+    pub fn directory(&self) -> Arc<directory::InProcess> {
+        Arc::new(directory::InProcess::new(Arc::clone(&self.shared)))
     }
 
     /// Serve one connection until it ends, as an accepted one is.

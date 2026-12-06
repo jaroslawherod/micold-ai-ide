@@ -152,6 +152,10 @@ name = "enroll_http"
 path = "tests/enroll_http.rs"
 
 [[test]]
+name = "client_enroll_api"
+path = "tests/client_enroll_api.rs"
+
+[[test]]
 name = "enroll_cli"
 path = "tests/enroll_cli.rs"
 

@@ -63,13 +63,13 @@ dependency on an unfinished task).
 
 ## Phase 8: User Story 5 — Manage enrollment tokens in the web client (P2)
 
-- [ ] T033 [P] [US5] Failing daemon client-API tests (Owner/Operator/Viewer) for `createEnrollmentToken`, `listEnrollmentTokens`, `revokeEnrollmentToken` (`not_pending`), `revokeDaemon`, `listDaemonDetails.cert`; create reply fields `url`, `enroll_url`, `ca_sha256`, `command`, `config_line` (FR-019, FR-020, FR-022) in `crates/micold-daemon/tests/client_enroll_api.rs`
-- [ ] T034 [US5] Implement in `src/orchestrator/client.rs`, `may_manage_enrollment` in `authz.rs`; protocol types in `packages/protocol/src/api.ts`
-- [ ] T035 [P] [US5] Failing vitest (FR-021) in `apps/client/tests/components/CopyField.test.tsx` and `apps/client/tests/settings/EnrollmentTokens.test.tsx` for `CopyField` (clipboard + fallback) and `EnrollmentTokens` (token once, states, revoke, non-Owner sees no controls, cert state + renewing hint)
-- [ ] T037 [P] [US5] Failing mock Playwright spec, written before T036, (Chromium, Firefox, WebKit) for the token flow and Polish strings in `e2e/`
-- [ ] T036 [US5] (FR-021) Implement `apps/client/src/components/CopyField.tsx` and `apps/client/src/features/settings/EnrollmentTokens.tsx` in the DaemonConnections section, dialog slot for #2142; strings in `apps/client/src/i18n/{en,pl}.json`
-- [ ] T038 [US5] Stack/kind e2e spec (written failing with T037, passes after T036): create token, enroll a daemon, it appears ≤ 10 s (SC-001, SC-007) in `e2e/`
-- [ ] T039 [US5] User guide: web token management in `docs/user-guide/remote-daemons.md`
+- [x] T033 [P] [US5] Failing daemon client-API tests (Owner/Operator/Viewer) for `createEnrollmentToken`, `listEnrollmentTokens`, `revokeEnrollmentToken` (`not_pending`), `revokeDaemon`, `listDaemonDetails.cert`; create reply fields `url`, `enroll_url`, `ca_sha256`, `command`, `config_line` (FR-019, FR-020, FR-022) in `crates/micold-daemon/tests/client_enroll_api.rs`
+- [x] T034 [US5] Implement in `src/orchestrator/enroll_api.rs` (requests served from `ws.rs` and `directory.rs`; `client.rs` is the unrelated link client), `may_manage_enrollment` in `authz.rs`; wire types in `crates/micold-core/src/client_api/messages.rs`; protocol types in `packages/protocol/src/api.ts`
+- [x] T035 [P] [US5] Failing vitest (FR-021) in `apps/client/tests/components/CopyField.test.tsx` and `apps/client/tests/settings/EnrollmentTokens.test.tsx` for `CopyField` (clipboard + fallback) and `EnrollmentTokens` (token once, states, revoke, non-Owner sees no controls, cert state + renewing hint)
+- [x] T037 [P] [US5] Failing mock Playwright spec, written before T036, (Chromium, Firefox, WebKit) for the token flow and Polish strings in `apps/client/e2e/enrollment.spec.ts`
+- [x] T036 [US5] (FR-021) Implement `apps/client/src/components/CopyField.tsx` and `apps/client/src/features/settings/EnrollmentTokens.tsx` in the DaemonConnections section, dialog slot for #2142; strings in `apps/client/src/i18n/{en,pl}.json`
+- [x] T038 [US5] Stack/kind e2e spec (written failing with T037, passes after T036): create token, enroll a daemon, it appears ≤ 10 s (SC-001, SC-007) in `apps/client/e2e/stack/enrollment.spec.ts` (stack in process mode, `scripts/local-stack.sh` with `MICOLD_LOCAL_ENROLL_PORT`)
+- [x] T039 [US5] User guide: web token management in `docs/user-guide/remote-daemons.md`
 
 ## Phase 9: Polish
 

@@ -1,6 +1,8 @@
 // A terminal session's live terminal (#2061 US1 scenarios 2-4): xterm with fit, unicode11 and web
 // links, 10 000 lines of scrollback. On open it replays the retained output, then continues live; after a lost
-// connection it resumes from the next unseen position (stream.ts). Input goes out only while live. It
+// connection it resumes from the next unseen position (stream.ts). The terminal itself lives in the registry
+// (terminalRegistry.ts), not in this view: leaving a session detaches it and returning moves it back, so
+// its screen and scrollback survive a switch and the stream reopens from where it left off (#2198 FR-005). Input goes out only while live. It
 // sits in a framed surface whose placeholder says it is connecting, open with no output yet, or why it
 // was refused, until the first output (2174 FR-029); its Paste action is in the session header (paste.tsx).
 import "@xterm/xterm/css/xterm.css";
@@ -20,7 +22,8 @@ import { spacing } from "../../theme/tokens.generated";
 import { isSessionStepKey } from "../navigation/shortcuts";
 import { refusalMessage } from "../session/errors";
 import { registerPaste } from "./paste";
-import { initialStream, onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
+import { onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";
+import { acquireTerminal, peekTerminal, type TerminalScreen } from "./terminalRegistry";
 import type { TerminalViewProps } from "./TerminalView";
 
 export type { TerminalViewProps } from "./TerminalView";
@@ -39,18 +42,42 @@ const isPasteKey = (e: KeyboardEvent) => e.type === "keydown" && e.shiftKey && (
 
 type Status = { kind: "open" } | { kind: "reconnecting" } | { kind: "ended"; exitStatus: number | null };
 
-/** What the screen holds: nothing before the stream opens, nothing while open, or output. */
-type Screen = "connecting" | "empty" | "output";
+type Screen = TerminalScreen;
 
-export function TerminalView({ daemon, sessionId, active = true, online = true, focus = true, onFocusIn }: TerminalViewProps) {
+/** What a kept terminal is made of: the xterm instance and its fit addon. */
+interface KeptXterm {
+  term: Terminal;
+  fit: FitAddon;
+  /** Opened into an element once; after that a view moves that element. */
+  opened: boolean;
+}
+
+function makeXterm(theme: { background: string; foreground: string; cursor: string }): { payload: KeptXterm; dispose(): void } {
+  const term = new Terminal({
+    scrollback: SCROLLBACK_LINES,
+    allowProposedApi: true,
+    fontFamily: "'Fira Mono', monospace",
+    theme,
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new Unicode11Addon());
+  term.unicode.activeVersion = "11";
+  // A URL in the output is a link: a click opens it in a new tab, without an opener (M5g2).
+  term.loadAddon(new WebLinksAddon(openLink));
+  return { payload: { term, fit, opened: false }, dispose: () => term.dispose() };
+}
+
+export function TerminalView({ daemon, sessionId, active = true, daemonStatus = "online", focus = true, onFocusIn }: TerminalViewProps) {
   const t = useT();
   const { t: translate } = useTranslator();
   const theme = useTheme();
   const { orchestrator } = useApi();
+  const online = daemonStatus === "online";
   const container = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "open" });
   const [refusal, setRefusal] = useState<MessageId | null>(null);
-  const [screen, setScreen] = useState<Screen>("connecting");
+  const [screen, setScreen] = useState<Screen>(() => peekTerminal(sessionId)?.screen ?? "connecting");
   const [pasteRefused, setPasteRefused] = useState(false);
   // Typing while the connection is down is not sent (FR-009); say so until the stream is live again.
   const [inputRefused, setInputRefused] = useState(false);
@@ -73,24 +100,25 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   colorsRef.current = colors;
 
   useEffect(() => {
-    // A new stream (another orchestrator or daemon) starts with an empty screen.
-    setScreen("connecting");
-    const term = new Terminal({
-      scrollback: SCROLLBACK_LINES,
-      allowProposedApi: true,
-      fontFamily: "'Fira Mono', monospace",
-      theme: colorsRef.current,
-    });
+    // The kept terminal of this session, or a new one for another orchestrator or daemon (the registry
+    // disposes the old). Its element moves into this view's container; its stream state says where to resume.
+    const entry = acquireTerminal(sessionId, daemon, orchestrator, () => makeXterm(colorsRef.current));
+    const kept = entry.payload as KeptXterm;
+    const { term, fit } = kept;
     terminal.current = term;
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    term.loadAddon(new Unicode11Addon());
-    term.unicode.activeVersion = "11";
-    // A URL in the output is a link: a click opens it in a new tab, without an opener (M5g2).
-    term.loadAddon(new WebLinksAddon(openLink));
+    const mark = (next: Screen) => {
+      entry.screen = next;
+      setScreen(next);
+    };
+    mark(entry.screen);
     if (container.current) {
-      term.open(container.current);
+      // Back from another session: move the terminal's own element in (the component tests' host
+      // instances are not DOM nodes and have no appendChild).
+      if (kept.opened && term.element) container.current.appendChild?.(term.element);
+      else term.open(container.current);
+      kept.opened = true;
       exposeTerminal(container.current, term);
+      term.options.theme = colorsRef.current;
     }
     // The user turns to this terminal: a pointer press on it, or a key typed into it. Not xterm's
     // textarea taking focus, which the browser also gives back when the window is focused again
@@ -99,12 +127,13 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
     term.element?.addEventListener("pointerdown", focusIn);
     term.textarea?.addEventListener("keydown", focusIn);
 
-    let state: StreamState = initialStream();
+    let state: StreamState = entry.state;
     let handle: TerminalHandle | null = null;
     let off: () => void = () => undefined;
     let disposed = false;
 
     const sendSize = () => {
+      if (entry.disposed) return;
       fit.fit();
       if (state.connection === "live") handle?.resize(term.cols, term.rows);
     };
@@ -112,11 +141,11 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
       for (const action of actions) {
         if (action.type === "write") {
           term.write(action.data);
-          if (action.data.length > 0) setScreen("output");
+          if (action.data.length > 0) mark("output");
         } else if (action.type === "clear") {
           // A reset empties the screen: the placeholder shows again until new output (Review A M1b F6).
           term.reset();
-          setScreen("empty");
+          mark("empty");
         }
         else if (action.type === "gap") term.write(`\r\n${gapText.current("terminal.gap", { count: action.to - action.from })}\r\n`);
         else open(action.from);
@@ -128,7 +157,7 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
       const next = orchestrator.openTerminal({ daemon, session: sessionId }, from);
       handle = next;
       off = next.onOutput((event) => {
-        if (disposed || handle !== next) return;
+        if (disposed || entry.disposed || handle !== next) return;
         if (event.type === "refused") {
           // A closed terminal is not a busy daemon: say what happened and how to get it back.
           setRefusal(event.reason === "busy" ? "terminal.busy" : refusalMessage(event.reason));
@@ -147,9 +176,9 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
         const wasLive = state.connection === "live";
         const step = onEvent(state, event);
         state = step.state;
-        if (event.type === "output" && event.data.length > 0) setScreen("output");
+        if (event.type === "output" && event.data.length > 0) mark("output");
         if (event.type === "opened") {
-          setScreen((was) => (was === "output" ? was : "empty"));
+          mark(entry.screen === "output" ? "output" : "empty");
           setStatus({ kind: "open" });
           setRefusal(null);
           setInputRefused(false);
@@ -160,8 +189,13 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
         run(step.actions);
       });
     };
-    if (streamingRef.current) open();
-    else state = { ...state, connection: "disconnected" };
+    // Back from another session: resume from where this terminal stopped (a new one starts at the beginning).
+    if (state.connection === "ended") setStatus({ kind: "ended", exitStatus: state.exitStatus });
+    else if (streamingRef.current) {
+      const again = reopen(state);
+      state = again.state;
+      open(again.from);
+    } else state = { ...state, connection: "disconnected" };
     shown.current = (now: boolean) => {
       if (!now) {
         off();
@@ -239,7 +273,9 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
       terminal.current = null;
       off();
       handle?.close();
-      term.dispose();
+      // Detached, not disposed: the registry keeps the terminal, and a returning view resumes from `next`.
+      if (state.connection !== "ended") state = { ...state, connection: "disconnected" };
+      entry.state = state;
     };
   }, [orchestrator, daemon, sessionId]);
 
@@ -268,7 +304,8 @@ export function TerminalView({ daemon, sessionId, active = true, online = true, 
   }, [colors.background, colors.foreground, colors.cursor]);
 
   let note: string | null = null;
-  if (status.kind === "ended") note = status.exitStatus === null ? t("terminal.endedNoStatus") : t("terminal.ended", { status: status.exitStatus });
+  if (daemonStatus === "needs-update" && status.kind !== "ended") note = t("terminal.daemonNeedsUpdate");
+  else if (status.kind === "ended") note = status.exitStatus === null ? t("terminal.endedNoStatus") : t("terminal.ended", { status: status.exitStatus });
   else if (status.kind === "reconnecting") note = t("terminal.reconnecting");
   return (
     <View

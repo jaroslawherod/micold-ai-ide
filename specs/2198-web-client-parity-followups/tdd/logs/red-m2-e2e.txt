@@ -1,0 +1,70 @@
+
+Running 7 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/terminal.spec.ts:11:1 › a URL in terminal output opens in a new tab, without an opener (1.8s)
+  ✓  2 [chromium] › e2e/terminal.spec.ts:54:1 › two terminal sessions side by side: the open one active, a click into the other opens it (2.1s)
+  ✓  3 [chromium] › e2e/terminal.spec.ts:83:1 › a new terminal shows a placeholder until its first output, and Paste in the header row (1.6s)
+  ✘  4 [chromium] › e2e/terminal.spec.ts:100:1 › switching to another session and back keeps the terminal: same screen, shown once, typing still works (6.9s)
+  ✓  5 [chromium] › e2e/terminal.spec.ts:126:1 › no terminal text draws above a dialog's backdrop (2.1s)
+  ✘  6 [chromium] › e2e/terminal.spec.ts:145:1 › a terminal on a needs-update daemon says so, not that the connection was lost (6.6s)
+  ✓  7 [chromium] › e2e/terminal.spec.ts:157:1 › two transcripts never mix when switching between sessions (2.1s)
+
+
+  1) [chromium] › e2e/terminal.spec.ts:100:1 › switching to another session and back keeps the terminal: same screen, shown once, typing still works 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  locator('.xterm:visible')
+    Expected: "yes"
+    Received: ""
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveAttribute" locator('.xterm:visible') with timeout 5000ms
+      - waiting for locator('.xterm:visible')
+        14 × locator resolved to <div dir="ltr" class="terminal xterm xterm-dom-renderer-owner-2">…</div>
+           - unexpected value "null"
+
+
+      116 |
+      117 |   const xterm = page.locator(".xterm:visible");
+    > 118 |   await expect(xterm).toHaveAttribute("data-kept", "yes");
+          |                       ^
+      119 |   const text = (await rows.textContent()) ?? "";
+      120 |   expect(text.split("kept-one").length - 1).toBe(1);
+      121 |   await xterm.click();
+        at /home/user/micold-ai-ide/apps/client/e2e/terminal.spec.ts:118:23
+
+    Error Context: test-results/terminal-switching-to-anot-ee9d8-own-once-typing-still-works-chromium/error-context.md
+
+  2) [chromium] › e2e/terminal.spec.ts:145:1 › a terminal on a needs-update daemon says so, not that the connection was lost 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('[data-testid="terminal-status"]:visible')
+    Expected substring: "needs an update"
+    Received string:    "Connection lost. The terminal resumes when it is back."
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toContainText" locator('[data-testid="terminal-status"]:visible') with timeout 5000ms
+      - waiting for locator('[data-testid="terminal-status"]:visible')
+        14 × locator resolved to <div dir="auto" role="alert" class="css-146c3p1 r-fdjqy7" data-testid="terminal-status">Connection lost. The terminal resumes when it is …</div>
+           - unexpected value "Connection lost. The terminal resumes when it is back."
+
+
+      148 |   await pushChange(page, { kind: "daemon-status", daemonId: "d1", status: "needs-update" });
+      149 |   const note = page.locator('[data-testid="terminal-status"]:visible');
+    > 150 |   await expect(note).toContainText("needs an update");
+          |                      ^
+      151 |   await expect(note).not.toContainText("Connection lost");
+      152 |   // A daemon that is merely offline still reads as a lost connection.
+      153 |   await pushChange(page, { kind: "daemon-status", daemonId: "d1", status: "offline" });
+        at /home/user/micold-ai-ide/apps/client/e2e/terminal.spec.ts:150:22
+
+    Error Context: test-results/terminal-a-terminal-on-a-n-e9702-hat-the-connection-was-lost-chromium/error-context.md
+
+  2 failed
+    [chromium] › e2e/terminal.spec.ts:100:1 › switching to another session and back keeps the terminal: same screen, shown once, typing still works 
+    [chromium] › e2e/terminal.spec.ts:145:1 › a terminal on a needs-update daemon says so, not that the connection was lost 
+  5 passed (24.9s)

@@ -11,8 +11,9 @@ pub enum Access {
     Read,
     /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
     Write,
-    /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004);
-    /// `authz::may_write_settings` guards it.
+    /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004), or is
+    /// Owner only for another reason, as every enrollment request is (#1729 FR-019, even the
+    /// list); `authz::may_write_settings` guards it.
     SettingsWrite,
 }
 
@@ -90,6 +91,10 @@ pub const KINDS: &[&str] = &[
     "map_project_upstreams",
     "list_project_registry",
     "update_project",
+    "create_enrollment_token",
+    "list_enrollment_tokens",
+    "revoke_enrollment_token",
+    "revoke_daemon",
     "get_held_tokens",
 ];
 
@@ -172,6 +177,11 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveUpstreamCredential { .. }
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
+        // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
+        | RequestBody::CreateEnrollmentToken { .. }
+        | RequestBody::ListEnrollmentTokens
+        | RequestBody::RevokeEnrollmentToken { .. }
+        | RequestBody::RevokeDaemon { .. }
         // The daemon-wide default decides what every session of the daemon inherits (#2175).
         | RequestBody::SetDaemonEnvAllowlist { .. } => Access::SettingsWrite,
     }
@@ -274,6 +284,8 @@ mod tests {
             "remove_github_token" => r#","token":"i""#,
             "map_project_token" => r#","project":"remote:x/y","token":null"#,
             "update_project" => r#","project":"remote:x/y","patch":{}"#,
+            "revoke_enrollment_token" => r#","token_id":"i""#,
+            "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
             "add_upstream_credential" => {
                 r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
             }
@@ -334,6 +346,10 @@ mod tests {
             "remove_upstream_credential",
             "map_project_upstreams",
             "update_project",
+            "create_enrollment_token",
+            "list_enrollment_tokens",
+            "revoke_enrollment_token",
+            "revoke_daemon",
             "set_daemon_env_allowlist",
         ];
         for kind in KINDS {

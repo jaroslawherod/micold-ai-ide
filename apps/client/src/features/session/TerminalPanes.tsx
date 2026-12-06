@@ -8,7 +8,7 @@ import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Text, useTheme } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";
-import type { DaemonId, Session, SessionId, Snapshot } from "@micold/protocol";
+import type { DaemonId, DaemonStatus, Session, SessionId, Snapshot } from "@micold/protocol";
 import { create } from "zustand";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -90,13 +90,14 @@ interface PanesProps {
   active: SessionId | undefined;
   companion: Session | undefined;
   sessions: readonly Session[] | undefined;
-  online: (daemon: DaemonId) => boolean;
+  /** The status of a daemon, undefined while it is not listed. */
+  daemonStatus: (daemon: DaemonId) => DaemonStatus | undefined;
   focus: boolean;
   onOpenSession?: (id: SessionId) => void;
 }
 
 /** The kept terminals: the active one shown, and the companion beside it when there is one. */
-export function TerminalPanes({ kept, active, companion, sessions, online, focus, onOpenSession }: PanesProps) {
+export function TerminalPanes({ kept, active, companion, sessions, daemonStatus, focus, onOpenSession }: PanesProps) {
   const t = useT();
   const theme = useTheme();
   const split = !!active && !!companion;
@@ -128,7 +129,7 @@ export function TerminalPanes({ kept, active, companion, sessions, online, focus
                 </View>
               )
             ) : null}
-            <TerminalView daemon={v.daemon} sessionId={v.id} active={shown} focus={isActive && focus} online={online(v.daemon)} {...(shown && activate ? { onFocusIn: activate } : {})} />
+            <TerminalView daemon={v.daemon} sessionId={v.id} active={shown} focus={isActive && focus} daemonStatus={daemonStatus(v.daemon) ?? "offline"} {...(shown && activate ? { onFocusIn: activate } : {})} />
           </View>
         );
       })}

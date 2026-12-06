@@ -17,7 +17,7 @@ import { locationTitle } from "../sidebar/worktreeLabel";
 import { TerminalPasteAction } from "../terminal/paste";
 import { TranscriptView } from "../transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
-import { type KeptTerminal, showTerminal } from "./keptTerminals";
+import { useKeptTerminals } from "./keptTerminals";
 import { sessionLabel } from "./label";
 import { RenameDialog } from "./RenameDialog";
 import { companionOf, SideBySideAction, sessionDaemon, TerminalPanes, usePanePair } from "./TerminalPanes";
@@ -46,10 +46,10 @@ export function SessionContent({
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
-  // The terminal sessions shown since this view opened stay mounted, hidden, so switching back keeps
+  // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [asking, setAsking] = useState<"end" | "rename" | null>(null);
-  const [visited, setVisited] = useState<KeptTerminal[]>([]);
+  const visited = useKeptTerminals((s) => s.kept);
   // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
   const { pair, setPair } = usePanePair();
 
@@ -73,13 +73,9 @@ export function SessionContent({
   useEffect(() => {
     if (!terminal || !daemon) return;
     const live = new Set(sessions?.map((s) => s.id));
-    const isLive = (id: SessionId) => live.has(id);
-    setVisited((v) => {
-      // The companion is kept too, before the open one, so the open one stays the most recent.
-      const next = companionDaemon && companion ? showTerminal(v, companion.id, companionDaemon, isLive) : v;
-      return showTerminal(next, sessionId, daemon, isLive);
-    });
-    // Pruned when another session is shown; until then a gone one is only left out at render.
+    // The companion is kept too, before the open one, so the open one stays the most recent.
+    useKeptTerminals.getState().show(sessionId, daemon, (id) => live.has(id), companionDaemon && companion ? { id: companion.id, daemon: companionDaemon } : undefined);
+    // An ended session is pruned by the snapshot provider (SnapshotProvider.tsx), on any page; a gone one is also left out at render.
   }, [terminal, daemon, sessionId, companion?.id, companionDaemon]);
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
@@ -147,7 +143,7 @@ export function SessionContent({
         active={terminal ? sessionId : undefined}
         companion={companion}
         sessions={sessions}
-        online={(d) => snapshot?.daemons.find((x) => x.id === d)?.status === "online"}
+        daemonStatus={(d) => snapshot?.daemons.find((x) => x.id === d)?.status}
         focus={focus}
         {...(onOpenSession ? { onOpenSession } : {})}
       />

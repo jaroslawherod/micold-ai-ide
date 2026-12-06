@@ -150,12 +150,29 @@ pub fn replace(to: &Pair, from: &Pair) {
     std::fs::copy(&from.key, &to.key).unwrap();
 }
 
-/// Revokes the serials it holds.
+/// Whether the caller is on a runtime's own thread: starting a runtime there panics (a blocking
+/// pool thread may), which is the check the SQL store's `block_on` makes.
+fn in_async_context() -> bool {
+    std::panic::catch_unwind(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime")
+            .block_on(async {});
+    })
+    .is_err()
+}
+
+/// Revokes the serials it holds. Like the SQL store behind the real source, it refuses a caller
+/// inside the async runtime and then answers "revoked" (fail closed): a link check run on the
+/// runtime's own thread fails every link of this suite (found by the #1729 M3 stack e2e).
 #[derive(Default)]
 pub struct Revoked(pub Mutex<Vec<String>>);
 
 impl RevocationSource for Revoked {
     fn is_revoked(&self, _daemon: &WireDaemonId, serial: &str) -> bool {
+        if in_async_context() {
+            return true;
+        }
         self.0.lock().unwrap().iter().any(|s| s == serial)
     }
 }
