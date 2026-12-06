@@ -2,7 +2,7 @@
 // mock build (Chromium, Firefox, WebKit): create a token and see its secret once with the command, list
 // and revoke it, enroll a daemon and see its certificate, a non-Owner sees no controls, and Polish.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { openSettings, signIn, startInLocale } from "./helpers";
 
 type Mock = Record<string, (...args: unknown[]) => void>;
 const control = (page: Page, method: string, ...args: unknown[]) =>
@@ -17,7 +17,7 @@ const control = (page: Page, method: string, ...args: unknown[]) =>
 
 test("creates a token, shows its secret once, then lists and revokes it", async ({ page }) => {
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   const section = page.getByTestId("settings-enrollment");
   await section.scrollIntoViewIfNeeded();
   await section.getByRole("button", { name: "Create token" }).click();
@@ -40,7 +40,7 @@ test("creates a token, shows its secret once, then lists and revokes it", async 
 
 test("a redeemed token shows the daemon that used it, with its certificate", async ({ page }) => {
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   const section = page.getByTestId("settings-enrollment");
   await section.getByRole("button", { name: "Create token" }).click();
   await page.getByTestId("enroll-token-dialog").getByRole("button", { name: "Close", exact: true }).click();
@@ -52,16 +52,16 @@ test("a redeemed token shows the daemon that used it, with its certificate", asy
 test("a user who is not the Owner sees no token controls", async ({ page }) => {
   await signIn(page);
   await control(page, "setOwner", false);
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   await expect(page.getByTestId("settings-daemons")).toBeVisible();
   await expect(page.getByTestId("settings-enrollment")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Create token" })).toHaveCount(0);
 });
 
 test("the token flow is in Polish after the locale changes", async ({ page }) => {
+  await startInLocale(page, "pl");
   await signIn(page);
-  await page.getByTestId("locale-pl").click();
-  await page.getByTestId("settings-open").click();
+  await openSettings(page, "daemons");
   const section = page.getByTestId("settings-enrollment");
   await expect(section).toContainText("Tokeny rejestracji");
   await section.getByRole("button", { name: "Utwórz token" }).click();
