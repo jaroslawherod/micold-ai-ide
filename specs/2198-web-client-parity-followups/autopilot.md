@@ -7,7 +7,7 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-m0mrz9
 - **Started**: 2026-12-06
-- **Phase**: M4 PR #2221 open; review B pending
+- **Phase**: M4 PR #2221 open; review B pending (CI diff-coverage fixed: mock tests for CLI crash and background subagent)
 - **Next step**: review B of #2221 (prompt /tmp/scratch-2198/B-M4-prompt.txt; review A r1 done, fixes in 6639835), then CI and merge
 
 ## Pull requests

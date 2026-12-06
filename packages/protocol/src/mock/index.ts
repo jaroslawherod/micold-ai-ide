@@ -438,7 +438,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
             tell(ref.session, { type: "entries", entries: [note, finished] });
           }, 1500);
         } else if (/subagent/i.test(text)) {
-        // "subagent" runs an Explore subagent first, its entries under its call (#2061 T268).
+          // "subagent" runs an Explore subagent first, its entries under its call (#2061 T268).
           const id = `toolu_mock_agent_${nextAgent++}`;
           const read = `${id}_read`;
           run.push(
