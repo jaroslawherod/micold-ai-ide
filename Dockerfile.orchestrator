@@ -34,6 +34,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
+# The root is read-only and the version pinned above: Claude Code's own updater must not try.
+ENV DISABLE_AUTOUPDATER=1
 COPY --from=builder /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon"]

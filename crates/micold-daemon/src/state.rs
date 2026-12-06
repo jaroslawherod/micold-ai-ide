@@ -7766,12 +7766,13 @@ impl DaemonState {
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
                 let image = image_reference();
-                // A missing script cannot be blamed when the CLI is not on the service's own PATH
-                // either: the script could not have helped, the CLI is not installed (#2190).
-                let own_path = std::env::var_os("PATH").unwrap_or_default();
-                let reason = if resolved.env == SpawnEnv::ScriptNotFound
-                    && !provider.is_available(&own_path)
-                {
+                // In an image or a pod the startup script is not where a CLI comes from: the
+                // image provides it or nothing does, so a missing script is not the cause (#2190).
+                // On a host or SSH daemon a missing script may be exactly why the CLI is not on
+                // the PATH (a minimal service PATH, the CLI in ~/.local/bin), so it keeps that
+                // wording.
+                let in_sandbox = !image.is_empty() || self.ai_cli_secrets_base().is_some();
+                let reason = if resolved.env == SpawnEnv::ScriptNotFound && in_sandbox {
                     micold_core::cli_reason::start_refusal_not_installed(
                         plan.provider,
                         place(&image),
