@@ -8,7 +8,7 @@
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
 - **Phase**: spec
-- **Next step**: reviewer on spec.md (prompt at /tmp/scratch-2198/spec-review-prompt.txt), then clarify
+- **Next step**: round 2 scoped re-review of spec.md fixes (prompt /tmp/scratch-2198/spec-review-r2-prompt.txt, sonnet), then clarify
 
 ## Pull requests
 
@@ -30,6 +30,7 @@
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| spec | 1 | spec.md (opus) | a40d722 | 529d81cdd91c4a0f59aca12b8e9d62567c036bd0:a40d7223b63c8ad3d70f1de30f25963331cc1977 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed) |
 
 ## Declined review findings
 

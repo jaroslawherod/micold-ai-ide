@@ -1,6 +1,6 @@
 # Feature Specification: Web client: finish desktop parity follow-ups
 
-**Feature Branch**: `claude/project-thread-sz5kvf`
+**Feature Branch**: `claude/project-thread-sz5kvf` (the thread branch the autopilot run for #2198 works on; the spec directory carries the issue number)
 
 **Created**: 2026-12-06
 
@@ -38,8 +38,9 @@ sidebar.
 
 **Acceptance Scenarios**:
 
-1. **Given** a project, **When** the sidebar lists its default worktree, **Then** the row reads
-   "default worktree" (Polish equivalent in pl), not the project name. (M1)
+1. **Given** a project, **When** the client shows its default worktree (sidebar, Overview, worktree
+   picker), **Then** each place reads "default worktree" (Polish equivalent in pl), not the project
+   name. (M1)
 2. **Given** a session in a non-default worktree is open or just started, **When** the sidebar
    renders, **Then** that worktree is expanded and the session shown selected; other non-default
    worktrees stay collapsed. (M1)
@@ -47,50 +48,102 @@ sidebar.
    the drawer closes, **Then** the new-session button opens on that worktree. (M1)
 4. **Given** `?session=<id>` names a session absent from the first snapshot, **When** later
    snapshots include it, **Then** it is selected and was never dropped. (M1)
+5. **Given** two sessions start concurrently in different worktrees, **When** the user opens one,
+   **Then** only its worktree is auto-expanded; **When** the user collapses it manually, **Then** it
+   stays collapsed until the open session changes. (M1)
 
 ### User Story 2 - Switching sessions keeps terminals (Priority: P2)
 
-1. **Given** a session with a live terminal, **When** the user opens another session and returns,
-   **Then** the terminal and its text are still there. (M2)
-2. **Given** a dialog is open over a terminal, **Then** no terminal text draws above its
-   backdrop. (M2)
-3. **Given** a terminal refusal with a code, **When** the daemon needs an update, **Then** the
-   client shows a needs-update note, not "Connection lost". (M2)
+A user moves between sessions without losing terminal state, and dialogs and daemon errors read
+correctly.
+
+**Why this priority**: Losing terminal scrollback on every switch breaks the core working loop,
+but only after the worktree flow of Story 1 is clear.
+
+**Independent Test**: With the mock API and a mock terminal socket, open a session's terminal, type
+text, switch to another session and back, then open a dialog and trigger a needs-update refusal.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session with a live terminal showing text, **When** the user opens another session
+   and returns, **Then** the terminal shows the same scrollback and the same process without
+   reconnecting. (M2)
+2. **Given** a terminal is visible, **When** the user opens a dialog over it, **Then** no terminal
+   text draws above the dialog backdrop. (M2)
+3. **Given** a terminal connection, **When** the daemon refuses it with a needs-update reason,
+   **Then** the client shows a needs-update note, not "Connection lost"; each other refusal reason
+   shows its own message. (M2)
+4. **Given** two sessions with terminals, **When** the user switches between them, **Then** each
+   session shows only its own transcript, never the other's. (M2)
 
 ### User Story 3 - Navigation and settings gaps (Priority: P3)
 
-1. **Given** the settings route on a narrow viewport, **Then** it offers a drawer to navigate. (M3)
-2. **Given** a `Choice` control, **Then** it exposes its checked state to assistive tech. (M3)
-3. **Given** the daemon's editability is unknown, **Then** the start-script group offers no Edit. (M3)
-4. **Given** a session started from an issue, **Then** the first-prompt prefill substitutes
-   `{issue_body}`. (M3)
-5. **Given** no daemon online, **When** the user presses Alt+N, **Then** the shortcut is handled
-   without error; typed `?` and Alt+N inside a terminal reach the terminal. (M3)
+A user can navigate settings on a narrow screen, use assistive tech and keyboard shortcuts, and
+start sessions from issues with a complete prefill.
+
+**Why this priority**: Gaps that block some users but not the main flow.
+
+**Independent Test**: With the mock API, load settings at 400 px, inspect `Choice` controls,
+simulate an unknown-editability daemon, start a session from an issue, and press the shortcuts.
+
+**Acceptance Scenarios**:
+
+1. **Given** the settings route, **When** the viewport is narrower than 600 px, **Then** a drawer
+   button opens a drawer to navigate between settings sections. (M3)
+2. **Given** a `Choice` control, **When** assistive tech reads it, **Then** the selected option
+   reports checked and the others unchecked. (M3)
+3. **Given** the daemon's editability is not yet known, **When** the start-script group renders,
+   **Then** it offers no Edit action; **When** editability becomes known and true, **Then** Edit
+   appears. (M3)
+4. **Given** an issue with a body, **When** the user starts a session from it, **Then** the
+   first-prompt prefill contains the issue body in place of `{issue_body}`. (M3)
+5. **Given** no daemon online, **When** the user presses Alt+N, **Then** the new-session dialog
+   does not open and a toast says no daemon is online. (M3)
+6. **Given** a terminal has focus, **When** the user types `?` or Alt+N, **Then** the keys reach the
+   terminal and open no help overlay or new-session dialog. (M3)
 
 ### User Story 4 - Transcript accuracy (Priority: P3)
 
-1. **Given** the CLI crashed mid-turn, **Then** no subagent is shown as running. (M4)
-2. **Given** a background subagent, **Then** it is not shown finished before it is. (M4)
-3. **Given** a prefilled prompt equal to the existing one, **Then** it is not duplicated. (M4)
+A user reads a transcript that shows subagent and prompt state truthfully.
+
+**Why this priority**: Misleading transcript state is confusing but harmless to work already done.
+
+**Independent Test**: With the mock API, feed transcripts with a crashed turn, a background
+subagent and a duplicate prefill, and check the rendered state.
+
+**Acceptance Scenarios**:
+
+1. **Given** a subagent is running, **When** the CLI exits mid-turn, **Then** no subagent is shown
+   as running. (M4)
+2. **Given** a background subagent, **When** its parent turn ends, **Then** the subagent is still
+   shown running until it reports finished. (M4)
+3. **Given** the composer holds some text, **When** a prefill identical to it arrives, **Then**
+   exactly one copy remains. (M4)
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The default worktree row MUST read "default worktree" in en and pl (M1).
-- **FR-002**: The worktree of the open or just started session MUST be expanded in the sidebar (M1).
+- **FR-001**: Every place the client names a project's default worktree (sidebar, Overview,
+  worktree picker) MUST show the shared "default worktree" label, in en and pl (M1).
+- **FR-002**: The worktree of the open or just started session MUST be expanded in the sidebar;
+  other worktrees keep their collapse state, and a user's manual collapse is kept until the open
+  session changes (M1).
 - **FR-003**: A worktree picked in the modal drawer MUST persist after the drawer closes (M1).
 - **FR-004**: A `?session=` id absent from the first snapshot MUST NOT be dropped (M1).
-- **FR-005**: Switching sessions MUST NOT remount kept terminals (M2).
+- **FR-005**: After switching away from a session and back, its terminal MUST show the same
+  scrollback and process without reconnecting (M2).
 - **FR-006**: Terminal text MUST NOT draw above a dialog backdrop (M2).
-- **FR-007**: Terminal refusals MUST carry `{code, reason?}`; needs-update shows a needs-update
-  note; transcripts are keyed by session id (M2).
-- **FR-008**: The settings route MUST have a drawer; `Choice` MUST expose `aria-checked`; Edit
-  appears only once editability is known (M3).
-- **FR-009**: `{issue_body}` MUST be substituted in the first-prompt prefill; Alt+N and `?` keys
-  behave per User Story 3 (M3).
-- **FR-010**: Subagent state MUST be accurate after a crash and for background subagents; the
-  prefill duplicate check MUST work; unused `attentionSessions` is removed (M4).
+- **FR-007**: A needs-update refusal MUST show the needs-update note and each other refusal reason
+  its own message; two sessions' transcripts MUST never mix (M2).
+- **FR-008**: The settings route MUST offer a drawer under 600 px; `Choice` MUST report its checked
+  state to assistive tech; Edit MUST appear only once editability is known (M3).
+- **FR-009**: `{issue_body}` MUST be substituted in the first-prompt prefill. With no daemon
+  online, Alt+N MUST open no dialog and show a toast saying so. `?` and Alt+N typed in a focused
+  terminal MUST reach the terminal and open no overlay or dialog (M3).
+- **FR-010**: After a CLI crash no subagent MUST show as running; a background subagent MUST stay
+  running until it finishes; a prefill identical to the composer's text MUST leave exactly one
+  copy (M4).
 - **FR-011**: Every new string MUST be in both `en.json` and `pl.json`; every milestone MUST ship
   an e2e test that fails without its change.
 
@@ -102,16 +155,23 @@ sidebar.
 ## Edge Cases
 
 - No worktrees or sessions: empty states unchanged.
-- Several sessions start concurrently in different worktrees: only the open session's worktree is
-  auto-expanded; user collapse choices survive until the open session changes.
+- Several sessions start concurrently in different worktrees: see User Story 1, scenario 5.
 - A project literally named "default worktree": the row still reads the label.
-- Browsers: behaviour identical in Chromium and Firefox; Alt+N matched on the physical key.
+- Browsers: behaviour identical in Chromium, Firefox and Safari/WebKit (Principle VI). Alt+N is
+  matched on the physical key (`KeyN`) even where Option produces a dead-key character such as
+  "˜" in Safari; the dialog-over-terminal and drawer behaviours hold in WebKit; the e2e tests run
+  on all three projects.
 - Daemon offline or `?session=` never appears: the client shows its existing not-found state.
 
 ## Out of Scope
 
 - Session start on the kind stack (#2190 / PR #2191).
 - Desktop app features not listed in the issue.
+
+## Implementation notes (for plan and tasks, not requirements)
+
+- Terminal refusals carry `{code, reason?}`; transcripts are keyed by session id; the unused
+  `attentionSessions` is removed; kept terminals are not remounted on switch.
 
 ## Success Criteria *(mandatory)*
 
