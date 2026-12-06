@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-qhnep7
 - **Started**: 2026-12-06
 - **Phase**: plan
-- **Next step**: plan review (orchestrator; unit had no Agent tool), then tasks unit
+- **Next step**: plan review round 2 (sonnet, fix diff), then tasks unit
 
 ## Pull requests
 
@@ -36,6 +36,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D7 | spec | Permission mode? | Auto, never Bypass | orchestrator | round-1 finding 5 |
 | D8 | spec | Demo seed? | none found; removed, SC-001 = 9 | orchestrator | round-1 finding 2 |
 | D10 | clarify | Clarify round 1 | no critical ambiguities; 2 agent-resolved | agent-resolved | spec.md#Clarifications |
+| D11 | plan | Daemon wire for kind? | keep `kind: SessionKind`; orchestrator resolves; no `structured-default/1` | orchestrator | plan round-1 finding 1 |
+| D12 | plan | Quickstart gate command? | `mise run gate` locally, `scripts/gate.sh` in cloud | orchestrator | plan round-1 finding 10 |
 | D9 | spec | Edge cases? | concurrency, browser, Out of Scope added; US3 s3 dropped | orchestrator | round-1 finding 6 |
 
 ## Review rounds
@@ -44,6 +46,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | spec | 1 | spec.md | e818c8d6 | e818c8d6:4b5a7ef8 | changes requested (3 HIGH, 2 MED, 2 LOW); all applied |
 | spec | 2 | spec.md | (fix) | n/a | passed-with-fixes (0 HIGH, 2 MED, 4 LOW); all applied; orchestrator accepts, no round 3 |
+| plan | 1 | plan.md, research.md, data-model.md, quickstart.md, contracts | (pre-fix) | n/a | changes requested (3 HIGH, 4 MED, 4 LOW); all applied (1 per D11, 10 per D12; 9: pseudo check dropped, none exists) |
 
 ## Declined review findings
 

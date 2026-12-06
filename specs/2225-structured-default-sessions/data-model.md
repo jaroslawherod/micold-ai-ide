@@ -7,7 +7,7 @@
 
 | CLI \ `structured` | omitted | `false` | `true` |
 |---|---|---|---|
-| Claude Code | Structured (mode Auto, fallback per #2206) | Terminal | Structured |
+| Claude Code | Structured (mode Auto, fallback per #2206) | Terminal | Structured (mode Auto, fallback per #2206) |
 | other AI CLI | Terminal | Terminal | refused (KindRefusal) |
 | plain shell | Terminal | Terminal | refused `not_structured` |
 

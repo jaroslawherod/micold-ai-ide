@@ -6,13 +6,14 @@
 - Alternatives: change `SessionKind::default()` to Structured — rejected: it would also change restore of kind-less records (FR-004) and non-Claude CLIs (FR-005).
 
 ## R2 Daemon protocol compatibility
-- Decision: `SessionCreate.kind: Option<SessionKind>` behind capability `structured-default/1`; orchestrator resolves and sends an explicit kind to older daemons.
-- Rationale: postcard is positional; a new orchestrator must still work with old daemons, and new daemons must treat absent as "resolve".
-- Alternatives: keep `SessionKind` and have callers always send it — rejected for MCP/runs paths inside the daemon, which have no orchestrator in front.
+- Decision: keep `SessionCreate.kind: SessionKind`; the orchestrator resolves and sends it. Daemon-internal paths resolve in the daemon.
+- Rationale: postcard is positional; `Option<SessionKind>` breaks old-daemon/new-orchestrator and new-daemon/old-orchestrator alike. The orchestrator already resolves the kind (directory.rs ~1206-1230).
+- Alternatives: `Option<SessionKind>` behind capability `structured-default/1` — rejected (plan review round 1): needless wire change and skew risk.
 
 ## R3 Permission mode
 - Decision: reuse #2206 Auto with its fallback flag (catalog.rs Auto-fallback); never Bypass.
 - Rationale: spec clarification Q1.
+- Alternatives: Bypass for default sessions — rejected (D7, unasked escalation); Default mode — rejected: #2206 already made Auto the structured Claude default.
 
 ## R4 Wire shape for `structured`
 - Decision: `Option<bool>`; non-boolean rejected by serde / JSON schema with a reason.
@@ -21,3 +22,4 @@
 ## R5 Web
 - Decision: remove checkbox and its two strings; FAB, shortcut and issue-worktree send no `structured`.
 - Rationale: D3, FR-006.
+- Alternatives: keep the checkbox pre-checked — rejected (D3: one default, no per-dialog toggle); a three-way kind picker — rejected: terminal Claude stays reachable via API `structured:false`.

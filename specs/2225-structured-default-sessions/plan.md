@@ -12,7 +12,8 @@ Code, `Terminal` for other CLIs and plain shell; `Some(false)` ⇒ `Terminal`; `
 without structured mode or plain shell ⇒ refused (938 FR-003 sentence). Every daemon create path
 (`Catalog`/`DaemonState::create_session`, `ops::create_session_with_prompt`,
 `ops::create_worktree_with_session`, `runs.rs`, MCP tools) and the orchestrator's client API go
-through it. Default-structured Claude sessions start in Auto (#2206), never Bypass. The web dialog
+through it. The daemon wire keeps `kind: SessionKind`: the orchestrator resolves and sends it, as it
+does today (no protocol change). Default-structured Claude sessions start in Auto (#2206), never Bypass. The web dialog
 drops its structured checkbox. Restore paths are untouched (FR-004).
 
 ## Technical Context
@@ -34,19 +35,23 @@ drops its structured checkbox. Restore paths are untouched (FR-004).
 | I. Test-First | Pass: core resolver unit tests, then one failing test per entry point (FR-009) before each change. Web checkbox removal covered by Playwright, not the GUI exception. |
 | II. Multi-Session | Pass: per-request decision, no shared state; restore keeps recorded kind. |
 | III. Worktree Integration | Pass: no change to worktree lifecycle; MCP `create_worktree` exception unchanged. |
-| Others (security, i18n) | Pass: Auto not Bypass (FR-008); new/changed web strings in `en.json` and `pl.json` (+pseudo). |
+| IV. Local-First Storage | Pass: no new storage; `SessionKind` is already in the local catalog record (938); no cloud dependency. |
+| V. TS + RN client, Rust core | Pass: decision in `micold-core` (pure, render-free); web change is a removal in the existing RN-Web dialog. |
+| VI. Linux daemons, web reach | Pass: no platform-specific code; daemon wire unchanged, so mixed-version daemons keep working. |
+| VII. Documentation | Pass, with work: the changed default is user-facing. `docs/user-guide/web-client.md` (~86, ~123, ~133-139: "in **New session** ... checkbox") and the MCP tool reference in `docs/user-guide/` are updated in the same change to say sessions start structured, `structured:false` opts out, and the checkbox is gone. |
+| VIII. Reusable UI components | Pass: no new component; the dialog loses a checkbox and keeps the shared mode chooser. Removed strings dropped from `en.json`/`pl.json`; any new string goes in both (no pseudo-locale check exists in this repo, so none is claimed). |
 
 Post-design re-check: still passes; no complexity entries.
 
 ## Design
 
 1. **Core resolver** (`crates/micold-core/src/session.rs`): `resolve_new_kind(provider: Option<AiCli>, structured: Option<bool>) -> Result<SessionKind, KindRefusal>` where `None` provider = plain shell. Unit tests cover the 3×3 table in data-model.md.
-2. **Daemon wire** (`crates/micold-core/src/protocol/messages.rs` `ClientMsg::SessionCreate.kind`): becomes `Option<SessionKind>` (`#[serde(default)]`, absent ⇒ resolver default). Postcard is positional, so this is a protocol change: gate on a new capability `structured-default/1`; the orchestrator always sends the kind explicitly to a daemon that lacks it (research R2).
+2. **Daemon wire** (`crates/micold-core/src/protocol/messages.rs:981` `ClientMsg::SessionCreate.kind`): unchanged, stays `SessionKind` (postcard is positional; an `Option` would break old/new skew both ways). The orchestrator already resolves the kind (`orchestrator/directory.rs` ~1206-1230) and keeps sending it explicitly; only the resolution changes. No new capability (research R2).
 3. **Daemon create paths**: `Catalog::create_session` / `DaemonState::create_session` (catalog.rs ~939, state.rs ~6236) take `Option<bool>` and call the resolver instead of hard-coding `SessionKind::Terminal`. `ops::NewSession` gains `structured: Option<bool>`; `create_session_with_prompt`, `create_worktree_with_session`, `runs.rs:478`, `state.rs:4716`, `server.rs:2382` pass it (None everywhere except explicit callers). Default-structured Claude sessions get `PermissionMode::Auto` when the Auto mode is available, with #2206's fallback flag otherwise; never Bypass.
-4. **MCP tools** (`crates/micold-daemon/src/mcp/tools.rs` create_session ~2208, create_worktree ~1548, schemas in `crates/micold-core` tools catalog): optional boolean `structured` in both input schemas; non-boolean rejected by schema validation with a reason.
-5. **Client API** (`crates/micold-core/src/client_api/messages.rs:112`): `structured: Option<bool>`, `skip_serializing_if = Option::is_none`; non-boolean fails deserialization ⇒ `bad_request`. Orchestrator `CreateOptions.structured: Option<bool>` (`orchestrator/directory.rs:139`), resolution via the core resolver at ~1162-1225; the Auto default at ~1220 uses the resolved kind.
-6. **Orchestrator-started sessions** (dispatch / work orders, worktree first start in `directory.rs`): pass `None`; resumes/restarts keep the record's kind (no change, test asserts it).
-7. **Web** (`apps/client/src/features/session/NewSessionDialog.tsx`): remove the checkbox and `structured` state; send no `structured` field; keep the mode chooser for Claude (Auto preselected) and plain-shell kind. FAB, shortcut and `NewWorktreeDialog` (from issue) go through the same create call and send nothing. Remove `session.new.structured`/`structuredHint` from `en.json`, `pl.json`; any new string added in both (+ pseudo check).
+4. **MCP tools.** Core (`crates/micold-core/src/mcp/tools.rs`): `Operation::CreateSession` (:186) gains `structured: Option<bool>`; `StartSession` inside `CreateWorktreeRequest` (:244) gains the same field; parsing of `create_session` (:938) and `create_worktree_request` (:993) reads an optional boolean `structured` (non-boolean ⇒ `OpError::invalid_input` with a reason), and a `structured` key alone defines a worktree session as `ai_cli`/`prompt` do; both input schemas list it. Daemon (`crates/micold-daemon/src/mcp/tools.rs`): the `CreateSession` handler (~1527) and `create_worktree` session start (~290, via `ops::create_worktree_with_session`) pass `structured` into `ops::NewSession`, which resolves with `resolve_new_kind`; the internal `Operation::CreateSession` built at ~2163 passes `None`. So an MCP worktree session gets its kind from `start.structured` resolved in the daemon (omitted ⇒ Structured for Claude), never from the orchestrator.
+5. **Client API** (`crates/micold-core/src/client_api/messages.rs:112`): `structured: bool` becomes `Option<bool>` (`#[serde(default, skip_serializing_if = Option::is_none)]`). Semantic change: omitted used to mean `false`, now means "resolve" (Structured for Claude). JSON stays non-breaking: an old client sending `false` or `true` gets the same result as before; only omission changes. Non-boolean fails deserialization ⇒ `bad_request`. Orchestrator `CreateOptions.structured: Option<bool>` (`orchestrator/directory.rs:139`). The refusal at directory.rs ~1162 fires only on explicit `Some(true)` with a Terminal (plain-shell) kind; the permission check at ~1180 and the Auto default at ~1220 use the resolved kind, so an omitted `structured` with an explicit `permission_mode` on Claude is accepted.
+6. **Orchestrator-started sessions.** (a) `ws.rs:550` → `Directory::create_session` (directory.rs:180/3474) is the client-API path of step 5. (b) Worktree creation (`directory.rs` ~2987): to a daemon that takes work orders the orchestrator sends `ClientMsg::WorkOrder` whose `OrderRequest.session: Option<SessionDefinition>` (`crates/micold-core/src/work_order.rs:299-309`); the daemon starts that session through `ops::create_worktree_with_session`, which now resolves via `resolve_new_kind` with `structured: None`. To an older daemon it sends `SessionCreate` with the kind it resolved itself. Resumes/restarts keep the record's kind (no change, test asserts it). Failing-before test: in `ws_work_orders.rs`, a work order with a Claude session definition yields a session whose kind is `Structured`; today it is `Terminal` (catalog.rs:950 hard-codes it), so the assert fails.
+7. **Web** (`apps/client/src/features/session/NewSessionDialog.tsx`): remove the checkbox and `structured` state (today `useState(true)` at :93); send no `structured` field; keep the mode chooser for Claude (Auto preselected) and plain-shell kind. Entry points: `NewSessionFab` (`apps/client/src/components/NewSessionFab.tsx`, `onPress` opens the dialog), the shortcut, and the issue worktree (`NewWorktreeDialog.tsx:105` `onCreated` → `Sidebar.tsx:415` opens the same `NewSessionDialog` with a first prompt). All reach one create call. Remove `session.new.structured`/`structuredHint` from `en.json`, `pl.json`.
 
 ## Test plan (FR-009, SC-001..005)
 
@@ -54,14 +59,14 @@ Post-design re-check: still passes; no complexity entries.
 |---|---|---|
 | core | resolver | `micold-core` unit tests: table of provider × structured |
 | core | `DaemonState::create_session` omitted | `crates/micold-daemon/tests/structured_default.rs` (new): kind Structured, mode Auto |
-| 1 | web New session dialog | `apps/client/e2e/worktree-session.spec.ts`/new `structured-default.spec.ts`: no checkbox, created session shows transcript; locale `pl` + pseudo text check |
-| 2 | web FAB | same spec, FAB path |
-| 3 | web shortcut | same spec / `shortcuts.spec.ts` |
-| 4 | worktree from issue | same spec, IssuePicker → NewWorktreeDialog path |
+| 1 | web New session dialog | new `apps/client/e2e/structured-default.spec.ts`. Failing before: "the dialog has no structured checkbox" (it exists today) and "the request has no `structured` field" (today it sends `structured: true`). Created session shows transcript; locale `pl` |
+| 2 | web FAB | same spec, FAB path; same two failing-before asserts |
+| 3 | web shortcut | same spec; same two failing-before asserts |
+| 4 | worktree from issue | same spec, NewWorktreeDialog `onCreated` → NewSessionDialog; same two failing-before asserts (the transcript assert already passes today, since the dialog defaults to true) |
 | 5 | client API omitted / `false` / `"yes"` | `crates/micold-daemon/tests/orchestrator/ws_structured.rs` (update ~599, ~628 old-default asserts) |
-| 6 | MCP create_session omitted / false | `crates/micold-daemon/tests/mcp_create_session.rs` + `crates/micold-e2e` new `tests/ops/mcp_structured.rs` (real stack) |
+| 6 | MCP create_session omitted / false | `crates/micold-daemon/tests/mcp_create_session.rs` + `crates/micold-e2e/tests/ops/mcp_structured.rs` (real stack; `mod mcp_structured;` added to `tests/ops/main.rs`) |
 | 7 | MCP create_worktree omitted / false | same two files |
-| 8 | orchestrator-started | `ws_work_orders.rs` dispatch asserts Structured; restart keeps Terminal |
+| 8 | orchestrator-started | `ws_work_orders.rs`: work-order session definition ⇒ Structured (fails today: Terminal); older-daemon `SessionCreate` path ⇒ kind Structured sent; restart keeps Terminal |
 | R | restore | `crates/micold-daemon/tests/` restore test: saved Terminal and Structured, no-kind record ⇒ Terminal |
 | P | permission | default-structured mode Auto, never Bypass (in structured_default.rs and ws_structured.rs) |
 | N | non-Claude/plain shell | omitted ⇒ Terminal; `true` ⇒ refused (codex_opencode_start.rs) |
@@ -79,10 +84,11 @@ specs/2225-structured-default-sessions/
 ### Source Code (touched)
 
 ```text
-crates/micold-core/src/{session.rs, protocol/messages.rs, client_api/messages.rs, mcp tools catalog}
+crates/micold-core/src/{session.rs, client_api/messages.rs, mcp/tools.rs}
 crates/micold-daemon/src/{catalog.rs, state.rs, ops.rs, runs.rs, server.rs, mcp/tools.rs, orchestrator/directory.rs}
 crates/micold-daemon/tests/{structured_default.rs, mcp_create_session.rs, orchestrator/ws_structured.rs, orchestrator/ws_work_orders.rs, codex_opencode_start.rs}
-crates/micold-e2e/tests/ops/mcp_structured.rs
+crates/micold-e2e/tests/ops/{mcp_structured.rs, main.rs}
+docs/user-guide/web-client.md, MCP tool docs in docs/user-guide/
 apps/client/src/features/session/NewSessionDialog.tsx, apps/client/src/i18n/{en,pl}.json
 apps/client/e2e/structured-default.spec.ts
 ```
