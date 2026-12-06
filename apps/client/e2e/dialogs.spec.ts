@@ -75,3 +75,22 @@ test("New session from a selected worktree starts the default kind there with St
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
   await expect(page.getByTestId("breadcrumb")).toContainText(worktree);
 });
+
+// 2174 FR-011 (US3 scenario 3), closing the e2e gap the close-out found: the location search narrows the list.
+test("the New session location search narrows the locations and says when none match", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session", exact: true }).first().click();
+  const dialog = page.getByTestId("new-session-dialog");
+  const options = dialog.getByRole("radio");
+  const all = await options.count();
+  expect(all).toBeGreaterThan(1);
+  const search = dialog.getByTestId("new-session-location-search");
+  await search.fill("feature-2");
+  // The checked location stays listed first, so the list holds it plus the matches.
+  await expect(options.filter({ hasText: "feature-2" }).first()).toBeVisible();
+  expect(await options.count()).toBeLessThan(all);
+  await search.fill("zzz-no-such-location");
+  await expect(dialog.getByText("No location matches.")).toBeVisible();
+  await search.fill("");
+  await expect(options).toHaveCount(all);
+});

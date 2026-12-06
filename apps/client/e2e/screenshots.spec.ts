@@ -72,6 +72,21 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: `e2e/screenshots-out/session-1440-${scheme}.png` });
   });
 
+  // 2174 T109 (FR-042, SC-011 rail part): collapsed to the rail, the content pane gets the freed space.
+  test(`an open session at 1440 x 900 with the rail gives the content pane at least 1340 px, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page);
+    await page.getByTestId("session-row").first().click();
+    await expect(page.getByTestId("session-header")).toBeVisible();
+    await page.getByTestId("nav-toggle").click();
+    const rail = (await page.getByTestId("rail").boundingBox())!;
+    const content = (await page.getByTestId("content-pane").boundingBox())!;
+    expect(rail.width).toBeLessThanOrEqual(80);
+    expect(content.width).toBeGreaterThanOrEqual(1340);
+    await page.screenshot({ path: `e2e/screenshots-out/session-rail-1440-${scheme}.png` });
+  });
+
   test(`a session tapped at 390 px has its header at the top with no scrolling, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 390, height: 844 });

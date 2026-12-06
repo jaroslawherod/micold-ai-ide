@@ -180,6 +180,20 @@ export function defaultExpanded(tree: readonly TreeRow[]): Set<RowKey> {
   return keys;
 }
 
+/** The keys of every row above `session`'s row, outermost first; `undefined` when it is not in the tree.
+ * Opening them shows the open session's row wherever its worktree nests (M4b). */
+export function ancestorKeys(tree: readonly TreeRow[], session: Session["id"]): RowKey[] | undefined {
+  for (const row of tree) {
+    if (row.kind === "session") {
+      if (row.session.id === session) return [];
+      continue;
+    }
+    const below = ancestorKeys(row.children, session);
+    if (below) return [row.key, ...below];
+  }
+  return undefined;
+}
+
 /** What a filter matches a row by: a project's name, a worktree's name or branch, a session's label. */
 export function rowNames(
   row: TreeRow,

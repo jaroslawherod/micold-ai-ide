@@ -126,6 +126,16 @@ export interface OrchestratorApi {
   replaceGithubToken(token: string, value: string, owner: string | null): Promise<GithubTokenEntry[]>;
   /** Removes a token; without `confirm`, a token projects are mapped to is kept and the answer names them. */
   removeGithubToken(token: string, confirm: boolean): Promise<GithubTokenRemoval>;
+  /** The orchestrator's upstream credentials for the MCP relay, in name order; a value is never read back (#2175). */
+  listUpstreamCredentials(): Promise<UpstreamEntry[]>;
+  /** Stores a new upstream credential; refused `upstream_name_taken`, `invalid_upstream_name`, `invalid_upstream_url`, `invalid_upstream_auth`, `invalid_upstream_value` or `forbidden`. */
+  addUpstreamCredential(input: UpstreamInput): Promise<UpstreamEntry[]>;
+  /** Changes a credential's value, URL or auth, keeping its name; an absent field is kept. */
+  replaceUpstreamCredential(name: string, patch: UpstreamPatch): Promise<UpstreamEntry[]>;
+  /** Removes a credential and its mappings; work in hand loses it. */
+  removeUpstreamCredential(name: string): Promise<UpstreamEntry[]>;
+  /** Makes exactly `names` the upstream credentials of a project (zero or more). */
+  mapProjectUpstreams(project: string, names: string[]): Promise<UpstreamEntry[]>;
   /** A project's setup command as the orchestrator holds it, `null` when it has none (#2061 M6a2). */
   getProjectSetup(daemon: DaemonId, project: ProjectId): Promise<string | null>;
   /** Sets a project's setup command, or clears it with `null` or blank text; resolves with what is kept. Never starts a run. */
@@ -172,6 +182,38 @@ export interface GithubTokenEntry {
   saved: boolean;
   /** The identities of the projects mapped to it. */
   mappedProjects: string[];
+}
+
+/** How an upstream credential's value is sent: in `header`, after `scheme` and a space when there is one (#2175). */
+export interface UpstreamAuth {
+  header: string;
+  scheme: string | null;
+}
+
+/** One of the orchestrator's upstream credentials (#2175): never its value. */
+export interface UpstreamEntry {
+  name: string;
+  url: string;
+  auth: UpstreamAuth;
+  /** Its value is stored. */
+  saved: boolean;
+  /** The identities of the projects mapped to it. */
+  mappedProjects: string[];
+}
+
+/** A new upstream credential. */
+export interface UpstreamInput {
+  name: string;
+  url: string;
+  auth: UpstreamAuth;
+  value: string;
+}
+
+/** What changes of an upstream credential; an absent field is kept. */
+export interface UpstreamPatch {
+  value?: string;
+  url?: string;
+  auth?: UpstreamAuth;
 }
 
 /** What a removal did: removed, or kept until the user confirms that these projects lose their token. */

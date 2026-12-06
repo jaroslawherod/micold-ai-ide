@@ -46,6 +46,7 @@ fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
             "remote:github.com/a/b",
             None,
             &[PROBE.into(), "ABSENT_2175".into()],
+            &[],
             dir.path(),
         )
         .unwrap();

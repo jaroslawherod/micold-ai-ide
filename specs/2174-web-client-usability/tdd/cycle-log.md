@@ -257,3 +257,9 @@ Red and green commands run from `apps/client`.
 - Test: `tests/sidebar/tree.test.ts` (9), `tests/components/TreeView.test.tsx` (6), `tests/sidebar/Sidebar.test.tsx` (6), `e2e/sidebar.spec.ts` (7)
 - Red: not run first. Every new test imports `tree.ts`, `TreeView.tsx` or `SidebarFilter`, none of which exist on origin/main (40c0eec1c), so each fails there at import; the e2e cases look for `sidebar-tree`, absent there. First runs did fail for real reasons and were fixed: a wrong expected order in TreeView's re-render case, Left on an open `default` row (closes it before moving to the parent), the filter's search icon rendered as an unnamed button (axe `button-name`)
 - Green: client jest 1121 passed; lint 0; typecheck 0; Chromium mock e2e (md3, dialogs, pseudo, smoke, sidebar) 53 passed
+
+### C7 — M4b T107-T119 and the auto-expand
+
+- Test: `tests/components/{ResizeHandle,NavigationRail,ShortcutSheet}.test.tsx`, `tests/navigation/shortcuts.test.ts`, `IconAction`/`NewSessionFab` tooltip cases, `tests/sidebar/tree.test.ts` `ancestorKeys`; e2e `drawer.spec.ts` (7), `shortcuts.spec.ts` (7), `screenshots.spec.ts` rail gate (2), `sidebar.spec.ts` auto-expand and sticky header, `pseudo.spec.ts` tree/rail/sheet
+- Red: jest run before the components existed: ResizeHandle, NavigationRail, ShortcutSheet failed at import; the catalog-label, `ancestorKeys`, IconAction and FAB tooltip cases failed (5). `shortcuts.ts` was written just before its test, so its matcher cases passed on first run. The auto-expand e2e failed against a build with the effect disabled (feature-2 stayed closed). The drawer drag e2e failed for a real reason first (PanResponder lost the drag), fixed by pointer capture
+- Green: client jest 1160 passed; lint 0; typecheck 0; Chromium mock e2e drawer, shortcuts, sidebar, screenshots, pseudo green

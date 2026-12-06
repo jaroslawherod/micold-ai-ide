@@ -1,8 +1,6 @@
-// Quick switcher matching and its shortcut (#2061 US4 scenario 2, FR-040), in the web project.
-import { renderHook } from "@testing-library/react-native";
+// Quick switcher matching (#2061 US4 scenario 2, FR-040); its shortcuts are in shortcuts.test.ts.
 import { buildFixture } from "@micold/protocol/mock";
 import { breadcrumb, filterEntries, neighbourSession, switcherEntries } from "../../src/features/navigation/matches";
-import { useSessionStepShortcut, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
 
 describe("switcher matching", () => {
   const entries = switcherEntries(buildFixture(), (s) => s.name || "untitled");
@@ -27,26 +25,6 @@ describe("switcher matching", () => {
   });
 });
 
-describe("useSwitcherShortcut", () => {
-  it("opens on Ctrl+K or Cmd+K only", async () => {
-    const onOpen = jest.fn();
-    const { unmount } = await renderHook(() => useSwitcherShortcut(onOpen));
-    const press = (init: KeyboardEventInit) => document.dispatchEvent(new KeyboardEvent("keydown", init));
-    press({ key: "k", ctrlKey: true });
-    press({ key: "K", metaKey: true });
-    press({ key: "k" });
-    press({ key: "k", ctrlKey: true, shiftKey: true });
-    expect(onOpen).toHaveBeenCalledTimes(2);
-    const taken = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true });
-    taken.preventDefault();
-    document.dispatchEvent(taken);
-    expect(onOpen).toHaveBeenCalledTimes(2);
-    await unmount();
-    press({ key: "k", ctrlKey: true });
-    expect(onOpen).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe("sidebar order moves (#2061 T089) and breadcrumb (T090)", () => {
   const fixture = buildFixture();
   const ids = switcherEntries(fixture, (s) => s.name).map((e) => e.session.id);
@@ -63,20 +41,5 @@ describe("sidebar order moves (#2061 T089) and breadcrumb (T090)", () => {
   it("names the session's place without the session", () => {
     expect(breadcrumb(fixture, ids[0]!)).toMatch(/^workstation \/ project-\d+ \/ main$/);
     expect(breadcrumb(fixture, "gone" as never)).toBeUndefined();
-  });
-
-  it("Alt+ArrowDown and Alt+ArrowUp step; other keys do not", async () => {
-    const onStep = jest.fn();
-    const { unmount } = await renderHook(() => useSessionStepShortcut(onStep));
-    const press = (init: KeyboardEventInit) => document.dispatchEvent(new KeyboardEvent("keydown", init));
-    press({ key: "ArrowDown", altKey: true });
-    press({ key: "ArrowUp", altKey: true });
-    press({ key: "ArrowDown" });
-    press({ key: "ArrowDown", altKey: true, ctrlKey: true });
-    press({ key: "x", altKey: true });
-    expect(onStep.mock.calls).toEqual([[1], [-1]]);
-    await unmount();
-    press({ key: "ArrowDown", altKey: true });
-    expect(onStep).toHaveBeenCalledTimes(2);
   });
 });

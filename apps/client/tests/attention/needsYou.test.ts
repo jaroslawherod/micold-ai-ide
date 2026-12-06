@@ -44,10 +44,11 @@ describe("needsYou", () => {
         const sessions = base.sessions.map((s, i) => ({ ...s, state: STATES[(i + shift) % STATES.length]!, attention: flagEvery > 0 && i % flagEvery === 0 }));
         const snapshot = { ...base, sessions };
         const open = sessions[1]!.id;
-        const count = sessions.filter((s) => needsYou(s, open)).length;
+        // The expected ids come from the rule written out here (waiting or flagged, minus the open session), not from needsYou().
+        const expected = sessions.filter((s) => (s.state === "waiting" || s.attention) && s.id !== open).map((s) => s.id).sort();
         const board = triage(snapshot, { kind: "connected" }, open);
-        expect(board.counts["needs-you"]).toBe(count);
-        expect(board.needsYou.map((s) => s.id).sort()).toEqual(sessions.filter((s) => needsYou(s, open)).map((s) => s.id).sort());
+        expect(board.counts["needs-you"]).toBe(expected.length);
+        expect(board.needsYou.map((s) => s.id).sort()).toEqual(expected);
       }
     }
   });

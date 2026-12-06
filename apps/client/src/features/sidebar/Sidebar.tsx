@@ -26,7 +26,7 @@ import { useApi } from "../../api/ApiProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "./SnapshotProvider";
 import { isStale, locationModel, sidebarTree, type LocationRowModel, type ProjectGroup } from "./store";
-import { buildTree, defaultExpanded, visibleRows, worktreesInOrder, type DaemonTreeRow, type ProjectTreeRow, type TreeRow, type VisibleRow } from "./tree";
+import { ancestorKeys, buildTree, defaultExpanded, visibleRows, worktreesInOrder, type DaemonTreeRow, type ProjectTreeRow, type TreeRow, type VisibleRow } from "./tree";
 
 /** The dialog the sidebar shows, if any (#2061 M4b). */
 type OpenDialog =
@@ -264,6 +264,19 @@ export function Sidebar({
   const tree = useMemo(() => (snapshot ? buildTree(snapshot) : []), [snapshot]);
   const groups = useMemo(() => new Map((snapshot ? sidebarTree(snapshot) : []).flatMap((d) => d.projects.map((p) => [p.project.id as string, p] as const))), [snapshot]);
   const staleDaemons = useMemo(() => new Set(tree.filter((d) => isStale(d.daemon.status, connection)).map((d) => d.key)), [tree, connection]);
+  // The open session's worktree and those above it open each time a session is opened (from the
+  // Overview or another session), so its row shows wherever it nests; closing one while that session
+  // stays open sticks (M4b, open question of M4a).
+  const revealed = React.useRef<SessionId | undefined>(undefined);
+  useEffect(() => {
+    if (open === undefined) revealed.current = undefined;
+    if (open === undefined || revealed.current === open) return;
+    const keys = ancestorKeys(tree, open);
+    if (!keys) return;
+    revealed.current = open;
+    setOpened((s) => keys.reduce((acc, k) => toggled(acc, k, true), s));
+    setClosed((s) => keys.reduce((acc, k) => toggled(acc, k, false), s));
+  }, [open, tree]);
   const expanded = useMemo(() => {
     const keys = defaultExpanded(tree);
     for (const k of opened) keys.add(k);
@@ -283,7 +296,9 @@ export function Sidebar({
   );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = snapshot && selected ? worktreesInOrder(snapshot).find((w) => w.row.key === selected)?.row.location.id : undefined;
-  useEffect(() => onSelectLocation?.(selectedLocation), [selectedLocation, onSelectLocation]);
+  useEffect(() => {
+    onSelectLocation?.(selectedLocation);
+  }, [selectedLocation, onSelectLocation]);
   const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);

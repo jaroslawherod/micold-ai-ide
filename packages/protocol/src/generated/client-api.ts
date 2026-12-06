@@ -797,6 +797,65 @@ export type ClientRequest1 =
       type: "map_project_token";
     }
   | {
+      type: "list_upstream_credentials";
+    }
+  | {
+      /**
+       * How the value is sent.
+       */
+      auth: UpstreamAuthSpec;
+      /**
+       * The unique name; also the segment of its relay URL.
+       */
+      name: string;
+      type: "add_upstream_credential";
+      /**
+       * The upstream's base URL.
+       */
+      url: string;
+      /**
+       * The value; never sent back.
+       */
+      value: SecretText;
+    }
+  | {
+      /**
+       * The new auth.
+       */
+      auth?: UpstreamAuthSpec | null;
+      /**
+       * The credential's name.
+       */
+      name: string;
+      type: "replace_upstream_credential";
+      /**
+       * The new URL.
+       */
+      url?: string | null;
+      /**
+       * The new value; never sent back.
+       */
+      value?: SecretText | null;
+    }
+  | {
+      /**
+       * The credential's name.
+       */
+      name: string;
+      type: "remove_upstream_credential";
+    }
+  | {
+      /**
+       * The credentials' names.
+       */
+      names: string[];
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "map_project_upstreams";
+    }
+  | {
       type: "list_project_registry";
     }
   | {
@@ -1623,6 +1682,13 @@ export type ServerMessage1 =
       type: "github_token_list";
     }
   | {
+      type: "upstream_credential_list";
+      /**
+       * The credentials.
+       */
+      upstreams: UpstreamCredentialRow[];
+    }
+  | {
       /**
        * The projects.
        */
@@ -2017,7 +2083,13 @@ export type ErrorCode =
   | "invalid_owner"
   | "invalid_token"
   | "env_reserved"
-  | "env_name_invalid";
+  | "env_name_invalid"
+  | "upstream_name_taken"
+  | "invalid_upstream_name"
+  | "invalid_upstream_url"
+  | "invalid_upstream_auth"
+  | "invalid_upstream_value"
+  | "upstream_unsupported";
 
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
@@ -2119,6 +2191,20 @@ export interface StartupScriptForm {
    * `startup.timeout_secs`, 1 to 3600; `None` is the daemon's default, 300.
    */
   timeout_secs?: number | null;
+}
+/**
+ * How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
+ * is one (#2175 M16, FR-038).
+ */
+export interface UpstreamAuthSpec {
+  /**
+   * The header's name, such as `Authorization` or `X-Api-Key`.
+   */
+  header: string;
+  /**
+   * The scheme before the value, such as `Bearer`.
+   */
+  scheme?: string | null;
 }
 /**
  * A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`
@@ -3133,6 +3219,31 @@ export interface GithubTokenRow {
    * Its value is stored (false: the row lost its file and is never handed over).
    */
   saved: boolean;
+}
+/**
+ * One upstream credential as a client sees it: never its value (#2175 M16).
+ */
+export interface UpstreamCredentialRow {
+  /**
+   * How the value is sent.
+   */
+  auth: UpstreamAuthSpec;
+  /**
+   * The identities of the projects mapped to it.
+   */
+  mapped_projects: string[];
+  /**
+   * Its unique name.
+   */
+  name: string;
+  /**
+   * Its value is stored (false: the row lost its file and is never handed over).
+   */
+  saved: boolean;
+  /**
+   * The upstream's base URL.
+   */
+  url: string;
 }
 /**
  * One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).

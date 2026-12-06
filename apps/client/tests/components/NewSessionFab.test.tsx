@@ -5,6 +5,7 @@ import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
+import * as keyboard from "../../src/platform/keyboard";
 import { renderWithApi } from "../support/renderWithApi";
 
 async function show(props: Partial<React.ComponentProps<typeof NewSessionFab>> = {}) {
@@ -47,5 +48,16 @@ describe("NewSessionFab", () => {
     expect(fab).toBeDisabled();
     await act(async () => fireEvent(fab, "hoverIn"));
     expect(screen.getByTestId("tooltip")).toHaveTextContent("New session — No daemon is online");
+  });
+
+  it.each([
+    [false, "New session (Alt+N)"],
+    [true, "New session (Option+N)"],
+  ])("names Alt+N in its tooltip, Option+N on macOS (mac: %s)", async (mac, tip) => {
+    const spy = jest.spyOn(keyboard, "isMac").mockReturnValue(mac);
+    await show({ variant: "icon" });
+    await act(async () => fireEvent(screen.getByTestId("new-session-fab"), "hoverIn"));
+    expect(screen.getByTestId("tooltip")).toHaveTextContent(tip);
+    spy.mockRestore();
   });
 });

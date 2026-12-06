@@ -84,6 +84,11 @@ pub const KINDS: &[&str] = &[
     "replace_github_token",
     "remove_github_token",
     "map_project_token",
+    "list_upstream_credentials",
+    "add_upstream_credential",
+    "replace_upstream_credential",
+    "remove_upstream_credential",
+    "map_project_upstreams",
     "list_project_registry",
     "update_project",
     "create_enrollment_token",
@@ -121,6 +126,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetGithubTokens { .. }
         | RequestBody::GetHeldTokens { .. }
         | RequestBody::ListGithubTokens
+        | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. } => Access::Read,
@@ -166,6 +172,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ReplaceGithubToken { .. }
         | RequestBody::RemoveGithubToken { .. }
         | RequestBody::MapProjectToken { .. }
+        | RequestBody::AddUpstreamCredential { .. }
+        | RequestBody::ReplaceUpstreamCredential { .. }
+        | RequestBody::RemoveUpstreamCredential { .. }
+        | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
         // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
         | RequestBody::CreateEnrollmentToken { .. }
@@ -276,6 +286,11 @@ mod tests {
             "update_project" => r#","project":"remote:x/y","patch":{}"#,
             "revoke_enrollment_token" => r#","token_id":"i""#,
             "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
+            "add_upstream_credential" => {
+                r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
+            }
+            "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
+            "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
             _ => "",
         };
         let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -318,6 +333,7 @@ mod tests {
             "get_github_tokens",
             "get_held_tokens",
             "list_github_tokens",
+            "list_upstream_credentials",
             "list_project_registry",
         ];
         const SETTINGS: &[&str] = &[
@@ -325,6 +341,10 @@ mod tests {
             "replace_github_token",
             "remove_github_token",
             "map_project_token",
+            "add_upstream_credential",
+            "replace_upstream_credential",
+            "remove_upstream_credential",
+            "map_project_upstreams",
             "update_project",
             "create_enrollment_token",
             "list_enrollment_tokens",
