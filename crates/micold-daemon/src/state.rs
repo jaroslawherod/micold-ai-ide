@@ -296,6 +296,9 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// Messages per session waiting at its gate to be submitted after a resume (BUG-2216): while
+    /// any wait, a later message joins the queue rather than overtake them.
+    resume_waiting: HashMap<SessionId, usize>,
     /// The names of the allowlisted variables each running session received (#2175, FR-047):
     /// names only, runtime-only, like `start_failures`.
     env_received: HashMap<SessionId, Vec<String>>,
@@ -1344,6 +1347,7 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -9807,6 +9811,27 @@ impl DaemonState {
                             | SessionLifecycle::Failed { .. }
                     )
             })
+    }
+
+    /// One more message waits at `session`'s gate for a resume (BUG-2216).
+    pub fn resume_wait_begins(&self, session: SessionId) {
+        *self.lock().resume_waiting.entry(session).or_default() += 1;
+    }
+
+    /// A message that waited for a resume was submitted or refused (BUG-2216).
+    pub fn resume_wait_ends(&self, session: SessionId) {
+        let mut inner = self.lock();
+        if let Some(n) = inner.resume_waiting.get_mut(&session) {
+            *n -= 1;
+            if *n == 0 {
+                inner.resume_waiting.remove(&session);
+            }
+        }
+    }
+
+    /// Whether a message waits at `session`'s gate for a resume: a later one must queue behind it.
+    pub fn resume_waiting(&self, session: SessionId) -> bool {
+        self.lock().resume_waiting.contains_key(&session)
     }
 
     /// Whether a process hosts `session` now.

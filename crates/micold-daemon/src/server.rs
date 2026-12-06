@@ -535,28 +535,41 @@ fn resume_then_submit(
     message: micold_core::structured::input::Message,
 ) {
     let gate = ops::queue_for_gate(state, session);
+    state.resume_wait_begins(session);
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
-        if !state.is_hosted(session) {
-            state.begin_start(session);
-            state.broadcast_catalog();
-            let additional = micold_core::occupancy::Additional::No;
-            if let Err(err) =
-                ops::start_holding_gate(&state, session, LaunchMode::Resume, additional).await
-            {
-                let detail = if err.kind() == io::ErrorKind::WouldBlock {
-                    "start_blocked"
-                } else {
-                    "not_started"
-                };
-                state.send(client, start_refused(req, detail, err.to_string()));
-                return;
-            }
-        }
-        let submitted = state.submit_user_message(client, session, message);
-        answer_submitted(&state, client, req, submitted);
+        resume_and_submit(&state, client, req, session, message).await;
+        state.resume_wait_ends(session);
     });
+}
+
+/// [`resume_then_submit`]'s work, holding the session's gate.
+async fn resume_and_submit(
+    state: &Arc<DaemonState>,
+    client: crate::state::ClientId,
+    req: u64,
+    session: micold_core::session::SessionId,
+    message: micold_core::structured::input::Message,
+) {
+    if !state.is_hosted(session) {
+        state.begin_start(session);
+        state.broadcast_catalog();
+        let additional = micold_core::occupancy::Additional::No;
+        if let Err(err) =
+            ops::start_holding_gate(state, session, LaunchMode::Resume, additional).await
+        {
+            let detail = if err.kind() == io::ErrorKind::WouldBlock {
+                "start_blocked"
+            } else {
+                "not_started"
+            };
+            state.send(client, start_refused(req, detail, err.to_string()));
+            return;
+        }
+    }
+    let submitted = state.submit_user_message(client, session, message);
+    answer_submitted(state, client, req, submitted);
 }
 
 /// A user message refused because its session could not be resumed: `detail` names why.
@@ -1546,16 +1559,20 @@ where
                     state.send(id, ack_or_refused(req, Err(why.to_string())));
                 } else {
                     let message = micold_core::structured::input::Message { text, images };
-                    let submitted = state.submit_user_message(id, session, message.clone());
-                    match submitted {
-                        // BUG-2216: a session no process hosts, as every one after a restart of
-                        // the daemon, is resumed by the message, which then goes to it.
-                        Err(micold_core::structured::UserMessageRefusal::NotRunning)
-                            if state.resumes_on_message(session) =>
-                        {
-                            resume_then_submit(state, id, req, session, message);
+                    // Behind a message still waiting for its session's resume, never ahead of it.
+                    if state.resume_waiting(session) {
+                        resume_then_submit(state, id, req, session, message);
+                    } else {
+                        match state.submit_user_message(id, session, message.clone()) {
+                            // BUG-2216: a session no process hosts, as every one after a restart
+                            // of the daemon, is resumed by the message, which then goes to it.
+                            Err(micold_core::structured::UserMessageRefusal::NotRunning)
+                                if state.resumes_on_message(session) =>
+                            {
+                                resume_then_submit(state, id, req, session, message);
+                            }
+                            submitted => answer_submitted(state, id, req, submitted),
                         }
-                        submitted => answer_submitted(state, id, req, submitted),
                     }
                 }
             }
