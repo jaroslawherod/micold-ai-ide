@@ -1976,6 +1976,151 @@
           "type": "object"
         },
         {
+          "description": "The orchestrator's upstream credentials for the MCP relay, never a value; answered\n`upstream_credential_list` (#2175 M16, FR-037).",
+          "properties": {
+            "type": {
+              "const": "list_upstream_credentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Store a new upstream credential; answered `upstream_credential_list`, or refused\n`upstream_name_taken`, `invalid_upstream_name`, `invalid_upstream_url`,\n`invalid_upstream_auth` or `invalid_upstream_value` (#2175 M16). Owner only.",
+          "properties": {
+            "auth": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UpstreamAuthSpec"
+                }
+              ],
+              "description": "How the value is sent."
+            },
+            "name": {
+              "description": "The unique name; also the segment of its relay URL.",
+              "type": "string"
+            },
+            "type": {
+              "const": "add_upstream_credential",
+              "type": "string"
+            },
+            "url": {
+              "description": "The upstream's base URL.",
+              "type": "string"
+            },
+            "value": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                }
+              ],
+              "description": "The value; never sent back."
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "url",
+            "auth",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change an upstream credential's value, URL or auth, keeping its name; an absent field is\nkept. Answered `upstream_credential_list`; running work is told the new value (#2175 M16).\nOwner only.",
+          "properties": {
+            "auth": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/UpstreamAuthSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The new auth."
+            },
+            "name": {
+              "description": "The credential's name.",
+              "type": "string"
+            },
+            "type": {
+              "const": "replace_upstream_credential",
+              "type": "string"
+            },
+            "url": {
+              "description": "The new URL.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SecretText"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The new value; never sent back."
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove an upstream credential and its mappings; answered `upstream_credential_list`.\nRunning work that holds it is told to drop it (#2175 M16). Owner only.",
+          "properties": {
+            "name": {
+              "description": "The credential's name.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_upstream_credential",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Make exactly `names` the upstream credentials of a project (zero or more); answered\n`upstream_credential_list` (#2175 M16). Owner only.",
+          "properties": {
+            "names": {
+              "description": "The credentials' names.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "map_project_upstreams",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "names"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The orchestrator's project registry, in identity order; answered `project_registry`\n(#2126 M4, FR-023).",
           "properties": {
             "type": {
@@ -2888,6 +3033,36 @@
         {
           "const": "env_name_invalid",
           "description": "An allowlist name is not `[A-Za-z_][A-Za-z0-9_]*` (#2175).",
+          "type": "string"
+        },
+        {
+          "const": "upstream_name_taken",
+          "description": "An upstream credential of this name exists (#2175 M16).",
+          "type": "string"
+        },
+        {
+          "const": "invalid_upstream_name",
+          "description": "An upstream credential name is not 1 to 64 of letters, digits, `.`, `_` and `-` (#2175).",
+          "type": "string"
+        },
+        {
+          "const": "invalid_upstream_url",
+          "description": "An upstream URL is not https (http for localhost), or has userinfo, a query or a fragment.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_upstream_auth",
+          "description": "An upstream auth header is not an HTTP header name with an optional scheme.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_upstream_value",
+          "description": "An upstream value is blank or has whitespace inside.",
+          "type": "string"
+        },
+        {
+          "const": "upstream_unsupported",
+          "description": "The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer\ndaemon (#2175 M16, contracts/client-api.md).",
           "type": "string"
         }
       ]
@@ -5738,6 +5913,27 @@
           "type": "object"
         },
         {
+          "description": "The orchestrator's upstream credentials, in name order (#2175 M16). Never a value.",
+          "properties": {
+            "type": {
+              "const": "upstream_credential_list",
+              "type": "string"
+            },
+            "upstreams": {
+              "description": "The credentials.",
+              "items": {
+                "$ref": "#/definitions/UpstreamCredentialRow"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "upstreams"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The orchestrator's project registry, in identity order (#2126 M4, FR-023).",
           "properties": {
             "projects": {
@@ -6698,6 +6894,66 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "UpstreamAuthSpec": {
+      "description": "How an upstream credential's value is sent: in `header`, after `scheme` and a space when there\nis one (#2175 M16, FR-038).",
+      "properties": {
+        "header": {
+          "description": "The header's name, such as `Authorization` or `X-Api-Key`.",
+          "type": "string"
+        },
+        "scheme": {
+          "description": "The scheme before the value, such as `Bearer`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "header"
+      ],
+      "type": "object"
+    },
+    "UpstreamCredentialRow": {
+      "description": "One upstream credential as a client sees it: never its value (#2175 M16).",
+      "properties": {
+        "auth": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UpstreamAuthSpec"
+            }
+          ],
+          "description": "How the value is sent."
+        },
+        "mapped_projects": {
+          "description": "The identities of the projects mapped to it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Its unique name.",
+          "type": "string"
+        },
+        "saved": {
+          "description": "Its value is stored (false: the row lost its file and is never handed over).",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The upstream's base URL.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "auth",
+        "saved",
+        "mapped_projects"
+      ],
       "type": "object"
     }
   },

@@ -107,6 +107,8 @@ const MAX_SOCKET_PATH: usize = 107;
 pub struct TaskTokens {
     dir: PathBuf,
     holdings: Holdings,
+    /// The upstream credentials held for the same tasks (#2175 M16), ended and renewed with them.
+    upstreams: Arc<crate::mcp_relay::UpstreamHoldings>,
     /// How many `TokenUpdate`/`TokenRevoke` messages this daemon took: what a test reads to see
     /// that a daemon without work is told nothing (FR-008).
     messages: AtomicU64,
@@ -120,6 +122,7 @@ impl TaskTokens {
         Self {
             dir,
             holdings: Holdings::default(),
+            upstreams: Arc::default(),
             messages: AtomicU64::new(0),
             next: AtomicU64::new(0),
         }
@@ -128,6 +131,11 @@ impl TaskTokens {
     /// This daemon's own socket directory: one directory per task while it lives, none after.
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// The upstream credentials this daemon holds for its tasks.
+    pub fn upstreams(&self) -> &Arc<crate::mcp_relay::UpstreamHoldings> {
+        &self.upstreams
     }
 
     /// How many token replacements and revocations this daemon was told of.
@@ -184,7 +192,9 @@ impl TaskTokens {
         project: &str,
         token: Option<&HandedToken>,
     ) -> io::Result<TaskEnv> {
-        self.end(task);
+        // The task's upstream holdings are replaced by their own `hold`, which keeps the relay
+        // tokens of a credential the task still holds.
+        self.drop_holding(task);
         // A number, not a name made of the id: two ids never share a socket, and the path is short.
         let task_dir = self
             .dir
@@ -225,6 +235,11 @@ impl TaskTokens {
 
     /// Drop `task`'s holding and remove its socket directory (FR-009).
     pub fn end(&self, task: &TaskId) {
+        self.upstreams.end(task);
+        self.drop_holding(task);
+    }
+
+    fn drop_holding(&self, task: &TaskId) {
         let held = locked(&self.holdings).remove(task);
         if let Some(held) = held {
             stop(&held);
@@ -271,6 +286,7 @@ impl TaskTokens {
 
     /// Renew every lease: the orchestrator is heard from.
     pub fn renew(&self) {
+        self.upstreams.renew();
         let now = Instant::now();
         for h in locked(&self.holdings).values_mut() {
             h.lease_until = now + h.lease;

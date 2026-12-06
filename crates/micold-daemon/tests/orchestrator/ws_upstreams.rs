@@ -1,0 +1,409 @@
+//! #2175 M16 T112, T112a (US12, FR-037 to FR-043, SC-018): over `/api/ws`, the orchestrator keeps
+//! named upstream credentials for the MCP relay: no reply, row or file outside the owner-only value
+//! file carries a value, every change leaves one `upstream.*` audit row naming the credential,
+//! only an Owner changes them, and a real linked daemon is handed only the credentials mapped to
+//! the project of its order (a daemon without `mcp-relay/1` is refused, not started without them).
+// unix-only: the fixtures run `git` on temporary repositories.
+#![cfg(unix)]
+
+use std::path::Path;
+
+use micold_core::orchestrator::{AuditStore, Role, TenantId};
+use micold_daemon::orchestrator::db::{SqlAuditStore, StoreHandle};
+use micold_daemon::orchestrator::ws::ApiOptions;
+use serde_json::{json, Value};
+
+use crate::history::catalog;
+use crate::mcp::{git, init_repo};
+use crate::ws_support::{fast, Api, Ws};
+
+const V1: &str = "upstream-secret-ONE111";
+const V2: &str = "upstream-secret-TWO222";
+const APP: &str = "remote:github.com/acme-org/app";
+const LIB: &str = "remote:github.com/other-org/lib";
+
+async fn ask(ws: &mut Ws, request: Value) -> Value {
+    let reply = ws.ask(request).await;
+    let text = reply.to_string();
+    for value in [V1, V2] {
+        assert!(!text.contains(value), "a value in a reply: {text}");
+    }
+    reply
+}
+
+fn names(reply: &Value) -> Vec<String> {
+    assert_eq!(reply["type"], "upstream_credential_list", "{reply}");
+    reply["upstreams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn code(reply: &Value) -> &str {
+    assert_eq!(reply["type"], "error", "{reply}");
+    reply["code"].as_str().unwrap()
+}
+
+fn add(id: u64, name: &str, value: &str) -> Value {
+    json!({"id":id,"type":"add_upstream_credential","name":name,
+        "url":"https://mcp.example.com/mcp",
+        "auth":{"header":"Authorization","scheme":"Bearer"},"value":value})
+}
+
+#[tokio::test]
+async fn no_value_in_any_reply_and_every_change_is_audited() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    let empty = ask(&mut ws, json!({"id":1,"type":"list_upstream_credentials"})).await;
+    assert!(names(&empty).is_empty());
+
+    let added = ask(&mut ws, add(2, "metrics", V1)).await;
+    assert_eq!(names(&added), ["metrics"]);
+    let row = &added["upstreams"][0];
+    assert_eq!(row["saved"], true);
+    assert_eq!(
+        row["auth"],
+        json!({"header":"Authorization","scheme":"Bearer"})
+    );
+    assert_eq!(row["url"], "https://mcp.example.com/mcp");
+
+    let dup = ask(&mut ws, add(3, "metrics", V2)).await;
+    assert_eq!(code(&dup), "upstream_name_taken");
+    let bad = [
+        (4, "bad name", V1, "invalid_upstream_name"),
+        (5, "x", "a b", "invalid_upstream_value"),
+        (6, "x", "  ", "invalid_upstream_value"),
+    ];
+    for (id, name, value, want) in bad {
+        let reply = ask(&mut ws, add(id, name, value)).await;
+        assert_eq!(code(&reply), want, "{reply}");
+    }
+    let url = ask(
+        &mut ws,
+        json!({"id":7,"type":"add_upstream_credential","name":"x",
+            "url":"http://example.com/mcp","auth":{"header":"X-Api-Key"},"value":V1}),
+    )
+    .await;
+    assert_eq!(code(&url), "invalid_upstream_url");
+    let auth = ask(
+        &mut ws,
+        json!({"id":8,"type":"add_upstream_credential","name":"x",
+            "url":"https://example.com/mcp","auth":{"header":"bad header"},"value":V1}),
+    )
+    .await;
+    assert_eq!(code(&auth), "invalid_upstream_auth");
+
+    let replaced = ask(
+        &mut ws,
+        json!({"id":9,"type":"replace_upstream_credential","name":"metrics","value":V2,
+            "url":"https://mcp.example.com/v2","auth":{"header":"X-Api-Key"}}),
+    )
+    .await;
+    assert_eq!(
+        replaced["upstreams"][0]["url"],
+        "https://mcp.example.com/v2"
+    );
+    assert_eq!(
+        replaced["upstreams"][0]["auth"],
+        json!({"header":"X-Api-Key"})
+    );
+    let unknown = ask(
+        &mut ws,
+        json!({"id":10,"type":"replace_upstream_credential","name":"nope","value":V1}),
+    )
+    .await;
+    assert_eq!(code(&unknown), "not_found");
+
+    let mapped = ask(
+        &mut ws,
+        json!({"id":11,"type":"map_project_upstreams","project":APP,"names":["metrics"]}),
+    )
+    .await;
+    assert_eq!(mapped["upstreams"][0]["mapped_projects"], json!([APP]));
+    let nope = ask(
+        &mut ws,
+        json!({"id":12,"type":"map_project_upstreams","project":APP,"names":["nope"]}),
+    )
+    .await;
+    assert_eq!(code(&nope), "not_found");
+
+    let removed = ask(
+        &mut ws,
+        json!({"id":13,"type":"remove_upstream_credential","name":"metrics"}),
+    )
+    .await;
+    assert!(names(&removed).is_empty());
+
+    let data = api.orchestrator.dir.path();
+    let values = data.join("upstream-credentials");
+    assert_eq!(
+        std::fs::read_dir(&values).unwrap().count(),
+        0,
+        "the removed credential's value file is gone"
+    );
+    // No value in any file of the data directory, whatever its name.
+    for entry in walk(data) {
+        let bytes = std::fs::read(&entry).unwrap_or_default();
+        for value in [V1, V2] {
+            assert!(
+                !bytes.windows(value.len()).any(|w| w == value.as_bytes()),
+                "{} holds a value",
+                entry.display()
+            );
+        }
+    }
+
+    let mut rows = audit_rows(data);
+    rows.reverse();
+    let actions: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|r| (r.action.as_str(), r.target.as_str()))
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            ("upstream.added", "metrics"),
+            ("upstream.replaced", "metrics"),
+            ("upstream.mapped", "metrics"),
+            ("upstream.removed", "metrics"),
+        ]
+    );
+    assert_eq!(rows[2].detail, APP);
+    assert_eq!(
+        rows[3].detail, APP,
+        "the removal names the projects it unmapped"
+    );
+    for row in &rows {
+        let text = format!("{} {} {} {}", row.actor, row.action, row.target, row.detail);
+        assert!(![V1, V2].iter().any(|v| text.contains(v)), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn only_an_owner_changes_upstream_credentials() {
+    for role in [Role::Viewer, Role::Operator] {
+        let api = Api::start_with_tokens(ApiOptions { role, ..fast() }, |_, _| {}).await;
+        let mut ws = api.client().await;
+        for request in [
+            add(1, "metrics", V1),
+            json!({"id":2,"type":"replace_upstream_credential","name":"metrics","value":V2}),
+            json!({"id":3,"type":"remove_upstream_credential","name":"metrics"}),
+            json!({"id":4,"type":"map_project_upstreams","project":APP,"names":[]}),
+        ] {
+            let reply = ws.ask(request).await;
+            assert_eq!(code(&reply), "forbidden", "{role:?} {reply}");
+        }
+        let list = ws
+            .ask(json!({"id":5,"type":"list_upstream_credentials"}))
+            .await;
+        assert!(names(&list).is_empty(), "{role:?}: nothing was stored");
+    }
+}
+
+fn repo(dir: &Path, repo: &str) {
+    init_repo(dir);
+    git(
+        dir,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("https://github.com/{repo}.git"),
+        ],
+    );
+}
+
+async fn project_of(ws: &mut Ws, id: u64, daemon: &str) -> String {
+    let reply = ws.ask(json!({"id":id,"type":"subscribe"})).await;
+    reply["snapshot"]["projects"]
+        .as_array()
+        .expect("projects")
+        .iter()
+        .find(|p| p["daemon_id"] == daemon)
+        .and_then(|p| p["id"].as_str())
+        .unwrap_or_else(|| panic!("no project on {daemon}: {reply}"))
+        .to_owned()
+}
+
+fn create(id: u64, daemon: &str, project: &str, branch: &str) -> Value {
+    json!({"id":id,"type":"create_worktree","daemon":daemon,"project":project,
+        "branch":branch,"from":"new"})
+}
+
+/// A real daemon on each project: the one whose project is mapped to `metrics` is handed it, the
+/// other is handed nothing; nothing is handed before a mapping; the handed name is all the daemon
+/// records (the value is in the order and the holding only).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_is_handed_only_the_credentials_mapped_to_its_project() {
+    let (app, lib) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    repo(app.path(), "acme-org/app");
+    repo(lib.path(), "other-org/lib");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d1 = api.daemon("d1", catalog(app.path(), vec![])).await;
+    let d2 = api.daemon("d2", catalog(lib.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let on_app = project_of(&mut ws, 1, "d1").await;
+    let on_lib = project_of(&mut ws, 2, "d2").await;
+    ask(&mut ws, add(3, "metrics", V1)).await;
+
+    let first = ws.ask(create(4, "d1", &on_app, "fix-0")).await;
+    assert_eq!(first["type"], "worktree_created", "{first}");
+    assert!(d1.state.task_tokens().upstreams().handed().is_empty());
+
+    ask(
+        &mut ws,
+        json!({"id":5,"type":"map_project_upstreams","project":APP,"names":["metrics"]}),
+    )
+    .await;
+    let made = ws.ask(create(6, "d1", &on_app, "fix-1")).await;
+    assert_eq!(made["type"], "worktree_created", "{made}");
+    let other = ws.ask(create(7, "d2", &on_lib, "fix-1")).await;
+    assert_eq!(other["type"], "worktree_created", "{other}");
+
+    let handed = d1.state.task_tokens().upstreams().handed();
+    let seen: Vec<(&str, &str)> = handed
+        .iter()
+        .map(|(_, p, n)| (p.as_str(), n.as_str()))
+        .collect();
+    assert_eq!(seen, [(APP, "metrics")]);
+    assert!(d2.state.task_tokens().upstreams().handed().is_empty());
+    let audit = audit_rows(api.orchestrator.dir.path());
+    let handed_rows: Vec<_> = audit
+        .iter()
+        .filter(|r| r.action == "upstream.handed")
+        .collect();
+    assert_eq!(handed_rows.len(), 1, "{handed_rows:?}");
+    assert_eq!(handed_rows[0].target, "metrics");
+    assert_eq!(handed_rows[0].detail, APP);
+    for row in &audit {
+        let text = format!("{} {} {} {}", row.actor, row.action, row.target, row.detail);
+        assert!(![V1, V2].iter().any(|v| text.contains(v)), "{text}");
+    }
+    // The order is over: the daemon holds nothing.
+    assert!(d1.state.task_tokens().upstreams().rows().is_empty());
+    let _ = LIB;
+}
+
+/// A task still holding a credential (its worktree create is in flight, held by a blocking
+/// `post-checkout` hook, so no `EndTask` yet) sees a replacement arrive as an `UpstreamUpdate` and a
+/// removal as an `UpstreamRevoke` (FR-042).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_holding_a_credential_sees_its_replacement_and_removal() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = tempfile::tempdir().unwrap();
+    repo(app.path(), "acme-org/app");
+    let gate = tempfile::tempdir().unwrap().keep().join("release");
+    let hook = app.path().join(".git/hooks/post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\nwhile [ ! -f '{}' ]; do sleep 0.05; done\n",
+            gate.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d1 = api.daemon("d1", catalog(app.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let mut other = api.client().await;
+    let on_app = project_of(&mut ws, 1, "d1").await;
+    ask(&mut ws, add(2, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":3,"type":"map_project_upstreams","project":APP,"names":["metrics"]}),
+    )
+    .await;
+    ws.send(create(4, "d1", &on_app, "fix-1")).await;
+
+    let up = std::sync::Arc::clone(d1.state.task_tokens().upstreams());
+    let task = loop {
+        if let Some((_, _, task)) = up.rows().into_iter().next() {
+            break task;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(up.value_of("metrics", &task).unwrap().expose(), V1);
+
+    ask(
+        &mut other,
+        json!({"id":5,"type":"replace_upstream_credential","name":"metrics","value":V2}),
+    )
+    .await;
+    assert_eq!(up.value_of("metrics", &task).unwrap().expose(), V2);
+    ask(
+        &mut other,
+        json!({"id":6,"type":"remove_upstream_credential","name":"metrics"}),
+    )
+    .await;
+    assert!(up.value_of("metrics", &task).is_none(), "revoked");
+    assert_eq!(up.rows().len(), 1, "the holding stays until the task ends");
+
+    std::fs::write(&gate, "").unwrap();
+    let made = ws.reply(4).await;
+    assert_eq!(made["type"], "worktree_created", "{made}");
+    assert!(up.rows().is_empty(), "the order is over");
+}
+
+/// A daemon without `mcp-relay/1` is refused for a project with credentials mapped, naming the
+/// capability gap; a project with none still works there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_without_the_relay_is_refused_for_a_project_with_credentials() {
+    let (app, lib) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    repo(app.path(), "acme-org/app");
+    repo(lib.path(), "other-org/lib");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let cap = micold_core::work_order::CAP_MCP_RELAY;
+    let d1 = api
+        .daemon_lacking("d1", catalog(app.path(), vec![]), cap)
+        .await;
+    let _d2 = api
+        .daemon_lacking("d2", catalog(lib.path(), vec![]), cap)
+        .await;
+    let mut ws = api.client().await;
+    let on_app = project_of(&mut ws, 1, "d1").await;
+    let on_lib = project_of(&mut ws, 2, "d2").await;
+    ask(&mut ws, add(3, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":4,"type":"map_project_upstreams","project":APP,"names":["metrics"]}),
+    )
+    .await;
+
+    let refused = ws.ask(create(5, "d1", &on_app, "fix-1")).await;
+    assert_eq!(refused["reason"], "upstream_unsupported", "{refused}");
+    assert!(!app.path().join(".claude/worktrees/fix-1").exists());
+    assert!(d1.state.task_tokens().upstreams().handed().is_empty());
+
+    let fine = ws.ask(create(6, "d2", &on_lib, "fix-1")).await;
+    assert_eq!(fine["type"], "worktree_created", "{fine}");
+}
+
+fn audit_rows(data: &Path) -> Vec<micold_core::orchestrator::AuditEntry> {
+    let data_dir = data.to_path_buf();
+    std::thread::spawn(move || {
+        let db = StoreHandle::open_sqlite(&data_dir).unwrap();
+        SqlAuditStore::new(db, TenantId::default())
+            .recent(50, None)
+            .unwrap()
+    })
+    .join()
+    .unwrap()
+}
+
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}

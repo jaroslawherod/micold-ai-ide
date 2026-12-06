@@ -44,7 +44,7 @@ use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
-use micold_core::client_api::messages::{GithubTokenRow, RegistryProject};
+use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
 use micold_core::orchestrator::Role;
 use micold_core::session::SessionId;
 
@@ -813,6 +813,74 @@ impl Connection {
                 self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
                     .await?
             }
+            RequestBody::ListUpstreamCredentials => {
+                self.upstreams(id, |s| s.upstreams.list()).await?
+            }
+            RequestBody::AddUpstreamCredential {
+                name,
+                url,
+                auth,
+                value,
+            } => {
+                let actor = self.actor();
+                self.upstreams(id, move |s| {
+                    s.upstreams.add(&actor, &name, &url, &auth, &value)
+                })
+                .await?
+            }
+            RequestBody::ReplaceUpstreamCredential {
+                name,
+                value,
+                url,
+                auth,
+            } => {
+                let actor = self.actor();
+                let moved = url.is_some() || auth.is_some();
+                let (changed, new_value) = (
+                    name.clone(),
+                    value.as_ref().map(|v| {
+                        micold_core::scoped_credential::SecretToken::new(v.expose().trim())
+                    }),
+                );
+                let body = self
+                    .upstreams(id, move |s| {
+                        s.upstreams.replace(
+                            &actor,
+                            &name,
+                            value.as_ref(),
+                            url.as_deref(),
+                            auth.as_ref(),
+                        )
+                    })
+                    .await?;
+                // Work in hand holds the old value: it gets the new one before its next call
+                // (#2175 M16, FR-042).
+                // A new URL or auth is not pushed to work in hand: its next call fails naming the
+                // credential rather than send the new value to the old host.
+                if moved {
+                    self.directory.upstream_changed(&changed, None).await;
+                } else if let Some(new_value) = new_value {
+                    self.directory
+                        .upstream_changed(&changed, Some(new_value))
+                        .await;
+                }
+                body
+            }
+            RequestBody::RemoveUpstreamCredential { name } => {
+                let actor = self.actor();
+                let changed = name.clone();
+                let body = self
+                    .upstreams(id, move |s| s.upstreams.remove(&actor, &name))
+                    .await?;
+                // Work in hand loses it: its next call fails naming the credential.
+                self.directory.upstream_changed(&changed, None).await;
+                body
+            }
+            RequestBody::MapProjectUpstreams { project, names } => {
+                let actor = self.actor();
+                self.upstreams(id, move |s| s.upstreams.map(&actor, &project, &names))
+                    .await?
+            }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
@@ -1212,6 +1280,21 @@ impl Connection {
     ) -> Result<ServerBody, Box<ServerMessage>> {
         self.token_store(id, move |s| {
             call(s).map(|tokens| ServerBody::GithubTokenList { tokens })
+        })
+        .await
+    }
+
+    /// An upstream credential request (#2175 M16) on the store, answered
+    /// `upstream_credential_list`.
+    async fn upstreams(
+        &self,
+        id: u64,
+        call: impl FnOnce(&TokenService) -> Result<Vec<UpstreamCredentialRow>, TokenFailure>
+            + Send
+            + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        self.token_store(id, move |s| {
+            call(s).map(|upstreams| ServerBody::UpstreamCredentialList { upstreams })
         })
         .await
     }

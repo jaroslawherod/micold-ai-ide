@@ -69,6 +69,7 @@ mod ws_setup;
 mod ws_startup;
 mod ws_structured;
 mod ws_terminal;
+mod ws_upstreams;
 mod ws_view;
 mod ws_work_orders;
 mod ws_worktree_token;

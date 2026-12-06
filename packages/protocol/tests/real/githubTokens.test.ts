@@ -1,4 +1,5 @@
 // #2126 T004: the orchestrator's named GitHub tokens on the real client and the mock (contracts/client-api.md).
+// #2175 M16: and its upstream credentials for the MCP relay (a value goes out and never comes back).
 import { ApiError } from "../../src/api";
 import { createMockApi } from "../../src/mock";
 import { RealOrchestratorApi } from "../../src/real/RealOrchestratorApi";
@@ -66,5 +67,68 @@ describe("mock GitHub tokens (#2126)", () => {
     await expect(api.orchestrator.addGithubToken("b", " ", null)).rejects.toEqual(new ApiError("invalid_token"));
     expect(await api.orchestrator.replaceGithubToken(acme!.id, "v2", null)).toEqual([{ ...acme, owner: null }]);
     expect(await api.orchestrator.removeGithubToken(acme!.id, false)).toEqual({ kind: "removed", tokens: [] });
+  });
+});
+
+const upstreamRow = { name: "metrics", url: "https://mcp.example.com/mcp", auth: { header: "Authorization", scheme: "Bearer" }, saved: true, mapped_projects: ["remote:github.com/acme-org/app"] };
+const upstreamEntry = { name: "metrics", url: "https://mcp.example.com/mcp", auth: { header: "Authorization", scheme: "Bearer" }, saved: true, mappedProjects: ["remote:github.com/acme-org/app"] };
+
+describe("RealOrchestratorApi upstream credentials (#2175)", () => {
+  it("lists, adds, replaces, maps and removes, reading names and shapes only", async () => {
+    const { api, transport, lastId } = await connected();
+    const list = api.listUpstreamCredentials();
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "list_upstream_credentials" });
+    transport.deliver({ id: lastId(), type: "upstream_credential_list", upstreams: [upstreamRow, { ...upstreamRow, name: "b", auth: { header: "X-Api-Key" }, saved: false, mapped_projects: [] }] });
+    expect(await list).toEqual([upstreamEntry, { ...upstreamEntry, name: "b", auth: { header: "X-Api-Key", scheme: null }, saved: false, mappedProjects: [] }]);
+
+    const added = api.addUpstreamCredential({ name: "metrics", url: "https://mcp.example.com/mcp", auth: { header: "Authorization", scheme: "Bearer" }, value: "secret-1" });
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "add_upstream_credential", name: "metrics", url: "https://mcp.example.com/mcp", auth: { header: "Authorization", scheme: "Bearer" }, value: "secret-1" });
+    transport.deliver({ id: lastId(), type: "upstream_credential_list", upstreams: [upstreamRow] });
+    expect(await added).toEqual([upstreamEntry]);
+
+    const replaced = api.replaceUpstreamCredential("metrics", { value: "secret-2" });
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "replace_upstream_credential", name: "metrics", value: "secret-2" });
+    transport.deliver({ id: lastId(), type: "upstream_credential_list", upstreams: [upstreamRow] });
+    expect(await replaced).toEqual([upstreamEntry]);
+
+    const mapped = api.mapProjectUpstreams("remote:github.com/acme-org/app", ["metrics"]);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "map_project_upstreams", project: "remote:github.com/acme-org/app", names: ["metrics"] });
+    transport.deliver({ id: lastId(), type: "upstream_credential_list", upstreams: [upstreamRow] });
+    expect(await mapped).toEqual([upstreamEntry]);
+
+    const removed = api.removeUpstreamCredential("metrics");
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "remove_upstream_credential", name: "metrics" });
+    transport.deliver({ id: lastId(), type: "upstream_credential_list", upstreams: [] });
+    expect(await removed).toEqual([]);
+  });
+
+  it("passes the refusals through as their codes", async () => {
+    const { api, transport, lastId } = await connected();
+    for (const code of ["upstream_name_taken", "invalid_upstream_url", "forbidden"] as const) {
+      const pending = api.addUpstreamCredential({ name: "a", url: "u", auth: { header: "h", scheme: null }, value: "v" });
+      transport.deliver({ id: lastId(), type: "error", code, message: "x" });
+      await expect(pending).rejects.toEqual(new ApiError(code));
+    }
+  });
+});
+
+describe("mock upstream credentials (#2175)", () => {
+  it("adds, refuses bad input and a duplicate, maps a project, replaces and removes", async () => {
+    const { api } = createMockApi();
+    const o = api.orchestrator;
+    const auth = { header: "Authorization", scheme: "Bearer" };
+    expect(await o.listUpstreamCredentials()).toEqual([]);
+    const [metrics] = await o.addUpstreamCredential({ name: "metrics", url: "https://mcp.example.com/mcp", auth, value: "v1" });
+    expect(metrics).toMatchObject({ name: "metrics", saved: true, mappedProjects: [] });
+    await expect(o.addUpstreamCredential({ name: "metrics", url: "https://mcp.example.com/mcp", auth, value: "v1" })).rejects.toEqual(new ApiError("upstream_name_taken"));
+    await expect(o.addUpstreamCredential({ name: "a b", url: "https://x.example", auth, value: "v" })).rejects.toEqual(new ApiError("invalid_upstream_name"));
+    await expect(o.addUpstreamCredential({ name: "b", url: "http://example.com", auth, value: "v" })).rejects.toEqual(new ApiError("invalid_upstream_url"));
+    await expect(o.addUpstreamCredential({ name: "b", url: "https://x.example", auth: { header: "a b", scheme: null }, value: "v" })).rejects.toEqual(new ApiError("invalid_upstream_auth"));
+    await expect(o.addUpstreamCredential({ name: "b", url: "https://x.example", auth, value: "a b" })).rejects.toEqual(new ApiError("invalid_upstream_value"));
+    const project = "remote:github.com/acme-org/app";
+    expect((await o.mapProjectUpstreams(project, ["metrics"]))[0]!.mappedProjects).toEqual([project]);
+    expect((await o.replaceUpstreamCredential("metrics", { url: "https://mcp.example.com/v2" }))[0]!.url).toBe("https://mcp.example.com/v2");
+    expect(await o.removeUpstreamCredential("metrics")).toEqual([]);
+    await expect(o.removeUpstreamCredential("metrics")).rejects.toEqual(new ApiError("not_found"));
   });
 });

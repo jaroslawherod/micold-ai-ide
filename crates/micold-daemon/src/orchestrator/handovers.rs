@@ -31,6 +31,8 @@ impl Note {
 #[derive(Default)]
 pub struct Handovers {
     notes: Mutex<HashMap<(String, TaskId), Note>>,
+    /// The upstream credential names handed with each task's order (#2175 M16): names only.
+    upstreams: Mutex<HashMap<(String, TaskId), Vec<String>>>,
 }
 
 impl Handovers {
@@ -85,6 +87,57 @@ impl Handovers {
     /// Forget the hand-over for `task` on `daemon`: the work it was for is over.
     pub fn forget_task(&self, daemon: &str, task: &TaskId) {
         self.locked().remove(&(daemon.to_owned(), task.clone()));
+        self.locked_upstreams()
+            .remove(&(daemon.to_owned(), task.clone()));
+    }
+
+    fn locked_upstreams(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<(String, TaskId), Vec<String>>> {
+        self.upstreams
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Note that the upstream credentials `names` went to `daemon` for `task`, until the task ends.
+    pub fn record_upstreams(
+        &self,
+        daemon: &str,
+        task: TaskId,
+        names: impl IntoIterator<Item = String>,
+    ) {
+        let names: Vec<String> = names.into_iter().collect();
+        let mut notes = self.locked_upstreams();
+        if names.is_empty() {
+            notes.remove(&(daemon.to_owned(), task));
+        } else {
+            notes.insert((daemon.to_owned(), task), names);
+        }
+    }
+
+    /// The daemons holding upstream credential `name`, each with its tasks there.
+    pub fn upstream_holders(&self, name: &str) -> Vec<(String, Vec<TaskId>)> {
+        let mut by_daemon: HashMap<String, Vec<TaskId>> = HashMap::new();
+        for ((daemon, task), names) in self.locked_upstreams().iter() {
+            if names.iter().any(|n| n == name) {
+                by_daemon
+                    .entry(daemon.clone())
+                    .or_default()
+                    .push(task.clone());
+            }
+        }
+        let mut rows: Vec<_> = by_daemon.into_iter().collect();
+        rows.sort();
+        rows
+    }
+
+    /// Forget every hand-over of upstream credential `name` (it was removed).
+    pub fn forget_upstream(&self, name: &str) {
+        let mut notes = self.locked_upstreams();
+        for names in notes.values_mut() {
+            names.retain(|n| n != name);
+        }
+        notes.retain(|_, names| !names.is_empty());
     }
 
     /// The daemons holding token `token_id`: each with the token's name and its tasks there.
