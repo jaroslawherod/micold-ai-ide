@@ -34,7 +34,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T010 [US2] Mock fixture for the M2 e2e: in `packages/protocol/src/mock/fixture.ts` and `index.ts` add a fixed daemon with status `needs-update` (FR-007) and a second running transcript session for the isolation guard; no `__micoldMock` hook (plan.md), only fixed fixture data. Existing specs must still pass
+- [ ] T010 [US2] Mock fixture for the M2 e2e: in `packages/protocol/src/mock/fixture.ts` and `index.ts` add a fixed third daemon `d3` with status `needs-update`, owning one project with one terminal session (FR-007), and a second running transcript session for the isolation guard; update the fixture header comment ("2 daemons") and any spec asserting daemon counts (`e2e/sidebar.spec.ts`, `e2e/smoke.spec.ts`, Jest mock tests); no `__micoldMock` hook (plan.md), only fixed fixture data. Existing specs must still pass
 - [ ] T011 [US2] Extend `e2e/terminal.spec.ts` (fails before): type, switch away via a real `?session=` push and back, scrollback shown once, typing still works (FR-005); dialog hit-test: no terminal text above the backdrop (FR-006); needs-update note on a needs-update daemon, not "Connection lost" (FR-007); two-transcript isolation guard, which may pass before the change (plan.md, Risks; FR-007)
 - [ ] T012 [P] [US2] Jest: `tests/terminal/terminalRegistry.test.ts` (new) (resume cursor, dispose on eviction at cap 8, session end, daemon change, sign-out), `tests/session/keptTerminals.test.ts` (store), `tests/session/errors.test.ts` (new) (each refusal reason mapped), needs-update derivation in `tests/session/TerminalView.test.tsx`
 
@@ -56,15 +56,15 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T020 [US3] Mock fixture for the M3 e2e: in `packages/protocol/src/mock/fixture.ts` and `index.ts` give issue 42 a body (FR-009 `{issue_body}`) and add a daemon that stays offline (a fixed fixture entry, not the 300 ms `MOCK_RECONNECT_MS` blip) so the Alt+N toast is testable (FR-009)
+- [ ] T020 [US3] Mock fixture for the M3 e2e: in `packages/protocol/src/mock/fixture.ts` and `index.ts` give issue 42 a `body` (FR-009) and have the mock `renderPromptTemplate` fill `{issue_body}` from the `issueBody` argument added in T025 (beside its `issue_title` branch); add a fixture mode in which every daemon is offline, selected by a `?mock-daemons=offline` URL param read once when `createMockApi` runs (no `__micoldMock` hook), so Alt+N with no daemon online is testable (FR-009). Existing specs run in the default mode
 - [ ] T021 [US3] Write `e2e/settings-shortcuts.spec.ts` (fails before): 400 px settings drawer; `Choice` selected option `aria-checked`; Edit absent until editability is known; `{issue_body}` substituted in the prefill; Alt+N with no daemon online shows a toast and opens no dialog; `?` and Alt+N typed in a focused terminal reach it (FR-008, FR-009). Find the terminal-key cause here (plan.md, Risks)
-- [ ] T022 [P] [US3] Jest: `tests/components/choice.test.tsx` (new) (aria-checked), `tests/settings/startupScript.test.tsx` (Edit gate), `tests/navigation/shortcuts.test.ts` (KeyN predicate, no-daemon toast), `{issue_body}` render beside `packages/protocol/src/promptTemplate.ts` tests
+- [ ] T022 [P] [US3] Jest: `tests/components/choice.test.tsx` (new) (aria-checked), `tests/settings/startupScript.test.tsx` (Edit gate), `tests/navigation/shortcuts.test.ts` (KeyN predicate, no-daemon toast), `{issue_body}` render beside `packages/protocol/src/promptTemplate.ts` tests; Rust: `GithubIssue` body and `issue_body` roundtrip in `crates/micold-core/tests/protocol_roundtrip.rs`
 
 ### Implementation
 
 - [ ] T023 [P] [US3] `src/components/Choice.tsx`: expose `aria-checked` as `ChoiceGroup.tsx:37` does (FR-008)
 - [ ] T024 [US3] `src/features/settings/SettingsPage.tsx`: drawer button + `ModalDrawer` under 600 px; `src/features/settings/StartupScript.tsx`: Edit only when editability is known (FR-008)
-- [ ] T025 [P] [US3] `src/features/projects/NewWorktreeDialog.tsx`, `packages/protocol/src/promptTemplate.ts`: substitute `{issue_body}` (FR-009)
+- [ ] T025 [US3] Carry `{issue_body}` end to end (FR-009; the orchestrator issue list has no body today, and the daemon renders the template): `crates/micold-core/src/client_api/messages.rs` (`GithubIssue.body`, plain text from `Issue::body()`; `RequestBody::RenderPromptTemplate.issue_body: Option<String>`; roundtrip test), `crates/micold-daemon/src/github_reads.rs` (fill `body`), `crates/micold-daemon/src/orchestrator/ws.rs` and `directory.rs` (`prefill`/`render_prompt_template` set `facts.issue_body`), regenerate `packages/protocol/src/generated/client-api.ts`, `packages/protocol/src/api.ts` (`IssueRow.body`, `renderPromptTemplate(..., issueTitle?, issueBody?)`), `real/RealOrchestratorApi.ts` (send `issue_body`, map `body`), `apps/client/src/features/session/NewSessionDialog.tsx` and `src/features/projects/NewWorktreeDialog.tsx` (pass the picked issue body). Not [P]: touches the files T020 and T022 use
 - [ ] T026 [US3] `src/features/navigation/shortcuts.ts`: no-daemon toast; fix the terminal-key cause found by T021 (FR-009). Strings in en + pl
 - [ ] T027 [US3] User guide: `docs/user-guide/web-client.md` (settings drawer, shortcuts)
 - [ ] T028 [US3] Run `pnpm --filter @micold/client web:export:mock`, then `pnpm --filter @micold/client e2e e2e/settings-shortcuts.spec.ts e2e/shortcuts.spec.ts e2e/settings.spec.ts` and the axe specs on all three browsers
@@ -77,7 +77,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T029 [US4] Mock fixture for the M4 e2e: in `packages/protocol/src/mock/index.ts` make fixed composer texts trigger a CLI exit mid-turn while a subagent runs ("crash") and a background subagent ("background subagent") (FR-010); document the triggers in a comment beside them
+- [ ] T029 [US4] Mock fixture for the M4 e2e: in `packages/protocol/src/mock/index.ts` make fixed composer texts trigger a CLI exit mid-turn while a subagent runs ("crash") and a background subagent ("background subagent") (FR-010); make the fixture session open with a first-prompt prefill identical to a text the mock already holds (via the default prompt template on a new worktree), so the duplicate case is reproducible; document the triggers in a comment beside them
 - [ ] T030 [US4] Write `e2e/transcript-state.spec.ts` (fails before): crashed turn leaves no subagent running; background subagent stays running past its parent turn; duplicate prefill leaves one copy (FR-010)
 - [ ] T031 [P] [US4] Jest: `tests/transcript/spawnTree.test.tsx` (subagent state reducer: crash, background), `tests/transcript/composerLayout.test.tsx` or a new `prefill.test.ts` (dedupe)
 
