@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-23o613
 - **Started**: 2026-12-05
-- **Phase**: M17 reviews CLEAN after round 2; main merged in (has #2191 daemon image); PR #2202 awaiting CI (kind e2e first live run), then squash-merge
-- **Next step**: CI round 2 on the fix below (kind job), then squash-merge. Earlier: CI rounds for the kind job on PR #2202 (relay test is blind-written: no kind here; needs #2191 for the Claude Code image).
+- **Phase**: M17 merged as #2202 (dea1998); all sub-epic E milestones (M15-M17) merged
+- **Next step**: close unit for #2175 in a fresh thread (`/speckit-autopilot resume`): close-out review, handoff, close the issue. Optional cheap follow-up: worktree-order path hands over the token before `require_relay` can refuse (M17 review A round 2 MINOR).
 
 ## Pull requests
 
@@ -20,6 +20,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
 | #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
 | #2195 | M16 credential relay | merged 2026-12-06 | 95685c8 |
+| #2202 | M17 kind e2e of relay and allowlist | merged 2026-12-06 | dea1998 |
 
 ## Milestones
 
@@ -27,7 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
 | M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | merged (95685c8) |
-| M17 | T120–T122 | full | e2e on kind with fakes | #2202 | implemented, review round 1 fixed, round 2 owed |
+| M17 | T120–T122 | full | e2e on kind with fakes | #2202 | merged (dea1998) |
 
 ## Decisions
 
@@ -78,7 +79,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-None.
+M17 merged as #2202 (dea1998). Reviews A/B CLEAN after round 2; kind CI took 3 rounds (first lacked the #2191 image; second caught a real bug: AI CLI sessions skipped allowlisted env, fixed in state.rs `start_session_gated`; third was a main merge). Deferred M16 items stay deferred (drift-M16.md). Next: the close unit, in a fresh thread.
 
 ## Open escalation
 
