@@ -788,6 +788,13 @@ impl InProcess {
         self.announced(daemon, micold_core::work_order::CAP_TASK_TOKEN)
     }
 
+    /// Whether this orchestrator hands `daemon` its tokens per task (#2126 M6, FR-013): it has the
+    /// token store and the daemon takes work orders and holds task tokens. Only then is the
+    /// daemon's own token retired and migrated.
+    fn hands_tokens_to(&self, daemon: &str) -> bool {
+        self.tokens.is_some() && self.takes_work_orders(daemon) && self.takes_task_tokens(daemon)
+    }
+
     /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
     fn takes_work_orders(&self, daemon: &str) -> bool {
         self.announced(daemon, CAP_WORK_ORDER)
@@ -977,18 +984,6 @@ impl InProcess {
                 "this daemon is too old to type a first prompt; update it, or create the session without one",
             ));
         }
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (found, dir, _) = find_location(&catalog, project, location)?;
-        // #2126 M6 (FR-008, FR-011): the session's git asks its location's task for the project's
-        // token; the task ends with the last session there (`end`), or now if this create fails
-        // and no session was there before it.
-        let task = self
-            .hold_location(&mut conversation, daemon, project, found, dir)
-            .await?;
-        let alone = !found
-            .sessions
-            .iter()
-            .any(|s| s.worktree_dir.as_deref().unwrap_or("") == dir);
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -998,6 +993,15 @@ impl InProcess {
                     ApiError::refused("unknown_provider", format!("no provider {name}"))
                 })?,
         };
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (found, dir, _) = find_location(&catalog, project, location)?;
+        // #2126 M6 (FR-008, FR-011): the session's git asks its location's task for the project's
+        // token. Everything that can refuse the create is checked above, before the order (review
+        // A F1); the daemon ends the task when its location has no session left, a failed create
+        // included, and `EndTask` below only says so again (review A F2).
+        let task = self
+            .hold_location(&mut conversation, daemon, project, found, dir)
+            .await?;
         let request = ClientMsg::SessionCreate {
             req: REQ,
             project: found.path.clone(),
@@ -1017,7 +1021,7 @@ impl InProcess {
         };
         let created = Self::operation(&mut conversation, &request, CREATE_DEADLINE).await;
         let Ok(OperationResult::SessionCreated { session: created }) = created else {
-            if let Some(task) = task.filter(|_| alone) {
+            if let Some(task) = task {
                 self.end_task(&mut conversation, daemon, task);
             }
             return Err(created
@@ -1071,15 +1075,12 @@ impl InProcess {
         ] {
             conversation.send(&msg).map_err(missing)?;
         }
-        // #2126 M6 (FR-009): the last session of a location ends the location's task, which the
-        // daemon's lease alone never would (every frame renews it).
-        let last = find_session(&catalog, &session.to_string()).and_then(|(p, s)| {
+        // #2126 M6 (FR-009): the daemon ends the location's task once the location has no session
+        // left, by whatever route the last one goes (review A F2); `EndTask` after the delete says
+        // so again and never ends a task a session still uses, so no catalogue snapshot is read.
+        let location = find_session(&catalog, &session.to_string()).map(|(p, s)| {
             let dir = s.worktree_dir.as_deref().unwrap_or("");
-            let others = p
-                .sessions
-                .iter()
-                .any(|o| o.id != s.id && o.worktree_dir.as_deref().unwrap_or("") == dir);
-            (!others).then(|| TaskId::for_location(&location_id(&project_id(p), Some(dir))))
+            TaskId::for_location(&location_id(&project_id(p), Some(dir)))
         });
         let ended = within(
             LIST_DEADLINE,
@@ -1100,7 +1101,7 @@ impl InProcess {
             }),
         )
         .await?;
-        if let Some(task) = last.filter(|_| ended.is_ok() && self.takes_task_tokens(daemon)) {
+        if let Some(task) = location.filter(|_| ended.is_ok() && self.takes_task_tokens(daemon)) {
             self.end_task(&mut conversation, daemon, task);
         }
         ended
@@ -1109,7 +1110,8 @@ impl InProcess {
     /// Hand project `found`'s token to the sessions of its location `dir` (#2126 M6, FR-008): a
     /// daemon that takes task tokens holds it for the location's task, the same for every session
     /// there; the hand-over is noted so a change of the token reaches it (FR-010). `None` for an
-    /// older daemon or an orchestrator with no token store: its own credentials apply.
+    /// older daemon, an orchestrator with no token store or a project with no token mapped (review
+    /// A F4): no order is sent, so the session's git keeps the user's own credentials.
     async fn hold_location(
         &self,
         conversation: &mut Conversation,
@@ -1134,10 +1136,11 @@ impl InProcess {
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
         .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
-        if let Some((id, name)) = &handed.token {
-            self.handovers
-                .record(daemon, task.clone(), id.as_str(), name);
-        }
+        let Some((id, name)) = &handed.token else {
+            return Ok(None);
+        };
+        self.handovers
+            .record(daemon, task.clone(), id.as_str(), name);
         let order = ClientMsg::WorkOrder {
             req: REQ,
             project: found.path.clone(),
@@ -1147,12 +1150,17 @@ impl InProcess {
         Ok(Some(task))
     }
 
-    /// Tell `daemon` that `task` is over and forget its hand-over (FR-009).
+    /// Tell `daemon` that `task` may be over (FR-009). A location's task ends on the daemon only
+    /// when no session is left there, so its hand-over is kept: a session still there must hear of
+    /// a change of the token (FR-010); the next hold of the location replaces the note. Any other
+    /// task's hand-over is forgotten.
     fn end_task(&self, conversation: &mut Conversation, daemon: &str, task: TaskId) {
         let _ = conversation.send(&ClientMsg::EndTask {
             task_id: task.clone(),
         });
-        self.handovers.forget_task(daemon, &task);
+        if !task.is_location() {
+            self.handovers.forget_task(daemon, &task);
+        }
     }
 
     /// Research R7: a session's name is its location's display name, set with `WorktreeRename`;
@@ -1778,10 +1786,11 @@ impl InProcess {
         daemon: &str,
         change: GithubTokensChange<'_>,
     ) -> Result<GithubTokensState, ApiError> {
-        // #2126 M6 (FR-013, FR-025): a daemon that takes work orders is handed the orchestrator's
-        // tokens per task; its own token is retired and these requests change nothing. An older
-        // daemon keeps it.
-        if self.takes_work_orders(daemon) {
+        // #2126 M6 (FR-013, FR-025): a daemon that is handed the orchestrator's tokens per task has
+        // its own token retired, and these requests change nothing. An older daemon, one with no
+        // task sockets and any daemon of an orchestrator with no token store keep it (review A F5,
+        // F6): nothing would be handed to them instead.
+        if self.hands_tokens_to(daemon) {
             return Err(ApiError::refused(
                 GITHUB_TOKENS_MOVED,
                 "this daemon's GitHub tokens are set in the orchestrator's GitHub tokens section",
@@ -1807,9 +1816,12 @@ impl InProcess {
     }
 
     /// The tokens `daemon` holds now (#2126 M6, FR-017); `unsupported` for a daemon that did not
-    /// announce `held-tokens/1`.
+    /// announce `held-tokens/1` or keeps its own token (`hands_tokens_to`), so the client shows
+    /// the per-daemon block there.
     async fn held_tokens_of(&self, daemon: &str) -> Result<Vec<HeldToken>, ApiError> {
-        if !self.announced(daemon, micold_core::work_order::CAP_HELD_TOKENS) {
+        if !self.hands_tokens_to(daemon)
+            || !self.announced(daemon, micold_core::work_order::CAP_HELD_TOKENS)
+        {
             return Err(unsupported());
         }
         let (mut conversation, _) = self.welcome(daemon).await?;
@@ -1853,7 +1865,8 @@ impl InProcess {
     /// ask for its upload, import it, acknowledge, record its completion confirmed and tell it to
     /// delete its token file. A cut at any step leaves the daemon's files and marker; the next
     /// run sends the same id and is answered from the record. Does nothing without the token store
-    /// or for a daemon that did not announce `migration/1` and `work-order/1`. An import that fails
+    /// or for a daemon that did not announce `migration/1`, `work-order/1` and `task-token/1` (one
+    /// that holds no task token could never be handed its token back: review A F5). An import that fails
     /// is reported to the daemon, which keeps its files.
     pub async fn migrate(&self, daemon: &str) -> Result<(), ApiError> {
         let internal =
@@ -1861,7 +1874,7 @@ impl InProcess {
         let Some(tokens) = self.tokens.clone() else {
             return Ok(());
         };
-        if !self.takes_work_orders(daemon)
+        if !self.hands_tokens_to(daemon)
             || !self.announced(daemon, micold_core::migration::CAP_MIGRATION_1)
         {
             return Ok(());

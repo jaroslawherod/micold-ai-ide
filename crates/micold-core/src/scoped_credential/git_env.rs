@@ -36,13 +36,42 @@ pub fn git_env_with_helper_rewriting(
         (format!("credential.{base}.useHttpPath"), "true".to_string()),
     ];
     if rewrite_ssh {
-        for ssh in ["git@github.com:", "ssh://git@github.com/"] {
+        for ssh in GITHUB_SSH_FORMS {
             entries.push((format!("url.{base}/.insteadOf"), ssh.to_string()));
         }
     }
+    helper_env(entries)
+}
+
+/// The SSH forms of a GitHub remote that the rewrites turn into HTTPS.
+const GITHUB_SSH_FORMS: [&str; 2] = ["git@github.com:", "ssh://git@github.com/"];
+
+/// [`git_env_with_helper_rewriting`] for a task's session and shells (#2126 M6): when `rewrite_ssh`,
+/// a fetch of a GitHub SSH remote goes over HTTPS with the task's token, but a push keeps its SSH
+/// URL (`pushInsteadOf` back to itself), so an SSH origin still pushes with the user's own key
+/// (review A F8). An HTTPS remote is untouched and pushes with the token.
+pub fn git_env_for_task(base: &str, daemon: &str, rewrite_ssh: bool) -> BTreeMap<String, String> {
+    let mut env = git_env_with_helper_rewriting(base, daemon, rewrite_ssh);
+    if rewrite_ssh {
+        let mut next: usize = env["GIT_CONFIG_COUNT"].parse().unwrap_or(0);
+        for ssh in GITHUB_SSH_FORMS {
+            env.insert(
+                format!("GIT_CONFIG_KEY_{next}"),
+                format!("url.{ssh}.pushInsteadOf"),
+            );
+            env.insert(format!("GIT_CONFIG_VALUE_{next}"), ssh.to_string());
+            next += 1;
+        }
+        env.insert("GIT_CONFIG_COUNT".to_string(), next.to_string());
+    }
+    env
+}
+
+/// The `GIT_CONFIG_*` block of `entries`, with prompts off: a missing credential fails at once
+/// instead of waiting on a prompt no one sees.
+fn helper_env(entries: Vec<(String, String)>) -> BTreeMap<String, String> {
     let mut env = BTreeMap::from([
         ("GIT_CONFIG_COUNT".to_string(), entries.len().to_string()),
-        // A missing credential fails at once instead of waiting on a prompt no one sees.
         ("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()),
     ]);
     for (i, (key, value)) in entries.into_iter().enumerate() {

@@ -202,31 +202,32 @@ pub fn plan(
     MigrationPlan { projects, token }
 }
 
+/// The name of the uploaded token: the plain `daemon-<daemon>`, then `daemon-<daemon>-<daemon>`,
+/// then that with `-2`, `-3`… The counter is kept whole and the rest cut to make room, so every
+/// candidate from the third on differs from the others and keeps the `daemon-` prefix the client's
+/// notice looks for (review A F7). The store holds finitely many names, so the search ends at the
+/// latest one past them.
 fn token_import(daemon: &str, token_named: &impl Fn(&str) -> Option<bool>) -> TokenImport {
     let plain = token_name_for(daemon);
-    let mut name = plain.clone();
-    for attempt in 1_u32.. {
+    let stem = fit(&format!("{plain}-{daemon}"));
+    let candidates = std::iter::once(plain.clone())
+        .chain(std::iter::once(stem.clone()))
+        .chain((2_u64..).map(|n| {
+            let counter = format!("-{n}");
+            let room = NAME_MAX - counter.len();
+            format!("{}{counter}", stem.chars().take(room).collect::<String>())
+        }));
+    for name in candidates {
         match token_named(&name) {
             None => {
                 let renamed = name != plain;
                 return TokenImport::Add { name, renamed };
             }
             Some(true) => return TokenImport::Keep(name),
-            Some(false) => {
-                let suffix = if attempt == 1 {
-                    format!("-{daemon}")
-                } else {
-                    format!("-{daemon}-{attempt}")
-                };
-                let room = NAME_MAX.saturating_sub(suffix.chars().count());
-                name = fit(&format!(
-                    "{}{suffix}",
-                    plain.chars().take(room).collect::<String>()
-                ));
-            }
+            Some(false) => {}
         }
     }
-    unreachable!("a free name is found before the counter runs out")
+    unreachable!("the candidates never run out")
 }
 
 #[cfg(test)]
@@ -342,6 +343,25 @@ mod tests {
             .unwrap();
         assert_ne!(renamed.name(), plain);
         assert!(renamed.name().chars().count() <= NAME_MAX, "{renamed:?}");
+    }
+
+    /// Review A F7: with a 63-character daemon id every renamed candidate still fits, keeps the
+    /// `daemon-` prefix and its counter whole, and no two are alike, so the search ends.
+    #[test]
+    fn renamed_names_of_a_long_daemon_id_stay_distinct_and_keep_their_prefix() {
+        let daemon = "d".repeat(63);
+        let up = upload(vec![], Some("ghp_x"));
+        let mut taken = std::collections::BTreeSet::new();
+        for _ in 0..30 {
+            let next = plan(&daemon, &up, &[], |n| taken.contains(n).then_some(false))
+                .token
+                .unwrap();
+            let name = next.name().to_owned();
+            assert!(name.chars().count() <= NAME_MAX, "{name}");
+            assert!(name.starts_with("daemon-"), "{name}");
+            assert!(taken.insert(name.clone()), "{name} was found twice");
+        }
+        assert!(taken.iter().any(|n| n.ends_with("-30")), "{taken:?}");
     }
 
     /// The property behind SC-010: for every upload drawn from a small space, importing it and

@@ -987,7 +987,7 @@ where
                 token_name,
                 task_ids,
             } => state.task_tokens().revoke(&token_name, &task_ids),
-            ClientMsg::EndTask { task_id } => state.end_task(&task_id),
+            ClientMsg::EndTask { task_id } => state.end_task_asked(&task_id),
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)
@@ -1620,6 +1620,12 @@ where
                         },
                     ),
                 }
+                // #2126 M6 (review A F2): a `location` order this client sent for the create waits
+                // no more; a location left with no session ends its task.
+                state.location_create_settled(
+                    id,
+                    &crate::work_orders::location_cwd(&project, &worktree_dir),
+                );
             }
             ClientMsg::SetViewedSession { project, session } => {
                 state.set_viewed(id, project, session);

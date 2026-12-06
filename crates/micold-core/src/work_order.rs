@@ -78,6 +78,12 @@ impl TaskId {
         Self(format!("location:{location}"))
     }
 
+    /// Whether this is a location's task ([`Self::for_location`]): the daemon ends it when its
+    /// location has no session left (#2126 M6, review A F2).
+    pub fn is_location(&self) -> bool {
+        self.0.starts_with("location:")
+    }
+
     /// The text.
     pub fn as_str(&self) -> &str {
         &self.0

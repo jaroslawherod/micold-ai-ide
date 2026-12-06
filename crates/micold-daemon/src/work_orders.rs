@@ -113,8 +113,10 @@ pub async fn accept(
 }
 
 /// Hold a location order's token for the sessions there (#2126 M6, FR-008, FR-011): their AI CLI
-/// and shells get the task's git environment, and the task lives until the orchestrator's
-/// `EndTask`. A location this daemon does not have is refused, holding nothing.
+/// and shells get the task's git environment, and the task lives until the location has no session
+/// left (`DaemonState::begin_location_task`). A location this daemon does not have is refused,
+/// holding nothing; a plain folder that is no git repository is acknowledged and holds nothing
+/// either, as a worktree order there does (review A F3).
 fn hold_location(
     state: &Arc<DaemonState>,
     id: ClientId,
@@ -126,20 +128,19 @@ fn hold_location(
         Ok(dir) => dir,
         Err(message) => return refuse(state, id, req, message),
     };
-    if !matches!(state.project_repo(project), Some((_, true))) {
-        return refuse(
-            state,
-            id,
-            req,
-            format!("work order refused: no project at {}", project.display()),
-        );
+    match state.project_repo(project) {
+        None => {
+            return refuse(
+                state,
+                id,
+                req,
+                format!("work order refused: no project at {}", project.display()),
+            )
+        }
+        Some((_, false)) => return ack(state, id, req),
+        Some((_, true)) => {}
     }
-    let location = if dir.is_empty() {
-        SessionLocation::Default
-    } else {
-        SessionLocation::Worktree(dir.to_owned())
-    };
-    let cwd = location.cwd(project);
+    let cwd = location_cwd(project, dir);
     if !cwd.is_dir() {
         return refuse(
             state,
@@ -148,7 +149,8 @@ fn hold_location(
             format!("work order refused: no location {}", cwd.display()),
         );
     }
-    if let Err(e) = state.begin_session_task(
+    if let Err(e) = state.begin_location_task(
+        id,
         &order.task_id,
         &order.project_identity,
         order.token.as_ref(),
@@ -161,6 +163,10 @@ fn hold_location(
             format!("could not hold the task's token: {e}"),
         );
     }
+    ack(state, id, req);
+}
+
+fn ack(state: &DaemonState, id: ClientId, req: u64) {
     state.send(
         id,
         DaemonMsg::OperationOk {
@@ -168,6 +174,16 @@ fn hold_location(
             result: OperationResult::Ack,
         },
     );
+}
+
+/// The working directory of the sessions in location `dir` of `project` (empty: its checkout).
+pub fn location_cwd(project: &Path, dir: &str) -> std::path::PathBuf {
+    let location = if dir.is_empty() {
+        SessionLocation::Default
+    } else {
+        SessionLocation::Worktree(dir.to_owned())
+    };
+    location.cwd(project)
 }
 
 /// The order's project must be the one this daemon derives for `project` (FR-023): the token a

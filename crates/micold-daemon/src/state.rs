@@ -92,6 +92,10 @@ type GithubSourceFactory =
 /// One input batch held while its session starts: serial, bytes and the targeted process.
 type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
 
+/// How long a `location` order waits for the `SessionCreate` it comes before (#2126 M6): past it,
+/// a location with no session may end its task.
+const LOCATION_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
 /// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
 type TaskSessionEnv = (
@@ -113,6 +117,10 @@ pub struct DaemonState {
     /// The session environment of each worktree a work order started a session in, by working
     /// directory: the task's git environment ([`crate::credential_config::task_env`]).
     task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The `location` orders waiting for their `SessionCreate`, by working directory: the client
+    /// that sent each and until when it waits (#2126 M6, review A F2). A location's task is not
+    /// ended under a create on its way.
+    location_waits: Mutex<HashMap<PathBuf, Vec<(ClientId, Instant)>>>,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -1359,6 +1367,7 @@ impl DaemonState {
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
+            location_waits: Mutex::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -2712,6 +2721,107 @@ impl DaemonState {
         };
         sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
         Ok(())
+    }
+
+    /// Hold a `location` order's token for the sessions in `cwd` (#2126 M6, FR-008):
+    /// [`Self::begin_session_task`], and a wait for the `SessionCreate` that `client` sends next,
+    /// so the last session leaving the location meanwhile does not end the task under it.
+    pub fn begin_location_task(
+        &self,
+        client: ClientId,
+        task: &micold_core::work_order::TaskId,
+        project: &str,
+        token: Option<&micold_core::work_order::HandedToken>,
+        cwd: &Path,
+    ) -> std::io::Result<()> {
+        self.begin_session_task(task, project, token, cwd)?;
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((client, Instant::now() + LOCATION_WAIT));
+        Ok(())
+    }
+
+    /// `client`'s `SessionCreate` in `cwd` is answered, made or refused: its wait ends, and with
+    /// it a location's task that has no session there (a failed create).
+    pub fn location_create_settled(&self, client: ClientId, cwd: &Path) {
+        {
+            let mut waits = self
+                .location_waits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(list) = waits.get_mut(cwd) else {
+                return;
+            };
+            if let Some(at) = list.iter().position(|(c, _)| *c == client) {
+                list.remove(at);
+            }
+            if list.is_empty() {
+                waits.remove(cwd);
+            }
+        }
+        self.end_vacant_locations();
+    }
+
+    /// End every location's task whose location has no session in the catalog and no create on
+    /// its way (FR-009, review A F2). Runs after any route that removes a session from the
+    /// catalog, so the last session to go ends the task however it goes.
+    fn end_vacant_locations(&self) {
+        let held: Vec<(PathBuf, micold_core::work_order::TaskId)> = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(_, (task, _, _))| task.is_location())
+            .map(|(cwd, (task, _, _))| (cwd.clone(), task.clone()))
+            .collect();
+        if held.is_empty() {
+            return;
+        }
+        let occupied: std::collections::HashSet<PathBuf> = {
+            let inner = self.lock();
+            inner
+                .catalog
+                .workspace()
+                .sessions
+                .iter()
+                .flat_map(|(project, list)| {
+                    list.iter()
+                        .filter(|s| !s.archived)
+                        .map(move |s| s.location.cwd(project))
+                })
+                .collect()
+        };
+        let now = Instant::now();
+        let waiting: std::collections::HashSet<PathBuf> = {
+            let mut waits = self
+                .location_waits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            waits.retain(|_, list| {
+                list.retain(|(_, until)| *until > now);
+                !list.is_empty()
+            });
+            waits.keys().cloned().collect()
+        };
+        for (cwd, task) in held {
+            if !occupied.contains(&cwd) && !waiting.contains(&cwd) {
+                self.end_task(&task);
+            }
+        }
+    }
+
+    /// The orchestrator's `EndTask` (FR-009): a location's task ends only when its location is
+    /// empty and no create waits, so a repeated or late one never ends it under a session (review
+    /// A F2); any other task ends now.
+    pub fn end_task_asked(&self, task: &micold_core::work_order::TaskId) {
+        if task.is_location() {
+            self.end_vacant_locations();
+        } else {
+            self.end_task(task);
+        }
     }
 
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
@@ -6792,6 +6902,7 @@ impl DaemonState {
         };
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
+        self.end_vacant_locations();
         Ok(Self::end_removed(ptys))
     }
 
@@ -6952,6 +7063,7 @@ impl DaemonState {
             (ids, ptys)
         };
         self.revoke_tool_credentials(&ids);
+        self.end_vacant_locations();
         Ok(Self::end_removed(ptys))
     }
 
@@ -6979,6 +7091,7 @@ impl DaemonState {
         if owner.is_some() {
             self.remove_pasted_images(session, worktree.as_deref());
         }
+        self.end_vacant_locations();
         Ok((owner, Self::end_removed(ptys)))
     }
 

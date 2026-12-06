@@ -13,8 +13,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Sub-epic E**: MCP credential relay and session env allowlist, issue #2175, ledger autopilot-2175.md (branch claude/project-thread-j6nphh)
 - **Worktree branch**: claude/project-thread-61txfj
 - **Started**: 2026-12-04
-- **Phase**: verify (M6 implemented, T049-T057c ticked; reviews A and B owed)
-- **Next step**: orchestrator runs review A (code-review high, opus) and review B (conformance, sonnet) on #2184; M6 unit fixes findings
+- **Phase**: verify (M6 round-1 findings of A and B fixed in part 5; scoped re-review owed)
+- **Next step**: orchestrator runs round 2 of A and B (sonnet, scoped to the part-5 fix diff from snapshot 33a4534ae5ce604388a426e9725920a8e3a9ec0e:fa08a035eedcf79277946b95166cb78997a36df4); B re-runs Verify
 
 ## Pull requests
 
@@ -27,7 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2144 | M4 | merged | 1545dc5b1 |
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
-| #2184 | M6 | draft, implemented, reviews owed | |
+| #2184 | M6 | draft, round-1 findings fixed, round 2 owed | |
 
 ## Milestones
 
@@ -39,7 +39,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T028–T034 | full | project registry, mapping control | #2144 | merged 1545dc5b1 |
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
-| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | all tasks done (part 4: notice T055, docs T056); reviews A and B owed |
+| M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 (draft) | all tasks done (part 4: notice T055, docs T056); round 1 A and B CHANGES, fixed in part 5; round 2 owed |
 | M7 | T058–T061 | full | e2e of B on kind | | pending |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
@@ -116,12 +116,14 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 - M5b review B (conformance, sonnet, run by the orchestrator), round 1, same snapshot: 3 MAJOR, 1 MINOR; all fixed. F1: M5b section in `tdd/cycle-log.md` (red runs of the fixes, the exception for the original build). F2: `drift-M5b.md` lists every file beyond the task lines, `plan-drift.sh` reports none. F3: `ws_clone_token::a_changed_token_is_told_to_the_daemon_with_its_work_and_to_no_other` (FR-008; `TaskTokens::messages`) and the no-socket-directory-left assert in `ws_worktree_token`; the two-project session over the link is not built (the orchestrator sends no session orders until M6) and T048 says so. F4: T048 reworded. Docs and tests only for B, but A's fixes changed code: B does not re-run (no BLOCKER or MAJOR of B's own is open).
 
 - M6 part 4 (unit, 2026-12-05): reviews A and B not run: this cloud unit has no Agent tool and `claude -p` is not signed in inside the container ("Authentication error"). Snapshot for round 1: 33a4534ae5ce604388a426e9725920a8e3a9ec0e:fa08a035eedcf79277946b95166cb78997a36df4 (T055/T056 commit; later commits are ledger/docs only unless the gate needed fixes). The orchestrator must dispatch both.
+- M6 round 1 (run by the orchestrator on snapshot 33a4534ae5ce604388a426e9725920a8e3a9ec0e:fa08a035eedcf79277946b95166cb78997a36df4, head 7970d110e): review A (code-review, opus) CHANGES, 7 MAJOR 1 MINOR; review B (conformance, sonnet) CHANGES, 4 MAJOR 1 MINOR. Part 5 fixed all, red first where behaviour (tdd/cycle-log.md, M6 Part 5): A F1 provider checked before the `location` order; A F2 the daemon ends a location's task when its last session leaves the catalog by any route (delete, worktree delete, project forgotten, dead session), waits per client for an announced `SessionCreate`, and `EndTask` for a location ends it only when empty (safe to repeat); the orchestrator no longer reads a snapshot and keeps the location's hand-over note on `EndTask` (red first: the two-project test now replaces the org token after one of two sessions ends and failed with the note forgotten, `nothing within 20s`) (the "session exits" part declined: see Declined); A F3 a plain folder's `location` order is `Ack` with no task; A F4 no `location` order without a mapped token; A F5 migration and the `github_tokens_moved` refusal need `task-token/1` too; A F6 and the refusal needs the token store (`hands_tokens_to`; `get_held_tokens` answers `unsupported` there too, so the client keeps the old block); A F7 renamed token names keep `-N` whole and the `daemon-` prefix, distinct candidates so the search ends; A F8 (MINOR) `pushInsteadOf` keeps pushes to an SSH origin on SSH (`git_env_for_task`). B F1 red runs with step 1 stubbed out recorded; B F2 T049 reworded (no `proptest`; the seeded 500-case test stands), drift-M6.md; B F3 `ws_migration::a_running_session_survives_the_migration`; B F4 contracts/migration.md rewritten to the as-built exchange, drift-M6.md; B F5 FR-013 and US4-3 say `github_tokens_moved` and the capability and store condition, T051 too. Tests: core `migration`, `scoped_credential`, `work_order`; daemon lib (500 pass, the known `ssh-keygen` failure only); `--test orchestrator` 378 pass; `one_session_per_worktree` 31 pass; clippy `-D warnings` core and daemon all targets and fmt clean.
 - M6 part 4 gate (scripts/gate.sh with `cargo test` for nextest): fmt and clippy `-D warnings` (core, workspace) green; `cargo test --workspace --no-fail-fast` green but `session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen` in the container; branch does not touch it); doctests green; `api-types.sh --check` current; client jest (migrationNotice, orchestratorTokens, i18n) green, tsc and eslint clean. `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail on the container's tooling (`rm: command not found` in their shims, no docker/kind); the branch changes no script. Root-only split not run (fails locally). The gate recorded no tree, so the full gate is left to CI.
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M6 | A round 1 | F2, the "session exits" route | A stopped session (its process exited) keeps its catalog row and can be started again in the same location, where it needs the task's token; the task ends when the row leaves the catalog (delete, worktree delete, project forgotten, dead-session removal), which every other route in F2 does. |
 
 ## Handover
 
@@ -131,4 +133,5 @@ None.
 
 - FR-021 parts not in M3 (live script issue list, worktree from an issue, cross-project token isolation): T058 (B e2e: per-project token on clone and fetch, worktree from an issue), T074 (full FR-021) and T075 (live issue-list probe) cover them; M3 asserts the A-side flow only.
 - "could not read GitHub issues: gh: command not found" is a separate bug, handled elsewhere.
-- M6: a session order's task lives until `EndTask` (no orchestrator path sends session orders yet); when M6 sends them it must send `EndTask` as the session ends, and the daemon's lease alone does not end a held task (every frame renews it).
+- M6 (part 5): a location's task now ends on the daemon when its last session leaves the catalog (review A F2). Left: the orchestrator keeps its `handovers` note of a location's task after `EndTask` (a session may still be there and must hear of a token change, FR-010; the next hold replaces the note), so a later token change may send a `TokenUpdate` naming a task the daemon no longer holds (ignored there); a `location` order whose `SessionCreate` never arrives (link cut between them) keeps its task until a session leaves that location or the daemon restarts (its 120 s wait only stops blocking the end). M9's stateless daemon should revisit both.
+- M6 (part 5): a `session` order (M5b) still holds a task with no token for a project with none mapped, clearing the user's helpers for that create; only `location` orders skip it (review A F4 named `hold_location`).

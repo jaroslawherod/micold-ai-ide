@@ -280,13 +280,9 @@ pub fn task_env(
 ) -> Vec<(String, String)> {
     let word = shell_quote(&daemon.to_string_lossy());
     let mut env: Vec<(String, String)> =
-        micold_core::scoped_credential::git_env::git_env_with_helper_rewriting(
-            base,
-            &word,
-            rewrite_ssh,
-        )
-        .into_iter()
-        .collect();
+        micold_core::scoped_credential::git_env::git_env_for_task(base, &word, rewrite_ssh)
+            .into_iter()
+            .collect();
     env.push((crate::task_tokens::TASK_ID_ENV.to_owned(), task.id.clone()));
     env.push((
         crate::task_tokens::TASK_HOST_ENV.to_owned(),
@@ -391,6 +387,45 @@ mod tests {
             })
             .collect();
         assert!(rewriting.is_empty(), "{rewriting:?}");
+    }
+
+    /// #2126 M6 review A F8: a task with a token fetches a GitHub SSH remote over HTTPS with it,
+    /// but pushes to an SSH origin go on over SSH with the user's key; an HTTPS origin pushes over
+    /// HTTPS as before.
+    #[test]
+    fn a_task_with_a_token_fetches_ssh_over_https_but_pushes_over_ssh() {
+        let task = crate::task_tokens::TaskEnv {
+            id: "t".to_owned(),
+            sock: "/run/t/sock".into(),
+        };
+        let env = task_env("https://github.com", Path::new("/bin/d"), &task, true);
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("HOME", repo.path())
+                .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["remote", "add", "origin", "git@github.com:o/r.git"]);
+        git(&["remote", "add", "web", "https://github.com/o/w.git"]);
+        assert_eq!(
+            git(&["remote", "get-url", "origin"]),
+            "https://github.com/o/r.git"
+        );
+        assert_eq!(
+            git(&["remote", "get-url", "--push", "origin"]),
+            "git@github.com:o/r.git"
+        );
+        assert_eq!(
+            git(&["remote", "get-url", "--push", "web"]),
+            "https://github.com/o/w.git"
+        );
     }
 
     #[test]

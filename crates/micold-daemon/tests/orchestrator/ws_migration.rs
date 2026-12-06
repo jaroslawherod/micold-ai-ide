@@ -13,6 +13,7 @@ use std::sync::Arc;
 use micold_core::github_tokens;
 use micold_core::migration::{MigrationUpload, FORMAT_1};
 use micold_core::scoped_credential::SecretToken;
+use micold_core::session::ShellInstanceId;
 use micold_daemon::migration_files;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::tokens::TokenService;
@@ -207,6 +208,72 @@ async fn two_daemons_on_one_repository_give_one_entry() {
         tokens.iter().any(|t| t["name"] == "daemon-d2"),
         "{tokens:?}"
     );
+}
+
+/// T050 (review B F3): a session running when its daemon is migrated goes on running: a terminal
+/// session with its shell open is on the daemon before it links, the migration finishes, and the
+/// session is still listed with its shell live.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_session_survives_the_migration() {
+    let b = Box::new();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let github = b.github();
+    let session = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let started = Arc::clone(&session);
+    let daemon = api
+        .daemon_with("d1", catalog(b.repo.path(), vec![]), move |state| {
+            state.set_github_tokens_dir(github);
+            let project = state.welcome_payload().0.projects[0].path.clone();
+            let id = state
+                .create_session_in_mode(
+                    &project,
+                    "",
+                    micold_core::session::AiCli::default(),
+                    micold_core::session::SessionKind::Terminal,
+                    micold_core::session::PermissionMode::default(),
+                    micold_core::occupancy::Additional::Yes,
+                )
+                .unwrap();
+            state.open_shell(id, ShellInstanceId(1)).unwrap();
+            *started.lock().unwrap() = Some(id);
+        })
+        .await;
+    let session = session.lock().unwrap().expect("a session started");
+    token_file_gone(&b.github()).await;
+    let (catalog, _) = daemon.state.welcome_payload();
+    let running = catalog
+        .projects
+        .iter()
+        .flat_map(|p| &p.sessions)
+        .find(|s| s.id == session)
+        .unwrap_or_else(|| panic!("session {session:?} is gone"));
+    assert!(
+        running.live_shells.contains(&ShellInstanceId(1)),
+        "{running:?}"
+    );
+}
+
+/// Review A F5: a daemon that announces `migration/1` and `work-order/1` but holds no task token
+/// (no task sockets, as on Windows) is not migrated: the orchestrator could never hand its token
+/// back, so its token file stays and no token is imported.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_without_task_tokens_keeps_its_token_file() {
+    let b = Box::new();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let mut held = catalog(b.repo.path(), vec![]);
+    held.set_daemon_id("d1".parse().unwrap());
+    let state = Arc::new(DaemonState::new(held));
+    state.set_github_tokens_dir(b.github());
+    let daemon =
+        crate::linked_daemon::Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
+            a.capabilities
+                .remove(micold_core::work_order::CAP_TASK_TOKEN);
+        });
+    daemon.listed_online(&api.orchestrator).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(github_tokens::token_saved(&b.github()));
+    let mut ws = api.client().await;
+    assert!(tokens(&mut ws).await.is_empty());
 }
 
 /// FR-025, US4-2: an older daemon is not migrated: its token file stays.

@@ -12,21 +12,38 @@ What M6 built differs from plan.md and the contracts here; later milestones read
   keyed by the session's `cwd`, answers `OperationOk(Ack)`, and the session's AI CLI and shells get
   the task's environment. One task per location: a second session re-holds the same task and keeps
   its socket (`TaskTokens::refresh`). The id is derived, so an orchestrator restart still names it.
-- **`EndTask` from the orchestrator**: `end_session` sends it when the session was the location's
-  last (read from the catalog of that conversation's `Welcome`); a failed create sends it when no
-  session was there before. A session that ends by other means (deleted by another client of the
-  daemon) leaves the task until the next `end_session` there; recorded for M9's stateless daemon.
+- **A location's task ends on the daemon** (review A F2): the daemon ends a `location:` task when
+  the last session in its `cwd` leaves the catalog by any route (deleted by any client, its
+  worktree deleted, its project forgotten, a dead session removed), unless a `location` order for it
+  is still waiting for its `SessionCreate` (a short wait, per client conversation, settled by that
+  create's outcome). A create that fails leaves the location empty and ends it the same way. The
+  orchestrator's `EndTask` stays an explicit signal, safe to repeat: for a location task the daemon
+  ends it only when the location is empty and no create waits. `end_session` sends it after the
+  delete, a failed create after its refusal; neither reads a catalogue snapshot any more, and the
+  orchestrator keeps a location's hand-over note after it (a session may still be there, FR-010). A stopped
+  session (its process exited) keeps its row and can be started again, so it keeps the task.
+- **No order without a token** (review A F4): a project with no token mapped gets no `location`
+  order, so its sessions' git keeps the user's own credentials and helpers. A plain folder that is
+  no git repository answers a `location` order `Ack` and holds nothing (review A F3). The provider
+  of a create is checked before any order is sent (review A F1).
 - **Shells** (`DaemonState::shell_env_for`): a terminal in a task's location gets the task's git
   environment. With a token held and `[git] ssh_to_https` on, `credential_config::task_env` now
   carries the SSH-to-HTTPS `insteadOf` pairs too, so `git submodule update` of an SSH URL in a
-  session uses the task's token (the drift-M5b.md gap is closed).
+  session uses the task's token (the drift-M5b.md gap is closed). Pushes stay on SSH (review A F8):
+  `url.<ssh form>.pushInsteadOf=<ssh form>` for both GitHub SSH forms keeps a push to an SSH origin
+  on the user's key; an HTTPS origin pushes over HTTPS with the task's token, as before
+  (`scoped_credential::git_env::git_env_for_task`; the sandbox's `git_env` is unchanged).
 
 ## Per-daemon token retirement (T051/T054, part)
 
 - `get_github_tokens`, `set_github_tokens`, `set_github_token` for a daemon announcing
-  `work-order/1` are refused with reason `github_tokens_moved` (not `unsupported` with a
-  `message_key`: the client maps refusal reasons to its own keys, `refusal.githubTokensMoved`, en
-  and pl). An older daemon keeps them (`ws_settings` now drives that test through an older daemon).
+  `work-order/1` and `task-token/1`, on an orchestrator with its token store, are refused with
+  reason `github_tokens_moved` (not `unsupported` with a `message_key`: the client maps refusal
+  reasons to its own keys, `refusal.githubTokensMoved`, en and pl); FR-013 and US4-3 now say so.
+  An older daemon keeps them, and so do a daemon with no task sockets (a Windows build announces
+  `work-order/1` but not `task-token/1`) and every daemon of an orchestrator with no token store
+  (JSON registry): nothing could be handed to them instead (review A F5, F6). `get_held_tokens`
+  answers `unsupported` there too, so the client keeps the per-daemon block.
 
 ## Held tokens (T051, T052, T054)
 
@@ -51,6 +68,7 @@ What M6 built differs from plan.md and the contracts here; later milestones read
 - `crates/micold-daemon/src/orchestrator_link/mod.rs`: announces `held-tokens/1`.
 - `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}`, `packages/protocol/tests/{api.test.ts,real/settings.test.ts}`: `getHeldTokens`, mock `setHeldTokens`.
 - `crates/micold-core/tests/{schema_hash.rs,protocol_roundtrip.rs}`: the protocol 104 pins.
+- Part 5 (review fixes): `crates/micold-core/src/scoped_credential/git_env.rs` (`git_env_for_task`), `crates/micold-core/src/work_order.rs` (`TaskId::is_location`), `crates/micold-daemon/src/{state.rs,server.rs,work_orders.rs}` (location waits and ends), `crates/micold-daemon/tests/orchestrator/ws_migration.rs` (running session, no task token).
 
 ## Migration step 1 (T050, T053, T057)
 
@@ -75,7 +93,18 @@ What M6 built differs from plan.md and the contracts here; later milestones read
   registry every second rather than waiting on `shared.changed()`, whose `Notify` has one waiter
   (the feed). A daemon is run once per link; going offline makes the next link run again.
 - Sessions in flight: step 1 adopts nothing on the daemon (it keeps `projects.json` and every
-  session), so no session is touched; no separate test drives a running session.
+  session), so no session is touched; `ws_migration::a_running_session_survives_the_migration`
+  drives a session with a live shell through the migration (review B F3).
+- The migration runs only with a daemon announcing `task-token/1` too (review A F5): one without
+  task sockets would lose its token file and never be handed the token back.
+- A renamed token (`daemon-<id>-<id>`, then `-2`, `-3`…) keeps its counter whole and is cut
+  before it, so a long daemon id still gives distinct names with the `daemon-` prefix the notice
+  reads (review A F7).
+- `contracts/migration.md` is updated to this exchange (review B F4): `ClientMsg` requests and
+  `OperationResult` answers, not `DaemonMsg`, and the capability condition above.
+- T049's "property test" is the seeded 500-case generator `a_retried_upload_changes_nothing` in a
+  plain `#[test]`: `proptest` is no dev-dependency of micold-core, and one is not added for one
+  test (review B F2).
 
 ### Files beyond the task lines (migration)
 

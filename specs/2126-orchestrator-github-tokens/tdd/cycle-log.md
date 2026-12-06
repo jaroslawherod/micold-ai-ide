@@ -194,3 +194,35 @@ Review fixes (round 1, A and B), red first:
   settings-migration-notice`; the "nothing without a moved token" case passes either way); green
   with `MigrationNotice.tsx` and the en and pl strings (3 of 3, with `orchestratorTokens` and the
   i18n catalog tests: 122 passed).
+- Part 5 (round-1 fixes of reviews A and B), red runs on the unfixed tree:
+  - B F1, migration step 1 stubbed out (`migration::plan` returns an empty plan,
+    `migration_files::{start, confirm}` answer `MigrationDone`/`Ack`, `InProcess::migrate` returns
+    at once, `TokenService::import_migration` fails, the two `0006_daemon_migrations.sql` moved
+    away): core `migration::tests` 5 of 6 failed (`a_retried_upload_changes_nothing` passes on an
+    empty plan, as a property of "no change on retry" must); daemon lib `migration_files` 2 of 2
+    and `daemon_migrations` 1 of 1 failed; `ws_migration` failed 4 of the 5 part-3 cases (each
+    timed out waiting for the token file to go; `an_older_daemon_keeps_its_token_file` passes
+    either way, it asserts that nothing happens). `store_migrations` passed with 0006 gone: its
+    chain test reads the shipped migrations, so it has no red for this change. Stubs restored.
+  - A F7: `renamed_names_of_a_long_daemon_id_stay_distinct_and_keep_their_prefix` failed (a
+    63-character id renamed to `-ddd…`, no `daemon-` prefix); green with the counter kept whole.
+  - A F8: `a_task_with_a_token_fetches_ssh_over_https_but_pushes_over_ssh` failed (`left:
+    "https://github.com/o/r.git"`, the push URL of an SSH origin); green with `pushInsteadOf`.
+  - A F5: `ws_migration::a_daemon_without_task_tokens_keeps_its_token_file` failed (token file
+    deleted); A F6: `ws_settings::the_per_daemon_github_token_stays_where_no_hand_over_can_replace_it`
+    failed (`github_tokens_moved` with no token store).
+  - A F1, F4, F3: `ws_session_token::no_task_is_held_for_a_refused_create_an_unmapped_project_or_a_plain_folder`
+    failed at each assertion in turn (later ones probed with the earlier made non-fatal): a refused
+    create held the task (`true`), an unmapped project held one (`true`), a plain folder's create
+    was refused (`work order refused: no project at …`).
+  - A F2: `ws_session_token::a_locations_task_ends_when_its_last_session_leaves_the_daemon_by_any_route`
+    timed out waiting for the task to end after a delete on the daemon.
+  - B F3: `ws_migration::a_running_session_survives_the_migration` is coverage of behaviour that
+    already held (step 1 touches no session), so no red.
+  - A F2, follow-on: with `EndTask` now sent on every `end_session`, the orchestrator forgot the
+    location's hand-over note while a session was still there.
+    `sessions_in_two_projects_hold_their_own_tokens_until_the_last_one_ends` now replaces the org
+    token after the first of two sessions ends; it failed (`the replaced token reaches the
+    location's task: nothing within 20s`) and passes with the note kept for location tasks.
+  - Green: core `migration`, `scoped_credential`, `work_order`; daemon lib (500 pass, only the known
+    `ssh-keygen` case fails in this container); `--test orchestrator` (all); `one_session_per_worktree`.
