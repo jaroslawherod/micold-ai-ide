@@ -98,7 +98,8 @@ pub async fn accept(
     // holds the token for the create alone (FR-009). A project with no token holds none, so git
     // names the missing token instead of reaching for another. A worktree order with no token
     // changes nothing: the daemon's own credentials apply, as before M5b.
-    if order.kind == WorkOrderKind::Session || order.token.is_some() {
+    if order.kind == WorkOrderKind::Session || order.token.is_some() || !order.upstreams.is_empty()
+    {
         let Some((repo, true)) = state.project_repo(project) else {
             return Some((create, TaskEnd::default()));
         };
@@ -108,6 +109,7 @@ pub async fn accept(
             &order.project_identity,
             order.token.as_ref(),
             &order.env_allowlist,
+            &order.upstreams,
             &cwd,
         ) {
             refuse(
@@ -166,6 +168,7 @@ fn hold_location(
         &order.project_identity,
         order.token.as_ref(),
         &order.env_allowlist,
+        &order.upstreams,
         &cwd,
     ) {
         return refuse(

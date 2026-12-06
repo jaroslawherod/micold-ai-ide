@@ -50,6 +50,9 @@ pub enum SkipReason {
     /// A crash respawn of a session that was not bound when it started: it keeps what it started
     /// with (FR-004).
     UnboundAtStart,
+    /// The credential relay could not bind: the session starts without entries for these upstream
+    /// credentials (names, never values; #2175, FR-040).
+    RelayUnavailable(Vec<String>),
 }
 
 impl fmt::Display for SkipReason {
@@ -65,6 +68,11 @@ impl fmt::Display for SkipReason {
             SkipReason::ServerUnavailable => f.write_str("tool server unavailable"),
             SkipReason::WriteFailed(error) => write!(f, "could not write the binding: {error}"),
             SkipReason::UnboundAtStart => f.write_str("not bound when it started"),
+            SkipReason::RelayUnavailable(names) => write!(
+                f,
+                "the credential relay is unavailable; no access to the upstream credential(s) {}",
+                names.join(", ")
+            ),
         }
     }
 }
@@ -110,6 +118,56 @@ pub fn plan(
         args,
         file_contents: serde_json::to_string_pretty(&document).expect("JSON always serialises"),
     })
+}
+
+/// One upstream the session reaches through the relay (#2175, FR-040): the relay URL for it and the
+/// per-(task, upstream) token. The binding holds only these, never the upstream's value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayServer {
+    /// The upstream credential's name; the server is listed as `micold-<name>`.
+    pub name: String,
+    /// `http://127.0.0.1:<port>/u/<name>`.
+    pub url: String,
+    /// The relay token the agent presents.
+    pub token: String,
+}
+
+/// `base` with one `mcpServers` entry per relay server, in the same file, and the arguments that
+/// let the CLI call their tools (pure; #2175, FR-040). The entry holds the relay address and the
+/// relay token only.
+pub fn plan_relay(
+    support: ToolServerSupport,
+    base: BindingPlan,
+    relays: &[RelayServer],
+    timeout_ms: u64,
+) -> BindingPlan {
+    if relays.is_empty() {
+        return base;
+    }
+    let mut document: Value =
+        serde_json::from_str(&base.file_contents).expect("a plan's file is JSON");
+    let mut args = base.args;
+    for relay in relays {
+        let key = format!("{SERVER_NAME}-{}", relay.name);
+        let mut entry = json!({
+            "type": "http",
+            "url": relay.url,
+            "headers": {"Authorization": format!("Bearer {}", relay.token)},
+            "timeout": timeout_ms,
+        });
+        match support {
+            ToolServerSupport::AdditionalMcpConfig => {
+                entry["tools"] = json!(["*"]);
+                args.extend(["--allow-tool".to_string(), key.clone()]);
+            }
+            _ => args.push(format!("mcp__{key}")),
+        }
+        document["mcpServers"][&key] = entry;
+    }
+    BindingPlan {
+        args,
+        file_contents: serde_json::to_string_pretty(&document).expect("JSON always serialises"),
+    }
 }
 
 /// Where the user's own MCP configuration may name servers, as the session would see it.
@@ -200,4 +258,66 @@ fn names_micold(object: &Value) -> bool {
 pub(crate) fn read_json(path: &Path) -> Option<Value> {
     let bytes = std::fs::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+
+    fn base(support: ToolServerSupport) -> BindingPlan {
+        plan(
+            support,
+            "http://127.0.0.1:1/mcp",
+            "cred",
+            Path::new("/b.json"),
+            10,
+        )
+        .unwrap()
+    }
+
+    fn relay() -> RelayServer {
+        RelayServer {
+            name: "metrics".into(),
+            url: "http://127.0.0.1:9/u/metrics".into(),
+            token: "relay-token".into(),
+        }
+    }
+
+    #[test]
+    fn the_binding_lists_only_the_relay_address_and_token() {
+        let plan = plan_relay(
+            ToolServerSupport::McpConfigArg,
+            base(ToolServerSupport::McpConfigArg),
+            &[relay()],
+            10,
+        );
+        let doc: Value = serde_json::from_str(&plan.file_contents).unwrap();
+        let entry = &doc["mcpServers"]["micold-metrics"];
+        assert_eq!(entry["url"], "http://127.0.0.1:9/u/metrics");
+        assert_eq!(entry["headers"]["Authorization"], "Bearer relay-token");
+        assert!(
+            doc["mcpServers"]["micold"].is_object(),
+            "the tool server stays"
+        );
+        assert_eq!(
+            plan.args.last().map(String::as_str),
+            Some("mcp__micold-metrics")
+        );
+    }
+
+    #[test]
+    fn copilot_gets_an_allow_tool_per_relay_and_no_relay_changes_nothing() {
+        let support = ToolServerSupport::AdditionalMcpConfig;
+        let plan = plan_relay(support, base(support), &[relay()], 10);
+        assert!(plan
+            .args
+            .ends_with(&["--allow-tool".to_string(), "micold-metrics".to_string()]));
+        assert_eq!(plan_relay(support, base(support), &[], 10), base(support));
+    }
+
+    #[test]
+    fn a_skipped_relay_names_the_credentials() {
+        let text = SkipReason::RelayUnavailable(vec!["a".into(), "b".into()]).to_string();
+        assert!(text.contains("a, b") && text.contains("relay"));
+    }
 }

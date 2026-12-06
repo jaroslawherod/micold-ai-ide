@@ -115,6 +115,16 @@ describe("message catalogs", () => {
     }
   });
 
+  // #2175 M16: the upstream credential refusals read in both languages and differ between them.
+  it("have an error line for every upstream credential refusal, in both languages", () => {
+    for (const code of ["upstream_name_taken", "invalid_upstream_name", "invalid_upstream_url", "invalid_upstream_auth", "invalid_upstream_value", "upstream_unsupported"] as const) {
+      const id = errorMessageId(code);
+      expect((en as Record<string, string>)[id]).toBeTruthy();
+      expect((pl as Record<string, string>)[id]).toBeTruthy();
+      expect((pl as Record<string, string>)[id]).not.toBe((en as Record<string, string>)[id]);
+    }
+  });
+
   // #2168: a settings string has one id. Two ids that read the same in both languages are one value
   // kept twice, unless one is a section's title and the other a control named after it.
   it("hold each settings string once", () => {

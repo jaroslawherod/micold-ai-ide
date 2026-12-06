@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
+import { ApiError, createAuthSession, type Api, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import { applyChanges } from "../order";
@@ -50,7 +50,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 106;
+export const MOCK_PROTOCOL_VERSION = 107;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The names the mock refuses on an allowlist, as the orchestrator does (core `session_env::is_reserved_env_name`). */
 /** The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused. */
@@ -145,6 +145,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let tokenStore: GithubTokenEntry[] = [];
   let tokenSerial = 0;
   const tokenCopy = () => tokenStore.map((t) => ({ ...t, mappedProjects: [...t.mappedProjects] }));
+  // The orchestrator's upstream credentials (#2175): values are dropped, only "saved" is kept.
+  let upstreamStore: UpstreamEntry[] = [];
+  const upstreamCopy = () => upstreamStore.map((u) => ({ ...u, auth: { ...u.auth }, mappedProjects: [...u.mappedProjects] }));
+  const upstreamChecked = (name: string | undefined, url: string | undefined, auth: UpstreamAuth | undefined, value: string | undefined) => {
+    if (name !== undefined && !/^[A-Za-z0-9._-]{1,64}$/.test(name)) throw new ApiError("invalid_upstream_name");
+    if (url !== undefined && !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])[^\s?#@]+$/.test(url)) throw new ApiError("invalid_upstream_url");
+    if (auth !== undefined && !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(auth.header)) throw new ApiError("invalid_upstream_auth");
+    if (value !== undefined && (value.trim() === "" || /\s/.test(value.trim()))) throw new ApiError("invalid_upstream_value");
+  };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
   let registry: RegistryProjectEntry[] = [
     { identity: "remote:github.com/acme-org/app", name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], placements: [] },
@@ -728,6 +737,40 @@ export function createMockApi(): { api: Api; control: MockControl } {
         tokenStore = tokenStore.filter((t) => t.id !== token);
         for (const p of registry) if (p.token === token) p.token = null;
         return { kind: "removed", tokens: tokenCopy() };
+      },
+      async listUpstreamCredentials() {
+        return upstreamCopy();
+      },
+      async addUpstreamCredential(input) {
+        const name = input.name.trim();
+        upstreamChecked(name, input.url.trim(), input.auth, input.value);
+        if (upstreamStore.some((u) => u.name === name)) throw new ApiError("upstream_name_taken");
+        const scheme = input.auth.scheme?.trim();
+        upstreamStore = [...upstreamStore, { name, url: input.url.trim(), auth: { header: input.auth.header, scheme: scheme ? scheme : null }, saved: true, mappedProjects: [] }].sort((a, b) => a.name.localeCompare(b.name));
+        return upstreamCopy();
+      },
+      async replaceUpstreamCredential(name, patch) {
+        const found = upstreamStore.find((u) => u.name === name);
+        if (!found) throw new ApiError("not_found");
+        upstreamChecked(undefined, patch.url?.trim(), patch.auth, patch.value);
+        if (patch.url !== undefined) found.url = patch.url.trim();
+        if (patch.auth !== undefined) found.auth = { header: patch.auth.header, scheme: patch.auth.scheme?.trim() || null };
+        if (patch.value !== undefined) found.saved = true;
+        return upstreamCopy();
+      },
+      async removeUpstreamCredential(name) {
+        if (!upstreamStore.some((u) => u.name === name)) throw new ApiError("not_found");
+        upstreamStore = upstreamStore.filter((u) => u.name !== name);
+        return upstreamCopy();
+      },
+      async mapProjectUpstreams(project, names) {
+        if (!/^(remote|override|local):.+/.test(project.trim())) throw new ApiError("not_found");
+        if (names.some((n) => !upstreamStore.some((u) => u.name === n))) throw new ApiError("not_found");
+        for (const u of upstreamStore) {
+          u.mappedProjects = u.mappedProjects.filter((p) => p !== project.trim());
+          if (names.includes(u.name)) u.mappedProjects = [...u.mappedProjects, project.trim()].sort();
+        }
+        return upstreamCopy();
       },
       async listProjectRegistry() {
         return registryCopy();

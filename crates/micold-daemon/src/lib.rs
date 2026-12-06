@@ -38,6 +38,7 @@ pub mod input_driver;
 pub mod jira_reads;
 pub mod logging;
 pub mod mcp;
+pub mod mcp_relay;
 pub mod migration_files;
 pub mod ops;
 pub mod orchestrator;

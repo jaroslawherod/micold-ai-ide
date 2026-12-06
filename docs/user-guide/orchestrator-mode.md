@@ -246,6 +246,31 @@ The reads go to `https://api.github.com`; the environment variable `MICOLD_GITHU
 them elsewhere (for tests and the local kind stack only). In local mode, with no orchestrator, the
 daemon still reads GitHub with its own `gh` login, as before.
 
+## Credentials for MCP tools (upstream credentials)
+
+An agent session that needs an MCP or HTTP server with a secret (an API key, a bearer token) never
+holds the secret. The orchestrator keeps it; the daemon adds it on each call.
+
+1. In *Settings, Tokens*, under *Upstream credentials for MCP tools*, add a credential: a name (also a
+   segment of its local address), the server's URL (`https`, or `http` for localhost), the header the
+   value goes in (`Authorization` with the scheme `Bearer`, or for example `X-Api-Key` with no scheme)
+   and the value. The value is written to a file only the orchestrator's user can read and is never
+   shown again; replacing it asks for a new value, and the daemons holding it for work in hand are
+   told at once.
+2. Map the credential to the projects that may use it (*Upstreams of each project*). A project with
+   none gets none, and a daemon is handed only the credentials of the project it works on.
+3. A session on such a project finds one extra MCP server per credential in its tool list
+   (`micold-<name>`): a local address and a per-session token, nothing else. The daemon forwards each
+   call to the real server with the real header, streams the answer back and refuses any call that
+   carries another token. The token stops working when the work ends; removing a credential makes its
+   next call fail naming it (`X-Micold-Credential`).
+
+A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project with credentials mapped:
+*Per-project upstream credentials need a newer daemon.* A daemon whose relay could not bind logs why
+and starts the session without those servers. Every change and hand-over is in the audit trail
+(`upstream.added`, `upstream.replaced`, `upstream.removed`, `upstream.mapped`, `upstream.handed`) with
+the credential's name and the project, never a value. Changing credentials needs the Owner role.
+
 ## What it will not do
 
 The orchestrator starts no session itself: a request to start one is passed to the daemon it names

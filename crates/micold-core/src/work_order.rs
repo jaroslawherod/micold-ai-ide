@@ -39,6 +39,11 @@ pub const CAP_HELD_TOKENS: &str = "held-tokens/1";
 /// applied.
 pub const CAP_SESSION_ENV: &str = "session-env/1";
 
+/// The daemon's capability: it holds upstream credentials per task, runs the credential relay and
+/// takes `UpstreamUpdate` and `UpstreamRevoke` (#2175, FR-043). Without it the orchestrator hands
+/// over no `upstreams` and the client says per-project upstream credentials need a newer daemon.
+pub const CAP_MCP_RELAY: &str = "mcp-relay/1";
+
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
 
@@ -53,6 +58,11 @@ pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION];
 /// none and is driven the old way (FR-025).
 pub fn takes_work_orders<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
     capabilities.into_iter().any(|c| c == CAP_WORK_ORDER)
+}
+
+/// Whether a daemon that announced `capabilities` runs the credential relay (FR-043).
+pub fn takes_mcp_relay<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_MCP_RELAY)
 }
 
 /// Whether a daemon that announced `capabilities` holds per-task tokens and takes clone orders.
@@ -189,6 +199,11 @@ pub struct WorkOrder {
     /// (#2175, FR-044): names only, never values, so an order cannot inject a value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_allowlist: Vec<String>,
+    /// The upstream credentials mapped to this project, only for a daemon that announced
+    /// [`CAP_MCP_RELAY`] (#2175, FR-039): the daemon relays calls with them and the session never
+    /// holds a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upstreams: Vec<crate::upstream_credentials::UpstreamGrant>,
 }
 
 impl WorkOrder {
@@ -196,6 +211,17 @@ impl WorkOrder {
     #[must_use]
     pub fn with_token(mut self, token: HandedToken) -> Self {
         self.token = Some(token);
+        self
+    }
+
+    /// This order with the upstream credentials the daemon relays for the session (#2175 M16,
+    /// FR-039).
+    #[must_use]
+    pub fn with_upstreams(
+        mut self,
+        upstreams: Vec<crate::upstream_credentials::UpstreamGrant>,
+    ) -> Self {
+        self.upstreams = upstreams;
         self
     }
 
@@ -358,6 +384,7 @@ pub fn build_work_order(
             session: request.session,
             token: None,
             env_allowlist: entry.env_allowlist.clone(),
+            upstreams: Vec::new(),
         },
         token,
     })
@@ -417,6 +444,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         session: None,
         token: None,
         env_allowlist: Vec::new(),
+        upstreams: Vec::new(),
     }
 }
 

@@ -21,6 +21,7 @@ import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { DaemonConnections } from "./DaemonConnections";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "./DaemonSettingsSection";
 import { OrchestratorGithubTokens } from "./OrchestratorGithubTokens";
+import { OrchestratorUpstreams } from "./OrchestratorUpstreams";
 
 export const SETTINGS_SECTIONS = ["account", "appearance", "daemons", "integrations", "tokens"] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
@@ -181,6 +182,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
       return (
         <>
           <OrchestratorGithubTokens />
+          <OrchestratorUpstreams />
           {online.map((d) => (
             <DaemonTokens key={d.id} daemon={d} />
           ))}
