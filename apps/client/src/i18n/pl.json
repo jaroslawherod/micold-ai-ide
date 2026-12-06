@@ -33,7 +33,6 @@
   "sidebar.loadFailed": "Nie udało się wczytać projektów.",
   "sidebar.empty": "Żaden demon nie jest jeszcze połączony.",
   "sidebar.noProjects": "Ten demon nie ma projektów.",
-  "sidebar.noSessions": "Brak sesji",
   "sidebar.session": "{name}, {state}",
   "sidebar.stale": "Ostatnie znane dane, zaktualizowane {when}",
   "sidebar.location": "{name}, gałąź {branch}",

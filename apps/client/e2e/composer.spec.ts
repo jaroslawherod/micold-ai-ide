@@ -59,7 +59,10 @@ test("the effort chip opens its choices; Escape closes them", async ({ page }) =
   await expect(page.getByRole("menuitem", { name: "Max" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menuitem", { name: "Max" })).toHaveCount(0);
+  await expect(chip).toBeFocused();
   await chip.click();
   await page.getByRole("menuitem", { name: "Max" }).click();
   await expect(chip).toHaveText("Effort: Max");
+  // The keyboard returns to the chip after a pick (Review A M1b F4; closes TDD-F3's ChoiceChip case).
+  await expect(chip).toBeFocused();
 });

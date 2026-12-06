@@ -12,3 +12,4 @@
 | `apps/client/e2e/screenshots/` | Refreshed. |
 | Settings route drawer (M3b follow-up) | Not folded: the Settings page still has no drawer; it needs the home screen's navigation and the filter state lifted out of `index.tsx`. Left to M4b. |
 | T097-T100 | Tests were written alongside the code, not run red first against origin/main (cycle-log C6). |
+| `apps/client/tests/sidebar/components.test.tsx` (close-out, T123) | M4a deleted the "says a worktree has no sessions" test with the `LocationRow` "No sessions" line (an empty worktree is a row with nothing to open), so `sidebar.noSessions` is removed from both catalogs. Its "keyboard reachable, shows a focus ring and reports press and selection" test moved to the tree: arrows, Enter and Tab stops are in `tests/components/TreeView.test.tsx` and `e2e/sidebar.spec.ts`, the focus ring in `e2e/md3.spec.ts` ("Tab runs top app bar, drawer…") and `e2e/overview.spec.ts`. |
