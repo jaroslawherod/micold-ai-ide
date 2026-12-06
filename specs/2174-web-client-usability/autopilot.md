@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/2174-m4a-handover
+- **Worktree branch**: claude/project-thread-pd3vp2
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: milestone M4a, tier per Milestones table; a fresh thread runs `/speckit-autopilot resume`
+- **Next step**: M4a reviews A and B, gate, PR
 
 ## Pull requests
 
@@ -32,8 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
-| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | implemented; reviews pending |
-| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
+| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | implemented; reviews running |
 | M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
 
 ## Decisions
@@ -56,6 +56,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D14 | plan | Icon set for MD3 icon buttons | Add `@expo/vector-icons` 15.1.1 (MIT, latest 2026-12-05); no icon package installed today, Paper shows a placeholder | agent-resolved | research.md R2; Paper MaterialCommunityIcon.tsx |
 | D15 | tasks | Plan's M1, M3, M4 exceed one session (31, 50, 23 tasks): split now or keep four? | Split at the plan's own lines into M1a/M1b, M3a/M3b, M4a/M4b: seven PRs. Departs from the 3-4 milestone preference; the constitution's task-size gate is a MUST and plan.md pre-authorised the M3/M4 split. Interim: M3a's navigation icon hides the sidebar, M3b adds the modal drawer below 600 px, M4b the rail. Tasks review 1 F4 (M3a has 27 tasks): kept whole, no further split: the user prefers fewer milestones/PRs, and M3a's two stories share one shell (AppShell's Settings icon opens the page), so a split would add an eighth PR for no new deliverable | agent-resolved | speckit-analyze C1 (HIGH); constitution Task-size gate; plan.md Milestones |
 | D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
+| D18 | milestone | FR-024 "a worktree with changes": the client has no changed-file count per worktree | The Changes icon button shows on every reachable worktree row, as the "Changes" line it replaces did; a count would need a request per worktree or a wire field | agent-resolved | packages/protocol/src/types.ts Location; drift-M4a.md |
 | D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. spec.md FR-030 and US9 scenario 2 now say "when the Changes pane is 600 px or wider" (Review B M1b r2 F1); the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; Review B M1b r2 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
 
 ## Review rounds

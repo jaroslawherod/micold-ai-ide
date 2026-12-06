@@ -4,7 +4,7 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError, daemonId, locationId, sessionId, type Session } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { LocationRow } from "../../src/components/LocationRow";
+import { SessionRowContent } from "../../src/components/LocationRow";
 import { RenameDialog } from "../../src/features/session/RenameDialog";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
@@ -33,10 +33,9 @@ const session = (over: Partial<Session>): Session => ({
 });
 
 async function rowLabel(s: Session) {
-  const row = { key: "p#wt", location: { id: locationId("p#wt"), projectId: "p" as never, name: "wt", branch: "", isDefault: false }, project: { id: "p" as never, daemonId: daemonId("d1"), name: "p" }, sessions: [{ key: s.id as string, session: s }] };
-  const { view } = renderWithApi(<LocationRow row={row} stale={false} selected={false} onSelect={() => undefined} />);
+  const { view } = renderWithApi(<SessionRowContent row={{ key: s.id as string, session: s }} />);
   await view;
-  return screen.getByTestId("session-row");
+  return screen.getByTestId("session-name");
 }
 
 describe("RenameDialog", () => {

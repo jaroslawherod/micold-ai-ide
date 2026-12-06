@@ -7,6 +7,7 @@ import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { projectAction } from "../support/sidebar";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) =>
@@ -24,7 +25,7 @@ async function openSetup() {
   );
   await view;
   await act(async () => {});
-  await press(screen.getAllByTestId("project-setup-action")[0]!);
+  await projectAction("project-setup-action");
   await act(async () => {});
   return screen.getByTestId("project-setup-dialog");
 }
@@ -40,7 +41,7 @@ describe("project setup (#2061 M6a2)", () => {
     await press(within(dialog).getByLabelText("Save setup command"));
     expect(within(dialog).getByText("Saved.")).toBeTruthy();
     await press(within(dialog).getByTestId("project-setup-close"));
-    await press(screen.getAllByTestId("project-setup-action")[0]!);
+    await projectAction("project-setup-action");
     await act(async () => {});
     expect(
       within(screen.getByTestId("project-setup-dialog")).getByLabelText(

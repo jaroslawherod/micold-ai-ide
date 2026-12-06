@@ -670,5 +670,9 @@
   "session.back": "Back to the Overview",
   "session.menu": "More session actions",
   "session.endedElsewhere": "The session you had open has ended.",
-  "changes.file.back": "Back to the changed files"
+  "changes.file.back": "Back to the changed files",
+  "sidebar.filter": "Filter the tree",
+  "sidebar.filterClear": "Clear the filter",
+  "sidebar.noMatches": "No matches",
+  "sidebar.projectActions": "More actions for {name}"
 }

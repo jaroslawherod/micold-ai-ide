@@ -2,7 +2,7 @@
 // bar, the Overview's needs-you group and the attention list.
 import type { Session, SessionId, SessionState } from "@micold/protocol";
 import { buildFixture } from "@micold/protocol/mock";
-import { attentionSessions, needsYou, toNotify } from "../../src/features/attention/attention";
+import { needsYou, toNotify } from "../../src/features/attention/attention";
 import { triage } from "../../src/features/overview/triage";
 
 const STATES: SessionState[] = ["working", "waiting", "idle", "error", "stopped"];
@@ -29,7 +29,7 @@ describe("needsYou", () => {
 
   it("defines the attention list: waiting or flagged, open one excluded, snapshot order", () => {
     const sessions = [session("a", "waiting"), session("b", "working"), session("c", "idle", true), session("open", "waiting")];
-    expect(attentionSessions(sessions, OPEN).map((s) => s.id)).toEqual(["a", "c"]);
+    expect(sessions.filter((s) => needsYou(s, OPEN)).map((s) => s.id)).toEqual(["a", "c"]);
   });
 
   it("keeps notifications for flagged sessions only", () => {
@@ -47,7 +47,7 @@ describe("needsYou", () => {
         const count = sessions.filter((s) => needsYou(s, open)).length;
         const board = triage(snapshot, { kind: "connected" }, open);
         expect(board.counts["needs-you"]).toBe(count);
-        expect(board.needsYou.map((s) => s.id).sort()).toEqual(attentionSessions(sessions, open).map((s) => s.id).sort());
+        expect(board.needsYou.map((s) => s.id).sort()).toEqual(sessions.filter((s) => needsYou(s, open)).map((s) => s.id).sort());
       }
     }
   });

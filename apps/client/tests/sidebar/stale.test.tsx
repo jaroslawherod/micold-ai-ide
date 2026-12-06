@@ -7,6 +7,7 @@ import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { expandTree } from "../support/sidebar";
 
 async function shown() {
   const { mock, view } = renderWithApi(
@@ -16,6 +17,7 @@ async function shown() {
   );
   await view;
   await act(async () => {});
+  await expandTree();
   return mock;
 }
 const labels = () => screen.getAllByTestId("location-row").map((b) => b.props.accessibilityLabel as string);

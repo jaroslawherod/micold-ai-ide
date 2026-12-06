@@ -19,7 +19,7 @@ import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { AppShell } from "../../src/features/shell/AppShell";
 import type { LocationRowModel } from "../../src/features/sidebar/store";
-import { Notice, Sidebar } from "../../src/features/sidebar/Sidebar";
+import { Notice, Sidebar, SidebarFilter } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { useT } from "../../src/i18n/IntlProvider";
 import { useTitle } from "../../src/i18n/useTitle";
@@ -102,6 +102,8 @@ function Home() {
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
   // The FAB's New session opens on the worktree selected in the tree (2174 FR-010).
   const [selectedLocation, setSelectedLocation] = useState<LocationId | undefined>(undefined);
+  // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
+  const [filter, setFilter] = useState("");
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
   const openSession = useCallback(
@@ -173,19 +175,22 @@ function Home() {
   const drawer = {
     fab: fab("extended"),
     header: (
-      <Drawer.Item
-        testID="overview-destination"
-        icon="view-dashboard-outline"
-        label={t("overview.title")}
-        accessibilityLabel={t("overview.title")}
-        active={onList}
-        onPress={showOverview}
-        style={{ marginHorizontal: 0 }}
-      />
+      <>
+        <Drawer.Item
+          testID="overview-destination"
+          icon="view-dashboard-outline"
+          label={t("overview.title")}
+          accessibilityLabel={t("overview.title")}
+          active={onList}
+          onPress={showOverview}
+          style={{ marginHorizontal: 0 }}
+        />
+        <SidebarFilter value={filter} onChange={setFilter} />
+      </>
     ),
     body: (
       <View testID="sidebar-pane">
-        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} onSelectLocation={setSelectedLocation} />
+        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} onSelectLocation={setSelectedLocation} filter={filter} />
       </View>
     ),
     modalOpen: history.drawer && !wide,

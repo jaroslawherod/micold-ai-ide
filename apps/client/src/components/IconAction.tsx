@@ -22,6 +22,8 @@ export interface IconActionProps {
   expanded?: boolean;
   /** Mirrored under a right-to-left locale: a back arrow points the way back. */
   mirrored?: boolean;
+  /** False: out of the tab order (a tree row's button, reached with Shift+F10); still focusable by script. */
+  tabbable?: boolean;
   testID?: string;
 }
 
@@ -32,7 +34,7 @@ export const BACK_ICON = "arrow-left";
 export const ICON_TARGET = 48;
 
 export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
-  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, testID },
+  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, tabbable = true, testID },
   ref,
 ) {
   const theme = useTheme();
@@ -47,6 +49,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
       selected={selected}
       disabled={disabled}
       testID={testID}
+      {...(tabbable ? {} : { focusable: false })}
       accessibilityLabel={label}
       aria-expanded={expanded}
       aria-selected={selected}
