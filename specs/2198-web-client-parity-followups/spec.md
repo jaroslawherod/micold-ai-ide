@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-06
 
-**Status**: Closed 2026-12-06 — shipped in PRs #2200, #2201, #2204, #2212, #2221
+**Status**: Closed 2026-12-06 — shipped in PRs #2200, #2201, #2204, #2212, #2221, #2224. FR-010 partially met: two edge cases open (see below and the ledger's Follow-ups). US4 scenario 3 (prefill once) is a regression guard only: the daemon already sent the prompt once, so no fix shipped.
 
 **Input**: Issue #2198 (follow-ups of #2061 and #2174, *Follow-ups not done* in
 `specs/2061-web-desktop-parity/autopilot.md` and `specs/2174-web-client-usability/autopilot.md`).
@@ -154,6 +154,8 @@ subagent and a duplicate prefill, and check the rendered state.
 - **Session selection**: the `?session=` id plus the worktree it lives in.
 
 ## Edge Cases
+
+- **Open (not handled, follow-up):** a background subagent still shows running when the CLI exits while idle, or when a background call is refused with an error.
 
 - No worktrees or sessions: empty states unchanged.
 - Several sessions start concurrently in different worktrees: see User Story 1, scenario 5.
