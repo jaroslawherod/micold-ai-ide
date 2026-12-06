@@ -23,6 +23,7 @@ mod config_reload;
 mod every_test_file_is_wired;
 mod image_binaries;
 mod log_redaction;
+mod mcp_relay;
 mod pasted_cleanup;
 mod project_registered_before_create;
 mod remote_prepare_link;
