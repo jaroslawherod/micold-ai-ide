@@ -365,12 +365,82 @@ async fn with_github_dir(
 ) -> (Api, crate::linked_daemon::Daemon) {
     let api = Api::start().await;
     let github = github.to_owned();
+    // #2126 M6 (FR-013, FR-025): the per-daemon token is kept only for a daemon that cannot take
+    // a hand-over.
     let daemon = api
-        .daemon_with("d1", catalog(dir, vec![]), move |state: &DaemonState| {
+        .older_daemon_with("d1", catalog(dir, vec![]), move |state: &DaemonState| {
             state.set_github_tokens_dir(github);
         })
         .await;
     (api, daemon)
+}
+
+/// #2126 M6 (FR-013, US4-3): for a daemon that takes work orders the per-daemon requests are
+/// refused, naming the orchestrator's GitHub tokens section, and change nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_taking_work_orders_refuses_the_per_daemon_github_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let github_root = tempfile::tempdir().unwrap();
+    let github = github_root.path().join("github");
+    let api = Api::start_with_tokens(crate::ws_support::fast(), |_, _| {}).await;
+    let kept = github.clone();
+    let _daemon = api
+        .daemon_with(
+            "d1",
+            catalog(dir.path(), vec![]),
+            move |state: &DaemonState| {
+                state.set_github_tokens_dir(kept);
+            },
+        )
+        .await;
+    let mut ws = api.client().await;
+    for ask in [
+        json!({"id":1,"type":"get_github_tokens","daemon":"d1"}),
+        json!({"id":2,"type":"set_github_token","daemon":"d1","token":"github_pat_x"}),
+        json!({"id":3,"type":"set_github_tokens","daemon":"d1","enabled":true}),
+    ] {
+        let refused = ws.ask(ask).await;
+        assert_eq!(refused["code"], "refused", "{refused}");
+        assert_eq!(refused["reason"], "github_tokens_moved", "{refused}");
+    }
+    assert!(!micold_core::github_tokens::token_path(&github).exists());
+    assert!(!micold_core::github_tokens::is_enabled(&github));
+}
+
+/// #2126 M6 review A F5, F6: the per-daemon token stays where the orchestrator cannot hand one
+/// over: an orchestrator with no token store, or a daemon that takes work orders but holds no
+/// task token (one without task sockets, such as a Windows build).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_per_daemon_github_token_stays_where_no_hand_over_can_replace_it() {
+    for store in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let github_root = tempfile::tempdir().unwrap();
+        let kept = github_root.path().join("github");
+        let api = if store {
+            Api::start_with_tokens(crate::ws_support::fast(), |_, _| {}).await
+        } else {
+            Api::start().await
+        };
+        let setup = move |state: &DaemonState| state.set_github_tokens_dir(kept);
+        let mut held = catalog(dir.path(), vec![]);
+        held.set_daemon_id("d1".parse().unwrap());
+        let state = std::sync::Arc::new(DaemonState::new(held));
+        setup(&state);
+        let daemon =
+            crate::linked_daemon::Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
+                if store {
+                    a.capabilities
+                        .remove(micold_core::work_order::CAP_TASK_TOKEN);
+                }
+            });
+        daemon.listed_online(&api.orchestrator).await;
+        let mut ws = api.client().await;
+        let set = ws
+            .ask(json!({"id":2,"type":"set_github_token","daemon":"d1","token":"github_pat_x"}))
+            .await;
+        assert_eq!(set["type"], "github_tokens", "store {store}: {set}");
+        assert_eq!(set["saved"], true, "store {store}: {set}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { SessionId } from "@micold/protocol";
-import { QuickSwitcher, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
+import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
 import { AppShell } from "../../src/features/shell/AppShell";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
@@ -27,7 +27,6 @@ function SettingsRoute() {
   const section = raw ? sectionOf(raw) : undefined;
   const [switcher, setSwitcher] = useState(false);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
-  useSwitcherShortcut(showSwitcher);
   // Whether this page pushed the section's entry over the list's, so history's previous entry is the list.
   const pushed = useRef(false);
   // On the list, by any route (the browser's Back included), nothing is pushed over it any more: a

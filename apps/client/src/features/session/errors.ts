@@ -52,6 +52,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   no_daemon: "refusal.noDaemon",
   unknown_provider: "refusal.unknownProvider",
   unsupported: "refusal.unsupported",
+  github_tokens_moved: "refusal.githubTokensMoved",
   not_renamable: "refusal.notRenamable",
   not_permitted: "refusal.notPermitted",
   not_structured: "refusal.notStructured",

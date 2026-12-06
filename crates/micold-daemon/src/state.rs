@@ -92,6 +92,10 @@ type GithubSourceFactory =
 /// One input batch held while its session starts: serial, bytes and the targeted process.
 type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
 
+/// How long a `location` order waits for the `SessionCreate` it comes before (#2126 M6): past it,
+/// a location with no session may end its task.
+const LOCATION_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
 /// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
 type TaskSessionEnv = (
@@ -113,6 +117,10 @@ pub struct DaemonState {
     /// The session environment of each worktree a work order started a session in, by working
     /// directory: the task's git environment ([`crate::credential_config::task_env`]).
     task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The `location` orders waiting for their `SessionCreate`, by working directory: the client
+    /// that sent each and until when it waits (#2126 M6, review A F2). A location's task is not
+    /// ended under a create on its way.
+    location_waits: Mutex<HashMap<PathBuf, Vec<(ClientId, Instant)>>>,
     /// The allowlist names of the work order that started the task running in each worktree,
     /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
     task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
@@ -1371,6 +1379,7 @@ impl DaemonState {
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
+            location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
@@ -1866,6 +1875,13 @@ impl DaemonState {
             .expect("github tokens dir poisoned")
             .clone()
             .or_else(micold_core::github_tokens::dir)
+    }
+
+    /// Where migration step 1 keeps its marker: the GitHub tokens directory, beside the token
+    /// file it guards (#2126 M6); `io_failed` when there is no data directory.
+    pub fn migration_dir(&self) -> Result<PathBuf, (&'static str, String)> {
+        self.github_tokens_dir()
+            .ok_or_else(|| ("io_failed", "this machine has no data directory".to_owned()))
     }
 
     /// The opt-in and whether a token is stored (#2061 M5d2). Never the token. **Blocking.**
@@ -2853,7 +2869,12 @@ impl DaemonState {
                 format!("a task is already running in {}", cwd.display()),
             ));
         }
-        let held = self.task_tokens.hold(task, project, token)?;
+        // The same task again (a second session in a location) keeps its socket, which the
+        // sessions already there were given.
+        let held = match self.task_tokens.refresh(task, project, token) {
+            Some(held) => held,
+            None => self.task_tokens.hold(task, project, token)?,
+        };
         let lease = std::time::Duration::from_secs(
             token.map_or(micold_core::work_order::LEASE_SECS, |t| t.lease_secs),
         );
@@ -2862,12 +2883,18 @@ impl DaemonState {
             .hold(task, project, upstreams, lease);
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
-        let env = crate::credential_config::task_env(&base, &helper, &held);
         // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
-        // (unless `[git] ssh_to_https` is off); without one nothing is rewritten.
+        // (unless `[git] ssh_to_https` is off), in the create and in the session's own git and
+        // shells (#2126 M6); without one nothing is rewritten.
         let ssh_to_https = self
             .config_current()
             .is_none_or(|c| c.git.ssh_to_https.unwrap_or(true));
+        let env = crate::credential_config::task_env(
+            &base,
+            &helper,
+            &held,
+            token.is_some() && ssh_to_https,
+        );
         let rewrites = if token.is_some() {
             crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
@@ -2879,6 +2906,150 @@ impl DaemonState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
         Ok(())
+    }
+
+    /// Hold a `location` order's token for the sessions in `cwd` (#2126 M6, FR-008):
+    /// [`Self::begin_session_task`], and a wait for the `SessionCreate` that `client` sends next,
+    /// so the last session leaving the location meanwhile does not end the task under it. The wait
+    /// is set first: a vacancy check that runs between the two sees it and keeps the task, and one
+    /// that ran before it holds `task_session_env` until its end is done, so the task begins after.
+    #[allow(clippy::too_many_arguments)] // the order's own fields plus the waiting client
+    pub fn begin_location_task(
+        &self,
+        client: ClientId,
+        task: &micold_core::work_order::TaskId,
+        project: &str,
+        token: Option<&micold_core::work_order::HandedToken>,
+        env_allowlist: &[String],
+        upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
+        cwd: &Path,
+    ) -> std::io::Result<()> {
+        let until = Instant::now() + LOCATION_WAIT;
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((client, until));
+        let begun = self.begin_session_task(task, project, token, env_allowlist, upstreams, cwd);
+        if begun.is_err() {
+            let mut first = true;
+            self.drop_location_waits(|at, c, u| {
+                let gone = first && at == cwd && c == client && u == until;
+                first &= !gone;
+                gone
+            });
+        }
+        begun
+    }
+
+    /// `client`'s `SessionCreate` in `cwd` is answered, made, refused or turned away: its wait
+    /// ends, and with it a location's task that has no session there (a failed create).
+    pub fn location_create_settled(&self, client: ClientId, cwd: &Path) {
+        let mut first = true;
+        self.drop_location_waits(|at, c, _| {
+            let gone = first && at == cwd && c == client;
+            first &= !gone;
+            gone
+        });
+    }
+
+    /// Waits past their deadline at `now` end (review A round 2 F2), and with them a location's
+    /// task that has no session: the supervisor's tick runs it.
+    pub fn expire_location_waits_at(&self, now: Instant) {
+        self.drop_location_waits(|_, _, until| until <= now);
+    }
+
+    /// Drop the waits `gone` picks (by location, client and deadline); when one went, end the
+    /// locations left vacant.
+    fn drop_location_waits(&self, mut gone: impl FnMut(&Path, ClientId, Instant) -> bool) {
+        let mut any = false;
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|cwd, list| {
+                list.retain(|(client, until)| {
+                    let drop = gone(cwd, *client, *until);
+                    any |= drop;
+                    !drop
+                });
+                !list.is_empty()
+            });
+        if any {
+            self.end_vacant_locations();
+        }
+    }
+
+    /// End every location's task whose location has no session in the catalog and no create on
+    /// its way (FR-009, review A F2). Runs after any route that removes a session from the
+    /// catalog, so the last session to go ends the task however it goes.
+    ///
+    /// One decision under `task_session_env` (review A round 2 F1): the lock is held from the
+    /// snapshot of the tasks to their removal, so a `location` order cannot begin a task between
+    /// the check and the end. The waits are read before the catalog: a create puts its session in
+    /// the catalog before it settles its wait, so whichever read comes second sees it. Lock order:
+    /// `task_session_env`, then `location_waits`, then `inner` (as `begin_session_task` takes
+    /// `inner` under `task_session_env`).
+    fn end_vacant_locations(&self) {
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held: Vec<(PathBuf, micold_core::work_order::TaskId)> = sessions
+            .iter()
+            .filter(|(_, (task, _, _))| task.is_location())
+            .map(|(cwd, (task, _, _))| (cwd.clone(), task.clone()))
+            .collect();
+        if held.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let waiting: std::collections::HashSet<PathBuf> = {
+            let mut waits = self
+                .location_waits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            waits.retain(|_, list| {
+                list.retain(|(_, until)| *until > now);
+                !list.is_empty()
+            });
+            waits.keys().cloned().collect()
+        };
+        let occupied: std::collections::HashSet<PathBuf> = {
+            let inner = self.lock();
+            inner
+                .catalog
+                .workspace()
+                .sessions
+                .iter()
+                .flat_map(|(project, list)| {
+                    list.iter()
+                        .filter(|s| !s.archived)
+                        .map(move |s| s.location.cwd(project))
+                })
+                .collect()
+        };
+        for (cwd, task) in held {
+            if !occupied.contains(&cwd) && !waiting.contains(&cwd) {
+                self.task_tokens.end(&task);
+                sessions.retain(|_, (id, _, _)| *id != task);
+                self.task_allowlist
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .retain(|_, (id, _)| *id != task);
+            }
+        }
+    }
+
+    /// The orchestrator's `EndTask` (FR-009): a location's task ends only when its location is
+    /// empty and no create waits, so a repeated or late one never ends it under a session (review
+    /// A F2); any other task ends now.
+    pub fn end_task_asked(&self, task: &micold_core::work_order::TaskId) {
+        if task.is_location() {
+            self.end_vacant_locations();
+        } else {
+            self.end_task(task);
+        }
     }
 
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
@@ -3518,6 +3689,9 @@ impl DaemonState {
         }
         // After `inner` is released: the lock order is `setup`, then `inner`.
         self.setup(|runs, _| runs.unwatch_all(id));
+        // A `location` order whose `SessionCreate` will never come now waits no more (#2126 M6,
+        // review A round 2 F2); after `inner`, which the vacancy check takes.
+        self.drop_location_waits(|_, client, _| client == id);
         self.presence
             .lock()
             .expect("presence mutex poisoned")
@@ -6967,6 +7141,7 @@ impl DaemonState {
         };
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
+        self.end_vacant_locations();
         Ok(Self::end_removed(ptys))
     }
 
@@ -7128,6 +7303,7 @@ impl DaemonState {
             (ids, ptys)
         };
         self.revoke_tool_credentials(&ids);
+        self.end_vacant_locations();
         Ok(Self::end_removed(ptys))
     }
 
@@ -7155,6 +7331,7 @@ impl DaemonState {
         if owner.is_some() {
             self.remove_pasted_images(session, worktree.as_deref());
         }
+        self.end_vacant_locations();
         Ok((owner, Self::end_removed(ptys)))
     }
 
@@ -10677,6 +10854,45 @@ mod offered_tests {
 
     /// 1289 A2 (a), contract P2: the offered bin, then the home's `.local/bin`, then mise's shims,
     /// then the resolved `PATH`, for terminals and AI CLI launches alike (FR-001, FR-005, FR-006).
+    /// #2126 M6 (drift-M5b.md): a shell in a location whose task holds a token asks the task's
+    /// socket, and a GitHub submodule named by an SSH URL is fetched over HTTPS with it; a task
+    /// with no token rewrites nothing, and a shell elsewhere gets neither.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_in_a_tasks_location_gets_its_git_environment_and_ssh_rewrite() {
+        use micold_core::scoped_credential::SecretToken;
+        use micold_core::work_order::{HandedToken, TaskId};
+        let store = tempfile::tempdir().unwrap();
+        let (state, _) = daemon(store.path());
+        let (with, without, elsewhere) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let token = HandedToken::new("org", SecretToken::new("ghp_shell_test"));
+        state
+            .begin_session_task(&TaskId::new("a"), "p", Some(&token), &[], &[], with.path())
+            .unwrap();
+        state
+            .begin_session_task(&TaskId::new("b"), "q", None, &[], &[], without.path())
+            .unwrap();
+        let has = |env: &[(String, String)], name: &str| env.iter().any(|(k, _)| k == name);
+        let rewrites = |env: &[(String, String)]| {
+            env.iter()
+                .any(|(k, v)| k.starts_with("GIT_CONFIG_VALUE_") && v == "git@github.com:")
+        };
+        let shell = state.shell_env_for(with.path());
+        assert!(has(&shell, crate::task_tokens::TASK_SOCK_ENV), "{shell:?}");
+        assert!(rewrites(&shell), "{shell:?}");
+        assert!(!shell.iter().any(|(_, v)| v.contains("ghp_shell_test")));
+        let plain = state.shell_env_for(without.path());
+        assert!(has(&plain, crate::task_tokens::TASK_SOCK_ENV) && !rewrites(&plain));
+        let other = state.shell_env_for(elsewhere.path());
+        assert!(!has(&other, crate::task_tokens::TASK_SOCK_ENV) && !rewrites(&other));
+        state.end_task(&TaskId::new("a"));
+        state.end_task(&TaskId::new("b"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_sandbox_spawn_path_puts_the_home_folders_after_the_offered_bins() {
@@ -11300,4 +11516,91 @@ pub fn resolve_ssh_aliases_known(
         .then_some(host_ssh);
     let resolve = micold_core::github::known_github_aliases(known, fallback);
     micold_core::github::resolve_ssh_aliases_with(remotes, &resolve)
+}
+
+#[cfg(test)]
+mod location_wait_tests {
+    use super::*;
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::JsonFileStore;
+    use micold_core::work_order::TaskId;
+
+    /// A daemon, a location directory with no session, and a `location` order `client` sent for
+    /// it (its `SessionCreate` not yet arrived), already asked to end by the orchestrator.
+    fn waiting(store: &Path, client: ClientId) -> (DaemonState, PathBuf, TaskId) {
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.join("p.json"))),
+            Box::new(JsonFileSettingsStore::at(store.join("s.json"))),
+        ));
+        let cwd = store.join("loc");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let task = TaskId::for_location("p#");
+        state
+            .begin_location_task(client, &task, "github.com/o/r", None, &[], &[], &cwd)
+            .unwrap();
+        state.end_task_asked(&task);
+        assert_eq!(state.task_at(&cwd), Some(task.clone()), "the wait keeps it");
+        (state, cwd, task)
+    }
+
+    /// Review A round 2 F2: a client that drops its link before its `SessionCreate` waits no more,
+    /// so the location's task ends with it rather than outliving the orchestrator's `EndTask`.
+    #[test]
+    fn a_wait_ends_when_its_client_disconnects() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd, _) = waiting(store.path(), 7);
+        state.deregister(8);
+        assert!(
+            state.task_at(&cwd).is_some(),
+            "another client's leaving keeps it"
+        );
+        state.deregister(7);
+        assert_eq!(state.task_at(&cwd), None, "the task outlived its client");
+    }
+
+    /// Review A round 2 F2: a wait past its deadline ends a vacant location's task on the next
+    /// tick, with nothing else removing a session to run the check.
+    #[test]
+    fn an_expired_wait_ends_a_vacant_locations_task() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd, _) = waiting(store.path(), 7);
+        state.expire_location_waits_at(Instant::now());
+        assert!(state.task_at(&cwd).is_some(), "a live wait keeps it");
+        state.expire_location_waits_at(
+            Instant::now() + LOCATION_WAIT + std::time::Duration::from_secs(1),
+        );
+        assert_eq!(state.task_at(&cwd), None, "the expired wait kept the task");
+    }
+
+    /// Merge of #2175 into M6: a location's order brings its project's allowlist to the sessions
+    /// there, and the allowlist goes with the task when the last session leaves.
+    #[test]
+    fn a_locations_allowlist_lasts_as_long_as_its_task() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, cwd) = (
+            DaemonState::new(Catalog::load(
+                Box::new(JsonFileStore::at(store.path().join("p.json"))),
+                Box::new(JsonFileSettingsStore::at(store.path().join("s.json"))),
+            )),
+            store.path().join("loc"),
+        );
+        std::fs::create_dir_all(&cwd).unwrap();
+        let task = TaskId::for_location("p#");
+        let names = ["M6_MERGE_PROBE".to_owned()];
+        state
+            .begin_location_task(7, &task, "github.com/o/r", None, &names, &[], &cwd)
+            .unwrap();
+        assert!(state.env_allowlist_for(&cwd).contains(&names[0]));
+        state.end_task_asked(&task);
+        state.location_create_settled(7, &cwd);
+        assert_eq!(
+            state.task_at(&cwd),
+            None,
+            "the vacant location kept its task"
+        );
+        assert!(
+            !state.env_allowlist_for(&cwd).contains(&names[0]),
+            "the ended task's allowlist outlived it"
+        );
+    }
 }

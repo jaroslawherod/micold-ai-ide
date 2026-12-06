@@ -90,15 +90,18 @@ Format: `[ID] [P?] [Story] Description` (`[P]` = different files, no dependency)
 
 Migration is two steps, so no milestone deletes what a later one still needs: step 1 (here, `migration/1`) uploads projects and the token and deletes only the token file; step 2 (M8, `migration/2`) uploads Jira and review settings; `projects.json` and per-project settings are deleted only in M9, when the daemon runs stateless (contracts/migration.md).
 
-- [ ] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test
-- [ ] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
-- [ ] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests answer `unsupported` only for a work-order-capable daemon, an older daemon keeps them
-- [ ] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
-- [ ] T053 [US4] Implement `migration.rs`, `orchestrator/migrate_daemon.rs`, `migrations` table, daemon `migration.pending` marker, Upload/Ack/Complete/Confirmed messages (contracts/migration.md, format 1)
-- [ ] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
-- [ ] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
-- [ ] T056 [US4] User guide migration note and `daemon-configuration.md` update
-- [ ] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept
+- [x] T049 [US4] Red core `migration.rs`: merge and dedupe by identity, token name collision, two paths one repository, idempotent property test (a seeded 500-case generator in a plain `#[test]`, `a_retried_upload_changes_nothing`: `proptest` is no dev-dependency of micold-core; drift-M6.md)
+- [x] T050 [US4] Red integration with link cut at each step: retry yields no duplicate (SC-005, SC-010); sessions in flight survive; two daemons on one repository; after `MigrationConfirmed` the token file is gone and `projects.json` and settings are intact
+- [x] T051 [US5] Red: `ListHeldTokens` matches the daemon's holdings (SC-007); block and per-daemon requests are refused `github_tokens_moved` only for a daemon announcing work-order and task-token capability, with the token store; an older daemon keeps them (drift-M6.md)
+- [x] T052 [US5] Red jest in `apps/client`: held-tokens view per daemon shows name, project and task, never a value, and an empty state (FR-017); en and pl keys exist
+- [x] T053 [US4] Implement `migration.rs`, `orchestrator/migrate_daemon.rs`, `migrations` table, daemon `migration.pending` marker, Upload/Ack/Complete/Confirmed messages (contracts/migration.md, format 1)
+- [x] T054 [US5] Implement `ClientMsg::ListHeldTokens`/`DaemonMsg::HeldTokens` and the held-tokens client view with en and pl strings; retire the per-daemon block and requests behind capability
+- [x] T055 [US4] Client migration notice and `unsupported` message, en and pl; jest
+- [x] T056 [US4] User guide migration note and `daemon-configuration.md` update
+- [x] T057 [US4] e2e (integration): upgraded pair migrates projects plus token, token file removed only after confirmation, projects file kept
+- [x] T057a [US2] Session orders from the orchestrator (M5b follow-up): a session created in an existing location is preceded by a `location` work order (`WorkOrderKind::Location`, task id `location:<location id>`, one task per location, a second session re-holds it keeping its socket); the orchestrator sends `EndTask` when the last session of the location ends or a lone create fails (`ws_session_token.rs`: two projects with two tokens over `/api/ws`, an older daemon gets none)
+- [x] T057b [US2] Session shells get the task's git environment and, with a token and `[git] ssh_to_https`, the SSH-to-HTTPS rewrite (drift-M5b.md gap; `state.rs` `shell_env_for` unit test)
+- [x] T057c [US2] Worktree orders keep working with a private GitHub submodule fetched by `git submodule update --init --recursive` with the handed-over token (`ws_worktree_token.rs`, kept green)
 
 ### M7 e2e of B on kind (US7, FR-015, FR-025, SC-012)
 

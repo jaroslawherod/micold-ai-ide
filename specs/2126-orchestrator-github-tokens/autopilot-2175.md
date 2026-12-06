@@ -10,7 +10,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2175
 - **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: M16 PR #2195 open (draft), awaiting CI and review B
+- **Phase**: M16 PR #2195 open (draft), main merged (protocol 106 and migration 0008 are main's held-tokens/migration; M16 renumbered to protocol 107, migration 0009), awaiting CI and review B
 - **Next step**: M16 (credential relay, T110–T119, T112a, T115a, T116a) in a fresh thread with `/speckit-autopilot resume`; jaro approved merging every #2175 PR on green (2026-12-06).
 
 ## Pull requests

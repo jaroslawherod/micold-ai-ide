@@ -3,7 +3,9 @@
 //! daemon's `TerminalLog*` messages become `terminal_*` messages (base64, at most [`CHUNK`] bytes
 //! each); typed input and resizes go the other way. Output the socket has not taken is held up to
 //! [`UNSENT_CAP`] bytes; past it the held output is dropped for one `terminal_gap`, so a slow
-//! socket never holds the daemon's link.
+//! socket never holds the daemon's link. When the relay itself falls behind the daemon and the hub
+//! ends its conversation as `slow-consumer`, it opens another from the position it reached, so
+//! what was dropped comes back as output or as a `terminal_gap`, never as silence (#2192).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,10 +13,14 @@ use std::sync::Arc;
 
 use base64::Engine;
 use micold_core::client_api::messages::{ServerBody, ServerMessage};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
+use micold_core::protocol::messages::{
+    ClientMsg, DaemonMsg, RefusedRequest, SessionProcess, TerminalLogCursor,
+};
 use micold_core::session::SessionId;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+
+use micold_core::protocol::routing::MissingReason;
 
 use super::list::Conversation;
 
@@ -195,6 +201,10 @@ pub(crate) struct Relay {
     pub serial: InputSerial,
     /// The socket's unsolicited messages.
     pub sink: mpsc::Sender<ServerMessage>,
+    /// The epoch of the log the socket reads.
+    pub epoch: u64,
+    /// The position after the last output the daemon sent this relay (read, gapped or reset).
+    pub next: u64,
 }
 
 impl Relay {
@@ -210,6 +220,8 @@ impl Relay {
         let name = self.session.0.to_string();
         let mut outbox = Outbox::new(name.clone());
         let mut reading = true;
+        // Its own handle, so the branches that read the daemon may change the relay.
+        let sink = self.sink.clone();
         loop {
             tokio::select! {
                 msg = self.conversation.recv(), if reading => match msg {
@@ -220,6 +232,9 @@ impl Relay {
                             reading = false;
                         }
                     }
+                    // The relay fell behind and the hub dropped what followed: read on from where
+                    // it got to, on a conversation of its own again (#2192).
+                    Err(_) if self.conversation.too_slow() && self.resume().is_ok() => {}
                     // The daemon's conversation failed (its link went): nothing more reaches
                     // the process, so input is refused from here (M1b review A F1).
                     Err(_) => {
@@ -254,7 +269,7 @@ impl Relay {
                         }
                     }
                 }
-                permit = self.sink.reserve(), if !outbox.is_empty() => {
+                permit = sink.reserve(), if !outbox.is_empty() => {
                     let Ok(permit) = permit else { return };
                     if let Some(message) = outbox.pop() {
                         permit.send(message);
@@ -264,30 +279,67 @@ impl Relay {
         }
     }
 
+    /// Open the log again on a new conversation, from [`Self::next`] of [`Self::epoch`]: the
+    /// daemon replays what is still retained, a `TerminalLogGap` over what is not, or a reset.
+    fn resume(&mut self) -> Result<(), MissingReason> {
+        let mut conversation = self.conversation.reopen()?;
+        conversation.send(&ClientMsg::TerminalLogOpen {
+            session: self.session,
+            process: self.process,
+            from: Some(TerminalLogCursor {
+                epoch: self.epoch,
+                pos: self.next,
+            }),
+        })?;
+        tracing::debug!(session = %self.session.0, pos = self.next, "terminal relay resumed");
+        self.conversation = conversation;
+        Ok(())
+    }
+
     /// Hold what `msg` says of this terminal; the `terminal_ended` when it ends the stream.
-    fn daemon(&self, msg: DaemonMsg, outbox: &mut Outbox, name: &str) -> Option<ServerBody> {
+    fn daemon(&mut self, msg: DaemonMsg, outbox: &mut Outbox, name: &str) -> Option<ServerBody> {
         match msg {
             DaemonMsg::TerminalLogBytes {
                 session,
                 epoch,
                 pos,
                 bytes,
-            } if session == self.session => outbox.output(epoch, pos, &bytes),
+            } if session == self.session => {
+                (self.epoch, self.next) = (epoch, pos + bytes.len() as u64);
+                outbox.output(epoch, pos, &bytes);
+            }
             DaemonMsg::TerminalLogGap {
                 session,
                 epoch,
                 from,
                 to,
-            } if session == self.session => outbox.gap(epoch, from, to),
+            } if session == self.session => {
+                (self.epoch, self.next) = (epoch, to);
+                outbox.gap(epoch, from, to);
+            }
             DaemonMsg::TerminalLogReset {
                 session,
                 epoch,
                 pos,
-            } if session == self.session => outbox.push(ServerBody::TerminalReset {
-                session: name.to_owned(),
-                epoch,
-                pos,
-            }),
+            } if session == self.session => {
+                (self.epoch, self.next) = (epoch, pos);
+                outbox.push(ServerBody::TerminalReset {
+                    session: name.to_owned(),
+                    epoch,
+                    pos,
+                });
+            }
+            // A resume found no running process: the stream is over.
+            DaemonMsg::SessionRequestRefused {
+                session,
+                request: RefusedRequest::TerminalLog,
+                ..
+            } if session == self.session => {
+                return Some(ServerBody::TerminalEnded {
+                    session: name.to_owned(),
+                    exit_status: None,
+                })
+            }
             // The link resumed past an overflowed backlog (#1730 FR-008).
             DaemonMsg::StreamGap { frames, bytes } => outbox.push(ServerBody::StreamGap {
                 stream: name.to_owned(),
@@ -361,6 +413,194 @@ mod tests {
             ]
         );
         assert_eq!(outbox.unsent(), 0);
+    }
+
+    /// An orchestrator's shared state over no store, and its save worker.
+    fn shared() -> (Arc<super::super::Shared>, super::super::save::SaveWorker) {
+        let store = Arc::new(micold_core::orchestrator::MemoryRegistryStore::default());
+        let (saving, saves) = super::super::save::SaveWorker::start(store).unwrap();
+        let shared = super::super::Shared::new(
+            Arc::new(super::super::SystemClock),
+            micold_core::orchestrator::Registry::default(),
+            saves,
+        );
+        (Arc::new(shared), saving)
+    }
+
+    /// The next message a conversation sends the daemon's link, with the link conn it is on.
+    async fn to_daemon(link: &mut mpsc::Receiver<bytes::Bytes>) -> (u64, ClientMsg) {
+        use micold_core::protocol::routing::{control_body, decode_routed_payload, RoutedBody};
+        loop {
+            let frame = link.recv().await.expect("the link stays registered");
+            let Ok(routed) = decode_routed_payload(&frame) else {
+                continue;
+            };
+            let RoutedBody::Opaque(inner) = routed.body else {
+                continue;
+            };
+            if let Some(Ok(msg)) = control_body(inner).map(serde_json::from_slice::<ClientMsg>) {
+                return (routed.header.conn.0, msg);
+            }
+        }
+    }
+
+    /// A daemon message as the inner payload of a link frame.
+    fn inner(msg: &DaemonMsg) -> Vec<u8> {
+        micold_core::protocol::routing::control_payload(msg).unwrap()
+    }
+
+    const BURST: u64 = 200;
+    const SIZE: u64 = 10;
+
+    /// A relay the hub has ended as `slow-consumer`, once it has opened the log again.
+    struct Resumed {
+        shared: Arc<super::super::Shared>,
+        _saving: super::super::save::SaveWorker,
+        daemon: micold_core::protocol::routing::WireDaemonId,
+        session: SessionId,
+        socket: mpsc::Receiver<ServerMessage>,
+        relay: TerminalHandle,
+        /// The link conn of the new conversation.
+        conn: u64,
+        /// Where it asked the log from.
+        from: TerminalLogCursor,
+    }
+
+    fn bytes(session: SessionId, pos: u64, len: u64) -> DaemonMsg {
+        DaemonMsg::TerminalLogBytes {
+            session,
+            epoch: 1,
+            pos,
+            bytes: vec![b'a'; len as usize],
+        }
+    }
+
+    /// The daemon outruns a relay: on this one thread nothing reads while it sends [`BURST`]
+    /// frames, so more live frames arrive than the hub lets wait for a route, and it ends the
+    /// relay's conversation as `slow-consumer`. Returns once the relay asked for the log again.
+    async fn flooded_until_resumed() -> Resumed {
+        let (shared, _saving) = shared();
+        let daemon = micold_core::protocol::routing::WireDaemonId::new("d1").unwrap();
+        let (link, mut link_rx) = mpsc::channel(4096);
+        shared.hub().register_link(&daemon, link);
+        let conversation = Conversation::open(&shared, &daemon).unwrap();
+        let (first, hello) = to_daemon(&mut link_rx).await;
+        assert!(matches!(hello, ClientMsg::Hello { .. }), "{hello:?}");
+        let session = SessionId(uuid::Uuid::new_v4());
+        let (sink, socket) = mpsc::channel(4096);
+        let relay = Relay {
+            conversation,
+            session,
+            process: SessionProcess::Primary,
+            serial: InputSerial::default(),
+            sink,
+            epoch: 1,
+            next: 0,
+        }
+        .spawn();
+        for i in 0..BURST {
+            let frame = inner(&bytes(session, i * SIZE, SIZE));
+            shared
+                .hub()
+                .from_daemon(&daemon, first, i + 1, None, &frame);
+        }
+        let reopened = async {
+            loop {
+                if let (conn, msg @ ClientMsg::TerminalLogOpen { .. }) =
+                    to_daemon(&mut link_rx).await
+                {
+                    return (conn, msg);
+                }
+            }
+        };
+        let (conn, open) = tokio::time::timeout(std::time::Duration::from_secs(10), reopened)
+            .await
+            .expect("the relay opens the log again after the hub ended it as too slow");
+        assert_ne!(conn, first);
+        let ClientMsg::TerminalLogOpen {
+            session: s,
+            from: Some(from),
+            ..
+        } = open
+        else {
+            panic!("{open:?}")
+        };
+        assert_eq!(s, session);
+        Resumed {
+            shared,
+            _saving,
+            daemon,
+            session,
+            socket,
+            relay,
+            conn,
+            from,
+        }
+    }
+
+    async fn next_message(socket: &mut mpsc::Receiver<ServerMessage>) -> ServerMessage {
+        tokio::time::timeout(std::time::Duration::from_secs(10), socket.recv())
+            .await
+            .expect("a message reaches the socket")
+            .expect("the relay runs")
+    }
+
+    /// #2192: the relay falls behind the daemon and the hub ends its conversation as
+    /// `slow-consumer`. It opens the log again from the position it reached, so the output the hub
+    /// dropped still reaches the socket, contiguous, instead of the stream going silent.
+    #[tokio::test]
+    async fn a_relay_ended_as_too_slow_resumes_from_where_it_got_to() {
+        let mut resumed = flooded_until_resumed().await;
+        let from = resumed.from;
+        assert_eq!(from.epoch, 1);
+        assert!(from.pos < BURST * SIZE, "the hub dropped some: {from:?}");
+        // The daemon replays the rest on the new conn.
+        let replay = inner(&bytes(resumed.session, from.pos, BURST * SIZE - from.pos));
+        resumed
+            .shared
+            .hub()
+            .from_daemon(&resumed.daemon, resumed.conn, 1, None, &replay);
+        let mut next = 0;
+        while next < BURST * SIZE {
+            let message = next_message(&mut resumed.socket).await;
+            let (pos, len) = output_pos(&message).unwrap_or_else(|| panic!("{message:?}"));
+            assert_eq!(pos, next, "contiguous: {message:?}");
+            next += len as u64;
+        }
+    }
+
+    /// #2192 review: a resume the daemon refuses (the process has no PTY any more) ends the stream
+    /// with `terminal_ended`, and input is refused from then on.
+    #[tokio::test]
+    async fn a_refused_resume_ends_the_stream() {
+        let mut resumed = flooded_until_resumed().await;
+        let refused = inner(&DaemonMsg::SessionRequestRefused {
+            session: resumed.session,
+            request: RefusedRequest::TerminalLog,
+            reason: "no running process".into(),
+        });
+        resumed
+            .shared
+            .hub()
+            .from_daemon(&resumed.daemon, resumed.conn, 1, None, &refused);
+        loop {
+            let message = next_message(&mut resumed.socket).await;
+            if output_pos(&message).is_some() {
+                continue;
+            }
+            assert!(
+                matches!(
+                    message.body,
+                    ServerBody::TerminalEnded {
+                        exit_status: None,
+                        ..
+                    }
+                ),
+                "{message:?}"
+            );
+            break;
+        }
+        assert!(resumed.relay.is_ended());
     }
 
     /// T014: more than 1 MiB unsent becomes one `terminal_gap` over what was dropped.

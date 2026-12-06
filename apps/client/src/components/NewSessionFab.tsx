@@ -1,10 +1,12 @@
 // New session as an MD3 FAB (2174 FR-038, contracts/client-ui.md NewSessionFab): `extended` ("New
 // session" beside its icon) at the top of the navigation drawer, `icon` (icon-only) at the top of the
 // rail, `floating` at the bottom end corner of the phone's list level, where the list keeps
-// `FAB_RESERVE` free below its last row. Disabled, its tooltip says why (`disabledReason`).
+// `FAB_RESERVE` free below its last row. Its tooltip names Alt+N (Option+N on macOS, FR-033);
+// disabled, it says why instead (`disabledReason`).
 import React from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
 import { FAB, useTheme } from "react-native-paper";
+import { withShortcut } from "../features/navigation/shortcuts";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
 import { Tooltip } from "./Tooltip";
@@ -54,7 +56,7 @@ export function NewSessionFab({ variant, label, onPress, disabledReason }: NewSe
           </Pressable>
         </Tooltip>
       ) : (
-        <Tooltip title={label}>{fab}</Tooltip>
+        <Tooltip title={withShortcut(label, "newSession")}>{fab}</Tooltip>
       )}
     </View>
   );

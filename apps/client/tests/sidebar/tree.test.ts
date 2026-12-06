@@ -9,6 +9,7 @@ import {
 } from "@micold/protocol";
 import { buildFixture } from "@micold/protocol/mock";
 import {
+  ancestorKeys,
   buildTree,
   defaultExpanded,
   visibleRows,
@@ -215,3 +216,14 @@ describe("worktreesInOrder", () => {
     ).toEqual(["main", "feature-2", "feature-3", "feature-4", "feature-5"]);
   });
 });
+
+describe("ancestorKeys", () => {
+  it("names every row above a session, so its worktree can be opened to show it (M4b auto-expand)", () => {
+    const fixture = buildFixture();
+    const tree = buildTree(fixture);
+    // feature-3 nests under feature-2, which is closed by default.
+    expect(ancestorKeys(tree, sessionId("d1-p1-l3-s1"))).toEqual(["d1", "d1/d1-p1", "d1/d1-p1/d1-p1-l1", "d1/d1-p1/d1-p1-l2", "d1/d1-p1/d1-p1-l3"]);
+    expect(ancestorKeys(tree, sessionId("none"))).toBeUndefined();
+  });
+});
+

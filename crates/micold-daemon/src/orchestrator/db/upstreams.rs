@@ -1,5 +1,5 @@
 //! The orchestrator's upstream credential rows and project mappings over the SQL store (#2175
-//! M16, migration 0008). Names, URLs, auth shapes and ids only: a value never reaches a statement.
+//! M16, migration 0009). Names, URLs, auth shapes and ids only: a value never reaches a statement.
 
 use std::sync::Arc;
 

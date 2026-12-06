@@ -17,7 +17,7 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { openLink } from "../../platform/openLink";
 import { spacing } from "../../theme/tokens.generated";
-import { isSessionStepKey } from "../navigation/keys";
+import { isSessionStepKey } from "../navigation/shortcuts";
 import { refusalMessage } from "../session/errors";
 import { registerPaste } from "./paste";
 import { initialStream, onEvent, reopen, takeSerial, type StreamAction, type StreamState } from "./stream";

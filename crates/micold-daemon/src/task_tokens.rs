@@ -161,6 +161,28 @@ impl TaskTokens {
         root.join(format!("micold-tasks-{}", user_id()))
     }
 
+    /// Hold `token` for `task` again, keeping its socket (#2126 M6): a second session in a
+    /// location joins the task in hand, and the sessions already there keep asking the same
+    /// socket, now answered with this value. `None` when `task` holds nothing yet.
+    pub fn refresh(
+        &self,
+        task: &TaskId,
+        project: &str,
+        token: Option<&HandedToken>,
+    ) -> Option<TaskEnv> {
+        let mut held = locked(&self.holdings);
+        let h = held.get_mut(task)?;
+        h.project = project.to_owned();
+        h.name = token.map(|t| t.name.clone());
+        h.value = token.map(|t| t.value.clone());
+        h.lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
+        h.lease_until = Instant::now() + h.lease;
+        Some(TaskEnv {
+            id: task.to_string(),
+            sock: h.sock.clone(),
+        })
+    }
+
     /// A holding for `task` of `project`, with its socket; `token` is `None` for a project no
     /// token is mapped to (its socket then answers [`Answer::Denied`] naming the project).
     /// Replaces an earlier holding of the same task.
@@ -515,6 +537,24 @@ mod tests {
         assert_ne!(e1.sock, e2.sock);
         assert_eq!(served(&e1).as_deref(), Ok(SECRET_A));
         assert_eq!(served(&e2).as_deref(), Ok(SECRET_B));
+    }
+
+    /// #2126 M6: a second session in a location re-holds the location's task; the first
+    /// session's socket stays and answers the new value.
+    #[test]
+    fn holding_a_task_again_keeps_its_socket_and_serves_the_new_value() {
+        let (_dir, tokens) = tokens();
+        let task = TaskId::new("location:d1:p#");
+        assert!(tokens.refresh(&task, "p", None).is_none());
+        let first = tokens
+            .hold(&task, "p", Some(&handed("a", SECRET_A)))
+            .unwrap();
+        let again = tokens
+            .refresh(&task, "p", Some(&handed("b", SECRET_B)))
+            .unwrap();
+        assert_eq!(first.sock, again.sock);
+        assert_eq!(served(&first).as_deref(), Ok(SECRET_B));
+        assert_eq!(tokens.held()[0].token_name, "b");
     }
 
     #[test]

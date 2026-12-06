@@ -1,4 +1,4 @@
--- Schema version 8 seed (#2175): version 7's rows plus one upstream credential and its project mapping.
+-- Schema version 8 seed (#2126 M6): version 7's rows plus one confirmed daemon migration.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -20,5 +20,4 @@ INSERT INTO project_registry VALUES ('default','remote:github.com/acme-org/tool'
 INSERT INTO project_placements VALUES ('default','remote:github.com/acme-org/tool','d1','/srv/tool','u1');
 INSERT INTO project_setup VALUES ('default','d1','p1','mise install','u1');
 INSERT INTO env_notices VALUES ('default','d1','["AWS_SECRET"]');
-INSERT INTO upstream_credentials VALUES ('default','2b7e1c0a-3d4f-4a5b-8c6d-7e8f9a0b1c2d','metrics','https://mcp.example.com/mcp','{"kind":"header","name":"Authorization","scheme":"Bearer"}',115,'u1');
-INSERT INTO project_upstreams VALUES ('default','remote:github.com/acme-org/app','2b7e1c0a-3d4f-4a5b-8c6d-7e8f9a0b1c2d');
+INSERT INTO migrations VALUES ('default','6b1f0c3e-2a4d-4e5f-8a9b-0c1d2e3f4a5b','d1','confirmed','["remote:github.com/acme-org/tool"]','daemon-d1',0,'u1');

@@ -191,6 +191,15 @@ that project and hands it to the daemon, and to no daemon that has no work for t
 - **Older daemons** that do not announce `task-token/1` are driven the old way and are handed no
   token; they keep using their own `[[github.tokens]]`, `gh` login or stored token until you update
   them.
+- **Your own stored token moves to the orchestrator.** On its first link to an orchestrator of this
+  version, the daemon uploads its projects and its stored *GitHub token* (the file in its GitHub
+  tokens directory), and the orchestrator keeps the token as `daemon-<daemon id>` (see
+  [orchestrator mode](orchestrator-mode.md#github-tokens-of-the-orchestrator)). Beside the token file
+  the daemon keeps `migration.pending` while the move is under way (a retry reuses its id) and writes
+  `migration-1.confirmed` once the orchestrator confirmed; only then is the token file deleted. On a
+  failure both files stay and the move is retried at the next link. `projects.json` is kept.
+- **Per-daemon token settings** are refused for a daemon that takes work orders; its settings list the
+  tokens it holds for work in progress (name, project, task) instead.
 
 ### `[ai]` and `[[ai.cli]]`
 

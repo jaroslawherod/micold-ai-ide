@@ -58,6 +58,7 @@ function stubApi(): Api {
     updateSettings: () => Promise.reject(new ApiError("unavailable")),
     getJiraToken: async () => false,
     setJiraToken: async () => false,
+    getHeldTokens: async () => [],
     getGithubTokens: async () => ({ enabled: false, saved: false }),
     setGithubTokensEnabled: async () => ({ enabled: false, saved: false }),
     setGithubToken: async () => ({ enabled: false, saved: false }),

@@ -90,6 +90,7 @@ pub const KINDS: &[&str] = &[
     "map_project_upstreams",
     "list_project_registry",
     "update_project",
+    "get_held_tokens",
 ];
 
 /// Whether `request` reads or changes.
@@ -118,6 +119,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetJiraToken { .. }
         | RequestBody::GetDaemonEnvAllowlist { .. }
         | RequestBody::GetGithubTokens { .. }
+        | RequestBody::GetHeldTokens { .. }
         | RequestBody::ListGithubTokens
         | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
@@ -228,7 +230,8 @@ mod tests {
             | "get_label_mapping"
             | "get_daemon_env_allowlist"
             | "dismiss_env_notice"
-            | "get_github_tokens" => r#","daemon":"d""#,
+            | "get_github_tokens"
+            | "get_held_tokens" => r#","daemon":"d""#,
             "set_startup_script" => r#","daemon":"d","script":null"#,
             "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
@@ -316,6 +319,7 @@ mod tests {
             "get_label_mapping",
             "get_daemon_env_allowlist",
             "get_github_tokens",
+            "get_held_tokens",
             "list_github_tokens",
             "list_upstream_credentials",
             "list_project_registry",

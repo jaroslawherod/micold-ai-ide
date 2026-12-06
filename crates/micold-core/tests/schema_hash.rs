@@ -366,9 +366,11 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// (`WorkOrder.token`, `WorkOrderKind::Clone`, `TokenUpdate`, `TokenRevoke`, `EndTask`); 103 → 104
 /// for #2174's worktree parent (`WorktreeSnapshot.parent_dir`); 104 → 105
 /// for #2175's explicit session environment (`WorkOrder.env_allowlist`, `SessionSummary.env_received`,
-/// `EnvNotice`, `EnvNoticeAck`, `EnvAllowlistGet`, `EnvAllowlistSet`); 105 → 106 for #2175's
+/// `EnvNotice`, `EnvNoticeAck`, `EnvAllowlistGet`, `EnvAllowlistSet`); 105 → 106
+/// for #2126's held tokens (`HeldTokensList`, `OperationResult::HeldTokens`) and its migration step 1
+/// (`MigrationStart`, `MigrationAck`, `MigrationConfirmed`, `MigrationFailed`); 106 → 107 for #2175's
 /// credential relay (`WorkOrder.upstreams`, `UpstreamUpdate`, `UpstreamRevoke`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 106;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 107;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

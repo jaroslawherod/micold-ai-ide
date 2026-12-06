@@ -37,6 +37,7 @@ pub mod hub;
 pub mod link;
 pub mod link_listener;
 pub mod list;
+pub mod migrate_daemon;
 pub mod ops;
 pub mod projects;
 pub mod query;
@@ -735,17 +736,22 @@ async fn serve_all(
     }
     // Served until this future ends.
     let _api = api.map(|api| {
+        let has_tokens = tokens.is_some();
         let directory = Arc::new(
             directory::InProcess::new(Arc::clone(&shared))
                 .with_tokens(tokens)
                 .with_github_api(api.options.github_api.clone()),
         );
-        AbortOnDrop(tokio::spawn(ws::serve(
+        // #2126 M6: each linked daemon's projects and token migrate into the registry.
+        let migrating =
+            has_tokens.then(|| AbortOnDrop(tokio::spawn(Arc::clone(&directory).migrate_linked())));
+        let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
             directory,
             api.options,
-        )))
+        )));
+        (serving, migrating)
     });
     // Served until this future ends.
     let _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));

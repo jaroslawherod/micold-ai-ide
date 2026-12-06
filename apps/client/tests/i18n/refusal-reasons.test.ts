@@ -8,6 +8,8 @@ import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refu
 // orchestrator's own reasons (contracts/terminal-ws.md).
 const REASONS = [
   "not_found",
+  // #2126 M6 (FR-013): a per-daemon GitHub token request for a daemon that takes work orders.
+  "github_tokens_moved",
   "already_exists",
   "invalid_input",
   "busy",

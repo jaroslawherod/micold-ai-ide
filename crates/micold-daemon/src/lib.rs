@@ -39,6 +39,7 @@ pub mod jira_reads;
 pub mod logging;
 pub mod mcp;
 pub mod mcp_relay;
+pub mod migration_files;
 pub mod ops;
 pub mod orchestrator;
 pub mod orchestrator_link;

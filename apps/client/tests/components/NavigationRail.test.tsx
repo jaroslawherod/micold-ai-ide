@@ -1,0 +1,61 @@
+// 2174 T108 (FR-026, US7 scenario 3, US11 scenario 1, contracts/client-ui.md NavigationRail): the
+// collapsed drawer, at most 80 px wide, holding the icon-only FAB, the destinations and the expand control.
+import React from "react";
+import { StyleSheet } from "react-native";
+import { Text } from "react-native-paper";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { NavigationRail } from "../../src/components/NavigationRail";
+import { renderWithApi } from "../support/renderWithApi";
+
+async function show() {
+  const onExpand = jest.fn();
+  const onOverview = jest.fn();
+  const { view } = renderWithApi(
+    <NavigationRail
+      label="Navigation"
+      expandLabel="Show navigation"
+      fab={<Text testID="fab">fab</Text>}
+      destinations={[{ id: "overview", icon: "view-dashboard-outline", label: "Overview", selected: true, onPress: onOverview }]}
+      onExpand={onExpand}
+    />,
+  );
+  await view;
+  return { onExpand, onOverview };
+}
+
+describe("NavigationRail", () => {
+  it("is a named navigation landmark at most 80 px wide", async () => {
+    await show();
+    const rail = screen.getByTestId("rail");
+    expect(rail.props.role).toBe("navigation");
+    expect(rail.props.accessibilityLabel).toBe("Navigation");
+    const style = StyleSheet.flatten(rail.props.style as never) as { width: number };
+    expect(style.width).toBeLessThanOrEqual(80);
+  });
+
+  it("orders the FAB, the destinations, then the expand control", async () => {
+    await show();
+    const ids: string[] = [];
+    const walk = (n: { props?: { testID?: string }; children?: unknown[] } | string) => {
+      if (typeof n === "string") return;
+      if (n.props?.testID && ["fab", "rail-destination-overview", "rail-expand"].includes(n.props.testID)) ids.push(n.props.testID);
+      for (const c of n.children ?? []) walk(c as never);
+    };
+    walk(screen.getByTestId("rail") as never);
+    expect([...new Set(ids)]).toEqual(["fab", "rail-destination-overview", "rail-expand"]);
+  });
+
+  it("a destination is a named button marked current when selected, and opens on press", async () => {
+    const { onOverview } = await show();
+    const dest = screen.getByRole("button", { name: "Overview" });
+    expect(dest.props["aria-current"]).toBe("page");
+    await act(async () => fireEvent.press(dest));
+    expect(onOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it("the expand control calls onExpand", async () => {
+    const { onExpand } = await show();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show navigation" })));
+    expect(onExpand).toHaveBeenCalledTimes(1);
+  });
+});

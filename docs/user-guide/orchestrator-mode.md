@@ -176,7 +176,19 @@ directory, readable only by the user the orchestrator runs as (directory mode `0
 machine or the volume holding its data directory, can read the values. Give each token the least
 access it needs.
 
-The per-daemon *GitHub token* in each daemon's settings still works as before.
+The per-daemon *GitHub token* in each daemon's settings still works for a daemon that takes no work
+orders from the orchestrator (an older daemon). A daemon that does is refused it (*This daemon takes
+its GitHub tokens from the orchestrator*); its settings show instead the tokens it holds for work in
+progress, by name, never by value.
+
+**Moving from a daemon's own token.** When an upgraded daemon links, the orchestrator takes over what
+the daemon had: its projects go into the registry below (a project already there gains the daemon as a
+placement) and its stored GitHub token becomes the orchestrator's token `daemon-<daemon id>`, mapped to
+those projects that had no mapping. A name already taken by another value gets the daemon's id added
+(`daemon-d1-d1`); an equal value is kept as it is. *Orchestrator GitHub tokens* then shows a notice,
+once, naming the token and its projects; *Got it* dismisses it in this browser. The daemon deletes its
+token file only after the orchestrator confirmed the import; a cut link or a restart retries it, and
+nothing is imported twice. Its `projects.json` stays for now.
 
 ### Projects and their tokens
 

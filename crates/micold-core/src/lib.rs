@@ -56,6 +56,7 @@ pub mod markdown;
 pub mod markup;
 pub mod mcp;
 pub mod metadata;
+pub mod migration;
 pub mod naming;
 pub mod navigation;
 pub mod notify;
