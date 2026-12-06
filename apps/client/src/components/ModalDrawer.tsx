@@ -4,9 +4,9 @@
 // overlay stack, so Escape closes it, as a press on the scrim does. Open, it takes the keyboard
 // (its first control) and keeps Tab inside; closed, it gives the keyboard back to `returnFocusTo`.
 import React, { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Animated, I18nManager, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useTheme } from "react-native-paper";
-import { push } from "../platform/dialogStack";
+import { isTop, push } from "../platform/dialogStack";
 import type { AppTheme } from "../theme/buildTheme";
 
 /** The drawer's width, in px (MD3 modal drawer: 360 at most, short of the window's width). */
@@ -47,7 +47,8 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
   close.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const off = push({ onDismiss: () => close.current() });
+    const entry = { onDismiss: () => close.current() };
+    const off = push(entry);
     // The first destination takes the keyboard once the portal has laid the drawer out.
     const node = panel.current as unknown as Focusable | null;
     const first = () => node?.querySelectorAll?.(FOCUSABLE)?.[0]?.focus?.();
@@ -55,6 +56,8 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
     // Tab stays inside the drawer while it is open (FR-043).
     const trap = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !node?.querySelectorAll) return;
+      // A dialog opened from the drawer keeps its own Tab order (review F2).
+      if (!isTop(entry)) return;
       const all = Array.from(node.querySelectorAll(FOCUSABLE)) as unknown as Focusable[];
       if (all.length === 0) return;
       const active = document.activeElement as unknown as Focusable;
@@ -72,7 +75,17 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
       focusOf(returnFocusTo.current)?.focus?.();
     };
   }, [open, returnFocusTo]);
+  // It slides in from the start edge (FR-005, T076).
+  const slide = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!open) return;
+    slide.setValue(0);
+    const run = Animated.timing(slide, { toValue: 1, duration: 200, useNativeDriver: false });
+    run.start();
+    return () => run.stop();
+  }, [open, slide]);
   if (!open) return null;
+  const from = (I18nManager.isRTL ? 1 : -1) * MODAL_DRAWER_WIDTH;
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
       <Pressable
@@ -83,7 +96,7 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
         onPress={onClose}
         style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.backdrop }]}
       />
-      <View
+      <Animated.View
         ref={panel}
         testID="modal-drawer"
         role="dialog"
@@ -99,12 +112,13 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
           backgroundColor: theme.extraColors.surfaceContainerLow,
           borderTopEndRadius: 16,
           borderBottomEndRadius: 16,
+          transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }) }],
         }}
       >
         <ScrollView testID="modal-drawer-body" style={{ flex: 1 }}>
           {children}
         </ScrollView>
-      </View>
+      </Animated.View>
     </View>
   );
 }

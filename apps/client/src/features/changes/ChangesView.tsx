@@ -137,6 +137,8 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   const t = useT();
   const { width: windowWidth } = useLayout();
   const wide = isWide(width ?? windowWidth);
+  // Below the breakpoint the list and a file's diff are two levels (2174 FR-030): the address names the file.
+  const levels = !wide && onFile !== undefined;
   // The header's PR and CI badge, and the pull request the source switch offers; a Refresh
   // (`generation`) reads it again with the list.
   const [generation, setGeneration] = useState(0);
@@ -182,11 +184,13 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
     setWanted(undefined);
     if (file) {
       select(file);
+      // A narrow view shows the comment's file at its own level (review F3).
+      if (levels) onFile?.(file.path);
       setFocus(wanted);
     } else {
       setMissing(wanted.path);
     }
-  }, [wanted, list, location.id, pr, select]);
+  }, [wanted, list, location.id, pr, select, levels, onFile]);
   // Notes of one location or one opening of the drawer do not outlive it.
   useEffect(() => {
     setMissing(undefined);
@@ -201,14 +205,14 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
     },
     [location.id, pr],
   );
-  // Below the breakpoint the list and a file's diff are two levels (2174 FR-030): the address names the file.
-  const levels = !wide && onFile !== undefined;
   const filesNow = list.kind === "ready" ? list.list.files : undefined;
   useEffect(() => {
     if (!levels || file === undefined || !filesNow || selected?.path === file) return;
     const named = filesNow.find((f) => f.path === file);
+    // A file the list does not hold (an old link) goes back to the list (review F4).
     if (named) select(named);
-  }, [levels, file, filesNow, selected?.path, select]);
+    else onFile?.(undefined);
+  }, [levels, file, filesNow, selected?.path, select, onFile]);
   const showList = !levels || file === undefined;
   const showDiff = !levels || file !== undefined;
   const entry = review.state.kind === "ready" ? review.state.entry : undefined;

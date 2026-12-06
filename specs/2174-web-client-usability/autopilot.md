@@ -101,9 +101,11 @@ None.
 
 ## Follow-ups not done
 
+- M3b unit (r1 fixes): client jest 1101, lint 0, typecheck 0, Chromium mock phone+md3 25 passed. No Rust changed since the M3b gate run (fmt/clippy green; env-only red `a_signed_commit_succeeds_with_the_delivered_key`), so `scripts/gate.sh` not re-run.
+
 - M3b unit: `scripts/gate.sh` (nextest shimmed to `cargo test`) at 3e2df01f: fmt and clippy green; one env-only failure, `micold-daemon session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no ssh-keygen signing here), GATE_EXIT=101, `scripts/tests/*.test.sh` not run. No Rust changed. Client jest 1097, lint 0, typecheck 0, Chromium mock e2e 105 passed; Firefox/WebKit left to CI.
 - M3b unit: the Settings route still has no drawer (its navigation icon writes `drawerCollapsed` only); the drawer's tree needs the home screen's navigation. Fits M4a/M4b (drift-M3b.md).
-- M3b unit: the modal drawer has no slide animation; `e2e/md3.spec.ts`'s filled/text-button counts are heuristics over computed styles (Paper exposes no button mode in the DOM): the filled count reads a `data-mode` attribute Paper does not set, so it always passes; a stronger check needs a marker on Paper buttons.
+- M3b unit (r1 fixes): `e2e/md3.spec.ts`'s filled/text-button counts are heuristics over computed styles (Paper exposes no button mode in the DOM); the filled count now matches a labelled button on an opaque saturated fill. Review A r1 F2 (Tab trap under a dialog), F3 (narrow comment open), F8 and the drawer slide have no automated test (cycle-log C5).
 - M3b unit: an unused catalog pair remains (`changes.close`, `changes.refresh` now only the labels are shown); the catalog tests did not object.
 
 - M3a unit (round-2 MINOR F1): the new e2e `after the browser's Back to the list, a wide pick then the narrow Back stays in Settings` passed in Chromium (mock build) with the fix stashed too, so it guards the behaviour but did not reproduce the stale flag; the fix (an effect clearing `pushed` on the list) is defensive.

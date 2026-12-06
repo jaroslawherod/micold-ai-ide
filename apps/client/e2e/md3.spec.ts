@@ -8,14 +8,15 @@ import { signIn } from "./helpers";
 
 const bg = (page: Page, testId: string) => page.getByTestId(testId).first().evaluate((el) => getComputedStyle(el).backgroundColor);
 
-/** Filled (contained) Paper buttons in view: Paper paints them on the primary colour. */
+/** Filled (contained) Paper buttons in view. Paper puts no mode in the DOM, so a filled button is one
+ * with a label on an opaque, saturated fill (primary); tonal and elevated fills are pale or grey. */
 async function filledButtons(page: Page): Promise<number> {
   return page.evaluate(() => {
-    const primary = getComputedStyle(document.querySelector('[data-testid="top-app-bar"]')!).color;
-    void primary;
+    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
     return Array.from(document.querySelectorAll('[role="button"]')).filter((b) => {
-      const s = getComputedStyle(b);
-      return s.backgroundColor !== "rgba(0, 0, 0, 0)" && b.getAttribute("data-mode") === "contained";
+      const [r = 0, g = 0, bl = 0, a = 1] = rgb(getComputedStyle(b).backgroundColor);
+      const label = Array.from((b.textContent ?? "").trim()).length > 1;
+      return label && a === 1 && Math.max(r, g, bl) - Math.min(r, g, bl) > 60;
     }).length;
   });
 }

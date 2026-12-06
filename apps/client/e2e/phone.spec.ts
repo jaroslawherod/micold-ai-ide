@@ -92,3 +92,29 @@ test("in Changes a tapped file opens as its own level, and its back arrow return
   await page.getByTestId("changes-file-back").click();
   await expect(page.getByTestId("changes-list")).toBeVisible();
 });
+
+// 2174 M3b review A round 1.
+test("F1: the back arrow from a session opened over another session returns to the list", async ({ page }) => {
+  await page.getByTestId("overview-session").first().click();
+  await expect(page.getByTestId("session-header")).toBeVisible();
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("modal-drawer").getByTestId("session-row").nth(1).click();
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+  await page.getByTestId("session-back").click();
+  await expect(page.getByTestId("overview-grid")).toBeVisible();
+  await expect(page.getByTestId("session-header")).toHaveCount(0);
+});
+
+test("F4: a file the Changes list does not hold shows the list, not an empty diff level", async ({ page }) => {
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click();
+  await expect(page.getByTestId("changes-list")).toBeVisible();
+  const url = new URL(page.url());
+  url.searchParams.set("file", "no/such/file.ts");
+  await page.evaluate((href) => {
+    history.pushState(history.state, "", href);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, url.toString());
+  await expect(page.getByTestId("changes-list")).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBeNull();
+});

@@ -162,4 +162,46 @@ describe("useSessionHistory", () => {
     act(() => back());
     expect(result.current).toMatchObject({ open: undefined, drawer: false });
   });
+
+  // 2174 M3b review A, round 1.
+  it("F1: the in-app back from a session over another session opens the list, not the session below", () => {
+    const { result } = renderHook();
+    act(() => result.current.go(a));
+    act(() => result.current.go(b));
+    act(() => result.current.up());
+    expect(result.current).toMatchObject({ open: undefined, changes: undefined });
+    expect(routerCalls.back).not.toHaveBeenCalled();
+  });
+
+  it("F5: a double tap on the in-app back while the browser is going back goes up one level", () => {
+    const { result } = renderHook();
+    act(() => result.current.openChanges(loc));
+    act(() => result.current.openFile("src/a.ts"));
+    routerCalls.back.mockImplementationOnce(() => undefined);
+    act(() => result.current.up());
+    act(() => result.current.up());
+    expect(routerCalls.back).toHaveBeenCalledTimes(1);
+    expect(routerCalls.replace).not.toHaveBeenCalled();
+  });
+
+  it("F6: after the browser's Back then Forward, the in-app back still pops the entry below", () => {
+    const { result } = renderHook();
+    act(() => result.current.openChanges(loc));
+    act(() => result.current.openFile("src/a.ts"));
+    act(() => back());
+    act(() => forward());
+    act(() => result.current.up());
+    expect(routerCalls.back).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ changes: loc, file: undefined });
+  });
+
+  it("F7: a remounted home screen still pops the entries pushed before", () => {
+    const first = renderHook();
+    act(() => first.result.current.openChanges(loc));
+    act(() => first.result.current.openFile("src/a.ts"));
+    act(() => roots.splice(0).forEach((r) => r.unmount()));
+    const { result } = renderHook();
+    act(() => result.current.up());
+    expect(routerCalls.back).toHaveBeenCalledTimes(1);
+  });
 });

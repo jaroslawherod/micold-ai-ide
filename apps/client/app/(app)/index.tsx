@@ -79,6 +79,9 @@ function Home() {
   const [endedNotice, setEndedNotice] = useState(false);
   // Its entry is replaced, so Back skips a session that has ended.
   useEffect(() => {
+    if (history.open !== undefined && !gone) setEndedNotice(false);
+  }, [history.open, gone]);
+  useEffect(() => {
     if (!gone) return;
     setEndedNotice(true);
     history.replace(undefined);
@@ -136,6 +139,8 @@ function Home() {
   // A new level starts at its top; the list at the offset it was left at.
   useEffect(() => {
     const y = listMemory.saved;
+    // Restored once: a later return to the list by another path starts at its top.
+    if (onList) listMemory.saved = 0;
     setScrolled(onList && y > 0);
     if (!onList || y === 0) return;
     restore.current = y;
@@ -192,7 +197,7 @@ function Home() {
         project={changesOf.project}
         location={changesOf.location}
         width={estimatedWidth}
-        onClose={history.up}
+        onClose={() => history.replace(undefined)}
         {...(history.file !== undefined ? { file: history.file } : {})}
         onFile={history.openFile}
       />

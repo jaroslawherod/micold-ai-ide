@@ -47,6 +47,39 @@ function parentOf(v: HomeView): HomeView {
   return {};
 }
 
+/**
+ * The entries this page went through, in module state so a remount of the home screen keeps it
+ * (2174 review F7). `pos` is the entry shown; a `popstate` is told Back from Forward by whether the
+ * URL it lands on is the entry below or above (F6). `pending` holds a `router.back()` until the URL
+ * changes, so a double tap goes up one level (F5).
+ */
+export const trail = {
+  keys: [] as string[],
+  pos: 0,
+  pending: false,
+  reset(key: string) {
+    this.keys = [key];
+    this.pos = 0;
+    this.pending = false;
+  },
+  push(key: string) {
+    this.keys = [...this.keys.slice(0, this.pos + 1), key];
+    this.pos = this.keys.length - 1;
+  },
+  replaceTop(key: string) {
+    this.keys = [...this.keys.slice(0, this.pos), key];
+  },
+  /** The URL now shows `key`; by the browser's history when `popped`. */
+  reached(key: string, popped: boolean) {
+    this.pending = false;
+    if (this.keys[this.pos] === key) return;
+    if (!popped) return this.reset(key);
+    if (this.pos > 0 && this.keys[this.pos - 1] === key) this.pos -= 1;
+    else if (this.keys[this.pos + 1] === key) this.pos += 1;
+    else this.reset(key);
+  },
+};
+
 export function useSessionHistory(): SessionHistory {
   const router = useRouter();
   const params = useGlobalSearchParams<Record<string, string | string[]>>();
@@ -67,9 +100,6 @@ export function useSessionHistory(): SessionHistory {
   const popped = useRef(true);
   // The last view asked for and not reached yet: a second request for it adds no entry.
   const asked = useRef<{ key: string } | null>(null);
-  // Entries this page pushed over the one it loaded with: the in-app back pops one of them, or else
-  // replaces the loaded entry with the level above.
-  const pushed = useRef(0);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     const listener = () => {
@@ -81,8 +111,7 @@ export function useSessionHistory(): SessionHistory {
   }, []);
   const seen = useRef<{ key: string; view: HomeView; fromHistory: boolean } | null>(null);
   if (!seen.current || seen.current.key !== key) {
-    // A step back by the browser leaves one pushed entry behind.
-    if (seen.current && popped.current) pushed.current = Math.max(0, pushed.current - 1);
+    trail.reached(key, popped.current);
     seen.current = { key, view, fromHistory: popped.current };
     popped.current = false;
     asked.current = null;
@@ -104,7 +133,8 @@ export function useSessionHistory(): SessionHistory {
       }
       asked.current = { key: k };
       popped.current = false;
-      if (how === "push") pushed.current += 1;
+      if (how === "push") trail.push(k);
+      else trail.replaceTop(k);
       // The page's other query parameters stay (one value each).
       const next: Record<string, string> = {};
       for (const [name, v] of Object.entries(others.current)) {
@@ -126,8 +156,11 @@ export function useSessionHistory(): SessionHistory {
   const openChanges = useCallback((id: LocationId) => open({ changes: id }), [open]);
   const up = useCallback(() => {
     const current = seen.current?.view ?? {};
-    if (pushed.current > 0) {
+    if (trail.pending) return;
+    const parent = keyOf(parentOf(current));
+    if (trail.pos > 0 && trail.keys[trail.pos - 1] === parent) {
       popped.current = true;
+      trail.pending = true;
       router.back();
     } else navigate(parentOf(current), "replace");
   }, [navigate, router]);
