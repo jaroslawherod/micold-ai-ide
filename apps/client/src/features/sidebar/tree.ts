@@ -198,6 +198,7 @@ export function ancestorKeys(tree: readonly TreeRow[], session: Session["id"]): 
 export function rowNames(
   row: TreeRow,
   sessionName: (s: Session) => string,
+  defaultLabel?: string,
 ): string[] {
   switch (row.kind) {
     case "daemon":
@@ -205,7 +206,8 @@ export function rowNames(
     case "project":
       return [row.project.name];
     case "worktree":
-      return [row.location.name, row.location.branch];
+      // The default worktree is shown as `defaultLabel` (2198 FR-001) and still found by its own name.
+      return [row.location.name, row.location.branch, ...(row.location.isDefault && defaultLabel ? [defaultLabel] : [])];
     case "session":
       return [sessionName(row.session)];
   }
@@ -226,6 +228,7 @@ export function visibleRows(
   expanded: ReadonlySet<RowKey>,
   filter = "",
   sessionName: (s: Session) => string = defaultName,
+  defaultLabel?: string,
 ): VisibleRow[] {
   const needle = filter.trim().toLowerCase();
   const out: VisibleRow[] = [];
@@ -234,7 +237,7 @@ export function visibleRows(
   const matches = (row: TreeRow): boolean => {
     const known = keep.get(row);
     if (known !== undefined) return known;
-    let any = rowNames(row, sessionName).some((n) =>
+    let any = rowNames(row, sessionName, defaultLabel).some((n) =>
       n.toLowerCase().includes(needle),
     );
     for (const c of childrenOf(row)) if (matches(c)) any = true;

@@ -1,0 +1,11 @@
+  ● AuthGate › forgets the sidebar's state when the session is lost, as a sign-out does (2198 M1)
+  ● Console
+  ● NewSessionDialog defaults and search › filters the locations by project, worktree or branch name, ignoring case
+  ● Sidebar tree › shows a Changes icon button on a worktree row that opens its Changes, and no Changes text line
+  ● closes the Changes view when the switcher opens a session
+  ● opens from the header and shows the picked session
+  ● setup row tag and failure notification (#2061 M6a2b) › tags a failed run and notifies it once; the notification opens the project's Setup
+  ● shows the breadcrumb, marks the open row and counts in the status bar
+  ● sidebar order moves (#2061 T089) and breadcrumb (T090) › shows the worktree by the given name, and filters by it (2198 FR-001)
+  ● visibleRows › finds the default worktree by its label and by its own name (2198 FR-001)
+Tests:       9 failed, 49 passed, 58 total

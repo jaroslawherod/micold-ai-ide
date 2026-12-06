@@ -315,6 +315,14 @@ Creating a worktree can take a few minutes when the repository runs setup script
 submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
 new worktree already chosen.
 
+In the sidebar, in the Overview and in the New session dialog a project's own (first) worktree reads
+**default worktree**, not the project's name. The worktree of the session you have open, or have just
+started, is expanded with that session selected; the other worktrees keep how you left them, and a
+worktree you close by hand stays closed until you open a session elsewhere. On a phone, the worktree
+you pick in the navigation drawer is still the one **New session** opens on after the drawer closes,
+until you open a session in another worktree or reload. A link `?session=…` to a session the sidebar
+has not listed yet is kept, and the session opens once it appears.
+
 When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
 default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
 issue or ticket number and title, branch, type and name (the issue's body is not filled in here).

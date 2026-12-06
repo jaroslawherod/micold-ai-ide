@@ -13,6 +13,7 @@ import { useFocusRing } from "../platform/focusRing";
 import type { AppTheme } from "../theme/buildTheme";
 import { spacing } from "../theme/tokens.generated";
 import { stateLabel, StateIndicator } from "./StateIndicator";
+import { locationTitle } from "../features/sidebar/worktreeLabel";
 
 /** A session line's fixed height: a line never grows when its state text changes. */
 const LINE_HEIGHT = 32;
@@ -36,13 +37,13 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
     <View
       testID="overview-card"
       role="group"
-      accessibilityLabel={t("overview.card", { project: project.name, name: location.name, sessions: row.sessions.length })}
+      accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
       style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }}
     >
       <Pressable
         testID="overview-card-open"
         accessibilityRole="button"
-        accessibilityLabel={t("overview.openChanges", { project: project.name, name: location.name })}
+        accessibilityLabel={t("overview.openChanges", { project: project.name, name: locationTitle(location, t) })}
         focusable
         onFocus={ring.onFocus}
         onBlur={ring.onBlur}
@@ -55,7 +56,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
             {project.name}
           </Text>
           <Text variant="titleMedium" numberOfLines={1}>
-            {location.name}
+            {locationTitle(location, t)}
           </Text>
           <Text variant="bodySmall" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
             {t("overview.branch", { branch: location.branch })}

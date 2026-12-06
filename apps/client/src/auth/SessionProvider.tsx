@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { useApi } from "../api/ApiProvider";
+import { resetSidebarState } from "../features/sidebar/sidebarState";
 import { createSessionStore, type SessionState, type SessionStore } from "./sessionStore";
 
 const SessionContext = createContext<SessionStore | undefined>(undefined);
@@ -10,7 +11,10 @@ const SessionContext = createContext<SessionStore | undefined>(undefined);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { auth } = useApi();
   const [store] = useState(createSessionStore);
-  useEffect(() => auth.onSessionLost(() => store.getState().clear()), [auth, store]);
+  useEffect(() => auth.onSessionLost(() => {
+      store.getState().clear();
+      resetSidebarState();
+    }), [auth, store]);
   return <SessionContext.Provider value={store}>{children}</SessionContext.Provider>;
 }
 

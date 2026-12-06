@@ -14,6 +14,7 @@ import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { DiffView } from "../../components/DiffView";
 import { ReviewBadges } from "../../components/ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
+import { locationTitle } from "../sidebar/worktreeLabel";
 import type { MessageId } from "../../i18n/catalog";
 import { isWide, useLayout } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
@@ -260,7 +261,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
       <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
         <IconAction icon={BACK_ICON} mirrored label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />
         <Text variant="titleMedium" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
-          {t("changes.title", { name: location.name })}
+          {t("changes.title", { name: locationTitle(location, t) })}
         </Text>
         <IconAction icon="refresh" label={t("changes.refreshLabel")} onPress={refresh} disabled={changes.refreshing} testID="changes-refresh" />
       </View>
