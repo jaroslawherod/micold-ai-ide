@@ -14,8 +14,9 @@ router remounts the home page and `AppShell` for each `?session=` entry.
 - **Kept terminals** (zustand): `KeptTerminal {id, daemon, shown}`, cap 8, replacing `visited`
   `useState` (FR-005).
 - **Terminal registry** (module): per session id `{ term: Terminal, next: position }`; the xterm
-  instance and its resume cursor. Disposed on eviction, session end or daemon change (FR-005).
+  instance and its resume cursor. Disposed on eviction, session end, daemon change or sign-out (FR-005); the sidebar, picked-worktree and registry stores are reset on sign-out (`features/shell/signOut.ts`).
 - **Terminal needs-update**: derived from the snapshot's daemon status `"needs-update"`; no new
-  state (FR-007).
+  state (FR-007). `SessionContent` and `TerminalPanes` pass the status (or a `needsUpdate` prop)
+  to `TerminalView` in place of the `online` boolean; no stream opens, so no refusal carries it.
 - **Subagent**: `{id, state: running | finished, background: boolean}`; on CLI exit mid-turn all
   non-finished are marked not running; a background one survives its parent turn's end (FR-010).

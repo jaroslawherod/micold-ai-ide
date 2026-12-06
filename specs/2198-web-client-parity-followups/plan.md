@@ -65,12 +65,12 @@ apps/client/src/
   features/sidebar/sidebarState.ts  # NEW zustand store: opened/closed/revealed, outlives the page
   features/sidebar/tree.ts          # default label source (FR-001)
   features/overview/Overview.tsx    # default label (FR-001)
-  app/(app)/index.tsx               # selectedLocation to a store (FR-003); `listed` to module/store, ?session= kept (FR-004)
+  ../app/(app)/index.tsx            # (apps/client/app/(app)/index.tsx) selectedLocation to a store (FR-003); `listed` to module/store, ?session= kept (FR-004)
   features/navigation/history.ts    # ?session= parsing, if the e2e shows the drop is here (FR-004)
   features/session/NewSessionDialog.tsx  # reads the picked-worktree store (FR-003)
-  features/session/{SessionContent,TerminalPanes,keptTerminals}.tsx/ts  # kept list to a store (FR-005)
+  features/session/{SessionContent,TerminalPanes,keptTerminals}.tsx/ts  # kept list to a store (FR-005); SessionContent/TerminalPanes pass the daemon status (replacing the `online` boolean) down to TerminalView for the needs-update note (FR-007)
   features/terminal/terminalRegistry.ts  # NEW: Terminal instance + `next` per session, outlives the page (FR-005)
-  features/terminal/TerminalView.web.tsx # attach/detach a registry terminal instead of create/dispose (FR-005); needs-update note (FR-007)
+  features/terminal/TerminalView.web.tsx # attach/detach a registry terminal instead of create/dispose (FR-005); needs-update note from the status prop (FR-007)
   features/transcript/*             # subagents, prefill (FR-010); no store change (FR-007 is a guard test)
   features/settings/{SettingsPage,StartupScript}.tsx                   # drawer, Edit gate (FR-008)
   features/navigation/shortcuts.ts  # no-daemon toast (FR-009); terminal keys: cause unknown until the e2e (see Risks)
@@ -99,7 +99,7 @@ guards it.
 
 | Layer | Covers |
 |---|---|
-| Jest unit | label helper, reveal/collapse reducer, `showTerminal`, refusal mapping, `{issue_body}` render, subagent state reducer, prefill dedupe, shortcut predicates |
+| Jest unit | label helper, sidebar reveal/collapse store, picked-worktree store, terminalRegistry (resume cursor, dispose on eviction, session end, daemon change, sign-out), needs-update derivation from daemon status, refusal mapping, `{issue_body}` render, subagent state reducer, prefill dedupe, shortcut predicates |
 | Playwright (mock API, 3 browsers) | every acceptance scenario, one spec per milestone |
 | Existing axe/geometry specs | stay green; a11y of `Choice` and drawers |
 | quickstart visual pass | not used: no visual redesign |
@@ -112,7 +112,7 @@ guards it.
   `Terminal` and its `next`; a returning view moves `term.element` into its container and reopens
   the stream from `next`. Risk: re-parenting an xterm element misrenders in one browser; the e2e
   runs on all three. Fallback (record, do not pre-build): replay from the daemon if the contract
-  allows. Registry entries are disposed on eviction (cap 8), session end, or daemon change.
+  allows. Registry entries are disposed on eviction (cap 8), session end, daemon change, or sign-out (module-level stores outlive `features/shell/signOut.ts`, so it resets the sidebar, picked-worktree and registry stores too). An offline or needs-update daemon never opens a stream, so no refusal arrives: the note is derived from the snapshot status passed to `TerminalView`, not from a refusal.
 - **`?session=` drop site (F3).** `index.tsx:75-89` already keeps a not-yet-listed id and replaces
   only a listed-then-dropped one (put back on purpose in 2061). The first M1 task is a failing e2e
   that reproduces the loss; likely sites are the `listed` ref reset by the remount, or a

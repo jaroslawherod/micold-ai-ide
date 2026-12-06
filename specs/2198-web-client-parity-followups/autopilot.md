@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-sz5kvf
 - **Started**: 2026-12-06
-- **Phase**: plan
-- **Next step**: plan review round 2 (prompt at /tmp/scratch-2198/plan-review-r2-prompt.txt, sonnet), then tasks unit
+- **Phase**: tasks
+- **Next step**: tasks review round 1 (prompt /tmp/scratch-2198/tasks-review-r1-prompt.txt, opus; REVIEW-NEEDED), then open the design PR (title/body in /tmp/scratch-2198/pr-title.txt, pr-body.md)
 
 ## Pull requests
 
@@ -19,6 +19,10 @@
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | | pending |
+| M2 | T010–T018 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | | pending |
+| M3 | T019–T026 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | pending |
+| M4 | T027–T032 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
 
 ## Decisions
 
@@ -29,6 +33,7 @@
 | D3 | plan | Needs-update refusal | Client only, from snapshot daemon status `needs-update`; no Rust change. FR-007 reworded | agent-resolved | directory.rs `missing()` sends `refused` with `reason: None`; SessionContent.tsx:157 precedent |
 | D4 | plan | Transcript mixing (F5) | No defect visible in code (`key={sessionId}`, per-view state, stale handles ignored); M2 ships a guard e2e, no store; if it fails the cause becomes a task | agent-resolved | SessionContent.tsx:155, TranscriptView.tsx:152-187 |
 | D5 | plan | `attentionSessions` (F6) | Dropped: already deleted in 2174 M4a | agent-resolved | drift-M4a.md:10 |
+| D6 | tasks | speckit-analyze | Forked skill needs an Agent (absent in cloud): consistency checked by hand. FR-001..011 each map to a task, tests precede code, a user-guide task sits in every milestone, all four tiers `full` | agent-resolved | tasks.md |
 
 ## Review rounds
 
@@ -37,7 +42,8 @@
 | spec | 1 | spec.md (opus) | a40d722 | 529d81cdd91c4a0f59aca12b8e9d62567c036bd0:a40d7223b63c8ad3d70f1de30f25963331cc1977 | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed) |
 | spec | 2 | spec.md fixes (sonnet) | 9baec22 | 9baec22c34ff5f99038f5e0dd3a05d465b94259a:1767d9ab977ec558f484b062e3dd30c2fe9568f6 | CLEAN (1 MINOR: FR-003 lifetime; fixed in clarify) |
 | plan | 1 | plan.md, research.md, data-model.md (opus) | 1ed83d213a93f0222f365b5de905655cbe79f8e9 | 337696050bebfb6489112d04b40f5d042bb540cf:5a60ef21fc9c1fa3eacbbd57b50c80d2bee1c315 | CHANGES (F1-F5 MAJOR, F6-F8 MINOR; all fixed) |
-| plan | 2 | plan fixes (sonnet) | pending | 3f1bd4cd1ed430a1f3ef46ca671f6355897aa616:930e152aacfc0c183a8fbb93550a45b821836967 | pending |
+| plan | 2 | plan fixes (sonnet) | 930e152aa | 3f1bd4cd1ed430a1f3ef46ca671f6355897aa616:930e152aacfc0c183a8fbb93550a45b821836967 | CLEAN (3 MINOR F1-F3: needs-update status path via SessionContent/TerminalPanes, Jest row, index.tsx path + sign-out reset; fixed, prose only) |
+| tasks | 1 | tasks.md, milestones (opus) | pending | c3d74aeb4fb85c8282b8ef030cce163d701e3b5e:13b15ac8fd701466bb49a623aea22c2bd1d1319d | pending |
 
 ## Declined review findings
 
