@@ -10,14 +10,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-sguqmg
 - **Started**: 2026-12-04
-- **Phase**: merge (M3)
-- **Next step**: Review A and B round 2 (sonnet, fix diff 72b8ddb..96f0e52, prompt /tmp/scratch-1729-m3/review-r2-prompt.txt, dispatched by the coordinator), then the PR (`PR: to-open`)
+- **Phase**: close
+- **Next step**: close unit (T040 quickstart walk-through), then the close PR
 - **Gate (M3)**: fmt, clippy core+workspace, `cargo test --workspace --no-fail-fast` (nextest stand-in), api-types check, client lint/typecheck/jest (1001) and the mock Playwright suite (65, Chromium) and the stack enrollment e2e (Chromium) all green; red only for the environment: `session_extras` needs `ssh-keygen`, `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail the same on origin/main here (no `rm` on their PATH, no docker). After the review fixes (96f0e52) the re-run was red only for `session_extras` plus the `orchestrator_route` `link_drop` load flake (passes alone and in its full binary); the fix diff touches no client, API-type or script file. The six root-only tests were skipped by the gate and are left to CI. Firefox and WebKit specs run only in CI.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2186 | M3 | merged | b9fd89a09 |
 | #2159 | M2 | merged | eed9787a7 |
 | #2153 | M1 | merged | 04b7c66cc |
 | #2145 | design | merged | 797fdc24e |
@@ -28,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
 | M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | merged eed9787a7 |
-| M3 | T033–T039 | full | Owner client API and web token UI, e2e | | PR open |
+| M3 | T033–T039 | full | Owner client API and web token UI, e2e | #2186 | merged b9fd89a09 |
 | close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
 
 ## Decisions
@@ -72,7 +73,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M3 PR #2186 squash-merged as b9fd89a09 (2026-12-06). Reviews: A (opus) CHANGES (1 MAJOR enroll_url port, 2 MINOR) fixed; round 2 (sonnet) CLEAN; B CLEAN, its tdd cycle-log MINOR declined. CI blockers on the way: a main bug (terminal output stall, fixed by #2192/PR #2194); #2174 replaced SettingsDialog with the Settings page, so the enrollment component test, mock and stack e2e now open Settings › Daemons via helpers `openSettings(page, "daemons")`, and times use `formatDateTime` (no toLocaleString). One sandbox_real_limits failure passed on re-run. Next: close unit (T040). Open follow-ups stay in *Follow-ups not done* (enroll does not say to set `[daemon] id`; link listener cannot use the built-in CA's files on a first start). Branch claude/project-thread-sguqmg holds this ledger.
 
 ## Open escalation
 
