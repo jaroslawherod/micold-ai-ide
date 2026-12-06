@@ -7440,13 +7440,26 @@ impl DaemonState {
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
                 let image = image_reference();
-                let reason = micold_core::cli_reason::start_refusal(
-                    plan.provider,
-                    resolved.env,
-                    place(&image),
-                    AttemptDir::Dir(&plan.cwd),
-                    launch,
-                );
+                // A missing script cannot be blamed when the CLI is not on the service's own PATH
+                // either: the script could not have helped, the CLI is not installed (#2190).
+                let own_path = std::env::var_os("PATH").unwrap_or_default();
+                let reason = if resolved.env == SpawnEnv::ScriptNotFound
+                    && !provider.is_available(&own_path)
+                {
+                    micold_core::cli_reason::start_refusal_not_installed(
+                        plan.provider,
+                        place(&image),
+                        launch,
+                    )
+                } else {
+                    micold_core::cli_reason::start_refusal(
+                        plan.provider,
+                        resolved.env,
+                        place(&image),
+                        AttemptDir::Dir(&plan.cwd),
+                        launch,
+                    )
+                };
                 tracing::warn!(
                     session = %id.0,
                     cli = provider.command(),

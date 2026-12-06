@@ -20,7 +20,8 @@ name="${SEED_NAME:-local}"
 repo="$dir/seed/demo"
 g() { git -C "$repo" -c user.name=micold-local -c user.email=local@micold.invalid "$@"; }
 
-mkdir -p "$dir/daemon" "$dir/orchestrator" "$dir/run" "$dir/repos"
+# $dir/home is the daemon sidecar's HOME (#2190): sessions' `~/.claude` persists on the data volume.
+mkdir -p "$dir/daemon" "$dir/orchestrator" "$dir/run" "$dir/repos" "$dir/home"
 chmod 700 "$dir/run"
 # The demo project is for tests only (BUG-2093): with SEED_DEMO=1 it is created and listed; without,
 # the catalog starts empty. projects.json is the user's catalog once it exists (#2071): the seed
