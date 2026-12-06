@@ -66,6 +66,19 @@ fn session_environments(cluster: &Cluster) -> String {
     in_daemon(cluster, &script)
 }
 
+/// What a scan for an AI CLI sees, for a timeout's message: each process of the daemon's container
+/// with its parent, state and command line, and the names (never values) of its environment.
+fn process_survey(cluster: &Cluster) -> String {
+    let survey = in_daemon(
+        cluster,
+        "for p in /proc/[0-9]*; do \
+         echo \"pid ${p#/proc/} $(sed -n 's/^PPid:\\t//p;s/^State:\\t//p' $p/status 2>/dev/null | tr '\\n' ' ') \
+         cmd: $(tr '\\0' ' ' <$p/cmdline 2>/dev/null | cut -c1-300) \
+         env: $(tr '\\0' '\\n' <$p/environ 2>/dev/null | cut -d= -f1 | tr '\\n' ' ')\"; done",
+    );
+    format!("--- the daemon container's processes ---\n{survey}")
+}
+
 /// Everything the daemon's processes were started with and hold in their environment.
 fn every_process(cluster: &Cluster) -> String {
     in_daemon(
@@ -482,9 +495,10 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
         "allowlist the probe",
     );
     let second = start_session(&mut ws, &daemon, &project, &location);
-    api.until(
+    api.until_explained(
         "the second session's environment",
         Duration::from_secs(60),
+        || process_survey(&cluster),
         || {
             session_environments(&cluster)
                 .contains(&format!("{PROBE_NAME}={PROBE_VALUE}"))

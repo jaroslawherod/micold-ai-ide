@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-23o613
 - **Started**: 2026-12-05
 - **Phase**: M17 reviews CLEAN after round 2; main merged in (has #2191 daemon image); PR #2202 awaiting CI (kind e2e first live run), then squash-merge
-- **Next step**: round 2 reviews on the fix diff (sonnet), CI rounds for the kind job on PR #2202 (relay test is blind-written: no kind here; needs #2191 for the Claude Code image).
+- **Next step**: CI round 2 on the fix below (kind job), then squash-merge. Earlier: CI rounds for the kind job on PR #2202 (relay test is blind-written: no kind here; needs #2191 for the Claude Code image).
 
 ## Pull requests
 
@@ -38,6 +38,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Q3 | clarify | FR-045 allowlist scope | per project, daemon-wide default | jaro 2026-12-05 | decision card |
 | D0 | spec | Where does E live? | Extends specs/2126-orchestrator-github-tokens/ (precedent: sub-epic D, 35f343d, PR #2141), appended text labelled Sub-epic E, no specs/2175-* dir | orchestrator override | prompt of this unit |
 | D1 | spec | FR-046 upgrade behaviour for an install with no allowlist? | Basics plus daemon-set variables only, plus a one-time notice listing dropped variable names (never values) | recommended default, per orchestrator | review round 1 F2 |
+
+## CI rounds (PR #2202)
+
+- Round 1 (41577fddf): kind job red only in `relay::a_real_session...`: the second session's env never held SECRET_PROBE. Root cause: the AI-CLI spawn path in `start_session_gated` added `task_env_for` but not the allowlisted variables (a shell, setup script and `ai_cli_env_for` use `passed_env_for`), so a real CLI never received an allowlisted name (FR-044, SC-020). Fix: use `passed_env_for` there. The timeout now prints a survey of the daemon container's processes (pid, parent, state, command line, env names).
 
 ## Review rounds
 

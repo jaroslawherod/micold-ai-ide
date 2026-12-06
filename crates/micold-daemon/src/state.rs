@@ -7917,10 +7917,11 @@ impl DaemonState {
                     return Err(io::Error::new(io::ErrorKind::NotFound, reason));
                 }
             }
-            // A work order's task gives the session its own git environment (#2126 M5b, FR-011).
+            // A work order's task gives the session its own git environment (#2126 M5b, FR-011) and the
+            // project's allowlisted variables (#2175, FR-044): the same choice as a shell's.
             let mut env = self
                 .ai_cli_env_overlay(with_launch_env(resolved.vars, plan.provider), plan.provider);
-            env.extend(self.task_env_for(&plan.cwd));
+            env.extend(self.passed_env_for(&plan.cwd));
             Some(env)
         } else {
             None

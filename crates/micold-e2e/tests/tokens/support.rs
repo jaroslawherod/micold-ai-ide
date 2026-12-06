@@ -41,7 +41,18 @@ impl Api {
     }
 
     /// Repeats `step` once a second until it gives a value, or panics after `within` naming `what`.
-    pub fn until<T>(&self, what: &str, within: Duration, mut step: impl FnMut() -> Option<T>) -> T {
+    pub fn until<T>(&self, what: &str, within: Duration, step: impl FnMut() -> Option<T>) -> T {
+        self.until_explained(what, within, String::new, step)
+    }
+
+    /// [`Self::until`], with `explain` added to the panic: what the caller saw when it gave up.
+    pub fn until_explained<T>(
+        &self,
+        what: &str,
+        within: Duration,
+        explain: impl Fn() -> String,
+        mut step: impl FnMut() -> Option<T>,
+    ) -> T {
         let started = Instant::now();
         loop {
             if let Some(v) = step() {
@@ -49,7 +60,8 @@ impl Api {
             }
             if started.elapsed() >= within {
                 panic!(
-                    "{what} did not happen within {within:?}\n{}",
+                    "{what} did not happen within {within:?}\n{}\n{}",
+                    explain(),
                     self.diagnostics()
                 );
             }
