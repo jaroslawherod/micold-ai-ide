@@ -113,6 +113,18 @@ describe("command palette", () => {
     expect(sent).toEqual(["/u"]);
   });
 
+  it("Alt+Enter and Shift+Enter on an open palette add a new line instead of picking a row", async () => {
+    await open();
+    const mod = (m: object) =>
+      act(async () => fireEvent(screen.getByLabelText("Prompt"), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: false, ...m }, preventDefault: () => undefined }));
+    await type("/cl");
+    await mod({ altKey: true });
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/cl\n");
+    await type("/cl");
+    await mod({ shiftKey: true });
+    expect(screen.getByLabelText("Prompt").props.value).not.toBe("/clear ");
+  });
+
   it("refuses to send a terminal-only command and keeps the draft; any other slash text is sent as written", async () => {
     const sent = await open();
     await type("/login");

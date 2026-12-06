@@ -533,7 +533,7 @@ collapsing the drawer to the rail widens the content pane by the difference.
   "Enter to send, Alt+Enter for a new line" hint (Option on macOS). (Q9; amended by BUG-2208)
   Enter sends; Alt+Enter and Shift+Enter insert a new line at the caret; Ctrl/Cmd+Enter still sends;
   nothing is sent while an IME composes or when the draft is blank; an open slash-command list still
-  takes Enter for the highlighted row. On a touch-only device (`(hover: none) and (pointer: coarse)`)
+  takes Enter (not Alt/Shift+Enter, which add a new line) for the highlighted row. On a touch-only device (`(hover: none) and (pointer: coarse)`)
   and on native, Enter keeps inserting a new line and Send sends, and the hint is not shown: the web
   cannot tell that a hardware keyboard is attached. The `?` sheet lists Enter (send) and Alt/Option+Enter,
   Shift+Enter (new line). The large editor keeps Ctrl/Cmd+Enter as Done.

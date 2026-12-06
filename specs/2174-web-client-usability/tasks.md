@@ -122,7 +122,7 @@ placeholder and Paste in the header. (FR-006, the back arrow and breadcrumb, shi
 
 - [X] T022 [P] [US8] Write failing Testing Library tests in `tests/components/ChoiceChip.test.tsx` for `ChoiceChip` (`label`, `value`, `options`, `onChange(v)`): a Paper `Chip` opening a `Menu` of options; picking one calls `onChange`; the open menu registers in `dialogStack` and Escape closes the menu only.
 - [X] T023 [P] [US8] Write failing jest tests in `tests/platform/keyboard.test.ts`: `isMac()` from `navigator.userAgentData.platform` or `navigator.platform`, detected once; `modKeyLabel()` is "Cmd" on macOS and "Ctrl" elsewhere.
-- [X] T024 [P] [US8] Write failing Testing Library tests in `tests/transcript/composerLayout.test.tsx`: the composer renders outside the transcript's scroll view; the effort chip (`effort-chip`) sits beside Send; the hint reads "Ctrl+Enter to send", "Cmd+Enter to send" when `isMac()` is true.
+- [X] T024 (reopened — BUG-2208, superseded by T130) [P] [US8] Write failing Testing Library tests in `tests/transcript/composerLayout.test.tsx`: the composer renders outside the transcript's scroll view; the effort chip (`effort-chip`) sits beside Send; the hint reads "Ctrl+Enter to send", "Cmd+Enter to send" when `isMac()` is true.
 - [X] T025 [P] [US8] Write failing Testing Library tests in `tests/terminal/placeholder.test.tsx` (a framed surface with `terminal-placeholder` showing "Connecting…" before the connection opens, "No output yet" once open and empty, the existing connection error when it fails, and no placeholder after the first output) and create `tests/session/sessionHeader.test.tsx` (a terminal session's Paste action is in the session header row).
 - [X] T026 [US8] Extend `e2e/terminal.spec.ts` (placeholder then output; Paste in the header) and add `e2e/composer.spec.ts` (the composer stays in the viewport while a long mock transcript scrolls), three browsers.
 
@@ -450,7 +450,7 @@ and M4 are each cut in two at the lines plan.md *Milestones* draws (ledger D15).
 ### M1b — Composer, terminal and Changes
 
 - **Tasks**: T022–T034
-- **Deliverable**: in an agent session the composer stays pinned below a scrolling transcript with an effort chip and a "Ctrl+Enter to send" hint; a new terminal shows "Connecting…" in a framed surface with Paste in the header; Changes opens on its first file, list and diff side by side on wide screens.
+- **Deliverable**: in an agent session the composer stays pinned below a scrolling transcript with an effort chip and an "Enter to send, Alt+Enter for a new line" hint (BUG-2208; was "Ctrl+Enter to send"); a new terminal shows "Connecting…" in a framed surface with Paste in the header; Changes opens on its first file, list and diff side by side on wide screens.
 - **Satisfies**: US8 acceptance scenarios 2–5; US9 acceptance scenarios 1–3 (wide layout); FR-027–FR-029, FR-030 (first file, side by side); SC-009; FR-034–FR-037 (this milestone's strings, controls, components and user guide)
 - **Verify**: `pnpm --filter @micold/client test`; mock e2e `e2e/composer.spec.ts`, `e2e/terminal.spec.ts`, `e2e/changes.spec.ts`; quickstart §B M1 items 4–5
 - **Depends on**: M1a

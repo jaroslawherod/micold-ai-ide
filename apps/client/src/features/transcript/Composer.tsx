@@ -207,7 +207,7 @@ export function Composer({ daemon, sessionId, effort, enabled, connected, pickFi
           setHighlight((h) => (h + (key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
           return;
         }
-        if (key === "Enter" || key === "Tab") {
+        if ((key === "Enter" && !altKey && !shiftKey) || key === "Tab") {
           stop();
           const row = rows[Math.min(highlight, rows.length - 1)];
           if (row) pick(row);
