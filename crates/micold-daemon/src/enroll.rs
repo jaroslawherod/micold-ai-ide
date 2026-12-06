@@ -4,7 +4,7 @@
 //! writes the key (0600), the certificate and, when it was given only a fingerprint, the CA
 //! certificate. Nothing but the CSR and the token leaves the machine; the private key never does.
 //!
-//! The command prints the `[orchestrator]` table for `daemon.toml` on stdout and every message on
+//! The command prints the `[orchestrator]` table for `daemon.toml`, with a comment naming the `[daemon] id` to set, on stdout and every message on
 //! stderr; neither carries the token or the key.
 
 use std::ffi::OsString;
@@ -469,7 +469,8 @@ fn check_reply(args: &EnrollArgs, key: &KeyPair, reply: &Reply) -> Result<(), En
     Ok(())
 }
 
-/// The `[orchestrator]` table the enrolled daemon runs with.
+/// The `[orchestrator]` table the enrolled daemon runs with, and a comment naming the
+/// `[daemon] id` to set.
 pub fn config_snippet(args: &EnrollArgs, enrolled: &Enrolled) -> String {
     let origin = {
         let rest = &args.enroll_url["https://".len()..];
@@ -478,6 +479,8 @@ pub fn config_snippet(args: &EnrollArgs, enrolled: &Enrolled) -> String {
     };
     format!(
         "# Enrolled as daemon id {id}; the certificate expires at Unix time {expires}.\n\
+         # Also set `id = \"{id}\"` in your existing [daemon] table: the orchestrator refuses a\n\
+         # daemon that announces another id.\n\
          [orchestrator]\nurl = \"{origin}\"\nca_file = \"{ca}\"\ncert_file = \"{cert}\"\nkey_file = \"{key}\"\n",
         id = enrolled.daemon_id,
         expires = enrolled.not_after,

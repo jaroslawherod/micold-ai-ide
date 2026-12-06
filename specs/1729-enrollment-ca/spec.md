@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-04
 
-**Status**: Draft
+**Status**: Closed 2026-12-06 — shipped in PRs #2145, #2153, #2159, #2186 and the close PR
 
 **Input**: Issue #1729, part of #1722 (orchestrator epic, `specs/orchestrator/spec.md` FR-012 to FR-014, FR-016). Comment of 2026-12-04: the web Daemons-settings token UI is delivered here (moved from #2061 M5g3b).
 

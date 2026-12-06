@@ -108,6 +108,12 @@ async fn enrolling_with_a_ca_file_writes_a_0600_key_and_a_certificate_for_that_k
         snippet.contains("[orchestrator]") && snippet.contains("key_file"),
         "{snippet}"
     );
+    assert!(
+        snippet.contains(&format!("id = \"{}\"", enrolled.daemon_id))
+            && snippet.contains("[daemon] table")
+            && snippet.matches("\n[daemon]").count() == 0,
+        "the snippet must tell the user to set [daemon] id, without a second [daemon] table: {snippet}"
+    );
     assert!(!snippet.contains(&token) && !snippet.contains("PRIVATE KEY"));
 }
 

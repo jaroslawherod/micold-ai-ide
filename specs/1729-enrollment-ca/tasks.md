@@ -73,7 +73,7 @@ dependency on an unfinished task).
 
 ## Phase 9: Polish
 
-- [ ] T040 Walk quickstart §A–§C and record results in `quickstart.md`
+- [x] T040 Walk quickstart §A–§C and record results in `quickstart.md` — results recorded in quickstart.md (close unit)
 
 ## Dependencies
 
@@ -121,3 +121,16 @@ revocation would ship a renew path that ignores revocation.
 - **Verify**: `mise run client-e2e`; `scripts/build-lock.sh cargo test -p micold-daemon --test client_enroll_api`
 - **Depends on**: M1, M2
 - **Tier**: full
+
+## Phase 10: TDD remediation
+
+Added by `/speckit.tdd.verify` (verdict FAIL, `tdd/verification.md`). The feature is not done until T041 and T042 are cleared.
+
+- [x] T041 [US4] Finding 2 (HIGH): add a core test where the store's `is_revoked` and `enrolled_daemon` error, asserting `RevocationSource::is_revoked` is `true` and `check_connect_tls` is `Refused`/`Revoked` (`crates/micold-core/src/orchestrator/enroll.rs:837-846`, test near `:1623`); prove with `scripts/build-lock.sh cargo test -p micold-core --lib orchestrator::` and with the mutant `unwrap_or(true)` to `unwrap_or(false)` now failing — done: `a_store_that_cannot_answer_counts_the_certificate_as_revoked` (core `fail_serial_lookups` hook); the `unwrap_or(false)` mutant now fails it
+- [x] T042 Finding 1 (HIGH): write `tdd/test-list.md` and `tdd/cycle-log.md` for this feature from the 19 test tasks, marking each behavior `TEST_AFTER` honestly (no invented red); for any behavior added from here on (T041, T043-T044) record the real red command and output before the fix; proof: `/speckit.tdd.verify specs/1729-enrollment-ca` lists no behavior without a recorded class — done: tdd/test-list.md and tdd/cycle-log.md, all 19 behaviors TEST_AFTER; T041/T043 recorded with their mutant runs
+- [x] T043 Finding 3 (MED): pin the 30 s nonce rule with literals, 30 s accepted and 31 s refused (`enroll.rs:1608-1612`); prove with the `NONCE_TTL_SECS` 30-to-3000 and `<`-to-`<=` mutants failing — done: `a_nonce_is_answerable_for_thirty_seconds_and_not_a_second_longer`; the `NONCE_TTL_SECS` 3000 mutant now fails it
+- [x] T044 Finding 4 (MED): assert the 16 KiB cap with `16 * 1024` literals instead of the imported `MAX_BODY` (`crates/micold-daemon/tests/enroll_http.rs:6,96-102`); proof: `scripts/build-lock.sh cargo test -p micold-daemon --test enroll_http` and the 160 KiB mutant failing — done: `enroll_http.rs` pins `16 * 1024`; `enroll_http` 5/5
+- [ ] T045 Finding 5 (MED): run the postgres cases once and record the result: `MICOLD_TEST_POSTGRES_URL=<url> scripts/build-lock.sh cargo test -p micold-daemon --test enroll_race --test orchestrator_store_enroll` (7 tests were ignored)
+- [ ] T046 [P] Finding 6 (MED): replace the fixed sleeps with `eventually`-style waits on the condition (`link_renew.rs:93,123,170`, `revoke_disconnect.rs:32,78`, `link_identity.rs:27`); proof: `scripts/build-lock.sh cargo test -p micold-daemon --test link_renew --test revoke_disconnect --test link_identity` green, three runs in a row
+- [ ] T047 [P] Findings 7, 8 (LOW): pin the protocol version in `apps/client/tests/settings/daemons.test.tsx:36` with a literal or drop the check, and assert the issued certificate's subject SAN at `enroll.rs:1069`; proof: `scripts/build-lock.sh cargo test -p micold-core --lib orchestrator::enroll` and the client jest run
+- [ ] T048 Run the web and e2e checks this audit could not: `mise run client-e2e` and the jest files for `EnrollmentTokens`, `CopyField`, `clipboard`, `refusal-reasons`; record results in `tdd/verification.md` re-run
