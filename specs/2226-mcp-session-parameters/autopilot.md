@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-kkz7cd
 - **Started**: 2026-12-06
 - **Phase**: spec
-- **Next step**: run the round-1 spec review (opus, rubrics/spec.md; not run by the spec unit), then the clarify unit
+- **Next step**: orchestrator runs spec review round 2 (sonnet, fix diff), then the clarify unit
 
 ## Pull requests
 
@@ -28,14 +28,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | spec | Bypass over MCP | Refused unless `confirm_bypass: true` (coordinator's safer option) | user (coordinator) | spec.md Clarifications |
-| D2 | spec | Kind when params given | Structured; #2225 owns the no-param default | agent-resolved | spec.md FR-006, FR-012 |
+| D2 | spec | Kind when params given | Structured; #2225 owns the no-param kind default only | agent-resolved | spec.md FR-006, FR-012 |
+| D3 | spec | Mode when structured and none given | Auto (existing structured default), whether structured by #2225 or by a parameter | orchestrator | spec.md FR-011 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 
-| Spec review | 1 | spec | - | c4334116948f02a08fc1ead6c444d360af2101a5:4b5a7ef8ec88fee8e94b58364a4bb7c99e597b63 | NOT RUN: the unit has no Agent tool; the orchestrator dispatches it (opus, rubrics/spec.md) |
+| Spec review | 1 | spec | - | c4334116948f02a08fc1ead6c444d360af2101a5:4b5a7ef8ec88fee8e94b58364a4bb7c99e597b63 | orchestrator-run (opus): 1 HIGH + 3 MEDIUM + 2 LOW, all fixed in spec.md (kind default vs Auto mode, terminal refusal dropped, FR-008/009 observable, create_worktree `start`, MCP-only edge, SC-001/004); effort levels verified against structured/effort.rs; round 2 by orchestrator |
 
 ## Declined review findings
 

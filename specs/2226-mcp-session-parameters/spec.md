@@ -42,15 +42,17 @@ confirmation in the same call.
   dialog; an agent has no dialog, so the confirmation is an explicit argument. The refusal names
   the flag.
 - Giving any session parameter makes the session structured, because only a structured session has
-  them. Combined with a CLI that has no structured mode, or with an explicit terminal request, the
-  call is refused and creates nothing. A call with no parameter keeps today's kind: **#2225** ("Start
-  every session in structured mode") changes that default, including for MCP, and this feature
-  neither does nor depends on it (FR-012).
-- Permission mode, model and effort reach the daemon the way the web client's choices do:
+  them. Combined with a CLI that has no structured mode (no MCP argument asks for a terminal
+  session, so that is the only refusal case), the call is refused and creates nothing. A call with
+  no parameter creates whatever kind main creates for it: **#2225** ("Start every session in
+  structured mode") owns that kind default, and this feature neither does nor depends on it
+  (FR-012). Only the kind default is #2225's: the permission mode is this feature's (next item).
+- Permission mode, model and effort reach the daemon through the paths the web client's choices use:
   permission mode in the session's creation, model and effort as the stored picks made before the
-  first start. No new daemon wire message.
-- The permission mode a session gets when none is named is whatever the creating path gives today
-  (and after #2206's creators, Auto for a structured Claude session); this feature adds no new
+  first start. No new daemon wire message. The observable result is stated in FR-008 and FR-009.
+- When the session is structured (by #2225's default or because a parameter was given) and no
+  `permission_mode` is given, its mode is Auto, the existing structured default (orchestrator
+  decision, round 1). A session that is not structured has no mode. This feature adds no other
   default (FR-011).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -73,7 +75,7 @@ session's mode from the daemon and the launch arguments of the stand-in Claude C
    `--permission-mode plan`.
 2. **Given** the same, **When** the mode is `accept_edits`, `default` or `auto`, **Then** the
    launch carries `acceptEdits`, no mode override, or `auto` respectively, matching what the web
-   dialog's choice launches.
+   dialog's choice launches (`default` carries no mode flag).
 3. **Given** `permission_mode: "bypass"` without `confirm_bypass`, **When** called, **Then** the
    call is refused, names `confirm_bypass`, and no session record exists.
 4. **Given** `permission_mode: "bypass"` with `confirm_bypass: true`, **When** called, **Then** the
@@ -94,8 +96,8 @@ The agent passes `model` (a model name the CLI accepts, such as `haiku`) and/or 
 
 1. **Given** `model: "haiku"`, **When** `create_session` is called, **Then** the session's stored
    model is `haiku` and the launch carries `--model haiku`.
-2. **Given** `effort: "high"`, **When** called, **Then** the launch carries `--effort high`, after
-   `--model` when both are given.
+2. **Given** `effort: "high"`, **When** called, **Then** the first launch carries `--effort high`,
+   and `--model` as well when both are given.
 3. **Given** all three parameters in one call, **When** called, **Then** the daemon received each
    exactly once and the launch carries all three.
 4. **Given** `create_worktree` with the parameters, **When** called, **Then** the session created
@@ -106,8 +108,7 @@ The agent passes `model` (a model name the CLI accepts, such as `haiku`) and/or 
 ### User Story 3 - Bad input is refused before anything is created (Priority: P2)
 
 An unknown mode, an unknown effort level, an empty or malformed model, a parameter for a CLI that
-has no structured mode, or a parameter with an explicit terminal request is refused with a message
-that lists what is accepted; nothing is created, no worktree and no session.
+has no structured mode is refused with a message that lists what is accepted; nothing is created, no worktree and no session.
 
 **Why this priority**: an agent corrects itself from the message; a half-created session would
 need cleanup.
@@ -127,20 +128,26 @@ need cleanup.
 
 ### User Story 4 - Omitting everything changes nothing (Priority: P2)
 
-A call with none of the parameters behaves exactly as before this feature: same kind, same mode,
-same reply shape.
+A call with none of the parameters behaves as before this feature: the kind is whatever main
+creates (#2225 owns that), a structured session gets the existing default mode Auto, and the reply
+has the same shape.
 
 **Independent Test**: the existing session-creation tests pass unchanged.
 
 **Acceptance Scenarios**:
 
-1. **Given** a call with no session parameter, **When** made, **Then** the session is created as
-   today and `confirm_bypass` alone (without `permission_mode: "bypass"`) has no effect.
+1. **Given** a call with no session parameter, **When** made, **Then** the session has the kind main
+   gives it, a structured one is in Auto mode, no `--model` or `--effort` is launched, and
+   `confirm_bypass` alone (without `permission_mode: "bypass"`) has no effect.
 
 ### Edge Cases
 
 - `confirm_bypass: true` with a mode other than `bypass`: accepted, ignored (an agent may always
   send it).
+- MCP only: this feature adds no browser surface and does not touch the web client's New session
+  dialog.
+- `create_worktree` takes the parameters inside its `start` argument; without `start` it creates no
+  session, so no parameter can be given (the schema has nowhere to put one).
 - `model: "default"` / `effort: "default"`: the CLI's own default, same as the clients' "Default"
   choice; no `--model`/`--effort` is launched.
 - A location that already has a session: the existing occupancy refusal comes first (feature 776),
@@ -151,7 +158,6 @@ same reply shape.
   the mode the daemon holds.
 - Two simultaneous calls for one location: the occupancy rule yields one session; the loser is
   refused as today and its parameters apply to nothing.
-- The web client and its browsers are not touched (the dialog already has the mode control).
 - A model the CLI later rejects: the same as a model picked in a client, handled by feature 943.
 
 ## Requirements *(mandatory)*
@@ -170,20 +176,24 @@ same reply shape.
 - **FR-005**: `permission_mode: "bypass"` MUST be refused unless `confirm_bypass` is `true`; the
   refusal MUST name `confirm_bypass`.
 - **FR-006**: Any session parameter MUST make the created session structured; with a CLI that has
-  no structured mode, or an explicit terminal request, the call MUST be refused with the existing
+  no structured mode, the call MUST be refused with the existing
   structured-mode refusal and create nothing.
 - **FR-007**: Validation MUST complete before any worktree, session record or process is created;
   a refused call changes nothing.
-- **FR-008**: The permission mode MUST reach the daemon as the web client's choice does (in the
-  session's creation), and the CLI MUST be launched with the flag that mode gives.
-- **FR-009**: Model and effort MUST be applied as the stored picks before the first start, so the
-  first launch carries them, the same as a pick made in a client.
+- **FR-008**: The session MUST be created in the requested permission mode: the daemon's session
+  holds that mode and the CLI is launched with the flag that mode gives (`--permission-mode
+  plan|acceptEdits|auto|bypassPermissions`; none for `default`).
+- **FR-009**: The first launch of the session MUST carry `--model <model>` and `--effort <level>`
+  for the picks given (none for `default`). The order of storing the picks and starting is left to
+  the plan. A pick the daemon refuses MUST leave no session: it is rolled back or validated up
+  front.
 - **FR-010**: The tools' reply MUST report the session's resulting permission mode, model and
   effort when any parameter was given.
-- **FR-011**: A call without any parameter MUST behave as before; this feature MUST add no default
-  of its own.
+- **FR-011**: A call without any parameter MUST behave as before: no `--model` or `--effort` is
+  launched, and a structured session gets the existing default mode Auto when no `permission_mode`
+  is given, whether it is structured by default (#2225) or by a parameter.
 - **FR-012**: This feature MUST NOT change which kind a call without parameters creates (that is
-  #2225) and MUST work whether #2225 has landed or not.
+  #2225's kind default only) and MUST work whether #2225 has landed or not.
 - **FR-013**: Every call with a parameter MUST be written to the MCP audit log with the parameter
   names and values (never the prompt), and a Bypass creation MUST be marked.
 - **FR-014**: An end-to-end test MUST create sessions through the MCP endpoint with each parameter
@@ -199,12 +209,14 @@ same reply shape.
 ### Measurable Outcomes
 
 - **SC-001**: For each of the five permission modes, a session created through MCP launches the
-  CLI with the same mode flag the web dialog's choice launches (5 of 5 verified by the e2e).
+  CLI with the same mode flag the web dialog's choice launches, and `default` launches no mode flag
+  (5 of 5 verified by the e2e).
 - **SC-002**: A session created with a model and an effort starts on both: the launch carries each
   exactly once (verified by the e2e).
 - **SC-003**: 100% of refused calls (bad value, Bypass unconfirmed, no structured mode) leave zero
   new sessions and zero new worktrees.
-- **SC-004**: Every existing MCP session-creation test passes unchanged.
+- **SC-004**: Every existing MCP session-creation test passes unchanged, and a call without
+  parameters on a structured session yields Auto mode with no `--model` or `--effort`.
 
 ## Out of scope
 
