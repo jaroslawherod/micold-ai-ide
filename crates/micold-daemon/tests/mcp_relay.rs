@@ -381,7 +381,7 @@ async fn a_replaced_value_is_used_at_once_and_a_revoked_one_fails_naming_the_cre
     rig.holdings.update(
         "metrics",
         &SecretToken::new("new-value"),
-        &[rig.task.clone()],
+        std::slice::from_ref(&rig.task),
     );
     let new = call(
         &rig.addr,
@@ -392,7 +392,8 @@ async fn a_replaced_value_is_used_at_once_and_a_revoked_one_fails_naming_the_cre
     )
     .await;
     assert!(status(&new).contains("200"), "{new}");
-    rig.holdings.revoke("metrics", &[rig.task.clone()]);
+    rig.holdings
+        .revoke("metrics", std::slice::from_ref(&rig.task));
     let gone = call(
         &rig.addr,
         "GET",
