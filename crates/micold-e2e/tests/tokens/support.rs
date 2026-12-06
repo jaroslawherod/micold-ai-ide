@@ -231,7 +231,12 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
             .iter()
             .find(|p| p["id"] == json!(project))?
             .clone();
-        assert_ne!(row["clone"]["state"], "failed", "the clone failed: {row}");
+        assert_ne!(
+            row["clone"]["state"],
+            "failed",
+            "the clone failed: {row}\n{}",
+            api.diagnostics()
+        );
         row["clone"].is_null().then_some(())
     });
     project

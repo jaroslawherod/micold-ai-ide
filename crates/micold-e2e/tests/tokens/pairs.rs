@@ -62,7 +62,8 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     let id = old["id"].as_str().expect("an id").to_owned();
     let reply = held(&api, &id);
     assert_eq!(reply["type"], "error", "{reply}");
-    assert_eq!(reply["code"], "unsupported", "{reply}");
+    assert_eq!(reply["code"], "refused", "{reply}");
+    assert_eq!(reply["reason"], "unsupported", "{reply}");
     assert_eq!(held(&api, DAEMONS[0])["type"], "held_tokens");
 
     // Within the range with work orders only: exactly that capability is listed.

@@ -139,7 +139,12 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-None.
+M7 part 2 (context cap). PR #2196 is open (draft), head after this commit. Kind job "orchestrator end to end on kind" is RED; findings from its logs (rounds at 5846977aa and 433330219):
+- Fixed: two sidecars shared one `/tmp` (daemon-1 exited "another daemon already owns the endpoint"): chart gives each its own `tmp-daemon-<i>`. `flow` (A) test passes with count 2. Daemon data dir is `/var/lib/micold-daemons/daemon-<i>` (PVC mode), used by migration.rs.
+- Fixed in this commit: pairs.rs asserts `reason == "unsupported"` with `code == "refused"` (the real reply); `cloned_project` prints diagnostics.
+- OPEN, the real blocker for `b_flow` and `migration` (clone of a private repo with a token fails `not_found_or_no_access` at once): the token clone's git env (`git_env_for_task` -> `helper_env`, core `scoped_credential/git_env.rs`) sets `GIT_CONFIG_COUNT` from 0, replacing the chart's `GIT_CONFIG_KEY_0` insteadOf (`https://github.com/` -> fake), and its helper is keyed on `GITHUB_BASE` (`https://github.com`; the daemon's `base_or_github()` in `project_clone.rs` only changes in tests via `set_base`). So the daemon's git goes to the real github.com. Options: (a) daemon env knob (like the orchestrator's `MICOLD_GITHUB_API_URL`), e.g. `MICOLD_GITHUB_GIT_URL=http://fake-github:8080`, read once into `base_or_github()`; with a base other than GitHub, `git_env_for_task` must also emit `url.<base>/.insteadOf = https://github.com/`; unit tests for it, set it in `ci/tokens.yaml` `daemons.env` instead of the GIT_CONFIG_* entries (keep them for `flow`'s untokened clone or drop if redundant); or (b) fake serves HTTPS for github.com with a CA the daemon trusts (heavier). (a) is preferred; record it in drift-M7.md (production knob for kind only, documented).
+- Then: pairs (`old-97` reply fixed, rest unverified: 96 needs_update/`hold_announcing` Err path, `list_daemon_details` row lookup by name), migration (token-file path, restart via `kill -TERM 1`, `migration-1.confirmed` content as the id, per-online-period trigger) are all untested on kind; read the next failure in `gh api repos/jaroslawherod/micold-ai-ide/actions/jobs/<id>/logs` (the suite prints pods/describe/logs when not Ready and `Api::diagnostics()` on failed waits). Each round is ~35 min.
+- Reviews A and B still owed (no Agent tool here); full gate left to CI. PR review request to the author failed (422: author), assignee set.
 
 ## Follow-ups not done
 
