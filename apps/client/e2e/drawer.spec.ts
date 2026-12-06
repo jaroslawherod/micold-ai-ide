@@ -140,12 +140,9 @@ test("New session from the rail starts on the open session's worktree, not one s
   await page.getByTestId("quick-switcher-field").fill("project-11 main");
   await page.keyboard.press("Enter");
   // Selected after the session opened: a new history entry would start the page afresh.
-  const row = page.getByTestId("location-row").nth(2);
-  const selected = (await row.getByTestId("location-name").textContent()) ?? "";
-  await row.click();
+  await page.getByTestId("location-row").filter({ hasText: "feature-5" }).first().click();
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
   const project = (await page.getByTestId("breadcrumb-project").textContent()) ?? "";
-  expect(selected).not.toBe("main");
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("rail").getByTestId("new-session-fab").click();
   await page.getByTestId("new-session-dialog").getByRole("button", { name: "Start" }).click();

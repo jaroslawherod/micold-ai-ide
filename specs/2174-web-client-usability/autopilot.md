@@ -114,6 +114,7 @@ None.
 
 ## Follow-ups not done
 
+- M4b unit (review A r2): below 600 px a worktree picked in the modal drawer is lost when the drawer closes (its history entry pops and the router remounts the home screen), so the floating FAB opens on the open session's worktree; pre-existing on origin/main, not fixed here.
 - M4b unit: no RTL e2e for the drawer, rail and resize handle (react-native-web pins `I18nManager.isRTL` to false and no RTL locale exists; jest covers the mirrored keys). M4a's review B MINORs on the pseudo-locale tree and the sticky header are folded into M4b; the Settings route drawer is still not (drift-M4b.md). M4a's Review B conformance re-dispatch not run (left noted). Drawer and shortcuts e2e ran in Chromium only locally.
 
 - M4a unit (red CI): real-stack e2e failed because sessions in non-default worktrees are collapsed by default (by design, `defaultExpanded`); stack.spec/terminal.spec now reveal the row via the sidebar filter. Product question left open: should the open session's worktree auto-expand? Not in spec. Review B MINORs not done: pseudo-locale assertion over sidebar-tree incl. filtered state (e2e/pseudo.spec.ts) and a check that filter/FAB/Add project stay visible while the tree scrolls.

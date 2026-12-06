@@ -264,8 +264,9 @@ export function Sidebar({
   const tree = useMemo(() => (snapshot ? buildTree(snapshot) : []), [snapshot]);
   const groups = useMemo(() => new Map((snapshot ? sidebarTree(snapshot) : []).flatMap((d) => d.projects.map((p) => [p.project.id as string, p] as const))), [snapshot]);
   const staleDaemons = useMemo(() => new Set(tree.filter((d) => isStale(d.daemon.status, connection)).map((d) => d.key)), [tree, connection]);
-  // The open session's worktree and those above it open once per session opened, so its row shows
-  // wherever it nests; closing one afterwards sticks (M4b, open question of M4a).
+  // The open session's worktree and those above it open each time a session is opened (from the
+  // Overview or another session), so its row shows wherever it nests; closing one while that session
+  // stays open sticks (M4b, open question of M4a).
   const revealed = React.useRef<SessionId | undefined>(undefined);
   useEffect(() => {
     if (open === undefined) revealed.current = undefined;
@@ -295,11 +296,7 @@ export function Sidebar({
   );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = snapshot && selected ? worktreesInOrder(snapshot).find((w) => w.row.key === selected)?.row.location.id : undefined;
-  // Unmounted (the drawer collapsed to the rail), nothing is selected: New session falls back to the open session's worktree.
-  useEffect(() => {
-    onSelectLocation?.(selectedLocation);
-    return () => onSelectLocation?.(undefined);
-  }, [selectedLocation, onSelectLocation]);
+  useEffect(() => onSelectLocation?.(selectedLocation), [selectedLocation, onSelectLocation]);
   const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
