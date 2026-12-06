@@ -92,6 +92,21 @@ test("the modal drawer takes focus, keeps it, and Escape, the scrim and Back clo
   await expect(page.getByTestId("overview-grid")).toBeVisible();
 });
 
+test("a dialog opened from the modal drawer keeps its own Tab order (Review A M3b F2)", async ({ page }) => {
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("modal-drawer")).toBeVisible();
+  await page.getByTestId("add-project-action").click();
+  const dialog = page.getByTestId("add-project-dialog");
+  await expect(dialog).toBeVisible();
+  const inDialog = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="add-project-dialog"]'));
+  // Tab runs inside the dialog and is not pulled back to the drawer behind it.
+  await expect.poll(inDialog).toBe(true);
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="modal-drawer"]'))).toBe(false);
+  }
+});
+
 test("a session chosen in the modal drawer closes it and opens the session", async ({ page }) => {
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("modal-drawer").getByTestId("session-row").first().click();

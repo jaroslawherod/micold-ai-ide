@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-rxqud6
+- **Worktree branch**: claude/project-thread-1bts5f
 - **Started**: 2026-12-05
-- **Phase**: close
-- **Next step**: close unit; a fresh thread runs `/speckit-autopilot resume`
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -25,6 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
 | #2189 | M4a | merged (squash) | 4e241b222a22875c719141fd404793a7bae7aa04 |
 | #2193 | M4b | merged (squash) | a40d7223b63c8ad3d70f1de30f25963331cc1977 |
+| close | close-out | open (number in the PR) | |
 
 ## Milestones
 
@@ -113,7 +114,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-Close starts from a40d7223b (PR #2193, M4b squash). All seven milestones merged; Review B ran on M4b (MINOR-ONLY, in Follow-ups), not on M4a. Close unit next.
+None.
 
 ## Open escalation
 
@@ -157,3 +158,30 @@ None.
 
 
 M3b merged as PR #2188 (squash 40c0eec1c). Reviews: A r1 CHANGES (8 MAJOR fixed), r2 CLEAN (2 of 3 MINOR fixed); B r1 CHANGES, r2 drift rows added. CI fixes: phone scroll-restore e2e tapped an off-screen row and raced WebKit smooth scroll; real-stack e2e used End session/Rename now in session-menu and role names duplicated by FAB/Overview (now testIDs); US3-3 counts session-attention. Flakes re-run: daemon ws_terminal::an_evicted_position_starts_with_a_gap, client tests/sidebar/latency.test.tsx (102 ms vs 100). Next: M4a; merge this branch's ledger in. Same cloud orchestration as the M3a note.
+
+## Close-out (2026-12-06)
+
+Checks: `speckit-tdd-verify` FAIL (tdd/verification.md; HIGH F1-F3 cleared in the close PR: T122-T124; T125-T129 left, reasons in tasks.md). `speckit-converge` not run: no unbuilt behaviour found; every task T001-T124 ticked; plan-drift.sh is blind to `.ts`/`.tsx` (its extension list lacks them), so TypeScript drift rests on the per-milestone drift-M*.md and Review B (M1a, M1b, M2, M3a, M3b, M4b CLEAN or MINOR-ONLY; M4a's Review B never ran, its tasks and files checked by hand in the close unit: every named file exists). This unit had no subagent tool: the diff was reviewed through the forked `code-review` skill (low): no findings. One real defect found by a new e2e and fixed: `ChoiceChip` did not return focus to the chip on the web (the ref was the wrapper).
+
+Local checks at close: client lint 0, typecheck 0, jest 1169, Chromium mock e2e 138 (full suite plus the three new cases); Firefox/WebKit left to CI.
+
+### E2E coverage (project rule: every behaviour covered by e2e)
+
+| Story / FRs | e2e spec files | Status |
+|---|---|---|
+| US1 Overview triage (FR-001-004, SC-001, SC-006) | overview.spec, smoke.spec | covered |
+| US2 phone levels, header, back (FR-005, FR-006, SC-002) | phone.spec, screenshots.spec, navigation.spec | covered; gap: a worktree picked in the modal drawer is lost when it closes (known bug, no test) |
+| US3 dialogs (FR-009-012, SC-004, SC-005) | dialogs.spec (Escape on 7 dialogs and the switcher, Start alone, location search added in close) | covered |
+| US4 Settings (FR-013-017, SC-008, SC-009) | settings.spec, settings-tokens.spec, settings-allowlist.spec, daemons.spec, pseudo.spec | covered |
+| US5 top bar, sign-in (FR-007, FR-008, SC-007) | topbar.spec, screenshots.spec | covered |
+| US6 tree (FR-018-020, FR-023, FR-024, SC-003) | sidebar.spec, projects.spec, stack/*.spec | covered on the mock; FR-022's `parent_id` on the real wire is covered by Rust and protocol tests only (no stack e2e); FR-024 shows the Changes icon on every row (D18) |
+| US7 resize, rail (FR-025, FR-026) | drawer.spec, topbar.spec, screenshots.spec | covered; RTL mirroring not possible on react-native-web (jest only) |
+| US8 composer, terminal (FR-027-029) | composer.spec (focus return added in close), terminal.spec | covered |
+| US9 Changes opens on a file (FR-030) | changes.spec | covered; narrow Changes comment open not covered (no mock comment) |
+| US10 shortcuts (FR-031-033, SC-010) | shortcuts.spec | covered; not covered: Alt+N with no daemon online, `?` and Alt+N typed into the terminal |
+| US11 MD3 layout (FR-038-043, SC-011-014) | md3.spec, screenshots.spec, drawer.spec, phone.spec | covered; SC-014 is a lint rule (jest tests/lint) not e2e |
+| FR-034 i18n, FR-035 a11y | pseudo.spec, md3.spec, sidebar.spec, drawer.spec, shortcuts.spec (axe) | covered |
+| FR-036 tooltips, focus, touch targets | shortcuts.spec, md3.spec, drawer.spec | covered |
+| FR-037 user guide | none | docs; no e2e by nature |
+
+Not e2e at all: the Settings page has no drawer (known gap, not built); M4a Review B never ran (checked by hand).
