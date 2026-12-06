@@ -175,7 +175,7 @@ impl Sandbox {
 
     /// Call `tool` as S1; it must succeed.
     async fn ok(&self, tool: &str, args: Value) -> Value {
-        call_ok(
+        call_ok_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(S1)),
             tool,
@@ -186,7 +186,7 @@ impl Sandbox {
 
     /// Call `tool` as S1; it must fail.
     async fn err(&self, tool: &str, args: Value) -> Value {
-        call_err(
+        call_err_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(S1)),
             tool,
@@ -233,12 +233,12 @@ impl Sandbox {
     /// Call `tool` as S1 with the scope its recorded links give it (spec 1857, FR-015), not the
     /// full view of [`Self::ok`]; it must succeed.
     async fn child_ok(&self, tool: &str, args: Value) -> Value {
-        call_ok(self.addr, &credential(&self.state, sid(S1)), tool, args).await
+        call_ok_terminal(self.addr, &credential(&self.state, sid(S1)), tool, args).await
     }
 
     /// [`Self::child_ok`]; it must fail.
     async fn child_err(&self, tool: &str, args: Value) -> Value {
-        call_err(self.addr, &credential(&self.state, sid(S1)), tool, args).await
+        call_err_terminal(self.addr, &credential(&self.state, sid(S1)), tool, args).await
     }
 
     /// Record `parent` as the parent of S1's worktree `caller`.
@@ -813,7 +813,9 @@ async fn at_confirm_each_send_an_unanswered_send_needs_confirmation_and_s2_is_un
     let (addr, bearer) = (s.addr, full_view_credential(&s.state, sid(S1)));
     let args = json!({"session": reference(s2), "text": TEXT});
     let call =
-        tokio::spawn(async move { call_err(addr, &bearer, "send_session_input", args).await });
+        tokio::spawn(
+            async move { call_err_terminal(addr, &bearer, "send_session_input", args).await },
+        );
 
     let prompt = tokio::time::timeout(BOUND, async {
         loop {

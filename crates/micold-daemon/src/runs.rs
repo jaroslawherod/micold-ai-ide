@@ -482,8 +482,8 @@ async fn run_one(
             worktree_dir: &run.names.dir_name,
             cwd: &cwd,
             cli,
-            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
-            // and client-API creates.
+            // #2225 D19: a run is not one of FR-002's entry points; its prompt goes in as one
+            // terminal paste (R4), so it stays a terminal session.
             structured: Some(false),
             additional: micold_core::occupancy::Additional::No,
             parameters: None,

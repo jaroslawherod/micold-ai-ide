@@ -81,12 +81,13 @@ pub async fn call(
             .map(Operation::audit_target)
             .unwrap_or_default()
     });
-    // What a create call picked (#2226, FR-013): names and values, never the prompt.
+    // What a create call picked (#2226, FR-013; `structured`, #2225): names and values, never
+    // the prompt.
     let picks = parsed
         .as_ref()
         .ok()
         .and_then(Operation::session_parameters)
-        .filter(|p| p.forces_structured())
+        .filter(|p| p.forces_structured() || p.structured.is_some())
         .cloned();
     let mut deferred = None;
     // `send_parent_input`'s session and parent ref, once chosen (FR-018).
@@ -149,6 +150,7 @@ pub async fn call(
             model = picks_field(&picks, "model").as_deref(),
             effort = picks_field(&picks, "effort").as_deref(),
             permission_mode = picks_field(&picks, "permission_mode").as_deref(),
+            structured = picks_field(&picks, "structured").as_deref(),
             bypass = picks
                 .as_ref()
                 .map(|p| p.permission_mode == Some(micold_core::session::PermissionMode::Bypass))
@@ -2289,9 +2291,8 @@ async fn create_session(
             worktree_dir: &dir,
             cwd: &cwd,
             cli,
-            // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
-            // and client-API creates.
-            structured: Some(false),
+            // #2225 FR-002 (6): omitted is structured for Claude Code, `false` a terminal one.
+            structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
         },

@@ -425,10 +425,11 @@ async fn refusals_create_nothing() {
     assert_eq!(s.starts(), starts);
 }
 
-/// US4, FR-011, FR-012, SC-004: no parameter changes nothing, and `confirm_bypass` alone is no
-/// parameter: the kind, the mode and the launch are those of a call without it.
+/// US4, FR-011, FR-012, SC-004: `confirm_bypass` alone is no parameter: the kind, the mode and
+/// the launch are those of a call without it. #2225 T014 (FR-002 (6), FR-008): that call is a
+/// structured session in Auto, launched with `--permission-mode auto` and no model or effort.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
+async fn no_parameter_and_confirm_bypass_alone_start_structured_in_auto() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     for (dir, extra) in [
@@ -444,20 +445,151 @@ async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
             assert!(out.get(field).is_none(), "{dir}: {field} in {out}");
         }
         let args = argv(&cwd);
-        for flag in ["--model", "--effort", "--permission-mode"] {
+        for flag in ["--model", "--effort"] {
             assert_eq!(count(&args, flag), 0, "{dir}: {flag} in {args:?}");
         }
         assert_eq!(
-            s.state.session_picks(id).unwrap().0,
-            PermissionMode::Default
+            value_of(&args, "--permission-mode").as_deref(),
+            Some("auto"),
+            "{dir}: {args:?}"
         );
-        // Today's kind for a call without parameters (#2225 owns changing it, FR-012).
+        assert_eq!(s.state.session_picks(id).unwrap().0, PermissionMode::Auto);
         assert_eq!(
             s.state.session_kind(id),
-            Some(SessionKind::Terminal),
+            Some(SessionKind::Structured),
             "{dir}"
         );
     }
+}
+
+/// #2225 T014 (FR-002 (6)(7), FR-007): `structured: false` gives a terminal session in Default from
+/// `create_session` and `create_worktree`; `create_worktree` with `structured` omitted (a lone
+/// `ai_cli`) starts a structured one in Auto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn structured_false_is_terminal_and_omitted_is_structured_for_both_tools() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("term");
+    let out = s
+        .call(
+            "create_session",
+            Sandbox::session_args("term", json!({"structured": false})),
+        )
+        .await;
+    let id = session_id(&out);
+    assert_eq!(s.state.session_kind(id), Some(SessionKind::Terminal));
+    assert_eq!(
+        s.state.session_picks(id).unwrap().0,
+        PermissionMode::Default
+    );
+
+    for (branch, extra, kind, mode) in [
+        (
+            "feat-omitted",
+            json!({}),
+            SessionKind::Structured,
+            PermissionMode::Auto,
+        ),
+        (
+            "feat-term",
+            json!({"structured": false}),
+            SessionKind::Terminal,
+            PermissionMode::Default,
+        ),
+    ] {
+        let mut args = json!({"branch": branch, "ai_cli": "claude_code"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let id = session_id(&s.call("create_worktree", args).await);
+        assert_eq!(s.state.session_kind(id), Some(kind), "{branch}");
+        assert_eq!(s.state.session_picks(id).unwrap().0, mode, "{branch}");
+    }
+}
+
+/// #2225 T014 (FR-007): a non-boolean `structured`, or `false` beside a structured pick, is refused
+/// as invalid input with the reason, and nothing is created.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_bad_structured_is_refused_and_creates_nothing() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("free");
+    let (sessions, dirs) = (s.sessions(), s.worktree_dirs());
+    for (extra, word) in [
+        (json!({"structured": "yes"}), "structured must be a boolean"),
+        (
+            json!({"structured": false, "model": "haiku"}),
+            "structured: false",
+        ),
+    ] {
+        let err = s
+            .refused(
+                "create_session",
+                Sandbox::session_args("free", extra.clone()),
+            )
+            .await;
+        assert_eq!(err["category"], json!("invalid_input"), "{extra}: {err}");
+        assert!(err["message"].as_str().unwrap().contains(word), "{err}");
+        let mut args = extra.clone();
+        args["branch"] = json!("feat-bad");
+        let err = s.refused("create_worktree", args).await;
+        assert_eq!(err["category"], json!("invalid_input"), "{extra}: {err}");
+    }
+    let err = s
+        .refused(
+            "create_session",
+            json!({"worktree": "free", "ai_cli": "copilot", "structured": true}),
+        )
+        .await;
+    assert!(
+        err["message"].as_str().unwrap().contains("structured"),
+        "{err}"
+    );
+    assert_eq!(s.sessions(), sessions);
+    assert_eq!(s.worktree_dirs(), dirs);
+}
+
+/// #2225 (M1 review): Auto is picked before the CLI says whether it has it; a CLI whose `init`
+/// reports `default` makes the MCP-created session Default with the #2206 notice flag.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_mcp_session_whose_cli_lacks_auto_falls_back_with_the_notice() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    // The daemon's server runs this; the test's tool server alone does not.
+    micold_daemon::server::spawn_mode_reports(Arc::clone(&s.state));
+    let cwd = add_worktree(s.project.path(), "fallback");
+    s.state.refresh_worktrees(s.project.path());
+    structured::stream_script(
+        &cwd,
+        "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-2225\",\"permissionMode\":\"default\"}\non-message\n",
+    );
+    let id = session_id(
+        &s.call(
+            "create_session",
+            Sandbox::session_args("fallback", json!({})),
+        )
+        .await,
+    );
+    let flagged = || {
+        s.state
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .flat_map(|p| p.sessions.iter())
+            .any(|row| row.id == id && row.auto_unavailable)
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !flagged() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the fallback was never flagged"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        s.state.session_picks(id).unwrap().0,
+        PermissionMode::Default
+    );
 }
 
 /// FR-013: the audit line names the parameters and values, marks Bypass, and never holds the prompt.

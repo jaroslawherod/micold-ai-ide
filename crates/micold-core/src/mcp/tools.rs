@@ -265,12 +265,20 @@ pub struct SessionParameters {
     pub permission_mode: Option<PermissionMode>,
     /// `confirm_bypass`, as sent. It alone changes nothing.
     pub confirm_bypass: bool,
+    /// `structured` (#2225 FR-007): omitted lets the daemon resolve the kind (structured for
+    /// Claude Code), `false` asks for a terminal session, `true` for a structured one.
+    pub structured: Option<bool>,
 }
 
 impl SessionParameters {
-    /// Whether any of model, effort or permission mode was given: such a call creates a
-    /// structured session (FR-006). `confirm_bypass` alone does not.
+    /// Whether any of model, effort or permission mode was given, or `structured: true`: such a
+    /// call creates a structured session (FR-006). `confirm_bypass` alone does not.
     pub fn forces_structured(&self) -> bool {
+        self.picks_mode() || self.structured == Some(true)
+    }
+
+    /// Whether any of model, effort or permission mode was given.
+    fn picks_mode(&self) -> bool {
         self.model.is_some() || self.effort.is_some() || self.permission_mode.is_some()
     }
 
@@ -289,6 +297,9 @@ impl SessionParameters {
         }
         if let Some(mode) = self.permission_mode {
             fields.push(("permission_mode", permission_mode_name(mode).to_string()));
+        }
+        if let Some(structured) = self.structured {
+            fields.push(("structured", structured.to_string()));
         }
         fields
     }
@@ -363,12 +374,21 @@ fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, Op
              with it to confirm",
         ));
     }
-    Ok(SessionParameters {
+    let structured = optional_bool(args, "structured")?;
+    let parameters = SessionParameters {
         model,
         effort,
         permission_mode,
         confirm_bypass,
-    })
+        structured,
+    };
+    if structured == Some(false) && parameters.picks_mode() {
+        return Err(OpError::invalid_input(
+            "model, effort and permission_mode choose how a structured session starts: drop \
+             them, or structured: false",
+        ));
+    }
+    Ok(parameters)
 }
 
 /// The schema of the four session parameters, merged into a create tool's properties.
@@ -390,6 +410,9 @@ fn session_parameter_properties(mut properties: Value) -> Value {
     properties["confirm_bypass"] = json!({"type": "boolean", "default": false,
         "description": "Must be true with permission_mode \"bypass\"; otherwise it has no \
             effect."});
+    properties["structured"] = json!({"type": "boolean",
+        "description": "Run Claude Code as a structured session. Omitted: structured for \
+            Claude Code, terminal otherwise. false: terminal."});
     properties
 }
 
@@ -740,8 +763,9 @@ const TOOLS: &[Tool] = &[
             issue or ticket, include the issue reference in its name: pass it as `ticket` (with \
             `type` and `name`) or as `github_issue`, not inside a literal `branch`, so the branch \
             is `${type}/${ticket}_${name}` and the directory `${type}-${ticket}_${name}`; the \
-            sidebar's issue tag and filter then work. With ai_cli or prompt the worktree's one \
-            session is created in it in the same call, and the result also carries session, \
+            sidebar's issue tag and filter then work. With ai_cli, prompt or structured the \
+            worktree's one session is created in it in the same call (a Claude Code one is \
+            structured unless structured: false), and the result also carries session, \
             lifecycle and prompt_delivered as create_session returns them; a missing CLI creates \
             nothing. Without them the worktree has no session, and create_session starts its one. \
             A github_issue call's result also carries issue: what blocks the issue and what it \
@@ -847,10 +871,11 @@ const TOOLS: &[Tool] = &[
             confirm a second session; an agent is refused unless it sets \
             allow_additional_session: true, because nobody is present to confirm and silently \
             doubling the sessions in one worktree is the harm the limit guards against. The \
-            first session of a worktree is its main session; extra sessions are helpers. Optional model, \
-            effort and permission_mode choose how the session starts (Claude Code only; any of them \
-            makes it a structured session, in permission mode auto unless given); permission_mode \
-            \"bypass\" needs confirm_bypass: true.",
+            first session of a worktree is its main session; extra sessions are helpers. A Claude \
+            Code session is structured, in permission mode auto, unless structured: false asks for \
+            a terminal one. Optional model, effort and permission_mode choose how the session \
+            starts (Claude Code only; any of them makes it a structured session, in permission \
+            mode auto unless given); permission_mode \"bypass\" needs confirm_bypass: true.",
         properties: || {
             session_parameter_properties(json!({
                 "worktree": {"type": "string", "minLength": 1,
@@ -1164,14 +1189,14 @@ fn create_worktree_request(args: &Map<String, Value>) -> Result<CreateWorktreeRe
     // A blank prompt is no prompt, as for the dialog (feature 776); either field defines a session.
     let prompt = prompt.filter(|p| !p.trim().is_empty());
     let parameters = session_parameters(args)?;
-    // A session parameter defines the session too, as a prompt alone does (#2226).
-    let start = (ai_cli.is_some() || prompt.is_some() || parameters.forces_structured()).then_some(
-        StartSession {
-            ai_cli,
-            prompt,
-            parameters,
-        },
-    );
+    // A session parameter, or `structured` (#2225), defines the session too, as a prompt alone
+    // does (#2226).
+    let defines = parameters.forces_structured() || parameters.structured.is_some();
+    let start = (ai_cli.is_some() || prompt.is_some() || defines).then_some(StartSession {
+        ai_cli,
+        prompt,
+        parameters,
+    });
     let parent = optional_worktree(args, "parent")?;
     let literal = ["branch", "mode", "remote"]
         .into_iter()

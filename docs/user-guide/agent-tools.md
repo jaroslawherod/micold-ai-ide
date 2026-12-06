@@ -35,7 +35,7 @@ These tools make changes, exactly as the sidebar does:
 
 | Tool | What it does |
 |---|---|
-| `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli` or `prompt` it also creates the worktree's one session in the same call (see below) |
+| `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
 | `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree holds at most one session by default: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back, and says to pass `allow_additional_session: true` to start another on purpose; nothing is created. With `allow_additional_session: true` (optional, default false) the call creates a second session beside the existing one and leaves that one untouched; the policy, the AI CLI check and every other check still apply |
 | `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first or to pass `allow_additional_session: true` (optional, default false) to run both on purpose; nothing is started. Policy and every other check still apply |
@@ -306,8 +306,20 @@ worktree or session exists. Values are the lowercase names above, matched exactl
 leaves nothing; a `create_worktree` whose session then cannot be created or configured leaves the
 worktree without a session, as for any session failure above. `confirm_bypass` is the calling
 agent's acknowledgement, not a person's consent. The result adds `permission_mode`, `model` and `effort` as the session
-holds them. Without these arguments the call is as it always was. The log line names the picks
-(`model=`, `effort=`, `permission_mode=`, and `bypass=true` for a bypass session).
+holds them. The log line names the picks (`model=`, `effort=`, `permission_mode=`,
+`structured=`, and `bypass=true` for a bypass session).
+
+### Structured or terminal
+
+A Claude Code session that `create_session` or `create_worktree` creates is a structured session,
+in permission mode `auto`, unless the call passes `structured: false`, which makes it a terminal
+session as before. Other AI CLIs start in a terminal. `structured` is an optional boolean on both
+tools: a value that is not a boolean is refused, as is `structured: false` together with `model`,
+`effort` or `permission_mode` (those choose how a structured session starts), and `structured: true`
+for an AI CLI with no structured mode. Like `ai_cli` and `prompt`, `structured` alone makes
+`create_worktree` start the worktree's session. When the account cannot use `auto`, the session
+falls back to `default` at its start and shows the same notice as a session created in the web
+client.
 
 ### One session per worktree is a soft limit
 

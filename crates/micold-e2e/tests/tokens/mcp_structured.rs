@@ -1,0 +1,163 @@
+//! #2225 T018 (US2 s1-s3, FR-002 (6)(7), FR-007): MCP `create_session` and `create_worktree` on a
+//! real stack. A Claude Code session is created through the client API first, for its MCP binding
+//! file: the test reads the micold tool server's address and the session's token from it (as
+//! `relay.rs` does for the upstreams), calls both tools as the agent's MCP client would, with
+//! `structured` omitted and `false`, and reads each new session's kind back through the client API.
+//! Omitted is structured; `false` is a terminal session.
+
+use std::time::Duration;
+
+use micold_e2e::cluster::http_post;
+use micold_e2e::env::cluster_or_skip;
+use micold_e2e::ws::Ws;
+use serde_json::{json, Value};
+
+use crate::relay::{binding_files, in_daemon, server_entry};
+use crate::support::{cloned_project, ok, Api, DAEMONS};
+
+/// The JSON-RPC body of an HTTP reply: plain JSON, or the `data:` line of an event stream.
+fn rpc_body(body: &str) -> Value {
+    let text = body
+        .lines()
+        .find_map(|l| l.strip_prefix("data:"))
+        .unwrap_or(body)
+        .trim();
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("a JSON-RPC reply: {e}: {body}"))
+}
+
+struct Tools {
+    addr: std::net::SocketAddr,
+    path: String,
+    token: String,
+}
+
+impl Tools {
+    /// `tools/call` `tool` with `arguments`; the result's structured content, which must not be an
+    /// error.
+    fn call(&self, tool: &str, arguments: Value) -> Value {
+        let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":tool,"arguments":arguments}})
+        .to_string();
+        let bearer = format!("Bearer {}", self.token);
+        let headers = [
+            ("Accept", "application/json, text/event-stream"),
+            ("Authorization", bearer.as_str()),
+        ];
+        let reply = http_post(self.addr, &self.path, &headers, &body).expect("the tool server");
+        assert_eq!(reply.status, 200, "{tool}: {reply:?}");
+        let result = rpc_body(&reply.body)["result"].clone();
+        assert_eq!(result["isError"], json!(false), "{tool} failed: {result}");
+        result["structuredContent"].clone()
+    }
+}
+
+/// The client API's id and `kind` of session `id` (an MCP session id), once it is listed.
+fn listed(api: &Api, ws: &mut Ws, id: &str) -> (String, String) {
+    api.until(
+        &format!("session {id} listed"),
+        Duration::from_secs(60),
+        || {
+            let listed = ws.ask(json!({"type":"list_sessions"})).ok()?;
+            listed["rows"]
+                .as_array()?
+                .iter()
+                .find(|r| r["id"].as_str().is_some_and(|s| s.ends_with(id)))
+                .and_then(|r| Some((r["id"].as_str()?.to_owned(), r["kind"].as_str()?.to_owned())))
+        },
+    )
+}
+
+#[test]
+fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
+    let Some(cluster) = cluster_or_skip("tokens::mcp_structured") else {
+        return;
+    };
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the orchestrator pod is Ready");
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    let daemon = DAEMONS[0].to_owned();
+    api.wait_online(&daemon, Duration::from_secs(120));
+    let project = cloned_project(&api, &mut ws, &daemon, "https://github.com/octo/repo");
+    let location = api.until(
+        "the project's default location",
+        Duration::from_secs(60),
+        || {
+            let reply = api.connect().ask(json!({"type":"subscribe"})).ok()?;
+            reply["snapshot"]["locations"]
+                .as_array()?
+                .iter()
+                .find(|l| l["project_id"] == json!(project) && l["is_default"] == json!(true))
+                .and_then(|l| l["id"].as_str().map(str::to_owned))
+        },
+    );
+
+    // The caller: any Claude Code session gives an MCP binding file.
+    let created = ok(
+        ws.ask(
+            json!({"type":"create_session","daemon":daemon,"project":project,
+            "location":location,"kind":{"provider":"claude_code"}}),
+        )
+        .expect("create_session"),
+        "create_session",
+    );
+    assert_eq!(created["type"], "session_created", "{created}");
+    let files = api.until(
+        "the caller's MCP binding file",
+        Duration::from_secs(60),
+        || {
+            let files = binding_files(&cluster);
+            (!files.is_empty()).then_some(files)
+        },
+    );
+    let entry = server_entry(&in_daemon(&cluster, &format!("cat {}", files[0])), "micold");
+    let mut created_ids = vec![created["session"]
+        .as_str()
+        .expect("a session id")
+        .to_owned()];
+    let (port, path, token) = (entry.port, entry.path, entry.token);
+    let (_forward, addr) = api.pod_port(port);
+    let tools = Tools { addr, path, token };
+
+    // US2 s1, s3: create_session in the project root, beside the caller.
+    for (structured, expected) in [(None, "structured"), (Some(false), "terminal")] {
+        let mut args = json!({"worktree":"default","ai_cli":"claude_code",
+            "allow_additional_session":true});
+        if let Some(flag) = structured {
+            args["structured"] = json!(flag);
+        }
+        let out = tools.call("create_session", args);
+        let id = out["session"].as_str().expect("a session id").to_owned();
+        let (row, kind) = listed(&api, &mut ws, &id);
+        created_ids.push(row);
+        assert_eq!(kind, expected, "create_session {structured:?}");
+    }
+
+    // US2 s2: create_worktree that starts a session.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    for (structured, expected) in [(None, "structured"), (Some(false), "terminal")] {
+        let label = if structured.is_some() { "t" } else { "s" };
+        let mut args = json!({"branch": format!("mcp-{label}-{stamp}"), "ai_cli":"claude_code"});
+        if let Some(flag) = structured {
+            args["structured"] = json!(flag);
+        }
+        let out = tools.call("create_worktree", args);
+        let id = out["session"].as_str().expect("a session id").to_owned();
+        let (row, kind) = listed(&api, &mut ws, &id);
+        created_ids.push(row);
+        assert_eq!(kind, expected, "create_worktree {structured:?}");
+    }
+
+    // The suite's later tests share this daemon and project: leave no session running.
+    for id in created_ids {
+        ok(
+            ws.ask(json!({"type":"end_session","daemon":daemon,"session":id}))
+                .expect("end_session"),
+            "end_session",
+        );
+    }
+}

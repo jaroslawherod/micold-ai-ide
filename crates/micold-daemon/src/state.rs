@@ -4711,8 +4711,8 @@ impl DaemonState {
                     worktree_dir,
                     cwd: &cwd,
                     cli,
-                    // #2225: terminal until M2 resolves this entry point's kind; M1 moves only the web
-                    // and client-API creates.
+                    // #2225 D19: a review send is not one of FR-002's entry points; it
+                    // keeps the terminal session the review flow types into.
                     structured: Some(false),
                     additional: micold_core::occupancy::Additional::No,
                     parameters: None,

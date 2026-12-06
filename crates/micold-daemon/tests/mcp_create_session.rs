@@ -221,7 +221,7 @@ impl Sandbox {
     }
 
     async fn call(&self, tool: &str, args: Value) -> Value {
-        call_tool(
+        call_tool_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(3)),
             tool,
@@ -231,7 +231,7 @@ impl Sandbox {
     }
 
     async fn ok(&self, args: Value) -> Value {
-        call_ok(
+        call_ok_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(3)),
             "create_session",
@@ -241,7 +241,7 @@ impl Sandbox {
     }
 
     async fn err(&self, args: Value) -> Value {
-        call_err(
+        call_err_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(3)),
             "create_session",
@@ -606,7 +606,7 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_lifts() {
         .await
         .unwrap());
     let caller = full_view_credential(&s.state, sid(3));
-    let error = call_err(
+    let error = call_err_terminal(
         s.addr,
         &caller,
         "start_session",
@@ -625,7 +625,7 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_lifts() {
         "nothing was spawned"
     );
 
-    call_ok(
+    call_ok_terminal(
         s.addr,
         &caller,
         "start_session",
@@ -911,7 +911,7 @@ async fn the_first_prompt_goes_to_the_primary_process_even_with_a_shell_attached
     let addr = s.addr;
     let credential = full_view_credential(&s.state, sid(3));
     let call = tokio::spawn(async move {
-        call_ok(
+        call_ok_terminal(
             addr,
             &credential,
             "create_session",
@@ -1032,7 +1032,7 @@ async fn session_rows_carry_the_origin_of_a_child_and_omit_it_otherwise() {
 impl Sandbox {
     /// `create_worktree` as the caller, `Ok` payload.
     async fn worktree_ok(&self, caller: SessionId, args: Value) -> Value {
-        call_ok(
+        call_ok_terminal(
             self.addr,
             &full_view_credential(&self.state, caller),
             "create_worktree",
@@ -1042,7 +1042,7 @@ impl Sandbox {
     }
 
     async fn worktree_err(&self, args: Value) -> Value {
-        call_err(
+        call_err_terminal(
             self.addr,
             &full_view_credential(&self.state, sid(3)),
             "create_worktree",

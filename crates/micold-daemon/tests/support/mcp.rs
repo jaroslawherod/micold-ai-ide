@@ -343,3 +343,33 @@ pub fn github_bare(dir: &Path, owner: &str, repo: &str) -> String {
     assert!(out.status.success(), "bare clone failed");
     format!("file://{}", dir.display())
 }
+
+/// `args` with `structured: false` added to a `create_session`, or a `create_worktree` that starts
+/// a session (`ai_cli` or `prompt`), that does not name it: these tests drive a terminal session's
+/// CLI, and an omitted flag is a structured Claude Code session since #2225.
+pub fn as_terminal(tool: &str, mut args: Value) -> Value {
+    let starts = match tool {
+        "create_session" => true,
+        "create_worktree" => args.get("ai_cli").is_some() || args.get("prompt").is_some(),
+        _ => false,
+    };
+    if let (true, Some(fields)) = (starts, args.as_object_mut()) {
+        fields.entry("structured").or_insert(json!(false));
+    }
+    args
+}
+
+/// [`call_tool`] with a terminal session ([`as_terminal`]).
+pub async fn call_tool_terminal(addr: SocketAddr, bearer: &str, tool: &str, args: Value) -> Value {
+    call_tool(addr, bearer, tool, as_terminal(tool, args)).await
+}
+
+/// [`call_ok`] with a terminal session ([`as_terminal`]).
+pub async fn call_ok_terminal(addr: SocketAddr, bearer: &str, tool: &str, args: Value) -> Value {
+    call_ok(addr, bearer, tool, as_terminal(tool, args)).await
+}
+
+/// [`call_err`] with a terminal session ([`as_terminal`]).
+pub async fn call_err_terminal(addr: SocketAddr, bearer: &str, tool: &str, args: Value) -> Value {
+    call_err(addr, bearer, tool, as_terminal(tool, args)).await
+}
