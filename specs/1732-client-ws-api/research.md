@@ -63,9 +63,10 @@ register or loss pokes it for an immediate pass. Worst case for SC-006 is the 1 
 under 2 s. Rejected: per-socket polling (N times the daemon load); push events from daemons (wire change).
 **Amended (BUG-2213, 2026-12-06)**: the premise above was wrong. The daemon already pushes `DaemonMsg::CatalogChanged`
 (the full catalogue, idempotent) to every attached client, no wire change. The poller's input is now one long-lived
-`orchestrator-watch` conversation per online daemon (rows from its `Welcome` and each `CatalogChanged`, reopened with
-backoff 1 s doubling to 30 s, reset after a healthy period; a daemon with no live watch falls back to the one-shot
-list). The 1 s tick stays as a safety net and costs no daemon attach. A registry change that only moves `last_seen`
+`orchestrator-watch` conversation per online daemon (rows from its `Welcome`, each `CatalogChanged` and each `SessionChanged`, reopened with
+backoff 1 s doubling to 30 s, reset after a healthy period; a daemon with no link falls back to the one-shot
+list, one whose watch is in backoff with its link up is asked at most once per step; watches live only while the
+feed polls). The 1 s tick reads the held rows and costs no daemon attach. A registry change that only moves `last_seen`
 saves but does not wake the feed. The diff, log, epoch and resume are unchanged.
 
 ## R9 `LinkDirectory` and the content read (a daemon wire change)

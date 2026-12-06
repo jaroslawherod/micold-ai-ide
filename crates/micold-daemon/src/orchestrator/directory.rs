@@ -150,6 +150,8 @@ pub trait LinkDirectory: Send + Sync {
     /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
     /// call (the feed lists at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
+    /// The feed polls: `list` may start watches (BUG-2213).
+    fn start_watching(&self) {}
     /// Nobody subscribes to the feed any more: end the watches `list` started (BUG-2213).
     fn stop_watching(&self) {}
     /// The AI CLIs `daemon` can start, as provider ids (#2061).
@@ -3286,6 +3288,10 @@ impl LinkDirectory for InProcess {
             }
         }
         .boxed()
+    }
+
+    fn start_watching(&self) {
+        self.watches.start();
     }
 
     fn stop_watching(&self) {

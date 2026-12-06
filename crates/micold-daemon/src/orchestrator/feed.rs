@@ -3,7 +3,7 @@
 //! diffs the list against the last one and appends the differences to the [`ChangeLog`], which
 //! every subscriber reads from. A list opens no conversation with a daemon: the directory reads
 //! the rows its per-daemon watches hold (`watch.rs`), which daemons keep current by pushing
-//! `CatalogChanged`. The poller runs only while someone subscribes, and ends the watches when the
+//! `CatalogChanged` and `SessionChanged`; watches exist only while the feed polls. The poller runs only while someone subscribes, and ends the watches when the
 //! last one leaves; its snapshot and log outlive a stop, so the first pass after a restart
 //! appends what changed meanwhile and a resume across the gap stays exact. The epoch is random
 //! per process: a resume against another orchestrator process resyncs.
@@ -18,8 +18,9 @@ use tokio::sync::broadcast;
 
 use super::directory::LinkDirectory;
 
-/// How often the poller lists: the safety net for a push the watches missed; it costs no daemon
-/// attach.
+/// How often the poller lists: it reads the rows the watches hold (which apply every catalogue and
+/// session push the daemons make) and the registry, and costs no daemon attach. A daemon whose
+/// watch is reopening is asked at most once per backoff step.
 pub const POLL: Duration = Duration::from_secs(1);
 
 /// The batches a subscriber may fall behind before it reads the log instead.
@@ -124,6 +125,8 @@ impl Feed {
             inner.snapshot.is_none() || !inner.polling
         };
         if since.is_none() && stale {
+            // This subscriber starts the poller below: its first list already reads the watches.
+            self.directory.start_watching();
             self.pass().await;
         }
         let mut inner = self.lock();
@@ -147,6 +150,8 @@ impl Feed {
         inner.subscribers += 1;
         if !inner.polling {
             inner.polling = true;
+            // Under the lock the poller stops under: a stop never ends a start's watches.
+            self.directory.start_watching();
             tokio::spawn(Arc::clone(self).poll_while_subscribed());
         }
         match resumed {
@@ -182,7 +187,6 @@ impl Feed {
                 let mut inner = self.lock();
                 if inner.subscribers == 0 {
                     inner.polling = false;
-                    drop(inner);
                     self.directory.stop_watching();
                     return;
                 }

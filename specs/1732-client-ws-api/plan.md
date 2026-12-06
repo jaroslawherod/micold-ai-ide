@@ -43,7 +43,7 @@ Firefox, Safari.
 
 **Project Type**: workspace (core + daemon) plus the pnpm web client.
 
-**Performance Goals**: SC-006 change visible within 2 s (daemon push through the watch, poll 1 s as safety net, no daemon attach per poll: SC-009); SC-001 stack up and a session listed in 60 s;
+**Performance Goals**: SC-006 change visible within 2 s (daemon push through the watch, poll 1 s reading held rows, no daemon attach per poll: SC-009); SC-001 stack up and a session listed in 60 s;
 SC-002 100 changes over 10 reconnects exactly once.
 
 **Constraints**: API listener loopback-only (non-loopback without TLS is refused at startup); no auth (#1733/#1734);

@@ -29,7 +29,7 @@ use micold_core::protocol::version::{
 use tokio::sync::mpsc;
 
 use super::hub::{Opened, WRITER_QUEUE};
-use super::watch::Watches;
+use super::watch::{Rows, Watches};
 use super::Shared;
 
 /// How long one daemon has to answer a list (FR-002: the whole list answers within 2.5 s).
@@ -71,8 +71,11 @@ async fn answer(
     watches: Option<&Watches>,
 ) -> Result<ListRows, MissingReason> {
     if let (Some(watches), ListKind::Projects) = (watches, kind) {
-        if let Some(rows) = watches.rows(daemon).await {
-            return Ok(ListRows::Projects(rows));
+        match watches.rows(daemon).await {
+            Rows::Held(rows) => return Ok(ListRows::Projects(rows)),
+            // The watch is reopening: nothing to ask, the previous rows stay.
+            Rows::Reopening => return Err(MissingReason::Error("watch reopening".to_owned())),
+            Rows::Ask => {}
         }
     }
     ask(shared, daemon, kind).await
