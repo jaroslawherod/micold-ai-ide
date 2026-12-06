@@ -41,7 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
-| M7 | T058–T061 | full | e2e of B on kind | #2196 | in review |
+| M7 | T058–T061 | full | e2e of B on kind | #2196 | reviews clean (A, B round 3 on 92bb007e6); CI and merge |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
@@ -112,6 +112,8 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 | A code-review | 2 | 2184 | 2359fcc374471ad05e03fc8f04b02882f96056fe | ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 | CHANGES: 2 MAJOR (F1 atomic end, F2 waits on refused create, disconnect, expiry) fixed in 6b8b243c1; F3 MINOR accepted (Follow-ups) |
 | B conformance | 2 | 2184 | 2359fcc374471ad05e03fc8f04b02882f96056fe | ec7e7fab9f4f7362d5d74d3943dfc94574631b9f:88cc6cc2730ac21e0ef13fc5a32401c239c22599 | CLEAN: 1 MINOR (drift-M6.md files) fixed in 6b8b243c1 |
 | A code-review | 3 | 2184 | 7e605fb84bb2737cecead157e6c6b56f3f653d36 | 45e44abcd713c7793b2297a1f82c4094cf71af76:7e605fb84bb2737cecead157e6c6b56f3f653d36 | CLEAN: atomic end, waits settle, merge to protocol 105 consistent |
+| A | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: rounds 1-2 fixed) |
+| B | 3 | 2196 | 92bb007e66080c1f013d3e74aeaa261544ab718f | 2e13e700759948ec78d0e77beae3b3e1db00e8e5..92bb007e6 | CLEAN (scoped round 3, sonnet: plan-drift clean) |
 
 - M4 reviews (run by the orchestrator on 4a4ed19e8..0eedceaca): A (code-review, opus) CLEAN with minors, B (conformance, sonnet) CHANGES. All fixed in part 2: A-F1 token-exists check moved inside `SqlProjectStore::update`'s write transaction (`RowUpdate::UnknownToken`), used by `map` and `update_project`; A-F3 `token.mapped` audited only when the mapping changes; B-F1 MAJOR `repository_url` (https/ssh/git/`git@host:path` only, no credentials, control chars, whitespace, leading `-`, `ext::`) and `default_branch` (no leading `-`, whitespace, control chars) validated, `refused`, integration cases added incl. a URL with credentials; B-F2 `project.updated` audit row (identity, field names only); A-F2/B-F3 doc comments in RealOrchestratorApi.ts restored; B-F4 placements capped (64, daemon 128, path 1024 chars), empty path kept and documented in contracts/client-api.md.
 - M4 part 3: merged origin/main into PR #2144 (main shipped #1729's migration 0003 enrollment CA). M4 migration renumbered to 0004 (both dialects); v0003.sql fixtures are main's, M4 seed moved to new v0004.sql on top of them; M4 backfill test now seeds at version 3; both migration tests kept; ledger/contract conflicts kept both sides; T063 future migration now 0005. Scoped gate: fmt, clippy -D warnings (core, daemon), daemon + core tests.
