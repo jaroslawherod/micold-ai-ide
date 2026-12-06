@@ -2688,6 +2688,10 @@
     "ContentEntry": {
       "description": "One entry of a structured session's content. No terminal bytes (FR-006).",
       "properties": {
+        "cli_exited": {
+          "description": "The agent's CLI exited mid-turn (a turn outcome with no `result`): every subagent run it\nstarted, a background one included, ended with it (#2198 FR-010).",
+          "type": "boolean"
+        },
         "kind": {
           "allOf": [
             {

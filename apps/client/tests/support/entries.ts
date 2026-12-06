@@ -7,6 +7,8 @@ const under = (parent?: string) => (parent ? { parent_tool_use_id: parent } : {}
 export const status = (seq: number, usage?: ContentEntry["usage"]): ContentEntry => ({ seq, role: "system", kind: "status", text: "done", ...(usage ? { usage } : {}) });
 /** A turn outcome, with no usage reported. */
 export const outcome = (seq: number): ContentEntry => ({ ...status(seq), turn_end: true });
+/** The CLI exited mid-turn: a turn outcome with no result (2198 FR-010). */
+export const exited = (seq: number): ContentEntry => ({ seq, role: "system", kind: "status", text: "", turn_end: true, cli_exited: true });
 /** The model's prose, in run `parent` when given. */
 export const said = (seq: number, text: string, parent?: string): ContentEntry => ({ seq, role: "assistant", kind: "text", text, ...under(parent) });
 /** A tool call `id`, in run `parent` when given. */

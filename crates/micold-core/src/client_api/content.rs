@@ -114,6 +114,21 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     last.turn_end = true;
                 }
             }
+            // The CLI exited mid-turn: a turn outcome with no text of its own; the client says so in
+            // its language, and ends every subagent run, a background one too (#2198 FR-010).
+            StructuredEvent::TurnEndedWithoutResult => {
+                push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::Status,
+                    (String::new(), None),
+                    None,
+                );
+                if let Some(last) = out.last_mut() {
+                    last.turn_end = true;
+                    last.cli_exited = true;
+                }
+            }
             StructuredEvent::Unreadable { text } => push(
                 &mut out,
                 Role::System,
@@ -125,6 +140,18 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
             // `initialize` answer carries the signed-in account (email, organization). An answer
             // that failed to parse stays out too.
             StructuredEvent::Unrecognised { raw: line } if is_control_response(line) => {}
+            // A background task's end (`task_notification`): a second result for its agent call,
+            // so the client ends the background run (#2198 FR-010).
+            StructuredEvent::Unrecognised { raw: line } if task_ended(line).is_some() => {
+                let (id, summary) = task_ended(line).unwrap_or_default();
+                push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::ToolResult,
+                    (summary, Some(id)),
+                    None,
+                );
+            }
             StructuredEvent::Init { raw: line, .. }
             | StructuredEvent::CompactBoundary { raw: line, .. }
             | StructuredEvent::ConversationReset { raw: line, .. }
@@ -143,6 +170,18 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
         }
     }
     out
+}
+
+/// The agent call id and summary of a `{"type":"system","subtype":"task_notification"}` line that
+/// names its call.
+fn task_ended(line: &str) -> Option<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if v["type"] != "system" || v["subtype"] != "task_notification" {
+        return None;
+    }
+    let id = v["tool_use_id"].as_str().filter(|s| !s.is_empty())?;
+    let summary = v["summary"].as_str().unwrap_or_default();
+    Some((id.to_owned(), summary.to_owned()))
 }
 
 /// Whether a CLI line's top-level `type` is `control_response`.
@@ -437,6 +476,51 @@ mod tests {
                 output_tokens: Some(5),
                 cost_usd: Some(0.25),
             })
+        );
+    }
+
+    /// #2198 FR-010: a CLI that exited mid-turn is a turn outcome marked `cli_exited`, absent from
+    /// any other entry on the wire.
+    #[test]
+    fn an_exit_mid_turn_is_a_cli_exited_turn_outcome() {
+        let out = entries(&[at(1, StructuredEvent::TurnEndedWithoutResult)], false);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!(out[0].kind, EntryKind::Status);
+        assert!(out[0].turn_end && out[0].cli_exited, "{:?}", out[0]);
+        let wire = serde_json::to_value(ContentEntry::new(
+            1,
+            Role::System,
+            EntryKind::Status,
+            "x".into(),
+        ))
+        .unwrap();
+        assert!(
+            wire.get("cli_exited").is_none(),
+            "absent when false: {wire}"
+        );
+    }
+
+    /// #2198 FR-010: the recorded background-subagent stream: its `task_notification` is a second
+    /// result for the agent call, after the launch answer.
+    #[test]
+    fn a_background_tasks_notification_is_a_second_result_for_its_call() {
+        let fixture = include_str!("../../tests/fixtures/stream-json/background-subagent.jsonl");
+        let events: Vec<SequencedEvent> = fixture
+            .lines()
+            .enumerate()
+            .map(|(i, l)| at(i as u64 + 1, crate::structured::parse_line(l)))
+            .collect();
+        let out = entries(&events, false);
+        let id = "toolu_012YB28eQi4RFYSnc6APduis";
+        let results: Vec<_> = out
+            .iter()
+            .filter(|e| e.kind == EntryKind::ToolResult && e.tool_use_id.as_deref() == Some(id))
+            .collect();
+        assert_eq!(results.len(), 2, "{results:?}");
+        assert!(
+            results[1].text.contains("The number is 42"),
+            "{:?}",
+            results[1]
         );
     }
 

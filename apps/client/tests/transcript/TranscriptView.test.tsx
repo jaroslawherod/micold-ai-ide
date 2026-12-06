@@ -90,6 +90,16 @@ describe("TranscriptView", () => {
     expect(screen.getByTestId("transcript-sign-in-needed")).toHaveTextContent(/not signed in.*claude auth login.*-c daemon-0 -- claude auth login/);
   });
 
+  // 2198 M4 (FR-010): a CLI that exited mid-turn leaves a note in the user's language, not an empty line.
+  it("says the agent stopped mid-turn under a cli_exited outcome", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "fine")] });
+    expect(screen.queryByTestId("transcript-cli-exited")).toBeNull();
+    await send({ type: "entries", entries: [{ ...e(2, "status", ""), role: "system", turn_end: true, cli_exited: true }] });
+    expect(screen.getByTestId("transcript-cli-exited")).toHaveTextContent("The agent stopped before it finished its turn.");
+  });
+
   it("renders markdown: headings, code blocks, list items, bold and inline code", async () => {
     const { mock, send } = scripted();
     await show(mock);

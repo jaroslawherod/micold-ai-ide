@@ -165,4 +165,52 @@ describe("mock echo agent", () => {
     expect(run.map((e) => e.kind)).toEqual(["text", "tool_call", "tool_result"]);
     expect(entries.some((e) => e.kind === "tool_result" && e.tool_use_id === call?.tool_use_id && !e.parent_tool_use_id)).toBe(true);
   });
+
+  const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("d1-p1"), session: sessionId("d1-p1-l1-s1") };
+
+  it("ends a CLI crash prompt with a cli_exited turn and no result for the subagent (#2198 M4)", async () => {
+    const { api } = createMockApi();
+    await api.orchestrator.sendPrompt(ref, "CLI crash please");
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    const call = entries.find((e) => e.kind === "tool_call" && e.text.startsWith("Task "));
+    expect(call).toBeDefined();
+    expect(entries.some((e) => e.kind === "tool_result" && e.tool_use_id === call?.tool_use_id)).toBe(false);
+    const last = entries.at(-1);
+    expect([last?.turn_end, last?.cli_exited]).toEqual([true, true]);
+    expect(entries.some((e) => e.parent_tool_use_id === call?.tool_use_id && e.kind === "text")).toBe(true);
+  });
+
+  describe("background subagent (#2198 M4)", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("answers the launch at once, ends the turn, then reports the run finished with a second result", async () => {
+      const { api } = createMockApi();
+      const events: TranscriptEvent[] = [];
+      api.orchestrator.openTranscript(ref).onEvent((e) => events.push(e));
+      await api.orchestrator.sendPrompt(ref, "run a background subagent");
+      await jest.advanceTimersByTimeAsync(0);
+      const early = events.flatMap((e) => (e.type === "entries" ? e.entries : e.type === "opened" ? e.entries : []));
+      const call = early.find((e) => e.kind === "tool_call" && e.text.includes("run_in_background"));
+      expect(call).toBeDefined();
+      const results = () => events.flatMap((e) => (e.type === "entries" ? e.entries : [])).filter((e) => e.kind === "tool_result" && e.tool_use_id === call?.tool_use_id);
+      expect(results().map((e) => e.text)).toEqual(["Async agent launched successfully."]);
+      expect(early.some((e) => e.turn_end)).toBe(true);
+      await jest.advanceTimersByTimeAsync(1500);
+      expect(results().map((e) => e.text)).toEqual(["Async agent launched successfully.", "The build passed."]);
+    });
+
+    it("reports nothing once the session has ended", async () => {
+      const { api } = createMockApi();
+      const events: TranscriptEvent[] = [];
+      api.orchestrator.openTranscript(ref).onEvent((e) => events.push(e));
+      await api.orchestrator.sendPrompt(ref, "run a background subagent");
+      await jest.advanceTimersByTimeAsync(0);
+      await api.orchestrator.endSession(ref);
+      const before = events.length;
+      await jest.advanceTimersByTimeAsync(1500);
+      expect(events.length).toBe(before);
+    });
+  });
 });

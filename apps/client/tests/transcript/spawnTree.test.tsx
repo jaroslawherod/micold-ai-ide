@@ -9,7 +9,7 @@ import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { spawnTree } from "../../src/features/transcript/spawnTree";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
-import { call, outcome, result, said, status } from "../support/entries";
+import { call, exited, outcome, result, said, status } from "../support/entries";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
@@ -56,6 +56,31 @@ describe("spawnTree", () => {
     // An unreadable line is a status entry too, but no turn outcome, even with usage.
     expect(spawnTree([call(1, "t", "Task {}"), status(2, { output_tokens: 1 })]).roots[0]!.running).toBe(true);
     expect(spawnTree([call(1, "t", "Task {}")], true).roots[0]!.running).toBe(false);
+  });
+
+  // 2198 M4 (FR-010).
+  it("ends every run, a background one included, when the CLI exits mid-turn", () => {
+    const BG = 'Task {"description":"Watch","run_in_background":true}';
+    const tree = spawnTree([call(1, "t", "Task {}"), call(2, "b", BG), result(3, "b", "launched"), said(4, "Working.", "t"), exited(5)]);
+    expect(tree.roots.map((r) => r.running)).toEqual([false, false]);
+    // A run started after the exit, in the restarted CLI, is not ended by it.
+    expect(spawnTree([exited(1), call(2, "t", "Task {}")]).roots[0]!.running).toBe(true);
+  });
+
+  it("keeps a background run going past its launch answer and its turn's end, until it reports finished", () => {
+    const BG = 'Task {"description":"Watch","run_in_background":true}';
+    const launched = [call(1, "b", BG), result(2, "b", "Async agent launched."), outcome(3)];
+    expect(spawnTree(launched).roots[0]!.running).toBe(true);
+    expect(spawnTree([...launched, said(4, "Built.", "b"), result(5, "b", "Built.")]).roots[0]!.running).toBe(false);
+    expect(spawnTree(launched, true).roots[0]!.running).toBe(false);
+    // A background call the turn ended before it launched (denied, interrupted) never ran.
+    expect(spawnTree([call(1, "b", BG), outcome(2)]).roots[0]!.running).toBe(false);
+    // A run started inside a background run outlives the main turn too, until its own result.
+    const nested = [call(1, "b", BG), result(2, "b", "launched"), call(3, "c", "Task {}", "b"), outcome(4)];
+    expect(spawnTree(nested).roots[0]!.children[0]!.running).toBe(true);
+    expect(spawnTree([...nested, result(5, "c", "done", "b")]).roots[0]!.children[0]!.running).toBe(false);
+    // `run_in_background: false` is an ordinary run.
+    expect(spawnTree([call(1, "f", 'Task {"run_in_background":false}'), result(2, "f", "done")]).roots[0]!.running).toBe(false);
   });
 
   it("places an entry under a run only when the run's call came first, so there are no cycles", () => {

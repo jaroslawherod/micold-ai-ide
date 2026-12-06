@@ -5,10 +5,10 @@
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2198
-- **Worktree branch**: claude/project-thread-abvqin
+- **Worktree branch**: claude/project-thread-m0mrz9
 - **Started**: 2026-12-06
-- **Phase**: M3 round 1 fixes done, round 2 reviews A and B pending (orchestrator)
-- **Next step**: dispatch review A and B round 2 from /tmp/scratch-2198/A2-prompt.txt, B2-prompt.txt, then push and open the PR
+- **Phase**: M4 PR #2221 open; review B pending (CI diff-coverage fixed: mock tests for CLI crash and background subagent)
+- **Next step**: review B of #2221 (prompt /tmp/scratch-2198/B-M4-prompt.txt; review A r1 done, fixes in 6639835), then CI and merge
 
 ## Pull requests
 
@@ -17,6 +17,8 @@
 | #2200 | design (spec, plan, tasks) | merged | f28ed2bcac0a74e06cb385853291b040ec052832 |
 | #2201 | M1 worktree to session flow | merged | e3c2f6d52 |
 | #2204 | M2 terminals kept across switches | merged | 3b64344ae |
+| #2212 | M3 settings drawer, issue body prefill, shortcuts | merged | eaca04415 |
+| #2221 | M4 transcript accuracy | open (draft) | |
 
 ## Milestones
 
@@ -24,7 +26,7 @@
 |---|---|---|---|---|---|
 | M1 | T001–T009 | full | Worktree to session flow: default label, expanded open session, picked worktree, `?session=` kept | #2201 | merged #2201 e3c2f6d52 |
 | M2 | T010–T019 | full | Terminals kept across switches, dialog stacking, needs-update note, transcript isolation guard | #2204 | merged #2204 3b64344ae |
-| M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | | in review |
+| M3 | T020–T028 | full | Settings drawer, Choice checked, Edit gate, `{issue_body}`, shortcuts | #2212 | merged #2212 eaca04415 |
 | M4 | T029–T035 | full | Transcript state: crashed turn, background subagent, prefill dedupe | | pending |
 
 ## Decisions
@@ -64,14 +66,21 @@
 | review B | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CHANGES (F1 MAJOR SnapshotProvider.tsx missing from drift-M2.md; fixed by the orchestrator, plan-drift exit 0) |
 | M3 diff A | 1 | M3 code diff (opus, high) | f54d0fe322c9c9941f2d04cec777c248b998b548 | 0bd4ebcc9c579e2afbfd8a0841e0e34b9d9c1db9:f54d0fe322c9c9941f2d04cec777c248b998b548 | CHANGES (F1-F3 MAJOR: `{issue_body}` empty against a real daemon, start-script editability failure swallowed, settings drawer state not reset; F4-F6 MINOR; all fixed) |
 | M3 diff B | 1 | M3 conformance (sonnet) | f54d0fe322c9c9941f2d04cec777c248b998b548 | 0bd4ebcc9c579e2afbfd8a0841e0e34b9d9c1db9:f54d0fe322c9c9941f2d04cec777c248b998b548 | CHANGES (F1-F2 MAJOR: T022 tests, drift record; F3 MINOR; fixed) |
+| M3 diff A | 2 | M3 code diff (sonnet re-round) | cd69b6d8c0e3dcd36cd93576579fa56bee126460 | 331080c575ea35cd156c2c1873b87e368d8b4e18:cd69b6d8c0e3dcd36cd93576579fa56bee126460 | CLEAN (F1 MINOR: StartupScript refresh drops cleanups; not fixed) |
+| M3 diff B | 2 | M3 conformance (sonnet) | cd69b6d8c0e3dcd36cd93576579fa56bee126460 | 331080c575ea35cd156c2c1873b87e368d8b4e18:cd69b6d8c0e3dcd36cd93576579fa56bee126460 | CLEAN (F1 MINOR: stale dist-mock; fresh build passes 8/8) |
+| M4 diff A | 1 | M4 code diff (code-review skill, high) | 23877df1d6c850d807f7486e84860e55fc38c359 | eaca04415:23877df1d6c850d807f7486e84860e55fc38c359 | CHANGES (4 important: background end needs the CLI's `task_notification`, never-launched background run, nested runs of a background run, idle CLI exit; 2 nits: mock trigger word, mock timer after end; fixed all but the idle exit, declined below) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M4 | A r1 | A CLI that exits while idle with a background subagent still going writes no exit entry, so the run stays shown running | Needs a daemon change to `turn.rs` `on_exit` (an exit marker outside a turn); outside M4's tasks. Listed under follow-ups. |
+| M4 | A r1 | A background call answered by one error result (denied) stays running | `ContentEntry` carries no `is_error`; the interrupted/never-answered case is fixed. Listed under follow-ups. |
 
 ## Handover
 
+- 2026-12-06 M4: base eaca04415 (#2212). Implemented T029-T035 on claude/project-thread-m0mrz9. Root cause of the crash item: `content.rs` dropped `TurnEndedWithoutResult`, so the web never saw a CLI exit; it is now a status entry with `turn_end` and a new additive `cli_exited` field (client note `transcript.cliExited`). `spawnTree` keeps a `run_in_background` run going until a second tool result names it, and ends every run on `cli_exited`. Prefill: no composer path exists; the daemon already sends the first prompt once, the e2e case is a regression guard (drift-M4.md). `attentionSessions` no longer exists. Red: tdd/logs/red-m4-e2e.txt, red-m4-jest.txt. Local: tsc, eslint, client Jest 1251, protocol Jest 225, Chromium e2e green; Firefox/WebKit left to CI. Review A r1 ran (code-review skill, high) and was fixed. No Agent tool, so review B is left to the orchestrator. Gate raw steps: fmt, clippy and api-types are green; the workspace tests fail only on the known environment tests; autopilot.test.sh failed once under load and passed alone.
+- 2026-12-06: M3 merged #2212 eaca04415 (CI green incl. web e2e on all browsers and kind real-stack e2e; A r2 and B r2 CLEAN). The mcp_relay fake-upstream race (#2175 test) failed CI twice; main landed the same fix in #2215. The merge needed jaro's card in this thread (classifier blocked the PUT before it). Next: M4 (T029–T035) in a fresh thread with `/speckit-autopilot resume`; merge this handover branch in first.
 - 2026-12-06 M3: implemented T020-T028 on claude/project-thread-abvqin. Local: tsc, eslint, client Jest 1232 passed, Chromium mock e2e 162 of 163 (the one miss, worktree-session "a session that ended while its entry was behind", is an M1 test that failed once under full-suite load and passed 20 of 20 alone). Red e2e: tdd/logs/red-m3-e2e.txt. Terminal keys: `?` and Alt+N already reached a focused terminal (`keptByTarget`); the e2e is a regression guard only, no fix shipped. `{issue_body}` flows GithubIssue.body (additive; daemon wire IssueRow.body too) -> NewWorktreeDialog -> Sidebar firstPrompt -> NewSessionDialog -> renderPromptTemplate(issue_body) -> facts.issue_body; Jira tickets have no body. Alt+N toast reuses `session.new.noDaemon`. Firefox/WebKit and kind e2e not runnable in cloud: left to CI. Gate (raw steps; no nextest): fmt, clippy -D warnings, api-types --check green; `cargo test --workspace` fails only on environment limits (6 root-only permission tests, a_signed_commit needs ssh-keygen, two scripts/tests shell tests need container tools); everything touching M3 passes. Reviews A and B left to the orchestrator (prompts /tmp/scratch-2198/A-prompt.txt, B-prompt.txt).
 - 2026-12-06: M2 merged #2204 3b64344ae (CI green incl. web client e2e and real-stack e2e; review A r2 CLEAN, B r2 drift row fixed). Next: M3 (T020–T028) in a fresh thread with `/speckit-autopilot resume`. Same cloud notes as below; reviewers run fine as `autopilot-reviewer` subagents from the orchestrator. Force-push is refused: hand over on a fresh branch.
 - 2026-12-06 M2: implemented on claude/project-thread-yb6u8z (T010-T019). Local: typecheck, lint, client Jest 1203 passed, Chromium mock e2e 152 passed (new M2 tests red before: tdd/logs/red-m2-e2e.txt). Firefox/WebKit e2e and the real-stack e2e (kind) cannot run in cloud: left to CI. No Agent tool: reviews A and B left to the orchestrator.
@@ -84,4 +93,5 @@ None.
 
 ## Follow-ups not done
 
+- M4: end a background subagent when the CLI exits while idle (daemon exit marker outside a turn), and when its only result is an error (carry `is_error` on `ContentEntry`).
 - Keys typed while a returning terminal is in `opening` are dropped without a note (predates M2, but every switch-back now passes through `opening`).

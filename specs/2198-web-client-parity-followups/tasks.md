@@ -77,16 +77,16 @@ Format: `[ID] [P?] [Story] Description`. `[P]` = disjoint files.
 
 ### Tests first
 
-- [ ] T029 [US4] Mock fixture for the M4 e2e: in `packages/protocol/src/mock/index.ts` make fixed composer texts trigger a CLI exit mid-turn while a subagent runs ("crash") and a background subagent ("background subagent") (FR-010); make the fixture session open with a first-prompt prefill identical to a text the mock already holds (via the default prompt template on a new worktree), so the duplicate case is reproducible; document the triggers in a comment beside them
-- [ ] T030 [US4] Write `e2e/transcript-state.spec.ts` (fails before): crashed turn leaves no subagent running; background subagent stays running past its parent turn; duplicate prefill leaves one copy (FR-010)
-- [ ] T031 [P] [US4] Jest: `tests/transcript/spawnTree.test.tsx` (subagent state reducer: crash, background), `tests/transcript/composerLayout.test.tsx` or a new `prefill.test.ts` (dedupe)
+- [x] T029 [US4] Mock fixture for the M4 e2e: in `packages/protocol/src/mock/index.ts` make fixed composer texts trigger a CLI exit mid-turn while a subagent runs ("crash") and a background subagent ("background subagent") (FR-010); make the fixture session open with a first-prompt prefill identical to a text the mock already holds (via the default prompt template on a new worktree), so the duplicate case is reproducible; document the triggers in a comment beside them
+- [x] T030 [US4] Write `e2e/transcript-state.spec.ts` (fails before): crashed turn leaves no subagent running; background subagent stays running past its parent turn; duplicate prefill leaves one copy (FR-010)
+- [x] T031 [P] [US4] Jest: `tests/transcript/spawnTree.test.tsx` (subagent state reducer: crash, background), `tests/transcript/composerLayout.test.tsx` or a new `prefill.test.ts` (dedupe)
 
 ### Implementation
 
-- [ ] T032 [US4] `src/features/transcript/spawnTree.ts`, `TranscriptView.tsx`: mark non-finished subagents not running on CLI exit mid-turn; keep a background one running (FR-010)
-- [ ] T033 [P] [US4] `src/features/transcript/Composer.tsx`: an identical prefill leaves one copy (FR-010)
-- [ ] T034 [US4] User guide: `docs/user-guide/web-client.md` (subagent and prefill state shown truthfully)
-- [ ] T035 [US4] Run `pnpm --filter @micold/client web:export:mock`, then `pnpm --filter @micold/client e2e e2e/transcript-state.spec.ts` on all three browsers
+- [x] T032 [US4] `src/features/transcript/spawnTree.ts`, `TranscriptView.tsx`: mark non-finished subagents not running on CLI exit mid-turn; keep a background one running (FR-010)
+- [x] T033 [P] [US4] `src/features/transcript/Composer.tsx`: an identical prefill leaves one copy (FR-010) — no change: no composer prefill path; guarded by e2e (drift-M4.md)
+- [x] T034 [US4] User guide: `docs/user-guide/web-client.md` (subagent and prefill state shown truthfully)
+- [x] T035 [US4] Run `pnpm --filter @micold/client web:export:mock`, then `pnpm --filter @micold/client e2e e2e/transcript-state.spec.ts` on all three browsers — Chromium locally; Firefox/WebKit in CI
 
 **Checkpoint**: M4 ships.
 

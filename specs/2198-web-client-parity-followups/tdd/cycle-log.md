@@ -16,3 +16,13 @@
 | Needs-update note on a terminal of a needs-update daemon, "Connection lost" for an offline one | Failed on the pre-change code: showed "Connection lost" (`tdd/logs/red-m2-e2e.txt`) | Passed |
 | Dialog hit-test (FR-006) and two-transcript isolation guard (FR-007, D4) | Passed before the change, as the plan's Risks expected: no defect found (D10, D4) | Passed |
 | Registry, store, refusal mapping, needs-update view, keep-across-unmount (Jest) | New tests written with the code: `tests/terminal/terminalRegistry.test.ts`, `tests/session/keptTerminals.test.ts`, `tests/session/errors.test.ts`, `tests/session/TerminalView.test.tsx` | Full client Jest 1203 passed |
+
+## M4
+
+| Behaviour | Red (before the code) | Green |
+|---|---|---|
+| CLI exit mid-turn: a note, no subagent running (`e2e/transcript-state.spec.ts`) | Failed: no `transcript-cli-exited` note (`tdd/logs/red-m4-e2e.txt`) | Passed, Chromium mock e2e |
+| Background subagent runs past its turn until its second result | Failed: shown "finished" at its launch answer (`tdd/logs/red-m4-e2e.txt`, `tdd/logs/red-m4-jest.txt`) | Passed (e2e and `spawnTree.test.tsx`) |
+| Exit note rendered from `cli_exited` (`TranscriptView.test.tsx`) | Failed (`tdd/logs/red-m4-jest.txt`) | Passed |
+| First prompt shown once | Passed with the T029 fixture: a regression guard (drift-M4.md, T033) | Passed |
+| Rust: `TurnEndedWithoutResult` maps to a `cli_exited` outcome (`content.rs`) | Written with the code | `cargo test -p micold-core client_api::content` passed |

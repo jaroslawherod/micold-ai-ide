@@ -212,7 +212,10 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
   finished). They show as a tree: each subagent with the type and description the agent gave it,
-  and a subagent's own subagents indented under it.
+  and a subagent's own subagents indented under it. A subagent the agent started in the background
+  stays **running** after the turn that started it ends, until the agent's CLI reports it finished;
+  so do the subagents it starts. If the agent's
+  CLI stops in the middle of a turn, the transcript says so, and no subagent is shown running.
 - **Subagent runs**: what a subagent writes and runs does not mix into the main conversation. It is
   folded under the agent's call that started it; choose **Show the run** to open it and **Hide the
   run** to fold it again. The permission prompts of a run's tool calls show under its **Show the
@@ -395,7 +398,7 @@ issue or ticket number and title, branch, type and name, and for a GitHub issue 
 Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
 With no template on the daemon the field starts empty. The issue's title and body are filled in only while
 the branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
-first message at once. In a terminal the prompt is typed once the agent is ready for input; it is
+first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
 says why (as for the
