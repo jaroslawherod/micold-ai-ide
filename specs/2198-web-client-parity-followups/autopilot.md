@@ -7,8 +7,8 @@
 - **Issue**: #2198
 - **Worktree branch**: claude/project-thread-yb6u8z
 - **Started**: 2026-12-06
-- **Phase**: M2 round 1 fixes committed, round 2 reviews pending
-- **Next step**: Orchestrator runs review A (code-review high) and B (conformance) on M2 from /tmp/scratch-2198 prompts, then opens the PR
+- **Phase**: M2 reviews done (A r2 CLEAN, B r2 drift row fixed); PR open
+- **Next step**: Merge the M2 PR on green, then M3 (T020–T028) in a fresh thread with `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -59,6 +59,8 @@
 | B | 3 | M1 | b3932c4f32d75dc6899ae82c5da16528bb774d16 | b3932c4f32d75dc6899ae82c5da16528bb774d16 | CLEAN |
 | review A | 1 | M2 | 373ace4ce | e3c2f6d52:373ace4ce | CHANGES (F1 MAJOR kept terminal kept its old daemon; F2-F5 MINOR disposed-xterm writes after sign-out, prune only while SessionContent mounted, needs-update wording, stale comments; all fixed) |
 | review B | 1 | M2 | 373ace4ce | e3c2f6d52:373ace4ce | CLEAN (1 MINOR F1: T010/T016 ticked with no change; annotated in tasks.md) |
+| review A | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CLEAN |
+| review B | 2 | M2 round 1 fixes (sonnet) | 500843bd6 | 3181f8da0:500843bd6 | CHANGES (F1 MAJOR SnapshotProvider.tsx missing from drift-M2.md; fixed by the orchestrator, plan-drift exit 0) |
 
 ## Declined review findings
 

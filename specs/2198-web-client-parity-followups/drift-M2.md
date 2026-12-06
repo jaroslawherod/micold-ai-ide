@@ -19,5 +19,6 @@ One line per changed file the tasks of M2 do not name. Paths are repo-relative.
 | `apps/client/tests/support/resetSidebarState.js` | The Jest setup also resets the kept terminals and the registry before each component test, since both are module-level. |
 | `apps/client/tests/session/keptTerminals.test.ts` | T012: store tests added beside the existing `showTerminal` tests. |
 | `apps/client/tests/session/TerminalView.test.tsx` | T012: needs-update and keep-across-unmount tests; `online` becomes `daemonStatus`. |
+| `apps/client/src/features/sidebar/SnapshotProvider.tsx` | Review A round 1 F3: prunes kept terminals from a snapshot subscription, so an ended session is pruned on any page, not only while SessionContent is mounted (T015). |
 
 T010: no fixture change shipped (D9 in the ledger). T016: `src/components/AppDialog.tsx` is untouched (D10).
