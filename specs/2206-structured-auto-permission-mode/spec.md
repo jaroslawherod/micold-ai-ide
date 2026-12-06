@@ -254,7 +254,7 @@ session without `--permission-mode auto`.
 - **FR-009**: When a session launched in (or switched to) Auto is reported by the CLI to be in
   Default, the session's view MUST say that Auto is not available and that the session asks as in
   Manual. The stored and shown mode become Default, following the report (feature 942
-  FR-016), and the fallback is logged once per session.
+  FR-016), and the fallback is logged once per session. After a fallback the session stays Default (later launches carry no `--permission-mode`) until the user switches it to Auto again.
 - **FR-010**: Bypass MUST NOT be pre-selected or chosen by any default, and choosing it keeps the
   confirmation naming its effect (feature 942 FR-014).
 
