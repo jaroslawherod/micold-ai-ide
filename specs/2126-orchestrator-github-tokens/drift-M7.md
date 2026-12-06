@@ -33,8 +33,26 @@ Full paths of the test files, for plan-drift: `crates/micold-e2e/tests/tokens/b_
 
 ## Daemon git base knob (kind only)
 
+Paths: `crates/micold-daemon/src/project_clone.rs` (`forge_base`, `forge_base_from`),
+`crates/micold-core/src/scoped_credential/git_env.rs` (the `insteadOf` rewrite); tests in the same
+files; documented in `docs/development/kube-e2e.md`.
+
 `MICOLD_GITHUB_GIT_URL` (daemon env, read by `project_clone::forge_base`) points the daemon's clones and a task's git at a forge other than `https://github.com`, mirroring the orchestrator's `MICOLD_GITHUB_API_URL`. Unset (production) nothing changes. The task env (`git_env_for_task`) keys the helper to that base and adds `url.<base>/.insteadOf = https://github.com/`, because it sets `GIT_CONFIG_COUNT` itself and so replaced the chart's `GIT_CONFIG_*` rewrite. `ci/tokens.yaml` sets it instead of the `GIT_CONFIG_*` entries. Documented for kind e2e use only.
 
 ## Kind findings (round 3)
 
 Re-adding a forgotten project leaves its clone alone (`ensure_clone_with` returns an existing `.git`), so b_flow asserts no new git request there, not a fetch. The daemon's data dir in the chart is `<daemonDir>/daemon` (seed-catalog.sh), so the migration test reads `daemon-<i>/daemon/github`. `pairs` keeps the too-old held daemon alive (a dropped `HeldDaemon` kills its exec before it dials).
+
+## Review round 1 (M7)
+
+- Relink change (T059, found by the first kind run, c517cd251): `crates/micold-daemon/src/orchestrator/directory.rs`
+  (`migrate_linked` keys each daemon by its confirmed link, so a relink inside one poll is migrated
+  again) and `crates/micold-core/src/orchestrator/registry.rs` (`confirmed_link`). Red/green:
+  `ws_migration::a_daemon_that_relinks_between_two_polls_is_migrated_again` (cycle-log).
+- Older daemon on kind (T060, review A F2): `crates/micold-daemon/src/orchestrator_link/mod.rs`
+  (`MICOLD_LINK_CAPABILITIES`, kind only, replaces the announced capabilities), chart
+  `daemons.envByIndex` (`deploy/helm/micold/templates/deployment.yaml`, `values.yaml`,
+  `values.schema.json`), `ci/tokens.yaml` (`count: 3`, `local-2`), `deploy/e2e/fake-github.yaml`
+  (public `olden/repo`), `crates/micold-e2e/src/ws.rs` (`Ws::tell`), `crates/micold-e2e/Cargo.toml`
+  (`base64`), `Cargo.lock`.
+- The reverse pair stays in process (see above).

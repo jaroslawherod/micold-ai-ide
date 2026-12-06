@@ -1,4 +1,7 @@
 //! Daemons of another release against this orchestrator (#2126 M7, T060, FR-015, FR-025, SC-012).
+//! `local-2` is a real daemon (the chart's third sidecar) that announces only `sessions`
+//! (`MICOLD_LINK_CAPABILITIES`), so the orchestrator meets a daemon without work orders or task
+//! tokens and must drive it the old way. The link stubs below announce other releases' versions.
 //! The test daemon announces a protocol version and capability set of its own (`register
 //! --protocol-version --capabilities`), so the orchestrator meets an older daemon the way it would
 //! on a lagging host. The reverse pair (a new daemon, an older orchestrator) cannot be built here:
@@ -10,7 +13,10 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{ready, Api, DAEMONS};
+use crate::support::{cloned_project, ready, Api, DAEMONS};
+
+const OLDER: &str = "local-2";
+const PUBLIC_URL: &str = "https://github.com/olden/repo";
 
 /// The row `list_daemon_details` has for the daemon named `name`, once it is listed.
 fn row(api: &Api, name: &str) -> Value {
@@ -49,6 +55,36 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     // The real daemon reports its held tokens; the current release's capabilities include them.
     let current = held(&api, DAEMONS[0]);
     assert_eq!(current["type"], "held_tokens", "{current}");
+
+    // A real daemon of an older release (announces `sessions` only): a session starts on it the
+    // old way, with no token handed over and no error, and the client's view of its held tokens
+    // is the refusal "unsupported" (needs a newer daemon, FR-025, SC-012).
+    api.wait_online(OLDER, Duration::from_secs(120));
+    let older = row(&api, OLDER);
+    assert_eq!(older["capabilities"], json!(["sessions"]), "{older}");
+    let mut ws = api.connect();
+    let project = cloned_project(&api, &mut ws, OLDER, PUBLIC_URL);
+    let created = api.check(
+        ws.ask(json!({"type":"create_session","daemon":OLDER,"project":project,"location":format!("{project}#"),"kind":"terminal"}))
+            .expect("create_session"),
+        "create_session on the older daemon",
+    );
+    assert_eq!(created["type"], "session_created", "{created}");
+    let refusal = held(&api, OLDER);
+    assert_eq!(refusal["type"], "error", "{refusal}");
+    assert_eq!(refusal["code"], "refused", "{refusal}");
+    assert_eq!(refusal["reason"], "unsupported", "{refusal}");
+    assert!(
+        api.git_tokens("olden/repo").is_empty(),
+        "the older daemon was handed a token: {:?}",
+        api.git_tokens("olden/repo")
+    );
+    let session = created["session"].as_str().expect("a session id");
+    api.check(
+        ws.ask(json!({"type":"end_session","daemon":OLDER,"session":session}))
+            .expect("end_session"),
+        "end_session on the older daemon",
+    );
 
     // Within the range, no capability: online, listed with what it announced, and the per-task
     // hand-over is refused for it, not an error of the link (FR-025).

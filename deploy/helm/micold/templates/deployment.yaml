@@ -177,6 +177,9 @@ spec:
             {{- with $.Values.daemons.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+            {{- with (get $.Values.daemons.envByIndex (toString $i)) }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           securityContext:
             {{- include "micold.containerSecurityContext" $ | nindent 12 }}
           volumeMounts:

@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use base64::Engine as _;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
@@ -70,6 +71,7 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     let globex_clone = only_own(&api, "globex/app", GLOBEX, 1);
 
     // Forgetting a project leaves its clone, and adding it again finds it there: git is not asked.
+    // The fetch is proved below, from a terminal.
     api.check(
         ws.ask(json!({"type":"forget_project","daemon":daemon,"project":acme}))
             .expect("forget_project"),
@@ -109,6 +111,22 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
                 .to_owned(),
         );
     }
+
+    // Fetch: a terminal of the project runs `git fetch` with its task's token, the only credential
+    // it holds. The fake's log grows, and every new request carried the project's own token.
+    let before = api.git_tokens("acme/lib").len();
+    ws.tell(json!({
+        "type":"terminal_input","session":sessions[0],"serial":1,
+        "data":base64::engine::general_purpose::STANDARD.encode("git fetch origin\n"),
+    }))
+    .expect("terminal_input");
+    api.until(
+        "the terminal's git fetch to reach the fake",
+        Duration::from_secs(60),
+        || (api.git_tokens("acme/lib").len() > before).then_some(()),
+    );
+    only_own(&api, "acme/lib", ACME, before + 1);
+    only_own(&api, "globex/app", GLOBEX, globex_clone);
 
     // FR-017: the daemon reports three tasks, each with the token of its project, no value.
     let rows = held(&api, daemon);

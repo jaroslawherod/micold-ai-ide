@@ -70,6 +70,13 @@ impl Ws {
         }
     }
 
+    /// Sends request `body` that has no reply (`terminal_input`).
+    pub fn tell(&mut self, mut body: Value) -> std::io::Result<()> {
+        body["id"] = json!(self.next_id);
+        self.next_id += 1;
+        self.send_text(&body.to_string())
+    }
+
     /// Every reply [`Ws::ask`] returned on this connection, as received.
     pub fn replies(&self) -> &[String] {
         &self.replies

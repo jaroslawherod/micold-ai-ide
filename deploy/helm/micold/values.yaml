@@ -60,6 +60,9 @@ daemons:
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
   # ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []
+  # Extra environment of one daemon container, by its index as a string: {"2": [{name, value}]}
+  # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
+  envByIndex: {}
   # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
   # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
   # no git, so such clones fail.

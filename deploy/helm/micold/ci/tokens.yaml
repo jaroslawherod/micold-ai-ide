@@ -1,5 +1,5 @@
 # Added to ci/e2e.yaml by scripts/e2e-kind.sh for the `tokens` suite (#2126 M3, US7): an orchestrator
-# with the GitHub token store (postgres), the client API a port-forward reaches, two daemon sidecars (local-0, local-1)
+# with the GitHub token store (postgres), the client API a port-forward reaches, three daemon sidecars (local-0, local-1, and local-2 announcing an older capability set)
 # in the daemon image (git, gh) and the fake GitHub (deploy/e2e/fake-github.yaml, Service fake-github:8080)
 # that the orchestrator reads through MICOLD_GITHUB_API_URL and the daemon clones from over HTTP.
 # The images are built locally and `kind load`ed, so never pulled.
@@ -16,8 +16,13 @@ orchestrator:
     - name: MICOLD_GITHUB_API_URL
       value: http://fake-github:8080
 daemons:
-  count: 2
+  count: 3
   image: micold-daemon:e2e
   env:
     - name: MICOLD_GITHUB_GIT_URL
       value: http://fake-github:8080
+  # local-2 announces only `sessions`: a daemon of an older release (SC-012, tests/tokens/pairs.rs).
+  envByIndex:
+    "2":
+      - name: MICOLD_LINK_CAPABILITIES
+        value: sessions

@@ -187,9 +187,12 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
     // same id and the orchestrator answers from its record: nothing is duplicated (SC-010).
     let id = api.exec_daemon(0, &["cat", &format!("{}/migration-1.confirmed", dir(0))]);
     let id = id.trim();
-    let marker =
-        (!id.is_empty() && id.len() < 80 && !id.contains(char::is_whitespace)).then_some(id);
-    seed(&api, 0, DAEMON_TOKENS[0], marker);
+    assert!(
+        !id.is_empty() && id.len() < 80 && !id.contains(char::is_whitespace),
+        "the confirmed migration id: {id:?}\n{}",
+        api.diagnostics()
+    );
+    seed(&api, 0, DAEMON_TOKENS[0], Some(id));
     migrated(&api, 0);
     assert_eq!(
         token_names(&api),
