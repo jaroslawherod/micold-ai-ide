@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-ba58fp
+- **Worktree branch**: claude/2174-m4a-handover
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M3b review A and B (prompts in /tmp/scratch-2174), then the PR
+- **Next step**: milestone M4a, tier per Milestones table; a fresh thread runs `/speckit-autopilot resume`
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
 | #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
 | #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
+| #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
 
 ## Milestones
 
@@ -125,3 +126,6 @@ None.
 - M1a unit: the e2e specs ran in Chromium only (Chrome for Testing 158 via `PW_CHROMIUM_CHANNEL=chrome`); Firefox and WebKit could not be downloaded in the cloud container (cdn.playwright.dev blocked). CI runs all three.
 - Plan unit (2026-12-05): `branch-start.sh` rebased the branch onto origin/main; undone (`reset --hard 705173bf7`) and `git merge origin/main` instead, since cloud refuses force-push. Later units in cloud: skip `branch-start.sh`, merge main in.
 
+
+
+M3b merged as PR #2188 (squash 40c0eec1c). Reviews: A r1 CHANGES (8 MAJOR fixed), r2 CLEAN (2 of 3 MINOR fixed); B r1 CHANGES, r2 drift rows added. CI fixes: phone scroll-restore e2e tapped an off-screen row and raced WebKit smooth scroll; real-stack e2e used End session/Rename now in session-menu and role names duplicated by FAB/Overview (now testIDs); US3-3 counts session-attention. Flakes re-run: daemon ws_terminal::an_evicted_position_starts_with_a_gap, client tests/sidebar/latency.test.tsx (102 ms vs 100). Next: M4a; merge this branch's ledger in. Same cloud orchestration as the M3a note.
