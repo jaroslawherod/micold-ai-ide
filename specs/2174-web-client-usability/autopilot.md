@@ -111,6 +111,7 @@ None.
 
 ## Follow-ups not done
 
+- M4a unit (red CI): real-stack e2e failed because sessions in non-default worktrees are collapsed by default (by design, `defaultExpanded`); stack.spec/terminal.spec now reveal the row via the sidebar filter. Product question left open: should the open session's worktree auto-expand? Not in spec. Review B MINORs not done: pseudo-locale assertion over sidebar-tree incl. filtered state (e2e/pseudo.spec.ts) and a check that filter/FAB/Add project stay visible while the tree scrolls.
 - M4a unit: local checks at the PR head: client jest 1122, lint 0, typecheck 0, Chromium mock e2e 112 passed before the r2 fixes and sidebar/dialogs/projects/smoke after; Firefox/WebKit left to CI. No Rust changed since 40c0eec1c and `scripts/gate.sh` stops at `cargo nextest` here, so it was not run: CI runs the full gate.
 - M4a unit: under a filter, Left on a forced-open row does nothing (opening and closing wait for the filter to clear); WAI-ARIA would move to the parent. Review A r2 F3, nit.
 - M4a unit: Review B (conformance) not run: this unit had no subagent tool (no `Agent`), and review A ran through the forked `code-review` skill. The orchestrator should dispatch review B on the PR's head.

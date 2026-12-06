@@ -32,7 +32,10 @@ test("the seeded sessions are listed within 60 s, with no hand-edited allow-list
   const start = Date.now();
   await signIn(page);
   await expect(seeded(page)).toBeVisible({ timeout: 60_000 });
+  // "Add dark mode" sits in a non-default worktree, collapsed by default: the filter reveals it.
+  await page.getByTestId("sidebar-filter").fill("Add dark mode");
   await expect(page.getByTestId("session-row").filter({ hasText: "Add dark mode" })).toBeVisible();
+  await page.getByTestId("sidebar-filter").fill("");
   expect(Date.now() - start).toBeLessThan(60_000);
   await expect(page.getByTestId("connection-banner")).toHaveCount(0);
 });
