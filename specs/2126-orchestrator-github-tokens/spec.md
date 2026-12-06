@@ -654,7 +654,7 @@ script that print their environment do not show it; add it to the allowlist and 
   rules). An older daemon with an upgraded orchestrator gets no upstream credential and the client says
   per-project upstream credentials need a newer daemon; an upgraded daemon with an older orchestrator has
   no relay entries. Handing over, use and removal leave an audit record naming the credential and project,
-  never the value (FR-016).
+  never the value (FR-016). *M16 deferred, see `drift-M16.md`: the `upstream.used` audit row, `HeldTokens.kind` and the `RelayUnavailable` session notice are not built.*
 - **FR-044**: A session (every provider, terminal and structured) and a worktree setup script MUST be
   started with an explicit environment: the basics (`PATH`, `HOME`, `LANG` and the locale, `USER`,
   `SHELL`, `TERM`, `TMPDIR`, `TZ`), the variables the daemon sets for that session itself, and the

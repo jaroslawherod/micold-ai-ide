@@ -155,15 +155,7 @@ async fn no_value_in_any_reply_and_every_change_is_audited() {
         }
     }
 
-    let data_dir = data.to_path_buf();
-    let mut rows = std::thread::spawn(move || {
-        let db = StoreHandle::open_sqlite(&data_dir).unwrap();
-        SqlAuditStore::new(db, TenantId::default())
-            .recent(50, None)
-            .unwrap()
-    })
-    .join()
-    .unwrap();
+    let mut rows = audit_rows(data);
     rows.reverse();
     let actions: Vec<(&str, &str)> = rows
         .iter()
@@ -277,9 +269,84 @@ async fn a_daemon_is_handed_only_the_credentials_mapped_to_its_project() {
         .collect();
     assert_eq!(seen, [(APP, "metrics")]);
     assert!(d2.state.task_tokens().upstreams().handed().is_empty());
+    let audit = audit_rows(api.orchestrator.dir.path());
+    let handed_rows: Vec<_> = audit
+        .iter()
+        .filter(|r| r.action == "upstream.handed")
+        .collect();
+    assert_eq!(handed_rows.len(), 1, "{handed_rows:?}");
+    assert_eq!(handed_rows[0].target, "metrics");
+    assert_eq!(handed_rows[0].detail, APP);
+    for row in &audit {
+        let text = format!("{} {} {} {}", row.actor, row.action, row.target, row.detail);
+        assert!(![V1, V2].iter().any(|v| text.contains(v)), "{text}");
+    }
     // The order is over: the daemon holds nothing.
     assert!(d1.state.task_tokens().upstreams().rows().is_empty());
     let _ = LIB;
+}
+
+/// A task still holding a credential (its worktree create is in flight, held by a blocking
+/// `post-checkout` hook, so no `EndTask` yet) sees a replacement arrive as an `UpstreamUpdate` and a
+/// removal as an `UpstreamRevoke` (FR-042).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_holding_a_credential_sees_its_replacement_and_removal() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = tempfile::tempdir().unwrap();
+    repo(app.path(), "acme-org/app");
+    let gate = tempfile::tempdir().unwrap().keep().join("release");
+    let hook = app.path().join(".git/hooks/post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\nwhile [ ! -f '{}' ]; do sleep 0.05; done\n",
+            gate.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d1 = api.daemon("d1", catalog(app.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let mut other = api.client().await;
+    let on_app = project_of(&mut ws, 1, "d1").await;
+    ask(&mut ws, add(2, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":3,"type":"map_project_upstreams","project":APP,"names":["metrics"]}),
+    )
+    .await;
+    ws.send(create(4, "d1", &on_app, "fix-1")).await;
+
+    let up = std::sync::Arc::clone(d1.state.task_tokens().upstreams());
+    let task = loop {
+        if let Some((_, _, task)) = up.rows().into_iter().next() {
+            break task;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(up.value_of("metrics", &task).unwrap().expose(), V1);
+
+    ask(
+        &mut other,
+        json!({"id":5,"type":"replace_upstream_credential","name":"metrics","value":V2}),
+    )
+    .await;
+    assert_eq!(up.value_of("metrics", &task).unwrap().expose(), V2);
+    ask(
+        &mut other,
+        json!({"id":6,"type":"remove_upstream_credential","name":"metrics"}),
+    )
+    .await;
+    assert!(up.value_of("metrics", &task).is_none(), "revoked");
+    assert_eq!(up.rows().len(), 1, "the holding stays until the task ends");
+
+    std::fs::write(&gate, "").unwrap();
+    let made = ws.reply(4).await;
+    assert_eq!(made["type"], "worktree_created", "{made}");
+    assert!(up.rows().is_empty(), "the order is over");
 }
 
 /// A daemon without `mcp-relay/1` is refused for a project with credentials mapped, naming the
@@ -314,6 +381,18 @@ async fn a_daemon_without_the_relay_is_refused_for_a_project_with_credentials() 
 
     let fine = ws.ask(create(6, "d2", &on_lib, "fix-1")).await;
     assert_eq!(fine["type"], "worktree_created", "{fine}");
+}
+
+fn audit_rows(data: &Path) -> Vec<micold_core::orchestrator::AuditEntry> {
+    let data_dir = data.to_path_buf();
+    std::thread::spawn(move || {
+        let db = StoreHandle::open_sqlite(&data_dir).unwrap();
+        SqlAuditStore::new(db, TenantId::default())
+            .recent(50, None)
+            .unwrap()
+    })
+    .join()
+    .unwrap()
 }
 
 fn walk(dir: &Path) -> Vec<std::path::PathBuf> {

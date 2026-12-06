@@ -228,6 +228,16 @@ impl UpstreamHoldings {
         }
     }
 
+    /// The value `task` holds for upstream `name`, `None` once revoked or not held: for a test to
+    /// see an `UpstreamUpdate` or `UpstreamRevoke` land.
+    pub fn value_of(&self, name: &str, task: &TaskId) -> Option<SecretToken> {
+        self.lock()
+            .by_token
+            .values()
+            .find(|h| h.credential.name.as_str() == name && h.task == *task)
+            .and_then(|h| h.value.as_deref().cloned())
+    }
+
     /// Renew every lease: the orchestrator is heard from.
     pub fn renew(&self) {
         let now = Instant::now();
