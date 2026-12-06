@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
 | #2189 | M4a | merged (squash) | 4e241b222a22875c719141fd404793a7bae7aa04 |
 | #2193 | M4b | merged (squash) | a40d7223b63c8ad3d70f1de30f25963331cc1977 |
-| close | close-out | open (number in the PR) | |
+| #2197 | close-out | open | |
 
 ## Milestones
 
