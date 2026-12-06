@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
 - **Phase**: spec
-- **Next step**: act on the spec review (round 1), then commit and push; next unit is clarify (one open marker: stored mode after a fallback from Auto)
+- **Next step**: round 2 spec re-review (sonnet, prompt /tmp/scratch-2206/spec-r2-prompt.txt); then next unit is clarify (no open markers)
 
 ## Pull requests
 
@@ -33,8 +33,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
-| Spec 2206 | 1 | spec.md | 3b64344aee37720722fa19968f9b427f23e13976 | 5cdfba2dad85a6e33d5bbc176f9be2e0088711cf:3b64344aee37720722fa19968f9b427f23e13976 | pending |
+| --- | --- | --- | --- | --- | --- |
+| Spec 2206 | 1 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | 5cdfba2dad85a6e33d5bbc176f9be2e0088711cf:3b64344aee37720722fa19968f9b427f23e13976 | CHANGES (F1-F3 MAJOR, F4-F6 MINOR; all fixed) |
+| Spec 2206 | 2 | spec.md | af3ece1c2574a84e75885583232f9bb2d252b491 | de46f80317cd98e9ab9e4799e0133bac74925f8d:af3ece1c2574a84e75885583232f9bb2d252b491 | pending |
 
 ## Declined review findings
 
