@@ -18,7 +18,7 @@ use crate::project::{validate_rename, RenameError};
 use crate::review::comment::{CommentRef, Outcome, MAX_REPLY_CHARS};
 use crate::review::prompt::REPORT_TOOL;
 use crate::session::{AiCli, PermissionMode};
-use crate::structured::effort::{parse_effort_arg, EffortChoice, EffortLevel, EFFORT_LEVELS};
+use crate::structured::effort::{EffortChoice, EffortLevel, EFFORT_LEVELS};
 use crate::structured::model::{ModelChoice, ModelName};
 use crate::worktree::CreateMode;
 
@@ -334,22 +334,23 @@ fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, Op
                 })
         })
         .transpose()?;
+    // The values are the schema's enum, lowercase and exact: "High" or " high" is refused, as is
+    // `auto`, the CLI's own spelling of default for `/effort` (FR-003).
     let effort = optional_string(args, "effort")?
         .map(|given| {
-            let offered: Vec<EffortLevel> = EFFORT_LEVELS
-                .iter()
-                .filter_map(|l| EffortLevel::parse(l).ok())
-                .collect();
-            // `auto` is the CLI's own spelling of default for `/effort`; this tool takes the
-            // levels and `default` only (FR-003).
-            let unaccepted = given.trim().eq_ignore_ascii_case("auto");
-            match parse_effort_arg(&given, &offered) {
-                Ok(choice) if !unaccepted => Ok(choice),
-                _ => Err(OpError::invalid_input(format!(
-                    "effort must be one of {}, default, not \"{given}\"",
-                    EFFORT_LEVELS.join(", ")
-                ))),
+            if given == "default" {
+                return Ok(EffortChoice::Default);
             }
+            EFFORT_LEVELS
+                .contains(&given.as_str())
+                .then(|| EffortLevel::parse(&given).ok().map(EffortChoice::Level))
+                .flatten()
+                .ok_or_else(|| {
+                    OpError::invalid_input(format!(
+                        "effort must be one of {}, default, not \"{given}\"",
+                        EFFORT_LEVELS.join(", ")
+                    ))
+                })
         })
         .transpose()?;
     let permission_mode = optional_string(args, "permission_mode")?

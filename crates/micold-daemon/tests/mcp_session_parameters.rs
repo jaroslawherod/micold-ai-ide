@@ -35,7 +35,7 @@ struct Sandbox {
     _env: Env,
     project: tempfile::TempDir,
     _home: tempfile::TempDir,
-    store: tempfile::TempDir,
+    _store: tempfile::TempDir,
     state: Arc<DaemonState>,
     addr: std::net::SocketAddr,
     caller: SessionId,
@@ -79,7 +79,7 @@ impl Sandbox {
             _env: env,
             project,
             _home: home,
-            store,
+            _store: store,
             state,
             addr,
             caller,
@@ -318,9 +318,6 @@ async fn create_worktree_with_start_carries_the_parameters() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let cwd = s.project.path().join(".claude/worktrees/feat-p");
-    std::fs::create_dir_all(&cwd).ok();
-    // The worktree directory does not exist yet: the stand-in script is read from it once made.
-    std::fs::remove_dir_all(&cwd).ok();
     let out = s
         .call(
             "create_worktree",
@@ -343,6 +340,8 @@ async fn create_worktree_with_start_carries_the_parameters() {
     );
     assert_eq!(count(&args, "--model"), 1, "{args:?}");
     assert_eq!(count(&args, "--effort"), 1, "{args:?}");
+    assert_eq!(value_of(&args, "--model").as_deref(), Some("haiku"));
+    assert_eq!(value_of(&args, "--effort").as_deref(), Some("max"));
 }
 
 /// US3, FR-005..FR-007, SC-003: every refusal leaves no session, no process and no worktree.
@@ -432,7 +431,6 @@ async fn refusals_create_nothing() {
 async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    let mut seen = Vec::new();
     for (dir, extra) in [
         ("plain", json!({})),
         ("confirm", json!({"confirm_bypass": true})),
@@ -453,12 +451,13 @@ async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
             s.state.session_picks(id).unwrap().0,
             PermissionMode::Default
         );
-        seen.push(s.state.session_kind(id));
+        // Today's kind for a call without parameters (#2225 owns changing it, FR-012).
+        assert_eq!(
+            s.state.session_kind(id),
+            Some(SessionKind::Terminal),
+            "{dir}"
+        );
     }
-    assert_eq!(
-        seen[0], seen[1],
-        "the kind main gives a call without parameters"
-    );
 }
 
 /// FR-013: the audit line names the parameters and values, marks Bypass, and never holds the prompt.
@@ -485,12 +484,17 @@ async fn the_audit_line_names_the_parameters_and_marks_bypass() {
         ),
     )
     .await;
-    let lines: Vec<String> = log_lines_for(s.caller)
-        .into_iter()
-        .filter(|l| {
-            l.contains(" micold::mcp:") && (l.contains("target=a1 ") || l.contains("target=a2 "))
-        })
-        .collect();
+    let line_for = |target: &str| -> Vec<String> {
+        log_lines_for(s.caller)
+            .into_iter()
+            .filter(|l| {
+                l.contains(" micold::mcp:")
+                    && l.contains("op=create_session ")
+                    && l.contains(&format!("target={target} "))
+            })
+            .collect()
+    };
+    let lines = [line_for("a1"), line_for("a2")].concat();
     assert_eq!(lines.len(), 2, "{lines:?}");
     let field = |line: &str, name: &str| {
         let key = format!("{name}=");
@@ -558,5 +562,4 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
     assert_eq!((kept_model, kept_effort), (model, effort));
     assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
     assert!(s.state.live_session(id).is_none());
-    let _ = &s.store;
 }

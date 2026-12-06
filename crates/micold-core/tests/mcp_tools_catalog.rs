@@ -1370,7 +1370,7 @@ mod session_parameters {
         for name in ["auto", "default", "accept_edits", "plan", "bypass"] {
             assert!(mode.contains(name), "{mode}");
         }
-        for bad in ["ultra", "auto"] {
+        for bad in ["ultra", "auto", "High", " high", "DEFAULT", "high "] {
             let effort = refusal("create_session", json!({"worktree": "w", "effort": bad}));
             for name in ["low", "medium", "high", "xhigh", "max", "default"] {
                 assert!(effort.contains(name), "{effort}");
@@ -1378,6 +1378,14 @@ mod session_parameters {
         }
         for bad in ["", " ", "two words", "-x"] {
             refusal("create_session", json!({"worktree": "w", "model": bad}));
+        }
+        // One case rule: the schema's lowercase names, exact.
+        for bad in ["Plan", "AUTO", "accept_Edits", " plan"] {
+            let mode = refusal(
+                "create_session",
+                json!({"worktree": "w", "permission_mode": bad}),
+            );
+            assert!(mode.contains("accept_edits"), "{bad}: {mode}");
         }
     }
 

@@ -302,7 +302,10 @@ choose how the new session starts, as the new-session dialog does:
 Any of `model`, `effort` and `permission_mode` makes the session a structured session (Claude Code
 only: another AI CLI is refused, and nothing is created). Without `permission_mode` it starts in
 `auto`, the structured default. A bad value is refused with the accepted ones listed, before any
-worktree or session exists. The result adds `permission_mode`, `model` and `effort` as the session
+worktree or session exists. Values are the lowercase names above, matched exactly. A refusal
+leaves nothing; a `create_worktree` whose session then cannot be created or configured leaves the
+worktree without a session, as for any session failure above. `confirm_bypass` is the calling
+agent's acknowledgement, not a person's consent. The result adds `permission_mode`, `model` and `effort` as the session
 holds them. Without these arguments the call is as it always was. The log line names the picks
 (`model=`, `effort=`, `permission_mode=`, and `bypass=true` for a bypass session).
 

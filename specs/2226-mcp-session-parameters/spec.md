@@ -182,8 +182,12 @@ has the same shape.
 - **FR-006**: Any of `model`, `effort`, `permission_mode` (not `confirm_bypass` alone) MUST make the created session structured; with a CLI that has
   no structured mode, the call MUST be refused with the existing
   structured-mode refusal and create nothing.
-- **FR-007**: Validation MUST complete before any worktree, session record or process is created;
-  a refused call changes nothing.
+- **FR-007**: Validation of the parameters (values, `confirm_bypass`, the structured-mode
+  refusal, the CLI check) MUST complete before any worktree, session record or process is created;
+  a refused call changes nothing. A failure to store a pick after the worktree was created (a
+  `create_worktree` call) is not a refusal: it leaves the existing outcome of a worktree created
+  whose session could not be, i.e. a worktree with no session (FR-009 still rolls the session
+  record back).
 - **FR-008**: The session MUST be created in the requested permission mode: the daemon's session
   holds that mode and the CLI is launched with the flag that mode gives (`--permission-mode
   plan|acceptEdits|auto|bypassPermissions`; none for `default`).
@@ -229,6 +233,13 @@ has the same shape.
 - Model or effort choice in the web New session dialog.
 
 ## Assumptions
+
+- `confirm_bypass` is the calling agent's acknowledgement, not a person's consent: any caller
+  allowed to create sessions may request bypass by passing it.
+- All parameter values are the lowercase names of the tool schema, matched exactly (`High`,
+  ` high` and `Plan` are refused).
+- Rolling back a session record whose picks could not be stored is `delete_session`, which archives
+  the record (clients see it go) rather than erasing it.
 
 - The stand-in Claude Code in the daemon tests records its launch arguments, so the e2e asserts
   them without a real model.
