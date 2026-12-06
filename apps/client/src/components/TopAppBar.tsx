@@ -2,7 +2,7 @@
 // icon, the title, then the trailing actions, 48 px tall. When content scrolls under it, it takes the
 // surface-container tone. A plain row, not Paper's Appbar.Header: that one sizes itself to MD3's
 // 64 px and rewrites its children's colours and spacing, which the 48 px bar and IconAction do not want.
-import React, { type ReactNode } from "react";
+import React, { type ReactNode, type Ref } from "react";
 import { View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
@@ -10,7 +10,7 @@ import { spacing } from "../theme/tokens.generated";
 import { IconAction } from "./IconAction";
 
 export interface TopAppBarProps {
-  navigation: { label: string; onPress(): void; expanded?: boolean };
+  navigation: { label: string; onPress(): void; expanded?: boolean; ref?: Ref<React.ComponentRef<typeof View>> };
   title: string;
   /** The trailing actions. */
   children?: ReactNode;
@@ -35,7 +35,7 @@ export function TopAppBar({ navigation, title, children, scrolled = false }: Top
         backgroundColor: scrolled ? theme.extraColors.surfaceContainer : theme.colors.surface,
       }}
     >
-      <IconAction icon="menu" label={navigation.label} onPress={navigation.onPress} expanded={navigation.expanded} testID="nav-toggle" />
+      <IconAction ref={navigation.ref} icon="menu" label={navigation.label} onPress={navigation.onPress} expanded={navigation.expanded} testID="nav-toggle" />
       <View style={{ flex: 1, minWidth: 0, paddingHorizontal: spacing.xs }}>
         <Text variant="titleLarge" numberOfLines={1} accessibilityRole="header" style={{ color: theme.colors.onSurface }}>
           {title}

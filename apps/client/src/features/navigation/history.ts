@@ -1,29 +1,75 @@
-// Back/Forward over opened sessions (#2061 T087, FR-040): opening a session or the Overview pushes a
-// browser history entry `?session=<id>` through expo-router, so its own history stays in step, and
-// the browser's Back/Forward reopen it. A session reached that way is marked `fromHistory`, so the
-// content pane leaves keyboard focus with the app (T088).
+// Back/Forward over the home screen's views (#2061 T087, FR-040; 2174 FR-005, FR-030): opening a
+// session pushes a browser history entry `?session=<id>`, a worktree's Changes `?changes=<location>`,
+// a file picked in a narrow Changes `&file=<path>`, and the phone's modal drawer `&drawer=1` over the
+// view it opened on. Entries go through expo-router, so its own history stays in step, and the
+// browser's Back/Forward reopen them. A view reached that way is marked `fromHistory`, so the content
+// pane leaves keyboard focus with the app (T088).
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { useGlobalSearchParams, useRouter } from "expo-router";
-import { sessionId as toSessionId, type SessionId } from "@micold/protocol";
+import { locationId as toLocationId, sessionId as toSessionId, type LocationId, type SessionId } from "@micold/protocol";
+
+/** What the home screen shows: the list (nothing set), a session, or a worktree's Changes. */
+export interface HomeView {
+  session?: SessionId;
+  changes?: LocationId;
+  file?: string;
+  drawer?: boolean;
+}
 
 export interface SessionHistory {
   open: SessionId | undefined;
-  /** True when `open` was reached by Back/Forward (or the page's URL), not by a click or a key. */
+  changes: LocationId | undefined;
+  /** The file a narrow Changes view shows as its own level. */
+  file: string | undefined;
+  /** The phone's modal drawer is open over the view. */
+  drawer: boolean;
+  /** True when the view was reached by Back/Forward (or the page's URL), not by a click or a key. */
   fromHistory: boolean;
   go(id: SessionId | undefined): void;
   /** Like `go`, but replaces the current entry: for a session that ended, so Back skips it. */
   replace(id: SessionId | undefined): void;
+  openChanges(id: LocationId): void;
+  /** A narrow Changes view's file level (pushed), or back to its list (`undefined`). */
+  openFile(path: string | undefined): void;
+  /** The in-app back arrow: one level up (file → Changes → list, session → list), as Back would. */
+  up(): void;
+  openDrawer(): void;
+  closeDrawer(): void;
+}
+
+const KEYS = ["session", "changes", "file", "drawer"] as const;
+const keyOf = (v: HomeView) => JSON.stringify([v.session ?? null, v.changes ?? null, v.file ?? null, !!v.drawer]);
+
+/** The view one level above `v`. */
+function parentOf(v: HomeView): HomeView {
+  if (v.drawer) return { ...v, drawer: false };
+  if (v.file !== undefined && v.changes) return { changes: v.changes };
+  return {};
 }
 
 export function useSessionHistory(): SessionHistory {
   const router = useRouter();
   const params = useGlobalSearchParams<Record<string, string | string[]>>();
-  const raw = Array.isArray(params.session) ? params.session[0] : params.session;
-  const open = raw ? toSessionId(raw) : undefined;
+  const one = (k: string) => {
+    const v = params[k];
+    return Array.isArray(v) ? v[0] : v;
+  };
+  const rawSession = one("session");
+  const rawChanges = one("changes");
+  const rawFile = one("file");
+  const view: HomeView = {
+    ...(rawSession ? { session: toSessionId(rawSession) } : rawChanges ? { changes: toLocationId(rawChanges) } : {}),
+    ...(rawChanges && !rawSession && rawFile ? { file: rawFile } : {}),
+    ...(one("drawer") === "1" ? { drawer: true } : {}),
+  };
+  const key = keyOf(view);
   // The browser's Back/Forward fire `popstate`; a URL change after one is history, any other is ours.
   const popped = useRef(true);
-  // The last session asked for and not reached yet: a second request for it adds no entry.
-  const asked = useRef<{ id: SessionId | undefined } | null>(null);
+  // The last view asked for and not reached yet: a second request for it adds no entry.
+  const asked = useRef<{ key: string } | null>(null);
+  // Entries this page pushed over the one it loaded with: the in-app back pops one of them, or else
+  // replaces the loaded entry with the level above.
+  const pushed = useRef(0);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     const listener = () => {
@@ -33,39 +79,87 @@ export function useSessionHistory(): SessionHistory {
     window.addEventListener("popstate", listener);
     return () => window.removeEventListener("popstate", listener);
   }, []);
-  const seen = useRef<{ open: SessionId | undefined; fromHistory: boolean } | null>(null);
-  if (!seen.current || seen.current.open !== open) {
-    seen.current = { open, fromHistory: popped.current };
+  const seen = useRef<{ key: string; view: HomeView; fromHistory: boolean } | null>(null);
+  if (!seen.current || seen.current.key !== key) {
+    // A step back by the browser leaves one pushed entry behind.
+    if (seen.current && popped.current) pushed.current = Math.max(0, pushed.current - 1);
+    seen.current = { key, view, fromHistory: popped.current };
     popped.current = false;
     asked.current = null;
-  } else if (asked.current?.id === open) asked.current = null;
+  } else if (asked.current?.key === key) asked.current = null;
   const others = useRef(params);
   others.current = params;
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const navigate = useCallback(
-    (id: SessionId | undefined, how: "push" | "replace") => {
-      if (asked.current && asked.current.id === id) return;
-      if (!asked.current && seen.current?.open === id) {
+    (target: HomeView, how: "push" | "replace") => {
+      const k = keyOf(target);
+      if (asked.current && asked.current.key === k) return;
+      if (!asked.current && seen.current?.key === k) {
         // Opened again by hand: it takes the keyboard now.
         if (seen.current?.fromHistory) {
-          seen.current = { open: id, fromHistory: false };
+          seen.current = { ...seen.current, fromHistory: false };
           rerender();
         }
         return;
       }
-      asked.current = { id };
+      asked.current = { key: k };
       popped.current = false;
+      if (how === "push") pushed.current += 1;
       // The page's other query parameters stay (one value each).
-      const rest: Record<string, string> = {};
-      for (const [k, v] of Object.entries(others.current)) {
-        const one = Array.isArray(v) ? v[0] : v;
-        if (k !== "session" && typeof one === "string") rest[k] = one;
+      const next: Record<string, string> = {};
+      for (const [name, v] of Object.entries(others.current)) {
+        const first = Array.isArray(v) ? v[0] : v;
+        if (!(KEYS as readonly string[]).includes(name) && typeof first === "string") next[name] = first;
       }
-      router[how]({ pathname: "/", params: id ? { ...rest, session: id } : rest } as never);
+      if (target.session) next.session = target.session;
+      if (target.changes) next.changes = target.changes;
+      if (target.file !== undefined && target.changes) next.file = target.file;
+      if (target.drawer) next.drawer = "1";
+      router[how]({ pathname: "/", params: next } as never);
     },
     [router],
   );
-  const go = useCallback((id: SessionId | undefined) => navigate(id, "push"), [navigate]);
-  const replace = useCallback((id: SessionId | undefined) => navigate(id, "replace"), [navigate]);
-  return { open, fromHistory: seen.current.fromHistory, go, replace };
+  // From an open drawer, a destination replaces the drawer's entry: Back then skips the drawer.
+  const open = useCallback((target: HomeView) => navigate(target, seen.current?.view.drawer ? "replace" : "push"), [navigate]);
+  const go = useCallback((id: SessionId | undefined) => open(id ? { session: id } : {}), [open]);
+  const replace = useCallback((id: SessionId | undefined) => navigate(id ? { session: id } : {}, "replace"), [navigate]);
+  const openChanges = useCallback((id: LocationId) => open({ changes: id }), [open]);
+  const up = useCallback(() => {
+    const current = seen.current?.view ?? {};
+    if (pushed.current > 0) {
+      popped.current = true;
+      router.back();
+    } else navigate(parentOf(current), "replace");
+  }, [navigate, router]);
+  const openFile = useCallback(
+    (path: string | undefined) => {
+      const changes = seen.current?.view.changes;
+      if (!changes) return;
+      if (path === undefined) {
+        if (seen.current?.view.file !== undefined) up();
+      } else navigate({ changes, file: path }, "push");
+    },
+    [navigate, up],
+  );
+  const openDrawer = useCallback(() => {
+    const current = seen.current?.view ?? {};
+    if (!current.drawer) navigate({ ...current, drawer: true }, "push");
+  }, [navigate]);
+  const closeDrawer = useCallback(() => {
+    if (seen.current?.view.drawer) up();
+  }, [up]);
+  return {
+    open: view.session,
+    changes: view.changes,
+    file: view.file,
+    drawer: !!view.drawer,
+    fromHistory: seen.current.fromHistory,
+    go,
+    replace,
+    openChanges,
+    openFile,
+    up,
+    openDrawer,
+    closeDrawer,
+  };
 }

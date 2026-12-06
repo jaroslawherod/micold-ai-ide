@@ -3,6 +3,7 @@
 // on it unchanged; the other pane opens its session when the user presses on it or types into it. Every kept terminal is
 // mounted in one row in kept order, so no xterm moves when the active pane changes. Opening a session
 // pushes a route that mounts the content pane anew, so the pair lives in a store, not in its state.
+import { IconAction } from "../../components/IconAction";
 import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Text, useTheme } from "react-native-paper";
@@ -46,17 +47,13 @@ export function SideBySideAction({ others, split, onPick, onClose }: { others: r
   const [open, setOpen] = useState(false);
   if (split) {
     return (
-      <Button testID="terminal-split-close" mode="outlined" compact onPress={onClose} accessibilityLabel={t("terminal.split.close")}>
-        {t("terminal.split.close")}
-      </Button>
+      <IconAction icon="view-split-vertical" selected label={t("terminal.split.close")} onPress={onClose} testID="terminal-split-close" />
     );
   }
   if (others.length === 0) return null;
   return (
     <>
-      <Button testID="terminal-split-open" mode="outlined" compact onPress={() => setOpen(true)} accessibilityLabel={t("terminal.split.open")}>
-        {t("terminal.split.open")}
-      </Button>
+      <IconAction icon="view-split-vertical" label={t("terminal.split.open")} onPress={() => setOpen(true)} testID="terminal-split-open" />
       <AppDialog visible={open} onDismiss={() => setOpen(false)} testID="terminal-split-dialog">
         <Dialog.Title>{t("terminal.split.title")}</Dialog.Title>
         <Dialog.ScrollArea style={{ maxHeight: 360 }}>

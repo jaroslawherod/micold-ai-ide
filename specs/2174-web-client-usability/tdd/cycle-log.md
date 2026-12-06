@@ -225,3 +225,15 @@ Red and green commands run from `apps/client`.
   `ModalDrawer.test.tsx` (5)
 - Red: `Cannot find module '../../src/components/NewSessionFab'` (and the two others)
 - Green: `tests/components` 51 passed
+
+### C2 — T080, T083 history: `?changes=`, `&file=`, the modal drawer's entry
+
+- Test: `tests/navigation/history.test.ts` (7 new)
+- Red: 7 failed (`result.current.openChanges is not a function` and the like)
+- Green: 12 passed
+
+### C3 — T081, T084, T086, T087, T090, T091 shell, phone levels, session header
+
+- Test: `tests/shell/AppShell.test.tsx` (navigation drawer 4, phone levels 6), `tests/session/sessionHeader.test.tsx` (3)
+- Red: written with the shell rewrite, not run red first (the shell and its tests changed together); the first run found a real fault, the modal drawer in Paper's portal lost the translator and API providers, fixed by rendering it in place
+- Green: client jest 1097 passed; lint 0; typecheck 0

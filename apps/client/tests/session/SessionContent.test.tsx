@@ -84,6 +84,6 @@ describe("SessionContent", () => {
     await act(async () => {});
     expect(screen.getByTestId("terminal-view")).toBeTruthy();
     expect(read).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "End session" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More session actions" })).toBeTruthy();
   });
 });

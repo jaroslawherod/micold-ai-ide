@@ -1,10 +1,11 @@
 // The MD3 modal navigation drawer (2174 FR-005, FR-043, contracts/client-ui.md ModalDrawer): below
-// 600 px the navigation icon opens it at the start edge over a scrim, in the Paper portal. It registers
-// in the overlay stack, so Escape closes it, as a press on the scrim does. Open, it takes the keyboard
+// 600 px the navigation icon opens it at the start edge over a scrim, in place rather than in the Paper
+// portal, so its contents keep the page's providers (translator, API, snapshot). It registers in the
+// overlay stack, so Escape closes it, as a press on the scrim does. Open, it takes the keyboard
 // (its first control) and keeps Tab inside; closed, it gives the keyboard back to `returnFocusTo`.
 import React, { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Portal, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { push } from "../platform/dialogStack";
 import type { AppTheme } from "../theme/buildTheme";
 
@@ -39,7 +40,7 @@ function focusOf(target: unknown): Focusable | null {
 
 export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: ModalDrawerProps) {
   const theme = useTheme() as AppTheme;
-  const panel = useRef<View>(null);
+  const panel = useRef<React.ComponentRef<typeof View>>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -71,38 +72,37 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
   }, [open, returnFocusTo]);
   if (!open) return null;
   return (
-    <Portal>
-      <View style={StyleSheet.absoluteFill}>
-        <Pressable
-          testID="modal-drawer-scrim"
-          focusable={false}
-          importantForAccessibility="no"
-          onPress={onClose}
-          style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.backdrop }]}
-        />
-        <View
-          ref={panel}
-          testID="modal-drawer"
-          role="dialog"
-          aria-modal
-          accessibilityLabel={label}
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            start: 0,
-            width: MODAL_DRAWER_WIDTH,
-            maxWidth: "85%",
-            backgroundColor: theme.extraColors.surfaceContainerLow,
-            borderTopEndRadius: 16,
-            borderBottomEndRadius: 16,
-          }}
-        >
-          <ScrollView testID="modal-drawer-body" style={{ flex: 1 }}>
-            {children}
-          </ScrollView>
-        </View>
+    <View style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
+      <Pressable
+        testID="modal-drawer-scrim"
+        focusable={false}
+        importantForAccessibility="no"
+        role="none"
+        onPress={onClose}
+        style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.backdrop }]}
+      />
+      <View
+        ref={panel}
+        testID="modal-drawer"
+        role="dialog"
+        aria-modal
+        accessibilityLabel={label}
+        style={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          start: 0,
+          width: MODAL_DRAWER_WIDTH,
+          maxWidth: "85%",
+          backgroundColor: theme.extraColors.surfaceContainerLow,
+          borderTopEndRadius: 16,
+          borderBottomEndRadius: 16,
+        }}
+      >
+        <ScrollView testID="modal-drawer-body" style={{ flex: 1 }}>
+          {children}
+        </ScrollView>
       </View>
-    </Portal>
+    </View>
   );
 }

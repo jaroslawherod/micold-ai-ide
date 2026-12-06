@@ -250,16 +250,6 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
     ));
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>
-      {snapshot ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          <Button mode="contained-tonal" onPress={() => setDialog({ kind: "session" })} accessibilityLabel={t("session.new.action")}>
-            {t("session.new.action")}
-          </Button>
-          <Button mode="outlined" testID="add-project-action" onPress={() => setDialog({ kind: "add-project" })} accessibilityLabel={t("project.add.action")}>
-            {t("project.add.action")}
-          </Button>
-        </View>
-      ) : null}
       <AttentionList open={open} onOpenSession={onOpenSession} />
       {dialog?.kind === "session" ? (
         <NewSessionDialog visible locationId={dialog.location} preferredLocationId={selectedLocation} openSession={open} firstPrompt={dialog.firstPrompt} onDismiss={close} onCreated={created} />
@@ -276,6 +266,12 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
       ) : null}
       {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
       {body}
+      {/* Add project at the tree's end (2174 FR-021); New session is the drawer's FAB. */}
+      {snapshot ? (
+        <Button mode="text" icon="folder-plus-outline" testID="add-project-action" onPress={() => setDialog({ kind: "add-project" })} accessibilityLabel={t("project.add.action")} style={{ alignSelf: "flex-start" }}>
+          {t("project.add.action")}
+        </Button>
+      ) : null}
     </View>
   );
 }

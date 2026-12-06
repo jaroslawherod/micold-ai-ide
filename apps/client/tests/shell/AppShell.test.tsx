@@ -2,17 +2,23 @@
 // the navigation icon, the app name, Go to, Settings and the account menu, whose Sign out signs out
 // and lands on sign-in; the navigation icon hides and shows the sidebar and remembers it.
 import React from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { createMockApi } from "@micold/protocol/mock";
+import { buildTheme } from "../../src/theme/buildTheme";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
 import { preferences } from "../../src/platform/preferences";
-import { loadPage, routerCalls } from "../support/mockRouter";
+import { back, loadPage, routerCalls } from "../support/mockRouter";
 import { renderWithApi } from "../support/renderWithApi";
 
 jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
+const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
+const sized = (width: number) => dims.mockReturnValue({ width, height: 900, scale: 1, fontScale: 1 });
 
 beforeEach(() => {
+  sized(1280);
   loadPage();
   localeStore.getState().setLocale("en");
   preferences.getState().setDrawerCollapsed(false);
@@ -20,12 +26,14 @@ beforeEach(() => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
 });
 
-async function home() {
-  const rendered = renderWithApi(<Index />);
+async function home(mock = createMockApi()) {
+  const rendered = renderWithApi(<Index />, mock);
   await rendered.view;
   await act(async () => {});
+  rerenderHome = rendered.rerender;
   return rendered.mock;
 }
+let rerenderHome: (ui: React.ReactElement) => unknown = () => undefined;
 
 describe("app shell", () => {
   it("holds the navigation icon, the app name, Go to, Settings and the account menu, in that order", async () => {
@@ -92,3 +100,123 @@ describe("app shell", () => {
     expect(bar.getByRole("button", { name: "Konto" })).toBeTruthy();
   });
 });
+
+/** The testIDs under `id` in document order, of those in `wanted`. */
+function order(wanted: string[]): string[] {
+  const seen: string[] = [];
+  type Node = { props: { testID?: string }; children: (Node | string)[] };
+  const walk = (n: Node) => {
+    if (n.props.testID && wanted.includes(n.props.testID) && !seen.includes(n.props.testID)) seen.push(n.props.testID);
+    for (const c of n.children) if (typeof c !== "string") walk(c);
+  };
+  walk(screen.root as unknown as Node);
+  return seen;
+}
+
+// 2174 T087 (US11 scenarios 1, 7; FR-021, FR-025, FR-038, FR-043): the wide layout's navigation drawer.
+describe("navigation drawer", () => {
+  it("holds the extended FAB first, then the Overview destination, the sidebar and Add project at its end", async () => {
+    await home();
+    const drawer = screen.getByTestId("drawer");
+    expect(StyleSheet.flatten(drawer.props.style)).toMatchObject({ width: 300, backgroundColor: buildTheme("light").extraColors.surfaceContainerLow, borderEndWidth: StyleSheet.hairlineWidth });
+    expect(within(drawer).getByText("New session")).toBeTruthy();
+    expect(order(["new-session-fab", "overview-destination", "sidebar", "add-project-action"])).toEqual(["new-session-fab", "overview-destination", "sidebar", "add-project-action"]);
+    expect(within(drawer).getByTestId("add-project-action")).toBeTruthy();
+  });
+
+  it("runs top app bar, drawer (FAB first), content pane in document order", async () => {
+    await home();
+    expect(order(["top-app-bar", "new-session-fab", "drawer", "content-pane"])).toEqual(["top-app-bar", "drawer", "new-session-fab", "content-pane"]);
+  });
+
+  it("opens New session from the FAB", async () => {
+    await home();
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-fab")));
+    expect(screen.getByTestId("new-session-dialog")).toBeTruthy();
+  });
+
+  it("disables the FAB with a reason when no daemon is online", async () => {
+    const mock = createMockApi();
+    const get = mock.api.orchestrator.getSnapshot.bind(mock.api.orchestrator);
+    mock.api.orchestrator.getSnapshot = async () => {
+      const snap = await get();
+      return { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
+    };
+    await home(mock);
+    expect(screen.getByTestId("new-session-fab")).toBeDisabled();
+  });
+});
+
+// 2174 T081 (US2, FR-005, FR-038): below 600 px, one level at a time and a modal drawer.
+describe("phone levels", () => {
+  beforeEach(() => sized(390));
+
+  it("shows the Overview as the list level, with the floating FAB and no drawer", async () => {
+    await home();
+    expect(screen.queryByTestId("drawer")).toBeNull();
+    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId("new-session-fab-slot").props.style).position).toBe("absolute");
+  });
+
+  it("shows a tapped session alone with a back arrow and no FAB; the back arrow returns to the list", async () => {
+    await home();
+    await act(async () => fireEvent.press(screen.getAllByTestId("overview-session")[0]!));
+    expect(screen.getByTestId("session-content")).toBeTruthy();
+    expect(screen.queryByTestId("overview-grid")).toBeNull();
+    expect(screen.queryByTestId("new-session-fab")).toBeNull();
+    await act(async () => fireEvent.press(screen.getByTestId("session-back")));
+    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+    expect(routerCalls.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the open session beside the drawer when the window widens", async () => {
+    await home();
+    await act(async () => fireEvent.press(screen.getAllByTestId("overview-session")[0]!));
+    sized(1280);
+    await act(async () => void (await rerenderHome(<Index />)));
+    expect(screen.getByTestId("drawer")).toBeTruthy();
+    expect(screen.getByTestId("session-content")).toBeTruthy();
+  });
+
+  it("opens a modal drawer from the navigation icon holding the Overview destination, the sidebar and Add project", async () => {
+    await home();
+    await act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
+    const drawer = within(screen.getByTestId("modal-drawer"));
+    expect(drawer.getByTestId("overview-destination")).toBeTruthy();
+    expect(drawer.getByTestId("sidebar")).toBeTruthy();
+    expect(drawer.getByTestId("add-project-action")).toBeTruthy();
+    expect(drawer.queryByTestId("new-session-fab")).toBeNull();
+    expect(screen.getByTestId("nav-toggle")).toBeExpanded();
+  });
+
+  it("closes the modal drawer and navigates when a session is chosen in it", async () => {
+    await home();
+    await act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
+    await act(async () => fireEvent.press(within(screen.getByTestId("modal-drawer")).getAllByTestId("session-row")[0]!));
+    expect(screen.queryByTestId("modal-drawer")).toBeNull();
+    expect(screen.getByTestId("session-content")).toBeTruthy();
+  });
+
+  it("closes the modal drawer without navigating on Back", async () => {
+    await home();
+    await act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
+    await act(async () => back());
+    expect(screen.queryByTestId("modal-drawer")).toBeNull();
+    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+  });
+
+  it("returns to the list with a notice when the open session ends in another window", async () => {
+    const mock = createMockApi();
+    await home(mock);
+    await act(async () => fireEvent.press(screen.getAllByTestId("overview-session")[0]!));
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const id = snap.sessions.find((s) => routerCalls.push.mock.calls.at(-1)?.[0]?.params?.session === s.id)!;
+    const location = snap.locations.find((l) => l.id === id.locationId)!;
+    const project = snap.projects.find((p) => p.id === location.projectId)!;
+    await act(async () => mock.api.orchestrator.endSession({ daemon: project.daemonId, session: id.id }));
+    await act(async () => {});
+    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+    expect(screen.getByText("The session you had open has ended.")).toBeTruthy();
+  });
+});
+

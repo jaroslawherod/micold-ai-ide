@@ -10,6 +10,7 @@ import type { LocationRowModel, SessionRowModel } from "../features/sidebar/stor
 import { sessionLabel } from "../features/session/label";
 import { useT } from "../i18n/IntlProvider";
 import { useFocusRing } from "../platform/focusRing";
+import type { AppTheme } from "../theme/buildTheme";
 import { spacing } from "../theme/tokens.generated";
 import { stateLabel, StateIndicator } from "./StateIndicator";
 
@@ -28,7 +29,7 @@ export interface OverviewCardProps {
 
 export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges }: OverviewCardProps) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme() as AppTheme;
   const ring = useFocusRing(theme.colors.primary);
   const { location, project } = row;
   return (
@@ -36,7 +37,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       testID="overview-card"
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: location.name, sessions: row.sessions.length })}
-      style={{ width, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant, opacity: stale ? 0.6 : 1 }}
+      style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainer, opacity: stale ? 0.6 : 1 }}
     >
       <Pressable
         testID="overview-card-open"
@@ -90,7 +91,7 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
       onPress={() => onOpen?.(session.id)}
       style={({ pressed }) => [
         { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
-        pressed ? { backgroundColor: theme.colors.surface } : null,
+        pressed ? { backgroundColor: theme.colors.surfaceVariant } : null,
         ring.style,
       ]}
     >
