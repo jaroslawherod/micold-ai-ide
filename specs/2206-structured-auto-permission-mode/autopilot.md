@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
 - **Phase**: tasks
-- **Next step**: run tasks round-2 review (sonnet, prompt /tmp/scratch-2206/tasks-r2-prompt.txt), then PR (title/body in /tmp/scratch-2206)
+- **Next step**: run tasks round-3 review (sonnet, prompt /tmp/scratch-2206/tasks-r3-prompt.txt), then PR (title/body in /tmp/scratch-2206)
 
 ## Pull requests
 
@@ -48,6 +48,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks 2206 | 1 | design | 1bb4b302eb9572d7e94299189099c592d7dd431f | 2c26eb9e507cf571bc7c4fd637d17372f94aacc6:1bb4b302eb9572d7e94299189099c592d7dd431f | pending |
 | Tasks 2206 | 1 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 2c26eb9e507cf571bc7c4fd637d17372f94aacc6:1bb4b302eb9572d7e94299189099c592d7dd431f | CHANGES (F1-F4 MAJOR, F5-F7 MINOR; all fixed in 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5) |
 | Tasks 2206 | 2 | design | 8ae4d92ce52c0bdf1be2ee3192453f8a64c2d1f5 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | pending |
+| Tasks 2206 | 2 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | 7279c0fc954485326b079c233fd2f91a2fd52cfa:4f703e42aa17c49c0f2d2ad6d010d72dcc01df77 | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 97c9c796f2d2c39d20be2d7c249faf52ce1e4411) |
+| Tasks 2206 | 3 | design | 97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | fc3faf83c7b58d51592fec590b3a6b0f1cb1e33a:97c9c796f2d2c39d20be2d7c249faf52ce1e4411 | pending |
 
 ## Declined review findings
 
