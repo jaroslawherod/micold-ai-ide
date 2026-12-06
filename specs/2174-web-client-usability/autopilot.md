@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
 | #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
 | #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
-| #2189 | M4a | open (draft) | — |
+| #2189 | M4a | merged (squash) | 4e241b222a22875c719141fd404793a7bae7aa04 |
 
 ## Milestones
 
