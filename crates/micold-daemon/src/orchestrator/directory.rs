@@ -910,6 +910,8 @@ impl InProcess {
         // the order, for the worktree's git (its submodules too); an older one gets none and its
         // own credentials apply until M6 retires them.
         if self.takes_task_tokens(daemon) {
+            // The capability gap is refused before any token is handed over (as for a location).
+            self.require_relay(daemon, identity.as_str()).await?;
             let task = request.task_id.clone();
             let handed = tokio::task::spawn_blocking(move || {
                 tokens.work_order_handed("orchestrator", &identity, request)
@@ -4252,6 +4254,7 @@ mod tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            auto_unavailable: false,
         };
         let reason = "Claude Code isn't in micold-daemon:dev.";
         let mut project = project_with(vec![]);
