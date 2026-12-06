@@ -5,7 +5,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError, type ChangeList, type FileDiff, type Location, type Project } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { ChangesView } from "../../src/features/changes/ChangesView";
-import { LocationRow } from "../../src/components/LocationRow";
+import { WorktreeRowContent as LocationRow } from "../../src/components/LocationRow";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -146,7 +146,7 @@ describe("the Changes action on a location row (#2098 T025)", () => {
   const location = { id: "l", projectId: "p", name: "feat", branch: "b", isDefault: false } as unknown as Location;
   const row = { key: "l" as never, location, project, sessions: [] };
   beforeEach(() => localeStore.getState().setLocale("en"));
-  const props = { row, stale: false, selected: false, onSelect: () => {} };
+  const props = { row, stale: false };
 
   it("opens the view for the row, and is absent while stale or without a handler", async () => {
     const onOpenChanges = jest.fn();

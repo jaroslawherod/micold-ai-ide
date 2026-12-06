@@ -9,6 +9,7 @@ import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { showNotification } from "../../src/platform/notify";
 import { renderWithApi } from "../support/renderWithApi";
+import { projectAction } from "../support/sidebar";
 
 jest.mock("../../src/platform/notify", () => ({
   ...jest.requireActual("../../src/platform/notify"),
@@ -34,7 +35,7 @@ async function sidebar(mock = createMockApi()) {
 
 /** Saves `command` in the first project's Setup and runs it at its first location, leaving the dialog open. */
 async function runInDialog(command: string) {
-  await press(screen.getAllByTestId("project-setup-action")[0]!);
+  await projectAction("project-setup-action");
   await act(async () => {});
   const dialog = screen.getByTestId("project-setup-dialog");
   await type(within(dialog).getByLabelText(/^(Setup command|Polecenie konfiguracji)$/), command);
@@ -59,7 +60,7 @@ describe("setup row tag and failure notification (#2061 M6a2b)", () => {
     await runInDialog("sleep 30");
     await close();
     expect(screen.getByTestId("location-setup")).toHaveTextContent("Setting up…");
-    await press(screen.getAllByTestId("project-setup-action")[0]!);
+    await projectAction("project-setup-action");
     await act(async () => {});
     await press(within(screen.getByTestId("project-setup-dialog")).getAllByLabelText(/^Stop setup in /)[0]!);
     await act(async () => {});
@@ -104,7 +105,7 @@ describe("setup row tag and failure notification (#2061 M6a2b)", () => {
     const rows = open.mock.calls.length;
     expect(rows).toBeGreaterThan(0);
     expect(new Set(open.mock.calls.map(([w]) => w.location)).size).toBe(rows);
-    await press(screen.getAllByTestId("project-setup-action")[0]!);
+    await projectAction("project-setup-action");
     await act(async () => {});
     await close();
     expect(open.mock.calls.length).toBe(rows);

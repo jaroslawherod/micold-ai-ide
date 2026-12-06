@@ -323,7 +323,6 @@
   "project.clone.reason.diskFull": "the daemon's disk is full.",
   "project.clone.reason.interrupted": "the clone was interrupted.",
   "project.clone.reason.other": "git failed.",
-  "project.clone.retry": "Retry",
   "project.clone.retryLabel": "Retry cloning {name}",
   "project.clone.removeLabel": "Remove project {name}",
   "project.forget.cloneBody": "{name} leaves the list. Its clone is cancelled and its clone folder is deleted.",
@@ -684,5 +683,10 @@
   "session.back": "Back to the Overview",
   "session.menu": "More session actions",
   "session.endedElsewhere": "The session you had open has ended.",
-  "changes.file.back": "Back to the changed files"
+  "changes.file.back": "Back to the changed files",
+  "sidebar.filter": "Filter the tree",
+  "sidebar.filterClear": "Clear the filter",
+  "sidebar.noMatches": "No matches",
+  "sidebar.projectActions": "More actions for {name}",
+  "sidebar.lastKnown": "last known state"
 }

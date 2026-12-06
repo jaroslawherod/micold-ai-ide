@@ -251,3 +251,9 @@ Red and green commands run from `apps/client`.
 - Red: against the round-1 `history.ts`, 4 failed (F1 opened the session below; F5 two `back()` calls; F6 and F7 no `back()`). F4 e2e against the round-1 build: the list not shown. The F1 e2e passed on the round-1 build too (the drawer's replace hides it); the jest case is its red
 - Green: history 16 passed; client jest all green; phone/md3 25 passed
 - Not tested automatically: F2 (Tab trap under a dialog: web-only `document` listener, no jsdom suite for it), F3 (no mock review comment on a narrow Changes), F8, the slide animation
+
+### C6 — M4a T097-T106 (tests written alongside the code)
+
+- Test: `tests/sidebar/tree.test.ts` (9), `tests/components/TreeView.test.tsx` (6), `tests/sidebar/Sidebar.test.tsx` (6), `e2e/sidebar.spec.ts` (7)
+- Red: not run first. Every new test imports `tree.ts`, `TreeView.tsx` or `SidebarFilter`, none of which exist on origin/main (40c0eec1c), so each fails there at import; the e2e cases look for `sidebar-tree`, absent there. First runs did fail for real reasons and were fixed: a wrong expected order in TreeView's re-render case, Left on an open `default` row (closes it before moving to the parent), the filter's search icon rendered as an unnamed button (axe `button-name`)
+- Green: client jest 1121 passed; lint 0; typecheck 0; Chromium mock e2e (md3, dialogs, pseudo, smoke, sidebar) 53 passed

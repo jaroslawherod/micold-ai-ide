@@ -287,7 +287,7 @@ or the daemon cannot see it, GitHub unreachable, disk full, interrupted), with *
 again and **Remove** to drop it. Removing a cloning or cloned project deletes its clone folder; a
 project added by path keeps its files. A private repository needs the daemon's own GitHub sign-in.
 
-**New worktree** beside a project creates a worktree under `.claude/worktrees/` in it:
+**New worktree**, the icon button on a project's row, creates a worktree under `.claude/worktrees/` in it:
 
 - **New branch**: type a name; the branch starts at the repository's current `HEAD`.
 - **Existing branch**: type to narrow the project's local and remote branches, then pick one. A
@@ -342,13 +342,13 @@ rate-limited) the issue list and the project say why instead (**GitHub status un
 status is read again every few minutes, not after a refusal that would only repeat (no `gh`, no
 GitHub remote, GitHub issues off) until the project's worktrees change.
 
-**Forget** beside a project removes it from the list after you confirm. Its running sessions stop.
+**Forget**, in the ⋮ menu of a project's row, removes it from the list after you confirm. Its running sessions stop.
 No files on disk are removed: the repository and its worktrees stay where they are, and you can add
 the project again later.
 
 ### Project setup
 
-**Setup** beside a project opens its setup dialog. The **Setup command** is a shell command that
+**Setup**, in the ⋮ menu of a project's row in the sidebar, opens its setup dialog. The **Setup command** is a shell command that
 prepares a worktree, for example `mise trust && mise install`. **Save** keeps it, **Clear** removes
 it. Once saved, the daemon runs it in every new worktree you create, in the background, and each
 worktree in the dialog lists its state: *Not run*, *Setting up…*, *Set up*, *Setup failed*, *Setup
@@ -367,8 +367,9 @@ page opened is tagged but not notified.
 
 ### Checking a repository's changes
 
-**Changes** beside a worktree row, and beside the project's root row ("Default"), opens that location's
-changes in the right-hand pane. Close it with the back arrow at the start of its header to get back to
+The **Changes** icon button on a worktree's row in the sidebar, and on the project's root row
+("Default"), opens that location's changes in the right-hand pane. There is no separate "Changes"
+line under the row. Close it with the back arrow at the start of its header to get back to
 where you were. The view has its own address (`?changes=…`), so the browser's Back closes it too.
 
 The header shows the branch, what it is compared with, and the pull request and checks badge as the
@@ -481,9 +482,38 @@ a slightly different tone from the page, with a thin line between them. From the
   the worktree selected in the tree if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
-- The **Needs attention** list and the project tree, which scroll while the button and **Overview**
-  stay in place.
+- A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
+  the tree shows only the rows that match, with the rows above them opened so you can see where they
+  are. With nothing matching it says *No matches*. Clearing the box (the ✕ in it) brings back the tree
+  as you had opened and closed it.
+- The **Needs attention** list and the project tree, which scroll while the button, **Overview** and
+  the filter stay in place.
 - **Add project**, at the end of the tree.
+
+### The sidebar tree
+
+The tree lists each daemon, its projects, each project's worktrees and each worktree's sessions.
+Worktrees sit under the worktree they were created from; the project's main folder (its `default`
+worktree) is at the top, and a worktree whose origin is not known, or no longer exists, sits directly
+under it. A worktree row lists its sessions first, then the worktrees made from it. At first the
+daemons, the projects and each project's main folder are open; the rest are closed until you open
+them. Rows of an offline daemon are greyed but you can still move to them.
+
+The tree is one Tab stop: Tab moves into it, on the row you last had, and the next Tab leaves it.
+Inside it:
+
+- **Up / Down** move to the previous / next row shown.
+- **Right** opens a closed row, or moves to the first row inside an open one; **Left** closes an open
+  row, or moves to the row it sits in. (In a right-to-left language the two swap.)
+- **Home / End** go to the first / last row.
+- **Enter** opens a session, selects a worktree (New session then starts there), and opens or closes a
+  daemon or project.
+- **Shift+F10** (or the context-menu key) moves to the first button on the row; **Escape** returns to
+  the row.
+
+A project's row shows its full name, wrapping to more lines when it is long. **New worktree** is the
+icon button on it; **Setup** and **Forget** are in its ⋮ menu. A worktree's row has a **Changes** icon
+button that opens its changes.
 
 Settings is not in the drawer; it is the gear in the top app bar. With the keyboard, Tab runs through
 the top app bar, then the drawer (New session first), then the page.
@@ -532,7 +562,8 @@ open the picked session; **Esc** closes it.
   the sessions you opened before. A session reached this way does
   not take the keyboard: press Tab or click the terminal to type in it. A copied address opens the
   same session, after sign-in if needed; one that has ended opens the Overview.
-- **Alt+Down / Alt+Up** open the next / previous session in the sidebar's order, also from the
+- **Alt+Down / Alt+Up** open the next / previous session in the sidebar tree's order (a worktree's
+  sessions, then those of the worktrees made from it), also from the
   terminal; not while a text field or a dialog has the keyboard. The open session's row is
   highlighted in the sidebar.
 - **Where you are.** Above a session's name, its header shows its project and worktree (and daemon,

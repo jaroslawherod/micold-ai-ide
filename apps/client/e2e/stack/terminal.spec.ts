@@ -210,7 +210,10 @@ test("FR-013 and US1-5: rename a session, clear its name, and paste into it", as
   await page.getByTestId("rename-session-field").fill("e2e renamed");
   await page.getByTestId("rename-session-dialog").getByRole("button", { name: "Rename worktree" }).click();
   await expect(page.getByTestId("session-title")).toHaveText("e2e renamed", { timeout: 10_000 });
+  // A feature session gets its own worktree, collapsed by default: the filter reveals its row.
+  await page.getByTestId("sidebar-filter").fill("e2e renamed");
   await expect(page.getByTestId("session-row").filter({ hasText: "e2e renamed" }).first()).toBeVisible();
+  await page.getByTestId("sidebar-filter").fill("");
 
   // A paste reaches the session as one write: both lines run.
   await page.getByTestId("terminal-screen").click();
