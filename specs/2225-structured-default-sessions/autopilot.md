@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-qhnep7
 - **Started**: 2026-12-06
 - **Phase**: spec
-- **Next step**: spec review round 2 (orchestrator), then clarify
+- **Next step**: clarify
 
 ## Pull requests
 
@@ -42,6 +42,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
 | spec | 1 | spec.md | e818c8d6 | e818c8d6:4b5a7ef8 | changes requested (3 HIGH, 2 MED, 2 LOW); all applied |
+| spec | 2 | spec.md | (fix) | n/a | passed-with-fixes (0 HIGH, 2 MED, 4 LOW); all applied; orchestrator accepts, no round 3 |
 
 ## Declined review findings
 

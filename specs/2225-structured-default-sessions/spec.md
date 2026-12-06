@@ -57,8 +57,13 @@ created session's kind.
    omitted, **When** the request is served, **Then** the session is structured.
 5. **Given** a client that sends `structured: false`, **When** the request is served, **Then** the
    session is a terminal Claude Code session.
-6. **Given** the orchestrator starts a session (dispatch, resume of a worktree session, restart),
-   **When** the session is new, **Then** it is structured.
+6. **Given** the orchestrator creates a new session (dispatch, or a worktree session's first
+   start), **When** the session is new, **Then** it is structured. Resuming or restarting an
+   existing session keeps its recorded kind (FR-004).
+7. **Given** a Claude Code session created by default (structured), **When** it starts, **Then** it
+   runs in the Auto permission mode (the existing #2206 mode), never Bypass.
+8. **Given** a Claude Code session created with explicit `structured: false`, **When** it starts,
+   **Then** it behaves as terminal Claude Code does today.
 
 ---
 
@@ -86,11 +91,15 @@ available.
 
 **Why this priority**: The owner asked for "structured only for now" in the web UI.
 
+**Independent Test**: Open the web New session dialog and check its controls and, in each supported
+locale, its text.
+
 **Acceptance Scenarios**:
 
 1. **Given** the web New session dialog, **When** it is shown, **Then** it has no structured
-   checkbox, still offers the plain-shell kind, and any new text it shows is translated in every
-   supported web locale.
+   checkbox and still offers the plain-shell kind.
+2. **Given** the dialog shows any new text, **When** the app runs in any supported web locale,
+   **Then** that text is translated in that locale.
 
 ### Edge Cases
 
@@ -106,6 +115,9 @@ available.
   and one request's explicit `structured: false` does not affect another's.
 - Browser differences: the dialog, FAB and shortcut behave the same in every supported browser; the
   shortcut's key combination is whatever the app already binds, unchanged by this feature.
+- If a structured session fails to start, the failure is shown to the user or caller; the session
+  is never silently started as terminal instead.
+- A non-boolean `structured` value (string, number, null) is rejected with a reason, not coerced.
 - An older client that still sends `structured: false` by default gets terminal sessions; that is
   the explicit choice it sent.
 
@@ -115,15 +127,16 @@ available.
 
 - **FR-001**: Every new Claude Code session MUST be structured unless the request explicitly sends
   `structured: false`. The default MUST be decided in the core create path, so every caller of it
-  inherits it. This replaces 938 FR-001's default for new sessions.
+  inherits it; a core-level test creating a session with `structured` omitted MUST assert it is
+  structured. This replaces 938 FR-001's default for new sessions.
 - **FR-002**: FR-001 MUST hold for each entry point: (1) web New session dialog, (2) web New
   session button, (3) web new-session shortcut, (4) worktree from issue, (5) client API
   create-session with `structured` omitted, (6) MCP create_session, (7) MCP create_worktree,
-  (8) orchestrator-started sessions, (9) core create paths called by any other caller.
+  (8) orchestrator-started new sessions.
 - **FR-003**: `structured` MUST be optional on the wire: omitted means structured for Claude Code;
   explicit `false` MUST create a terminal Claude Code session.
-- **FR-004**: A restored session MUST keep its recorded kind; a record with no kind MUST restore as
-  terminal.
+- **FR-004**: Only newly created sessions get the default. A restored, resumed or restarted session
+  MUST keep its recorded kind; a record with no kind MUST restore as terminal.
 - **FR-005**: A new session for an AI CLI that cannot run structured, or a plain-shell session, MUST
   start non-structured when `structured` is omitted, and MUST be refused with a reason when
   `structured: true` is sent.
@@ -131,8 +144,11 @@ available.
   plain-shell kind; every new web string MUST be translated in every supported web locale.
 - **FR-007**: The MCP create_session and create_worktree tools MUST accept an optional boolean
   `structured`, documented in their schemas; omitted applies FR-001, `false` gives terminal.
-- **FR-008**: A session made structured by default MUST use the Auto permission mode, never Bypass.
-- **FR-009**: Each entry point in FR-002 MUST be covered by an automated test that creates a
+- **FR-008**: A Claude Code session made structured by default MUST start in the Auto permission
+  mode (the existing #2206 mode), never Bypass, and a test MUST assert it. A Claude Code session
+  created with explicit `structured: false` MUST keep today's terminal behaviour, unchanged by this
+  feature.
+- **FR-009**: Each of the 8 entry points in FR-002 MUST be covered by an automated test that creates a
   session through it with `structured` omitted and asserts the session is structured; existing
   tests that assert the old terminal default MUST be updated.
 
@@ -145,13 +161,14 @@ available.
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of the 9 FR-002 entry points create a structured Claude Code session when
-  `structured` is omitted, each shown by its own test (at least 9 tests).
+- **SC-001**: 100% of the 8 FR-002 entry points create a structured Claude Code session when
+  `structured` is omitted, each shown by its own test (at least 8 tests, plus the FR-001
+  core-level test).
 - **SC-002**: 0 previously saved sessions change kind after upgrade.
-- **SC-003**: `structured: false` yields a terminal Claude Code session in 100% of tested entry
-  points that accept it (client API, MCP create_session, MCP create_worktree).
+- **SC-003**: Explicitly choosing `structured: false` yields a terminal Claude Code session in 100%
+  of the entry points that accept the choice (client API and both MCP tools).
 - **SC-004**: The web New session dialog shows 0 structured checkboxes.
-- **SC-005**: 0 default-structured sessions start in Bypass permission mode.
+- **SC-005**: 0 default-structured sessions start in Bypass permission mode; they start in Auto.
 
 ## Assumptions
 
@@ -168,9 +185,10 @@ available.
 - Structured mode for AI CLIs other than Claude Code.
 - Changing the new-session shortcut's key binding.
 
-## Entry points in code (for planning)
+## Notes for planning (non-normative)
 
-Web `NewSessionDialog.tsx`, `NewSessionFab.tsx`, `shortcuts.ts` `newSession`; client API
+The default is expected to be decided in the core create path so every caller inherits it. Code entry points:
+web `NewSessionDialog.tsx`, `NewSessionFab.tsx`, `shortcuts.ts` `newSession`; client API
 `client_api/messages.rs` (structured default, permission default); orchestrator
 `orchestrator/directory.rs` create sites (~:180, :601, :3474, :3631) and the structured/Terminal
 check (~:1162); `catalog.rs` (~:950, hard-codes Terminal); `state.rs` (~:6236); `ops.rs` (~:726,
