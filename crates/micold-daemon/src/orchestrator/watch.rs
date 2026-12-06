@@ -24,8 +24,8 @@ use std::time::Duration;
 
 use micold_core::orchestrator::Health;
 use micold_core::protocol::messages::{DaemonMsg, ProjectSnapshot, SessionSummary};
-use micold_core::session::SessionId;
 use micold_core::protocol::routing::WireDaemonId;
+use micold_core::session::SessionId;
 use tokio::sync::{watch, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -296,12 +296,10 @@ async fn read(mut conversation: Conversation, seen: &watch::Sender<Seen>, change
                 });
                 differs
             }
-            DaemonMsg::SessionChanged { session, summary } => {
-                seen.send_if_modified(|s| {
-                    let held = s.rows.iter_mut().flatten().flat_map(|p| &mut p.sessions);
-                    replace_summary(held, session, &summary)
-                })
-            }
+            DaemonMsg::SessionChanged { session, summary } => seen.send_if_modified(|s| {
+                let held = s.rows.iter_mut().flatten().flat_map(|p| &mut p.sessions);
+                replace_summary(held, session, &summary)
+            }),
             _ => continue,
         };
         if differs {
@@ -343,8 +341,8 @@ mod tests {
     }
 
     use bytes::Bytes;
-    use micold_core::orchestrator::announce::LinkAnnouncement;
     use micold_core::daemon_config::Kind;
+    use micold_core::orchestrator::announce::LinkAnnouncement;
     use micold_core::orchestrator::{Claim, MemoryRegistryStore, Registry};
     use micold_core::protocol::messages::{ActivitySignal, WireLifecycle};
     use micold_core::protocol::routing::{decode_routed_payload, ListKind, RoutedBody};
