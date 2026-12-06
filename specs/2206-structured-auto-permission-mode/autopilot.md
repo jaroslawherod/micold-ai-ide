@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | implemented, in review |
-| M2 | T019–T025 | full | web control and Auto default | | implemented, in review |
+| M2 | T019–T025 | full | web control and Auto default | pending | reviews done, PR open after push |
 
 ## Decisions
 
@@ -61,6 +61,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Milestone M1 A | 2 | M1 | 668271e756635f236026998f879847e3b48b7096 | 08e0a41fb88c463fd5bfceee15d40a43889c1861:668271e756635f236026998f879847e3b48b7096 | CLEAN (sonnet) |
 | Milestone M2 A | 1 | M2 | c08cd080f9f7b374d064f2b27014b96fb174d960 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | pending |
 | Milestone M2 B | 1 | M2 | c08cd080f9f7b374d064f2b27014b96fb174d960 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | pending |
+| Milestone M2 A | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CHANGES (4 MINOR, all fixed: F1 re-pick, F2 enabled, F3 stale failure, F4 useChipRequest) |
+| Milestone M2 B | 1 | M2 | 02f9646772dd1556f5d6911d02aef054cb91c5f6 | e8106deca064a1a83ec499dcf28943d737957237:c08cd080f9f7b374d064f2b27014b96fb174d960 | CLEAN (2 MINOR: F1 test added, F2 noted in PR body) |
 
 ## Declined review findings
 
