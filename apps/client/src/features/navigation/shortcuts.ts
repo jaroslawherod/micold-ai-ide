@@ -59,8 +59,8 @@ export function shortcutKeys(id: ShortcutId, mac = isMac()): string {
   return mac ? s.keys.mac : s.keys.other;
 }
 
-/** A tooltip naming its control's shortcut (FR-032); on web only, where the shortcuts work. */
-export const withShortcut = (label: string, id: ShortcutId | undefined) => (id && Platform.OS === "web" ? `${label} (${shortcutKeys(id)})` : label);
+/** A tooltip naming its control's shortcut (FR-032). */
+export const withShortcut = (label: string, id: ShortcutId | undefined) => (id ? `${label} (${shortcutKeys(id)})` : label);
 
 /** Whether a guarded key stays with its target: an open overlay, or a text field. The terminal's own
  * field keeps every key but the session steps, which it leaves to the page. */
