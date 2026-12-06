@@ -247,7 +247,7 @@ also checks that the CA certificate in the reply hashes to it before storing it.
 It writes `daemon.key` (mode `0600`), `daemon.crt` and, when you gave a fingerprint, `ca.crt`, into
 `enrollment/` in the daemon's data directory (change that with `--out-dir`, or `--key-file`,
 `--cert-file` and `--ca-out`), then prints the `[orchestrator]` table to put in `daemon.toml` (see
-[the `[orchestrator]` keys](daemon-configuration.md)). Delete the token file afterwards.
+[the `[orchestrator]` keys](daemon-configuration.md)) and a comment with the daemon id to set as `[daemon] id`. Delete the token file afterwards.
 
 | Message | Meaning |
 |---|---|

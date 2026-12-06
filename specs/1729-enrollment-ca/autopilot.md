@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1729
 - **Worktree branch**: claude/project-thread-ohkv6k
 - **Started**: 2026-12-04
-- **Phase**: close
-- **Next step**: close unit (T040 quickstart walk-through), then the close PR
+- **Phase**: done
+- **Next step**: handoff
 - **Gate (M3)**: fmt, clippy core+workspace, `cargo test --workspace --no-fail-fast` (nextest stand-in), api-types check, client lint/typecheck/jest (1001) and the mock Playwright suite (65, Chromium) and the stack enrollment e2e (Chromium) all green; red only for the environment: `session_extras` needs `ssh-keygen`, `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail the same on origin/main here (no `rm` on their PATH, no docker). After the review fixes (96f0e52) the re-run was red only for `session_extras` plus the `orchestrator_route` `link_drop` load flake (passes alone and in its full binary); the fix diff touches no client, API-type or script file. The six root-only tests were skipped by the gate and are left to CI. Firefox and WebKit specs run only in CI.
 
 ## Pull requests
@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
 | M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | merged eed9787a7 |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | #2186 | merged b9fd89a09 |
-| close | T040 | docs | Quickstart walk-through, no code: done in the close PR | | pending |
+| close | T040 | docs | Quickstart walk-through, no code: done in the close PR | close PR | open |
 
 ## Decisions
 
@@ -82,7 +82,10 @@ None.
 ## Follow-ups not done
 
 - Found by the M3 stack e2e (fixed here): `tls_link` ran the SQL-backed revocation check on the runtime's thread, so every TLS link with the SQL store was refused as `revoked` (fail closed); now on a blocking thread, with a regression through `tests/orchestrator_tls` (its `Revoked` source refuses an async caller like the store).
-- Not fixed, outside M3: `micold-daemon enroll` prints `# Enrolled as daemon id <id>` but not that `[daemon] id` must be set to it; a daemon that announces another id is refused (the guide says the announced id is ignored, logged and audited). Link listener files are checked when it binds, so the built-in CA's `server.crt` and `ca.crt` do not exist on a first start: `scripts/local-stack.sh` runs the orchestrator once to create them (documented there).
+- Fixed in the close PR: `micold-daemon enroll` now prints a comment telling the user to set `[daemon] id` to the enrolled id (a `[daemon]` header would duplicate the user's table; asserted in `enroll_cli`, not e2e-covered).
+- Not fixed, left on purpose (close): the link listener's files are checked when it binds, before the built-in CA creates `server.crt`/`ca.crt` on a first start. A fix means reordering listener startup around CA creation (config validation, bind and `load_or_create` live in three modules) and deciding which SAN the link listener's server certificate gets: a design change, not a small contained one. Link listener files are checked when it binds, so the built-in CA's `server.crt` and `ca.crt` do not exist on a first start: `scripts/local-stack.sh` runs the orchestrator once to create them (documented there).
 - The kind e2e of T038 is not a separate spec: the same flow runs on the process stack (CI `client-e2e-stack`); a kind run needs the chart to enable `--enroll-listen` (not done).
 
 - 2026-12-04 M2 part 2: merged origin/main e5d705f (#1730 M1, PR #2158) into the branch with a merge commit. Protocol 98 (#1730) -> 99 (M2 renewal); schema_hash, roundtrip pin, mock MOCK_PROTOCOL_VERSION (now exported; daemons.test.tsx reads it). Daemon link: `dial::steady_link` carries both resumable conns and renewal; `spawn_link` behind `spawn_certified`/`spawn_bounded`. R12 unchanged: #1730 M1 adds resume/acks only, the daemon's link dial still has no TLS (no rustls in orchestrator_link), so the server-proof note stands until a TLS link lands.
+
+- Close unit left undone: tdd T045 (Postgres cases need a database: CI), T046 (fixed sleeps, no flake seen), T047 (LOW), T048 (no node_modules here; M3's gate ran jest/Playwright green). Cloud: no fresh-context reviewer agent was available, so the close diff got a forked `code-review` (medium): one important finding (a `[daemon]` header in the snippet would duplicate the user's table) fixed; nits noted. Converge: all T001-T039 ticked, every FR traced by the milestone reviews; no unbuilt behaviour found. plan-drift: false `MISSING` on contracts, unplanned paths accepted in drift-M1.md and drift-M2.md.
