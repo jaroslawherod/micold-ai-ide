@@ -78,8 +78,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; Verify: jest 977, lint 0, typecheck 0, web:export:mock 0, Chromium composer/terminal/changes/pseudo 23 passed; plan-drift no MISSING. 2 MINOR, both fixed, prose only, no new round: F1 spec.md FR-030 and US9 scenario 2 say "Changes pane 600 px or wider" (D17); F2 user guide's pinned-composer condition now names both the 600 px window width and the session pane's 600 px least height (`MIN_SESSION_HEIGHT`), not width alone) |
 | Review A M2 (code-review high) | 1 | M2 | 0176f5a8d00ce7f324603d2e4cf07c78e1c655d2 | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | CLEAN (opus; 1 MINOR F1 fixed in 0176f5a8d: mockContract test drops the hand-inverted wire round-trip, keeps the three-case asserts; no new round) |
 | Review B M2 (conformance, sonnet) | 1 | M2 | 0176f5a8d00ce7f324603d2e4cf07c78e1c655d2 | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | CLEAN (sonnet; Verify: targeted tests, api-types --check, protocol jest 209, plan-drift clean, cycle-log C1-C4 red-then-green; quickstart B M2 not runnable here) |
-| Review A M3a (code-review high) | 1 | M3a | e407ef67739bc199a26852126867551d988500a3 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | pending: prompt /tmp/scratch-2174/review-A-M3a.md (opus) |
-| Review B M3a (conformance, sonnet) | 1 | M3a | e407ef67739bc199a26852126867551d988500a3 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | pending: prompt /tmp/scratch-2174/review-B-M3a.md (sonnet) |
+| Review A M3a (code-review high) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CHANGES (opus; 1 MAJOR, 2 MINOR); F1 (provider never re-read a returning or failed daemon) fixed test-first in 389ba5324, F2 (narrow Back went home after a wide pick) and F3 (scrolled tone kept on a new view) fixed there too |
+| Review B M3a (conformance, sonnet) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CLEAN (sonnet; Verify: lint 0, typecheck 0, jest 1063; Chromium topbar, settings, settings-tokens, screenshots, pseudo 33 passed; drift UNPLANNED lines explained in drift-M3a.md); no re-run: no fixes to its own findings |
+| Review A M3a (code-review high) | 2 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 345ff2f2a75b9461f49b9eb906397c5b473131b0:389ba53249262a70ad2218d599b20300c514ff49 | pending: prompt /tmp/scratch-2174/review-A-M3a-r2.md (sonnet, scoped) |
 
 ## Declined review findings
 
@@ -89,11 +90,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M3a unit (2026-12-06): T047–T073 implemented and ticked on branch claude/project-thread-hw22hg (based on main aed38d812, M2's merge; no merge of main needed), head e407ef677, not pushed before this ledger commit. Client: lint 0, typecheck 0, jest `1063 passed`; Chromium mock e2e (PW_CHROMIUM_CHANNEL=chrome) `76 passed` incl. topbar, settings, settings-tokens, screenshots (48 px gate), pseudo. `scripts/gate.sh`: fmt, clippy, doctests green, GATE_EXIT=101 at `cargo nextest` (not installed), as M1a–M2; no Rust changed. Next: run Review A (code-review high, opus) and Review B (conformance, sonnet) round 1 from /tmp/scratch-2174/review-A-M3a.md and review-B-M3a.md (snapshot in *Review rounds*), continue this unit (or a fresh one) with the verdicts; then fix, record verdicts with record-verdict.sh, write pr-title/pr-body to /tmp/scratch-2174, push; the orchestrator opens the PR. Deviations: drift-M3a.md.
+M3a unit part 2 (2026-12-06): round-1 verdicts recorded (A CHANGES: F1 MAJOR, F2, F3 MINOR, all fixed in 389ba5324, F1 test-first, cycle-log C8; B CLEAN). Client lint 0, typecheck 0, jest 1065; Chromium settings, settings-tokens, topbar, navigation, daemons 21 passed. Next: run Review A round 2 (sonnet, scoped) from /tmp/scratch-2174/review-A-M3a-r2.md (fix diff /tmp/scratch-2174/fixdiff-A-M3a-r2.diff); its row in *Review rounds* is pending. On CLEAN: record the verdict, write pr-title and pr-body to /tmp/scratch-2174, push; the orchestrator opens the PR. Review B needs no round 2.
 
 ## Open escalation
 
-None.
+M3a unit (2026-12-06), not a user question: the unit has no Agent tool, so Review A M3a round 2 (sonnet, scoped) must be run by the orchestrator from /tmp/scratch-2174/review-A-M3a-r2.md. Continue the unit with its verdict.
 
 ## Follow-ups not done
 

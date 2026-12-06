@@ -209,3 +209,10 @@ Red and green commands run from `apps/client`.
 - Red (first run): the account menu did not give the keyboard back to its button (Paper's IconButton
   ref is its container); axe `role-img-alt` on Paper's icons and `aria-allowed-attr` on the section list
 - Green: Chromium `76 passed` (`PW_CHROMIUM_CHANNEL=chrome`, mock export)
+
+### C8 — Review A r1 fixes (F1 test-first; F2, F3 MINOR without a test)
+- Test: `tests/settings/daemonSettingsProvider.test.tsx` (2): a daemon that leaves the list and
+  comes back is read again; a failed read is asked again on the next list change
+- Red: `Expected number of calls: 2 / Received number of calls: 1` (both)
+- Green: client jest `1065 passed`; lint 0; typecheck 0; Chromium settings, settings-tokens, topbar,
+  navigation, daemons `21 passed`
