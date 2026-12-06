@@ -28,3 +28,4 @@ Files beyond the task lines (T058 to T061):
 Full paths of the test files, for plan-drift: `crates/micold-e2e/tests/tokens/b_flow.rs`,
 `crates/micold-e2e/tests/tokens/migration.rs`, `crates/micold-e2e/tests/tokens/pairs.rs`,
 `crates/micold-e2e/tests/tokens/support.rs`, `crates/micold-e2e/tests/tokens/main.rs`.
+`crates/micold-e2e/tests/tokens/flow.rs`

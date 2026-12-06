@@ -28,6 +28,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2161 | M5a | merged | f4c645c49 |
 | #2180 | M5b | merged | 0791789 (recorded by M6 part 3) |
 | #2184 | M6 | merged | 270285475 |
+| #2196 | M7 | draft, CI running | |
 
 ## Milestones
 
@@ -40,7 +41,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5a | T035–T041 | full | work orders, session from a work order | #2161 | merged f4c645c49 |
 | M5b | T042–T048i | full | per-task token hand-over, clone order and worktree create with the orchestrator's token (private submodules) | #2180 | merged 0791789 |
 | M6 | T049–T057c | full | migration, per-daemon retirement, session orders | #2184 | merged 270285475 |
-| M7 | T058–T061 | full | e2e of B on kind | | in review (PR number below) |
+| M7 | T058–T061 | full | e2e of B on kind | #2196 | in review |
 | M8 | T062–T066 | full | Jira and review settings | | pending |
 | M9 | T067–T073 | full | stateless daemon | | pending |
 | M10 | T074–T077 | full | final e2e, release smoke | | pending |
