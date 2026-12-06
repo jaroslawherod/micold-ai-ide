@@ -55,8 +55,25 @@ fn serve_one(mut stream: TcpStream, key: &str, n: &AtomicUsize, log: &Mutex<Vec<
             Ok(k) => buf.extend_from_slice(&chunk[..k]),
         }
     }
+    // Read the whole body before replying: closing with unread bytes in the socket sends a
+    // reset, which the relay reports as a 502 (seen as a CI flake when the body came late).
+    let head_len = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let body_len = String::from_utf8_lossy(&buf[..head_len])
+        .lines()
+        .find_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0);
+    while buf.len() < head_len + body_len {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => buf.extend_from_slice(&chunk[..k]),
+        }
+    }
     n.fetch_add(1, Ordering::SeqCst);
-    let head = String::from_utf8_lossy(&buf).into_owned();
+    let head = String::from_utf8_lossy(&buf[..head_len]).into_owned();
     log.lock().unwrap().push(head.clone());
     let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
     let lower = head.to_ascii_lowercase();
