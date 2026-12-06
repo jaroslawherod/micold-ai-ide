@@ -18,9 +18,9 @@ use micold_core::project::validate_rename;
 use micold_core::protocol::codec::{DaemonCodec, Frame};
 use micold_core::protocol::handshake;
 use micold_core::protocol::messages::{
-    BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, LogSink, MergedBranchQuery,
-    OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal, TerminalLogCursor,
-    TerminalRef, WindowView,
+    BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, HeldToken, LogSink,
+    MergedBranchQuery, OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal,
+    TerminalLogCursor, TerminalRef, WindowView,
 };
 use micold_core::setup::SetupStart;
 use micold_core::terminal::LaunchMode;
@@ -574,6 +574,9 @@ pub async fn supervisor_tick(state: &Arc<DaemonState>) {
     // Same blocking hop: the names of running sessions that gave a reason to look again
     // (feature 029, FR-011). The flag bounds it — an idle tick reads nothing.
     let (changed, named) = tokio::task::spawn_blocking(move || {
+        // A `location` order's wait past its deadline ends a vacant location's task (#2126 M6,
+        // review A round 2 F2): nothing else may remove a session there to run the check.
+        worker.expire_location_waits_at(std::time::Instant::now());
         (
             worker.supervise_exited_sessions(),
             worker.recover_live_session_names(),
@@ -993,7 +996,7 @@ where
                 token_name,
                 task_ids,
             } => state.task_tokens().revoke(&token_name, &task_ids),
-            ClientMsg::EndTask { task_id } => state.end_task(&task_id),
+            ClientMsg::EndTask { task_id } => state.end_task_asked(&task_id),
             ClientMsg::EnvNoticeAck => state.acknowledge_env_notice(),
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
@@ -1557,7 +1560,11 @@ where
                 permission_mode,
                 first_prompt,
             } => {
+                let location = crate::work_orders::location_cwd(&project, &worktree_dir);
                 if refuse_not_ready(state, id, req, &project) {
+                    // A create turned away settles its `location` order's wait too (review A
+                    // round 2 F2): the task must not outlive the orchestrator's `EndTask`.
+                    state.location_create_settled(id, &location);
                     continue;
                 }
                 // The catalog write stays on the loop: it is a small atomic file write, and it is
@@ -1627,6 +1634,9 @@ where
                         },
                     ),
                 }
+                // #2126 M6 (review A F2): a `location` order this client sent for the create waits
+                // no more; a location left with no session ends its task.
+                state.location_create_settled(id, &location);
             }
             ClientMsg::SetViewedSession { project, session } => {
                 state.set_viewed(id, project, session);
@@ -2468,6 +2478,56 @@ where
                         .map(|saved| OperationResult::JiraToken { saved });
                     send_refusable_answer(&state, id, req, answer);
                 });
+            }
+            ClientMsg::HeldTokensList { req } => {
+                let tokens = state
+                    .task_tokens()
+                    .held()
+                    .into_iter()
+                    .map(|row| HeldToken {
+                        name: row.token_name,
+                        project: row.project,
+                        task: row.task_id.to_string(),
+                    })
+                    .collect();
+                send_refusable_answer(state, id, req, Ok(OperationResult::HeldTokens { tokens }));
+            }
+            ClientMsg::MigrationStart { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state.migration_dir().and_then(|dir| {
+                        let (catalog, _) = state.welcome_payload();
+                        crate::migration_files::start(&dir, &catalog.projects)
+                    });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::MigrationAck { req, ack } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .migration_dir()
+                        .and_then(|dir| crate::migration_files::adopt(&dir, &ack));
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::MigrationConfirmed { req, migration_id } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .migration_dir()
+                        .and_then(|dir| crate::migration_files::confirm(&dir, &migration_id));
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::MigrationFailed {
+                req,
+                migration_id,
+                code,
+            } => {
+                // The files and the marker stay: the next link retries with the same id.
+                tracing::warn!(%migration_id, %code, "migration refused by the orchestrator");
+                send_refusable_answer(state, id, req, Ok(OperationResult::Ack));
             }
             ClientMsg::GithubTokensState { req } => {
                 let state = Arc::clone(state);

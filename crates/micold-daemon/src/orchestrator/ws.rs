@@ -763,6 +763,13 @@ impl Connection {
                 )
                 .await?
             }
+            RequestBody::GetHeldTokens { daemon } => ServerBody::HeldTokens {
+                tokens: self
+                    .directory
+                    .held_tokens(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
             RequestBody::ListGithubTokens => self.tokens(id, |s| s.list()).await?,
             RequestBody::AddGithubToken { name, value, owner } => {
                 let actor = self.actor();
