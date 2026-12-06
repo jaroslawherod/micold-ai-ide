@@ -227,3 +227,36 @@ test("the pseudo-locale transforms the navigation drawer, the modal drawer and t
   await expect(page.getByTestId("modal-drawer")).toBeVisible();
   expect(await plainTextIn(page, "modal-drawer")).toEqual([]);
 });
+
+// 2174 T118 (SC-009) and M4a review B follow-up: the sidebar tree, plain and filtered, the navigation
+// rail and the shortcut sheet show no untransformed string, in text or in accessible names.
+test("the pseudo-locale transforms the sidebar tree and its filter, the rail and the shortcut sheet", async ({ page }) => {
+  await startInLocale(page, "pseudo");
+  await signIn(page);
+  const names = (testId: string, role: "treeitem" | "button") =>
+    page.getByTestId(testId).getByRole(role).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  // Row names are data plus catalog words ("branch", "sessions"): the catalog words must be transformed.
+  const english = /, branch |\b\d+ sessions?\b|\b(Open|Changes|More actions)\b/;
+  expect(await plainTextIn(page, "sidebar-tree")).toEqual([]);
+  expect((await names("sidebar-tree", "treeitem")).filter((l) => english.test(l))).toEqual([]);
+  await page.getByTestId("sidebar-filter").fill("feature-4");
+  await expect(page.getByTestId("sidebar-tree").getByRole("treeitem", { name: /feature-4/ }).first()).toBeVisible();
+  expect(await plainTextIn(page, "drawer")).toEqual([]);
+  expect((await names("sidebar-tree", "treeitem")).filter((l) => english.test(l))).toEqual([]);
+  await page.getByTestId("sidebar-filter").fill("zzz no row");
+  expect(await plainTextIn(page, "drawer")).toEqual([]);
+  await expect(page.getByText("No matches")).toHaveCount(0);
+  await page.getByTestId("sidebar-filter").fill("");
+
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("rail")).toBeVisible();
+  expect(await plainTextIn(page, "rail")).toEqual([]);
+  expect((await names("rail", "button")).filter((l) => /^(New session|Overview|Show navigation)$/.test(l))).toEqual([]);
+  await expect(page.getByTestId("rail-destination-overview")).not.toHaveText("Overview");
+
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Shift+Slash");
+  await expect(page.getByTestId("shortcut-sheet")).toBeVisible();
+  expect(await plainTextIn(page, "shortcut-sheet")).toEqual([]);
+  await expect(page.getByTestId("shortcut-row-newSession")).not.toContainText("New session");
+});

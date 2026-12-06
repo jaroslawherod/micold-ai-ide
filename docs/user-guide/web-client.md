@@ -458,10 +458,10 @@ To comment on several lines, press the **+** of the first line, then hold **Shif
 A slim bar, 48 px tall, runs across the top of every page once you are signed in. From the start
 edge it holds:
 
-- **The navigation icon** (☰). In a window 600 px or wider it hides the navigation drawer and shows
-  it again; the client remembers your choice in this browser, so the drawer stays hidden after a
-  reload until you show it. Its tooltip says what it will do (**Hide navigation** or **Show
-  navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
+- **The navigation icon** (☰). In a window 600 px or wider it collapses the navigation drawer to a
+  narrow rail and expands it again; the client remembers your choice in this browser, so the rail
+  stays after a reload until you expand it. Its tooltip says what it will do (**Hide navigation** or
+  **Show navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
 - **Micold**, the app's name.
 - **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
 - **Settings** (the gear icon), which opens the Settings page.
@@ -487,8 +487,21 @@ a slightly different tone from the page, with a thin line between them. From the
   are. With nothing matching it says *No matches*. Clearing the box (the ✕ in it) brings back the tree
   as you had opened and closed it.
 - The **Needs attention** list and the project tree, which scroll while the button, **Overview** and
-  the filter stay in place.
+  the filter stay in place. The row of the session you open is always shown: the worktree it is in,
+  and those above it, open by themselves. Closing one again afterwards is kept.
 - **Add project**, at the end of the tree.
+
+### Resizing and collapsing the drawer
+
+Drag the drawer's end edge (the pointer becomes a resize arrow there) to make it between 240 and
+480 px wide. With the keyboard, Tab to the edge (*Resize navigation*): **Right** widens it and **Left**
+narrows it by 16 px (swapped in a right-to-left language), **Home** and **End** go to the narrowest
+and the widest. The client remembers the width in this browser.
+
+The navigation icon collapses the drawer to a rail 80 px wide holding, from the top, **New session**
+as a plus-only button, **Overview**, and an expand button (**Show navigation**) at its foot. The page
+takes the room the drawer gave up. To reach the filter, the tree or **Add project**, expand the rail
+again with that button or the navigation icon: the drawer comes back at the width you left it.
 
 ### The sidebar tree
 
@@ -516,7 +529,7 @@ icon button on it; **Setup** and **Forget** are in its ⋮ menu. A worktree's ro
 button that opens its changes.
 
 Settings is not in the drawer; it is the gear in the top app bar. With the keyboard, Tab runs through
-the top app bar, then the drawer (New session first), then the page.
+the top app bar, then the drawer or the rail (New session first), then the page.
 
 Headers and Overview cards show their actions as icon buttons. Each has a name that screen readers
 read and a tooltip on hover, focus and long press. Actions you need less often, or that cannot be
@@ -554,6 +567,25 @@ lists every session as *project / worktree / session* (with the daemon's name fi
 one daemon is connected). Type part of any of those names (several
 words narrow it further, in any order and case), move with the arrow keys, and press **Enter** to
 open the picked session; **Esc** closes it.
+
+## Keyboard shortcuts
+
+Press **?** anywhere outside a text field to see every shortcut in a sheet; **Esc** closes it.
+
+| Keys | Does |
+|---|---|
+| **?** | Shows the shortcut sheet |
+| **Ctrl+K** (**Cmd+K** on a Mac) | Opens the quick switcher |
+| **Alt+N** (**Option+N** on a Mac) | Opens the New session dialog |
+| **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
+| **Ctrl+Enter** (**Cmd+Enter** on a Mac) | Sends the message in the composer |
+| **Esc** | Closes the topmost dialog or menu |
+
+**?**, **Alt+N** and **Alt+Down / Alt+Up** do nothing while a text field has the keyboard or a dialog,
+menu or the phone's drawer is open, so they never take a character you are typing. **Alt+N** is the
+key marked N whatever your keyboard layout; **AltGr+N**, which types a letter such as *ń* on some
+layouts, does not open New session. Tooltips name the shortcut of the control they describe: **New
+session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face.
 
 ## Moving between sessions
 

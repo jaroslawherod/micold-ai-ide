@@ -13,8 +13,9 @@ test("Back and Forward reopen the sessions opened before, without focusing the t
   await rows.nth(0).click();
   const first = (await title(page).textContent()) ?? "";
   await rows.nth(1).click();
+  // Wait for the second session: reading the title at once can still see the first.
+  await expect(title(page)).not.toHaveText(first);
   const second = (await title(page).textContent()) ?? "";
-  expect(second).not.toBe(first);
   await expect(page).toHaveURL(/\?session=/);
 
   await page.goBack();

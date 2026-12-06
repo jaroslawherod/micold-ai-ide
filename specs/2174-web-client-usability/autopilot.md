@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-pd3vp2
+- **Worktree branch**: claude/project-thread-rxqud6
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: orchestrator: review B on the PR head, CI, merge; then M4b
+- **Next step**: M4b PR (orchestrator opens it from the scratchpad pr-title/pr-body); review B M4b not run (no Agent tool here; orchestrator may dispatch it); then close
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
 | #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
 | #2188 | M3b | merged (squash) | 40c0eec1cab7992c37e46c042d6fba5b0258967c |
-| #2189 | M4a | open (draft) | — |
+| #2189 | M4a | merged (squash) | 4e241b222a22875c719141fd404793a7bae7aa04 |
 
 ## Milestones
 
@@ -34,8 +34,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
-| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | open (draft); review A done, review B pending |
-| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | #2189 | merged 4e241b222 |
+| M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | implemented, in review |
 
 ## Decisions
 
@@ -59,6 +59,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D16 | tasks | Plan map put FR-032 tooltips partly in M3, but the `shortcut` prop lands in M4b | plan.md FR-032 row moved to M4 (M4b); plan fixed in the tasks commit | agent-resolved | speckit-analyze C7 |
 | D18 | milestone | FR-024 "a worktree with changes": the client has no changed-file count per worktree | The Changes icon button shows on every reachable worktree row, as the "Changes" line it replaces did; a count would need a request per worktree or a wire field | agent-resolved | packages/protocol/src/types.ts Location; drift-M4a.md |
 | D17 | milestone | FR-030 "from 600 px up": the window or the Changes pane? (Review A M1b r1 F1) | The pane: side by side only when the Changes pane is 600 px or wider (`ChangesView` `width` prop, the pane's estimated width). Beside the 300 px sidebar a 600-947 px window left the diff 16-300 px wide, which FR-030's own goal (a readable diff beside the list) rules out. spec.md FR-030 and US9 scenario 2 now say "when the Changes pane is 600 px or wider" (Review B M1b r2 F1); the user guide says "when the view itself is 600 px or wider" | agent-resolved | Review A M1b r1 F1; Review B M1b r2 F1; apps/client/tests/changes/initialSelection.test.tsx; drift-M1b.md |
+
+| D19 | milestone | M4a open question: a session in a non-default worktree is hidden until its rows are opened | Opening a session opens its worktree and the rows above it once per session opened; a row closed afterwards stays closed. spec.md FR-018 says so | agent-resolved | M4a unit; e2e/sidebar.spec.ts "open by themselves" |
+| D20 | milestone | US10 Independent Test and T114 say the Settings tooltip names its shortcut, but data-model *Shortcut* lists no Settings shortcut | No Settings shortcut: inventing one (Ctrl+,) would add an unspecified binding that Safari and Chrome on macOS keep for their own settings. spec.md US10 and T114/T117 now name Go to and the FAB only | agent-resolved | data-model.md *Shortcut*; plan.md FR-032 row |
 
 ## Review rounds
 
@@ -92,8 +95,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M3b (code-review high) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-A-M3b-r2.md (sonnet) |
 | Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F3 MAJOR, F4 MINOR; red evidence C3/C4, drift rows, slide added in c6f0b0c2e) |
 | Review B M3b (conformance, sonnet) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-B-M3b-r2.md (sonnet) |
+| Review A M4b | 1 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 3757cd4f7d7c773e8599a8727616ffc20be43aec:80cdb4d5bf7967836922ea5f925d12f97141fffc | CHANGES (forked code-review skill, high; 1 important, 7 nit). F1 rail New session used a worktree selected in the hidden tree: fixed (ea894a898, e2e drawer.spec "hidden tree", red proved); F2 same session after the Overview not re-revealed: fixed; F3 modified arrows on the resize handle: fixed; F4, F5, F6, F7, F8 declined (see Declined) |
+| Review A M4b | 2 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | f3f94730a7827fd92fc8f908f7abcd97284af883:ae5f6c58e2db252d84044e1642f96243fe3e5397 | CHANGES (forked code-review, medium, scoped; 1 important, 3 nit). F1 r1's unmount cleanup cleared a phone's modal-drawer pick: moved to the home screen on collapse (b3504187d); F3 comment fixed; F4 e2e finds the row by name; F2 (`nativeEvent.key` fallback) declined: react-native-web passes `key` at the top level, e2e keyboard resize green |
+| Review A M4b | 3 | M4b | b181503d458262bdf5a5682be1dd43f5d3a06678 | 414ff0587d954c5a01bd06619eb4be06dd1d05d0:b3504187df8836a4f330313e2ad0791b11711298 | MINOR-ONLY (forked code-review, medium, scoped). F1 "important": a selection kept when the window narrows below 600 px; the same on origin/main (no cleanup there), so not a defect of this diff, yet fixed (b181503d4, e2e drawer.spec "narrows"); F2-F4 nits fixed (comment, effect block body, e2e asserts the row is selected). Round limit reached; no further round |
+| Review B M4b (conformance, sonnet) | 1 | M4b | 0e604b6df | 4e241b222:0e604b6df | MINOR-ONLY (F1 T109 RTL e2e not possible on react-native-web, drift-M4b.md; F2 no e2e for Alt+N with no daemon online, nor `?`/Alt+N typed into the terminal; F3 Firefox/WebKit left to CI; F4 nit Go to tooltip). Left as follow-ups |
 
 ## Declined review findings
+
+- Review A M4b r1 F4 [nit] (Alt+N on Dvorak matches the physical N): declined, FR-033 and the clarification require `code === "KeyN"`. F5 [nit] (pane width estimate lags during a drag): kept, it reflows on release. F6 [nit] (shortcut in tooltips on native): the guard broke the native-rendered components jest project and the client ships to the web only; reverted (ae5f6c58e). F7 [nit] (sheet lists shortcuts with no handler on Settings): declined, SC-010 asks for 100% of shortcuts. F8 [nit] (`clamp` beside `clampWidth`): kept, the handle is generic over its bounds.
 
 - Review A M1a r1 F6 [MINOR] (dialogStack: `defaultPrevented` can never be true in the window capture listener, so inner widgets cannot take Escape first): comment corrected (3858b50); behaviour kept. The capture phase is required because react-native-web's TextInput stops Escape from bubbling (research R4), and no M1a widget inside a dialog needs Escape for itself. The check still covers another capture listener on `window` that ran first.
 - Review B M1a r1 F3 [MINOR] (latency.test.tsx rewritten): the reviewer asked for no fix; the change narrows the query to the tree's rows only, reason in drift-M1a.md.
@@ -103,13 +112,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
+None.
 
 ## Open escalation
 
 None.
 
 ## Follow-ups not done
+
+- M4b Review B MINOR: T109's RTL e2e is not possible (react-native-web pins isRTL false); rail/breadcrumb/FAB mirroring untested. No e2e for Alt+N with no daemon online, or for `?`/Alt+N typed into the xterm terminal.
+
+- M4b unit (review A r2): below 600 px a worktree picked in the modal drawer is lost when the drawer closes (its history entry pops and the router remounts the home screen), so the floating FAB opens on the open session's worktree; pre-existing on origin/main, not fixed here.
+- M4b unit: no RTL e2e for the drawer, rail and resize handle (react-native-web pins `I18nManager.isRTL` to false and no RTL locale exists; jest covers the mirrored keys). M4a's review B MINORs on the pseudo-locale tree and the sticky header are folded into M4b; the Settings route drawer is still not (drift-M4b.md). M4a's Review B conformance re-dispatch not run (left noted). Drawer and shortcuts e2e ran in Chromium only locally.
 
 - M4a unit (red CI): real-stack e2e failed because sessions in non-default worktrees are collapsed by default (by design, `defaultExpanded`); stack.spec/terminal.spec now reveal the row via the sidebar filter. Product question left open: should the open session's worktree auto-expand? Not in spec. Review B MINORs not done: pseudo-locale assertion over sidebar-tree incl. filtered state (e2e/pseudo.spec.ts) and a check that filter/FAB/Add project stay visible while the tree scrolls.
 - M4a unit: local checks at the PR head: client jest 1122, lint 0, typecheck 0, Chromium mock e2e 112 passed before the r2 fixes and sidebar/dialogs/projects/smoke after; Firefox/WebKit left to CI. No Rust changed since 40c0eec1c and `scripts/gate.sh` stops at `cargo nextest` here, so it was not run: CI runs the full gate.
