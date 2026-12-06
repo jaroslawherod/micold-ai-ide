@@ -28,8 +28,18 @@ for (const how of ["back arrow", "browser Back"] as const) {
     await page.mouse.wheel(0, 600);
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(500);
     const before = await scrollTop(page);
-    const line = page.getByTestId("overview-session").filter({ visible: true }).first();
-    await line.click();
+    // A row well inside the list's viewport: clicking one scrolled out of view makes Playwright scroll the list to it first,
+    // and the list then rightly comes back where it was tapped, not at `before`.
+    const rows = page.getByTestId("overview-session");
+    const onScreen = await rows.evaluateAll((els) => {
+      const box = document.querySelector('[data-testid="home-scroll"]')!.getBoundingClientRect();
+      return els.findIndex((el) => {
+        const r = el.getBoundingClientRect();
+        return r.height > 0 && r.top >= box.top + box.height / 4 && r.bottom <= box.bottom - box.height / 4;
+      });
+    });
+    expect(onScreen).toBeGreaterThanOrEqual(0);
+    await rows.nth(onScreen).click();
     await expect(page.getByTestId("session-header")).toBeVisible();
     if (how === "back arrow") await page.getByTestId("session-back").click();
     else await page.goBack();
