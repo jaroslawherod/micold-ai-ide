@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-qhnep7
 - **Started**: 2026-12-06
 - **Phase**: spec
-- **Next step**: spec review round 1 (not run by the spec unit: no Agent tool in its context; snapshot e818c8d6fa0a054af5b252a507bc93a7c87b3bd9:4b5a7ef8ec88fee8e94b58364a4bb7c99e597b63), then clarify
+- **Next step**: spec review round 2 (orchestrator), then clarify
 
 ## Pull requests
 
@@ -28,12 +28,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 | # | Phase | Question | Answer | By | Evidence |
 |---|---|---|---|---|---|
 | D1 | spec | Non-Claude CLIs with no kind? | terminal; explicit structured refused | agent-resolved | specs/938-structured-session-mode FR-003 |
-| D2 | spec | Hide Terminal where? | web picker only; desktop keeps explicit choice | agent-resolved | issue #2225 owner comment "structured only for now" |
+| D2 | spec | (dropped: desktop is gone) | — | orchestrator | round-1 finding 1 |
+| D3 | spec | Web kinds? | plain-shell `terminal` stays; structured checkbox removed; terminal Claude only via API `structured:false` | orchestrator | round-1 finding 3 |
+| D4 | spec | Wire shape? | `structured` optional: omitted => structured for Claude, false => terminal | orchestrator | round-1 finding 3 |
+| D5 | spec | Where is the default? | core create paths (Catalog/State/ops); every caller listed | orchestrator | round-1 finding 2 |
+| D6 | spec | MCP field? | optional `structured` on create_session/create_worktree, MUST | orchestrator | round-1 finding 4 |
+| D7 | spec | Permission mode? | Auto, never Bypass | orchestrator | round-1 finding 5 |
+| D8 | spec | Demo seed? | none found; removed, SC-001 = 9 | orchestrator | round-1 finding 2 |
+| D9 | spec | Edge cases? | concurrency, browser, Out of Scope added; US3 s3 dropped | orchestrator | round-1 finding 6 |
 
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| spec | 1 | spec.md | e818c8d6 | e818c8d6:4b5a7ef8 | changes requested (3 HIGH, 2 MED, 2 LOW); all applied |
 
 ## Declined review findings
 
