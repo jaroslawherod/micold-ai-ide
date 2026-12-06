@@ -1113,7 +1113,18 @@ impl InProcess {
         }
         // #2206 FR-007: only a structured session has a permission mode; the sentence is 942
         // FR-018's.
-        if permission_mode.is_some() && (!structured || *kind == NewSessionKind::Terminal) {
+        let provider = match kind {
+            NewSessionKind::Terminal => AiCli::default(),
+            NewSessionKind::Provider(name) => AiCli::ALL
+                .into_iter()
+                .find(|cli| provider_id(*cli) == *name)
+                .ok_or_else(|| {
+                    ApiError::refused("unknown_provider", format!("no provider {name}"))
+                })?,
+        };
+        if permission_mode.is_some()
+            && (!structured || *kind == NewSessionKind::Terminal || provider != AiCli::ClaudeCode)
+        {
             return Err(ApiError::refused(
                 "not_structured",
                 ModeRefusal::NotStructured.to_string(),
@@ -1129,15 +1140,6 @@ impl InProcess {
                 "this daemon is too old to type a first prompt; update it, or create the session without one",
             ));
         }
-        let provider = match kind {
-            NewSessionKind::Terminal => AiCli::default(),
-            NewSessionKind::Provider(name) => AiCli::ALL
-                .into_iter()
-                .find(|cli| provider_id(*cli) == *name)
-                .ok_or_else(|| {
-                    ApiError::refused("unknown_provider", format!("no provider {name}"))
-                })?,
-        };
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (found, dir, _) = find_location(&catalog, project, location)?;
         // #2126 M6 (FR-008, FR-011): the session's git asks its location's task for the project's
@@ -4052,7 +4054,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             display_name: renamed(project, session.worktree_dir.as_deref()),
             exit_status: None,
             permission_mode: (!session.kind.is_terminal()).then(|| session.permission_mode.into()),
-            auto_unavailable: session.auto_unavailable,
+            auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
             effort: match &session.effort {
                 EffortChoice::Default => None,
                 EffortChoice::Level(level) => Some(level.as_str().to_owned()),

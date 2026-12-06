@@ -2528,7 +2528,8 @@ fn session_summary(
         permission_mode: session.permission_mode,
         model: session.model.clone(),
         effort: session.effort.clone(),
-        auto_unavailable: session.auto_unavailable,
+        // Only a structured session has a mode to fall back from (SessionSummary.auto_unavailable).
+        auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
         env_received: Vec::new(),
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,

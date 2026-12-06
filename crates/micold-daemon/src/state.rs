@@ -299,9 +299,10 @@ struct Inner {
     /// The names of the allowlisted variables each running session received (#2175, FR-047):
     /// names only, runtime-only, like `start_failures`.
     env_received: HashMap<SessionId, Vec<String>>,
-    /// Sessions with a `set_permission_mode` sent to their CLI and not yet answered (#2206 R5): a
-    /// `default` report landing meanwhile is not an Auto fallback.
-    mode_switching: std::collections::HashSet<SessionId>,
+    /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
+    /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
+    /// set, so one of two overlapping switches finishing does not open the guard for the other.
+    mode_switching: HashMap<SessionId, usize>,
     /// Sessions whose current run was started by resuming a conversation (#1459). Only such a run
     /// that exits is asked whether the conversation is still there before it is restarted: a new
     /// conversation has not necessarily recorded anything yet.
@@ -1348,7 +1349,7 @@ impl DaemonState {
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
                 env_received: HashMap::new(),
-                mode_switching: std::collections::HashSet::new(),
+                mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
                 structured_inputs: HashMap::new(),
@@ -6084,9 +6085,9 @@ impl DaemonState {
             }
         };
         if let Some(child) = running {
-            self.lock().mode_switching.insert(session);
+            mode_switch_begin(&mut self.lock().mode_switching, session);
             let answer = child.set_permission_mode(mode).await;
-            self.lock().mode_switching.remove(&session);
+            mode_switch_end(&mut self.lock().mode_switching, session);
             answer.map_err(|why| why.to_string())?;
         }
         self.keep_permission_mode(session, mode)
@@ -6119,7 +6120,7 @@ impl DaemonState {
     pub fn follow_reported_mode(&self, session: SessionId, mode: PermissionMode, from_init: bool) {
         let fell_back = from_init && mode == PermissionMode::Default && {
             let inner = self.lock();
-            !inner.mode_switching.contains(&session)
+            !inner.mode_switching.contains_key(&session)
                 && inner
                     .catalog
                     .workspace()
@@ -10779,6 +10780,40 @@ impl DaemonState {
 }
 
 /// `offered.json` (feature 806, FR-012): what provisioning installed is what a daemon offers.
+/// Count one more switch of `session`'s mode in flight.
+fn mode_switch_begin(switching: &mut HashMap<SessionId, usize>, session: SessionId) {
+    *switching.entry(session).or_default() += 1;
+}
+
+/// Count one switch of `session`'s mode answered; the session leaves the map with its last one.
+fn mode_switch_end(switching: &mut HashMap<SessionId, usize>, session: SessionId) {
+    if let Some(n) = switching.get_mut(&session) {
+        *n -= 1;
+        if *n == 0 {
+            switching.remove(&session);
+        }
+    }
+}
+
+#[cfg(test)]
+mod mode_switch_tests {
+    use super::*;
+
+    /// #2206 review A F2: with two switches in flight, the first answer leaves the guard up.
+    #[test]
+    fn overlapping_permission_mode_switches_keep_the_guard_until_the_last_answer() {
+        let session = SessionId::new();
+        let mut switching = HashMap::new();
+        mode_switch_begin(&mut switching, session);
+        mode_switch_begin(&mut switching, session);
+        mode_switch_end(&mut switching, session);
+        assert!(switching.contains_key(&session));
+        mode_switch_end(&mut switching, session);
+        assert!(!switching.contains_key(&session));
+        mode_switch_end(&mut switching, session); // an extra end is harmless
+    }
+}
+
 #[cfg(test)]
 mod offered_tests {
     use super::*;

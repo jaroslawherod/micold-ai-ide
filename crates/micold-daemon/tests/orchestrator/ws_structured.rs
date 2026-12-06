@@ -569,6 +569,9 @@ async fn a_permission_mode_on_a_terminal_create_is_refused_with_the_mode_sentenc
             "kind":{"provider":"claude_code"},"permission_mode":"auto"}),
         json!({"id":4,"type":"create_session","daemon":"d1","project":project,"location":root,
             "kind":{"provider":"codex"},"permission_mode":"auto"}),
+        // A structured create of another provider has no mode either (FR-007).
+        json!({"id":5,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":{"provider":"codex"},"structured":true,"permission_mode":"plan"}),
     ]
     .into_iter()
     .enumerate()
@@ -621,4 +624,26 @@ async fn an_explicit_auto_permission_mode_needs_a_daemon_announcing_the_capabili
         ))
         .await;
     assert_eq!(plan["type"], "session_created", "{plan}");
+}
+
+/// #2206 review A F1: a terminal session never shows `auto_unavailable`, even when the flag was
+/// set while it was an Auto structured session that fell back and was then switched to terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_session_row_never_carries_permission_auto_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = structured_session(SessionLocation::Default);
+    session.auto_unavailable = true;
+    session.kind = micold_core::session::SessionKind::Terminal;
+    let id = session.id.to_string();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![session])).await;
+    let mut ws = api.client().await;
+    let _ = project_and_root(&mut ws).await;
+
+    let listed = ws.ask(json!({"id":2,"type":"list_sessions"})).await;
+    let row = listed["rows"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == id.as_str()))
+        .unwrap_or_else(|| panic!("no row for {id}: {listed}"));
+    assert!(row.get("auto_unavailable").is_none(), "{row}");
 }
