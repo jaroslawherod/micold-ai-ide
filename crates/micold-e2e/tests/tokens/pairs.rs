@@ -10,7 +10,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{Api, DAEMONS};
+use crate::support::{ready, Api, DAEMONS};
 
 /// The row `list_daemon_details` has for the daemon named `name`, once it is listed.
 fn row(api: &Api, name: &str) -> Value {
@@ -42,9 +42,7 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     let Some(cluster) = cluster_or_skip("tokens::pairs") else {
         return;
     };
-    cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready");
+    ready(&cluster);
     let api = Api::open(&cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(120));
 

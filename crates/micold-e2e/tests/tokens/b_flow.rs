@@ -8,7 +8,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, Api, DAEMONS};
+use crate::support::{cloned_project, ready, Api, DAEMONS};
 
 const ACME: &str = "fake-good-acme-0123456789";
 const GLOBEX: &str = "fake-good-globex-9876543210";
@@ -46,9 +46,7 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     let Some(cluster) = cluster_or_skip("tokens::b_flow") else {
         return;
     };
-    cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready");
+    ready(&cluster);
     let api = Api::open(&cluster);
     let mut ws = api.connect();
     let daemon = DAEMONS[0];

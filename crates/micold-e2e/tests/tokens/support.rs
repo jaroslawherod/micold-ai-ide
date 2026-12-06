@@ -236,3 +236,29 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
     });
     project
 }
+
+/// Waits for the orchestrator pod to be Ready; when it is not, panics with what says why: the
+/// pods, their description and the tail of every container's log.
+pub fn ready(cluster: &Cluster) {
+    if cluster.wait_ready(Duration::from_secs(180)).is_ok() {
+        return;
+    }
+    let show = |args: &[&str]| {
+        cluster.kubectl(args).output().map_or_else(
+            |e| format!("unavailable: {e}"),
+            |o| {
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                )
+            },
+        )
+    };
+    panic!(
+        "no Ready orchestrator pod within 180s\n--- pods ---\n{}\n--- describe ---\n{}\n--- logs ---\n{}",
+        show(&["get", "pods", "-o", "wide"]),
+        show(&["describe", "pods", "-l", "app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator"]),
+        show(&["logs", "-l", "app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator", "--all-containers", "--prefix", "--tail=30"]),
+    );
+}

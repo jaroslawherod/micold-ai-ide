@@ -6,7 +6,7 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ok, token_id, Api, DAEMONS};
+use crate::support::{cloned_project, ok, ready, token_id, Api, DAEMONS};
 
 const WORK: &str = "fake-good-work-0123456789";
 const OTHER: &str = "fake-good-other-9876543210";
@@ -27,9 +27,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
     let Some(cluster) = cluster_or_skip("tokens::flow") else {
         return;
     };
-    cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready");
+    ready(&cluster);
     let api = Api::open(&cluster);
     let mut ws = api.connect();
 

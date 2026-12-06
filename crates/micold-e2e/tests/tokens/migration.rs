@@ -10,7 +10,7 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, Api, DAEMONS};
+use crate::support::{cloned_project, ready, Api, DAEMONS};
 
 const DIR: &str = "/var/lib/micold-daemon/github";
 const URL: &str = "https://github.com/initech/core";
@@ -119,9 +119,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
     let Some(cluster) = cluster_or_skip("tokens::migration") else {
         return;
     };
-    cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready");
+    ready(&cluster);
     let api = Api::open(&cluster);
     let mut ws = api.connect();
     for id in DAEMONS {
