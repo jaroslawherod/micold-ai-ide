@@ -634,6 +634,25 @@ pub enum ClientMsg {
         /// The tasks that hold it on this daemon.
         task_ids: Vec<crate::work_order::TaskId>,
     },
+    /// Replace the value of the upstream credential named `upstream_name` held for `task_ids`
+    /// (#2175 M16), before the next relayed call. Sent only to a daemon that announced
+    /// `mcp-relay/1`; answered with nothing.
+    UpstreamUpdate {
+        /// The upstream's name.
+        upstream_name: String,
+        /// The new value.
+        value: crate::scoped_credential::SecretToken,
+        /// The tasks that hold it on this daemon.
+        task_ids: Vec<crate::work_order::TaskId>,
+    },
+    /// Drop the upstream credential named `upstream_name` held for `task_ids` (#2175 M16): the
+    /// relay then answers 401 naming it. Sent only to a daemon that announced `mcp-relay/1`.
+    UpstreamRevoke {
+        /// The upstream's name.
+        upstream_name: String,
+        /// The tasks that hold it on this daemon.
+        task_ids: Vec<crate::work_order::TaskId>,
+    },
     /// The task is over: drop its holding and remove its socket (#2126 M5b, FR-009). Sent only to
     /// a daemon that announced `task-token/1`.
     EndTask {

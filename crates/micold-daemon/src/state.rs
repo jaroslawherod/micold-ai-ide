@@ -161,6 +161,8 @@ pub struct DaemonState {
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
     tool_server: std::sync::OnceLock<crate::mcp::server::ToolServer>,
+    /// The credential relay of #2175 (M16), once bound.
+    relay: std::sync::OnceLock<Arc<crate::mcp_relay::Relay>>,
     /// How long `create_session` waits for a new session to be ready for its first prompt,
     /// counted from the request (feature 034, FR-017). [`FIRST_PROMPT_BOUND`] outside tests.
     first_prompt_bound: Mutex<std::time::Duration>,
@@ -1383,6 +1385,7 @@ impl DaemonState {
             config: std::sync::OnceLock::new(),
             guards: Mutex::new(HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
+            relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
             details_bound: Mutex::new(micold_core::issue_details::DETAILS_BOUND),
             prompt_lookup_bound: Mutex::new(PROMPT_LOOKUP_BOUND),
@@ -2232,6 +2235,16 @@ impl DaemonState {
         let _ = self.tool_server.set(server);
     }
 
+    /// Record the credential relay at startup (#2175 M16). A no-op if already set.
+    pub fn set_relay(&self, relay: Arc<crate::mcp_relay::Relay>) {
+        let _ = self.relay.set(relay);
+    }
+
+    /// The credential relay, if one is bound.
+    pub fn relay(&self) -> Option<&Arc<crate::mcp_relay::Relay>> {
+        self.relay.get()
+    }
+
     /// The tool server, if one is running.
     pub fn tool_server(&self) -> Option<&crate::mcp::server::ToolServer> {
         self.tool_server.get()
@@ -2412,10 +2425,43 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
+        let plan = self.with_relay_servers(spec, support, plan);
         server
             .write_binding(id, plan.file_contents.as_bytes())
             .map_err(|e| SkipReason::WriteFailed(e.to_string()))?;
         Ok(plan.args)
+    }
+
+    /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040):
+    /// the relay address and per-upstream token only. A task with upstreams but no bound relay
+    /// logs why and starts without them.
+    fn with_relay_servers(
+        &self,
+        spec: &LaunchSpec,
+        support: ToolServerSupport,
+        plan: mcp_binding::BindingPlan,
+    ) -> mcp_binding::BindingPlan {
+        let Some(task) = self.task_at(&spec.cwd) else {
+            return plan;
+        };
+        let entries = self.task_tokens.upstreams().entries_of(&task);
+        if entries.is_empty() {
+            return plan;
+        }
+        let Some(relay) = self.relay() else {
+            let names: Vec<String> = entries.iter().map(|e| e.name.as_str().to_owned()).collect();
+            tracing::warn!("{}", SkipReason::RelayUnavailable(names));
+            return plan;
+        };
+        let servers: Vec<mcp_binding::RelayServer> = entries
+            .iter()
+            .map(|e| mcp_binding::RelayServer {
+                name: e.name.as_str().to_owned(),
+                url: relay.url_for(&e.name),
+                token: e.token.clone(),
+            })
+            .collect();
+        mcp_binding::plan_relay(support, plan, &servers, mcp_binding::TOOL_TIMEOUT_MS)
     }
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
@@ -2792,6 +2838,7 @@ impl DaemonState {
         project: &str,
         token: Option<&micold_core::work_order::HandedToken>,
         env_allowlist: &[String],
+        upstreams: &[micold_core::upstream_credentials::UpstreamGrant],
         cwd: &Path,
     ) -> std::io::Result<()> {
         let mut sessions = self
@@ -2807,6 +2854,12 @@ impl DaemonState {
             ));
         }
         let held = self.task_tokens.hold(task, project, token)?;
+        let lease = std::time::Duration::from_secs(
+            token.map_or(micold_core::work_order::LEASE_SECS, |t| t.lease_secs),
+        );
+        self.task_tokens
+            .upstreams()
+            .hold(task, project, upstreams, lease);
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
         let env = crate::credential_config::task_env(&base, &helper, &held);

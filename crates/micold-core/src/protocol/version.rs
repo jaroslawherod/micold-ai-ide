@@ -325,7 +325,10 @@
 /// `SessionSummary.env_received`, `DaemonMsg::EnvNotice`, `ClientMsg::EnvNoticeAck` and
 /// `ClientMsg::{EnvAllowlistGet, EnvAllowlistSet}`, sent only to a daemon announcing `session-env/1`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 105;
+/// And 105 → 106 for #2175's credential relay: `WorkOrder.upstreams`,
+/// `ClientMsg::{UpstreamUpdate, UpstreamRevoke}`, sent only to a daemon announcing `mcp-relay/1`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 106;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

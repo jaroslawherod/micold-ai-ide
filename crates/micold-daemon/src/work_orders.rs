@@ -103,6 +103,7 @@ pub async fn accept(
             &order.project_identity,
             order.token.as_ref(),
             &order.env_allowlist,
+            &order.upstreams,
             &cwd,
         ) {
             refuse(

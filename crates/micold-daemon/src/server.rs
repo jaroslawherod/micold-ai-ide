@@ -364,6 +364,21 @@ pub async fn run() -> io::Result<()> {
         }
     }
 
+    // The credential relay (#2175 M16): a loopback listener that adds the real credential to each
+    // call a session makes to an upstream. A bind failure is non-fatal: sessions start without
+    // the relay entries, each logging why.
+    match crate::mcp_relay::Relay::bind(Arc::clone(state.task_tokens().upstreams())).await {
+        Ok((relay, listener)) => {
+            let relay = Arc::new(relay);
+            state.set_relay(Arc::clone(&relay));
+            tokio::spawn(crate::mcp_relay::serve(listener, relay));
+            tracing::info!("credential relay listening on loopback");
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not bind the credential relay; upstreams are not relayed");
+        }
+    }
+
     // Feature 027: inside a container there is no socket to bind and no host to share one with —
     // the client reaches us over loopback TCP, published from the container (research R1). Checked
     // before socket activation and before the endpoint, because in this placement neither exists:
@@ -993,6 +1008,22 @@ where
                 token_name,
                 task_ids,
             } => state.task_tokens().revoke(&token_name, &task_ids),
+            // #2175 M16: the orchestrator replaces or revokes an upstream credential.
+            ClientMsg::UpstreamUpdate {
+                upstream_name,
+                value,
+                task_ids,
+            } => state
+                .task_tokens()
+                .upstreams()
+                .update(&upstream_name, &value, &task_ids),
+            ClientMsg::UpstreamRevoke {
+                upstream_name,
+                task_ids,
+            } => state
+                .task_tokens()
+                .upstreams()
+                .revoke(&upstream_name, &task_ids),
             ClientMsg::EndTask { task_id } => state.end_task(&task_id),
             ClientMsg::EnvNoticeAck => state.acknowledge_env_notice(),
             // The first answer to an agent's destructive request decides (feature 034, FR-014).

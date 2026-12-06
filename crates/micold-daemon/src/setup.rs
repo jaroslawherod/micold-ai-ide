@@ -1130,6 +1130,7 @@ mod tests {
                 "remote:github.com/a/b",
                 None,
                 &[ALLOWED.to_owned()],
+                &[],
                 dir.path(),
             )
             .unwrap();
