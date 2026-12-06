@@ -46,6 +46,7 @@ mod ws_changes;
 mod ws_clone_token;
 mod ws_daemons;
 mod ws_drive;
+mod ws_env_notice;
 mod ws_github;
 mod ws_github_api;
 mod ws_jira;

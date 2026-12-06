@@ -105,6 +105,13 @@ pub struct Shared {
     revocations: std::sync::OnceLock<Arc<dyn RevocationSource>>,
     /// Certificates at connect, renewal and revocation (#1729 M2); none without a CA.
     enrollment: std::sync::OnceLock<Arc<EnrollmentService>>,
+    /// The names each daemon reported it no longer passes to sessions (#2175, FR-046), by daemon
+    /// id: one item per daemon, replaced by a later notice, never holding a value. Kept here only
+    /// without a SQL store; with one, `env_notice_store` keeps them across a restart.
+    env_notices: Mutex<std::collections::BTreeMap<String, Vec<String>>>,
+    /// The store the notices are kept in until the owner dismisses them (A-F1): a notice is
+    /// acknowledged to its daemon only once it is here.
+    env_notice_store: std::sync::OnceLock<Arc<tokens::TokenService>>,
 }
 
 impl Shared {
@@ -117,6 +124,68 @@ impl Shared {
             changed: tokio::sync::Notify::new(),
             revocations: std::sync::OnceLock::new(),
             enrollment: std::sync::OnceLock::new(),
+            env_notices: Mutex::default(),
+            env_notice_store: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes
+    /// nothing.
+    pub(crate) fn keep_env_notices_in(&self, tokens: Arc<tokens::TokenService>) {
+        let _ = self.env_notice_store.set(tokens);
+    }
+
+    /// Keep the names `daemon` reported until its owner dismisses them (FR-046), in the store
+    /// when there is one. **Blocking**: the store is written. An error means the notice is not
+    /// kept, so the daemon must not be told it was.
+    pub(crate) fn note_env_notice(
+        &self,
+        daemon: &str,
+        names: Vec<String>,
+    ) -> Result<(), micold_core::orchestrator::StoreError> {
+        match self.env_notice_store.get() {
+            Some(tokens) => tokens.env_notices.put(daemon, &names),
+            None => {
+                self.env_notices
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(daemon.to_owned(), names);
+                Ok(())
+            }
+        }
+    }
+
+    /// The names each daemon reported and its owner has not dismissed. **Blocking.** A store
+    /// that cannot be read is logged and shows none.
+    pub(crate) fn env_notices(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        match self.env_notice_store.get() {
+            Some(tokens) => tokens.env_notices.all().unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "the environment notices could not be read");
+                std::collections::BTreeMap::default()
+            }),
+            None => self
+                .env_notices
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        }
+    }
+
+    /// Forget the notice of `daemon`: its owner has seen it, or the daemon is forgotten.
+    /// **Blocking.**
+    pub(crate) fn dismiss_env_notice(
+        &self,
+        daemon: &str,
+    ) -> Result<(), micold_core::orchestrator::StoreError> {
+        match self.env_notice_store.get() {
+            Some(tokens) => tokens.env_notices.dismiss(daemon),
+            None => {
+                self.env_notices
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(daemon);
+                Ok(())
+            }
         }
     }
 
@@ -659,6 +728,9 @@ async fn serve_all(
     let (_saving, shared) = started(clock, store, Registry::restore(loaded))?;
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
+    }
+    if let Some(tokens) = &tokens {
+        shared.keep_env_notices_in(Arc::clone(tokens));
     }
     // Served until this future ends.
     let _api = api.map(|api| {

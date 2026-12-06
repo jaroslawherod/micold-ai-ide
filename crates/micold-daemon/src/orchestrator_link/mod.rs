@@ -43,6 +43,7 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(unix)]
     micold_core::work_order::CAP_TASK_TOKEN,
     crate::startup_edit::CAPABILITY,
+    micold_core::work_order::CAP_SESSION_ENV,
 ];
 
 /// This process's boot id: one fresh value per daemon process, announced on every link.

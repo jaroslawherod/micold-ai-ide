@@ -18,6 +18,7 @@ import { JiraTokens } from "./JiraTokens";
 import { LabelMappingEditor } from "./LabelMappingEditor";
 import { PromptTemplateField } from "./PromptTemplateField";
 import { StartupScript } from "./StartupScript";
+import { DaemonEnvAllowlist } from "./DaemonEnvAllowlist";
 
 type Switches = Exclude<keyof SettingsChange, "defaultPromptTemplate" | "envIncludeEnabled" | "envIncludeScriptPath" | "envIncludeTimeoutSecs">;
 type SwitchSection = "daemons" | "integrations";
@@ -158,6 +159,7 @@ export function DaemonsSettings({ daemon }: { daemon: Daemon }) {
         </>
       ) : null}
       <StartupScript key={daemon.id} daemon={daemon.id} />
+      <DaemonEnvAllowlist key={`env-${daemon.id}`} daemon={daemon.id} name={daemon.name} />
     </View>
   );
 }

@@ -321,7 +321,11 @@
 /// `task-token/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 /// And 103 → 104 for #2174's worktree parent on the wire: `WorktreeSnapshot.parent_dir` (absent
 /// from an older daemon, which reads as no parent; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 104;
+/// And 104 → 105 for #2175's explicit session environment: `WorkOrder.env_allowlist`,
+/// `SessionSummary.env_received`, `DaemonMsg::EnvNotice`, `ClientMsg::EnvNoticeAck` and
+/// `ClientMsg::{EnvAllowlistGet, EnvAllowlistSet}`, sent only to a daemon announcing `session-env/1`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 105;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

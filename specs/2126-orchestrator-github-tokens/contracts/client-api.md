@@ -51,7 +51,9 @@ Audit: #1729's enrollment events, plus `session.limit_hit`.
 | `remove_upstream_credential {name}` | write | ok | clears mappings; revoke to running work |
 | `map_project_upstreams {project, names}` | write | `project` | explicit; zero or more |
 | `update_project {id, patch}` | write | `project` | patch adds `env_allowlist` |
-| `set_daemon_env_allowlist {daemon, names}` | write (Owner) | `daemon` | daemon-wide default |
+| `get_daemon_env_allowlist {daemon}` | read | `daemon_env_allowlist {editable, names}` | the daemon's `session.env_allowlist`; `editable` false without a configuration file and for a container or pod daemon |
+| `set_daemon_env_allowlist {daemon, names}` | write (Owner) | `daemon_env_allowlist {editable, names}` | daemon-wide default, written by the daemon into its own configuration file; refusals `env_reserved`, `env_name_invalid`, `not_editable`, `unsupported` (a daemon without `session-env/1`) |
+| `dismiss_env_notice {daemon}` | write | ok | the owner has seen the daemon's one-time upgrade notice (`DaemonDetail.env_notice`); the orchestrator forgets it |
 
 `list_session_env` is not a request: the names a session received are `SessionSummary.env_received`
 (`serde(default)`, names only, FR-047), read with the session.

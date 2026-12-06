@@ -21,6 +21,8 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   invalid_name: "error.invalidName",
   invalid_owner: "error.invalidOwner",
   invalid_token: "error.invalidToken",
+  env_reserved: "error.envReserved",
+  env_name_invalid: "error.envNameInvalid",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {

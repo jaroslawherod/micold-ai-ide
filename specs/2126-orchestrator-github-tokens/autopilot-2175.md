@@ -8,22 +8,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2175
-- **Worktree branch**: claude/project-thread-j6nphh
+- **Worktree branch**: claude/project-thread-5azhzg
 - **Started**: 2026-12-05
-- **Phase**: design PR (clarify answered)
-- **Next step**: merge design PR #2176 on green; then M15 once #2126 M5a merges.
+- **Phase**: M15 reviews CLEAN, CI and merge pending
+- **Next step**: wait for CI on #2185, mark ready, squash-merge (needs jaro's merge approval for #2175); then M16 in a fresh thread.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| none yet | Design (ships with the sub-epic E design PR) | not opened | |
+| #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
+| #2185 | M15 session env allowlist (draft) | open, reviews A and B owed, CI pending | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | | planned |
+| M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | implemented, reviews owed |
 | M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | | planned |
 | M17 | T120–T122 | full | e2e on kind with fakes | | planned |
 
@@ -40,13 +41,18 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | Spec review (sub-epic E) | 1 | E spec | 57bc168 | b61ddb7952d41a1e1679f30b956e0b7f0c2cde78:ab1cbaca8a27b0e8fc1e198850e769949e180853 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Spec review (sub-epic E) | 2 | round-1 fixes | 7934fa1 | scoped diff 57bc168..7934fa1 (sonnet) | CHANGES: 1 MAJOR (reserved list missed GIT_CONFIG_*, GIT_SSH_COMMAND, GH_HOST); fixed by orchestrator: FR-045 reuses daemon_config `is_reserved` plus GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS, GIT_TERMINAL_PROMPT. Spec accepted. |
 | Plan review (sub-epic E) | 1 | E plan | d65f2ac | bdedaa276ec5737f3260bc62bd82dda8819bcfd4:4e293fb62ea31e7fded8bf41b905f3d23c9817d0 | CHANGES: 5 MAJOR (F1-F5), 3 MINOR (F6-F8); all fixed in the next commit, round 2 owed (orchestrator runs it) |
 | Plan review (sub-epic E) | 2 | round-1 fixes | 687b8f4 | scoped d65f2ac..687b8f4 (sonnet) | CLEAN with 2 MINOR; both applied in plan.md: D19 idle timeout mechanism (channel-receive timeout, ureq `http_status_as_error(false)`; ureq source not in the registry here, implementer verifies option names), full path of `OrchestratorGithubTokens.tsx` |
 | Tasks review (sub-epic E) | 1 | T101–T122, M15–M17 | 687b8f4 + uncommitted tasks.md/plan.md | 3b18a0fd2d8975c2d7742dbaf4104b64fc5956dd:687b8f42c4d92a56a2a66f35a05e9c9b8ad9a8ca | CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3-F5); all fixed in the next commit, round 2 owed (orchestrator runs it, sonnet) |
 | Tasks review (sub-epic E) | 2 | round-1 fixes | c163584 | scoped diff 5115382..c163584 (sonnet) | CLEAN |
+| M15 review A (code-review, opus) | 1 | M15 diff, PR #2185 (code at 3b34888) | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: A-F1 MAJOR (notice lost on orchestrator restart) fixed: stored in the registry DB (migration 0007) before the ack, dismissed by `dismiss_env_notice`, test through a restart seen red then green; A-F2 MAJOR declined (Linux only); A-F3 fixed (respawn records, removals drop `env_received`); A-F4 fixed; A-F5 fixed (warning naming the project). Round 2 owed (orchestrator, sonnet, on the fix diff) |
+| M15 review B (conformance, sonnet) | 1 | M15 diff | 0791789 | 9d4cd7225796c92e04dc818081368c0ae58f8390:07917897511976e621b850e717d2b263d6d347b4 | CHANGES: B-F1 MAJOR fixed (daemon-wide default shown and edited in the client, `get/set_daemon_env_allowlist`, daemon writes `session.env_allowlist`, en/pl, jest; cut removed from drift-M15.md); B-F2 fixed (cycle-log M15 section, honest about code-with-tests); B-F3 fixed (path-by-path list in drift-M15.md; `scripts/api-types.sh` was run, generated files not hand-edited); B-F4 fixed (notice kept durably, local-mode note and client test); B-F5 setup test added, structured spawn test not feasible (needs a provider CLI); B-F6 Playwright not runnable here, CI runs it. Round 2 owed |
+| M15 review A (code-review, sonnet) | 2 | M15 | d4e1507a9bb129d632f7831489b860f47fa03a12 | 70746ecd49d971cb6e396f84907a4817a6c585ea:d4e1507a9bb129d632f7831489b860f47fa03a12 | CLEAN: round-1 fixes hold |
+| M15 review B (conformance, sonnet) | 2 | M15 | d4e1507a9bb129d632f7831489b860f47fa03a12 | 70746ecd49d971cb6e396f84907a4817a6c585ea:d4e1507a9bb129d632f7831489b860f47fa03a12 | CLEAN: Verify green, plan-drift no MISSING |
+| M15 review B (conformance, sonnet) | 3 | M15 | 0941550df18f9c5957a6b8c4421d046a0d7018e2 | diff 9205d789a..0941550df | CLEAN: e2e locator fix for CI red (alert is section-level), 1 MINOR |
 
 Round 1 fixes: F1 five Sub-epic E edge-case bullets (empty, failure, concurrency, browsers, daemon restart with sweep and token refusal). F2 FR-046 decided (D1), US13-5 points at FR-046 with expected environment. F3 FR-045/US13-4 name GH_TOKEN, GITHUB_TOKEN, GIT_ASKPASS and every MICOLD_* name (covers MICOLD_TOKEN_PATH, MICOLD_ORCHESTRATOR_SOCKET) and the message text. F4 FR-040 limited to daemon-written config; user-configured servers moved to Out of Scope. F5 checklist lines added (marker line left unticked until clarify). F6 work order carries names only. F7 Out of Scope: relay requires an orchestrator. F8 three Key Entities.
 
@@ -57,6 +63,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
+| M15 | A round 1 | A-F2 MAJOR: case-insensitive `PATH` on Windows | Micold is Linux only (jaro, #1897); no Windows handling is added. The Windows basics the first user-guide text listed were removed (prose fix, `daemon-configuration.md`). |
 |---|---|---|---|
 
 ## Handover
@@ -84,7 +91,10 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
 
-<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- M15 scope cut, recorded in `drift-M15.md` (the daemon-wide default allowlist cut was removed by review B-F1: it is now shown and edited in the client): the upgrade notice is a `DaemonMsg::EnvNotice` shown on the daemon's Settings row, not an `attention.rs` item; a work order refusal is an `OperationError` `env_reserved:`, not a `WorkOrderAck`.
+- M15 Playwright spec `apps/client/e2e/settings-allowlist.spec.ts` was written but not run here (no browsers in the container); CI runs it.
+- Round-1 fixes gate (this container): fmt, clippy `-D warnings` over the workspace, `cargo test --workspace --no-fail-fast` (nextest missing) then the touched targets again, client jest (123 suites), eslint and `scripts/api-types.sh --check` all green except the container-only failures below; `scripts/tests/container-runtime.test.sh` and `local-stack-kind.test.sh` fail here on missing tools in the sandboxed PATH (`rm: command not found`), untouched by this diff; CI runs the rest.
+- Gate in this container: `cargo nextest` is missing, so `cargo test --workspace` ran; 4 root-permission tests and `a_signed_commit_succeeds_with_the_delivered_key` (no `ssh-keygen`) fail only here.
 
 ## Spec unit notes
 

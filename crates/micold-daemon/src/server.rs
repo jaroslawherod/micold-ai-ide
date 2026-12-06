@@ -274,6 +274,7 @@ pub async fn run() -> io::Result<()> {
         // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
         state
             .set_in_sandbox(dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR));
+        state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
         // tools, refreshed at every start. A failure is logged inside, never fatal.
@@ -854,6 +855,11 @@ where
         "client attached to daemon"
     );
     let (id, mut rx) = state.register(client_identity);
+    // The one-time notice of the explicit session environment, until a client acknowledges it
+    // (#2175, FR-046).
+    if let Some(notice) = state.env_notice_pending() {
+        state.send(id, notice);
+    }
     let (mut sink, mut incoming) = framed.split();
 
     // Writer task: drain this client's push channel to the wire. The channel already carries fully
@@ -988,6 +994,7 @@ where
                 task_ids,
             } => state.task_tokens().revoke(&token_name, &task_ids),
             ClientMsg::EndTask { task_id } => state.end_task(&task_id),
+            ClientMsg::EnvNoticeAck => state.acknowledge_env_notice(),
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)
@@ -2502,6 +2509,23 @@ where
                     let answer = state.set_startup_script(script).map(|(editable, script)| {
                         OperationResult::StartupScript { editable, script }
                     });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::EnvAllowlistGet { req } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let (editable, names) = state.env_allowlist();
+                    let answer = Ok(OperationResult::EnvAllowlist { editable, names });
+                    send_refusable_answer(&state, id, req, answer);
+                });
+            }
+            ClientMsg::EnvAllowlistSet { req, names } => {
+                let state = Arc::clone(state);
+                tokio::task::spawn_blocking(move || {
+                    let answer = state
+                        .set_env_allowlist(&names)
+                        .map(|(editable, names)| OperationResult::EnvAllowlist { editable, names });
                     send_refusable_answer(&state, id, req, answer);
                 });
             }

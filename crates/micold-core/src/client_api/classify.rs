@@ -67,6 +67,9 @@ pub const KINDS: &[&str] = &[
     "get_startup",
     "get_startup_script",
     "set_startup_script",
+    "get_daemon_env_allowlist",
+    "set_daemon_env_allowlist",
+    "dismiss_env_notice",
     "update_settings",
     "get_jira_token",
     "set_jira_token",
@@ -108,6 +111,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RenderPromptTemplate { .. }
         | RequestBody::GetStartup { .. }
         | RequestBody::GetJiraToken { .. }
+        | RequestBody::GetDaemonEnvAllowlist { .. }
         | RequestBody::GetGithubTokens { .. }
         | RequestBody::ListGithubTokens
         | RequestBody::ListProjectRegistry
@@ -132,6 +136,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ForgetProject { .. }
         | RequestBody::ForgetDaemon { .. }
         | RequestBody::ReconnectDaemon { .. }
+        | RequestBody::DismissEnvNotice { .. }
         | RequestBody::EditReview { .. }
         | RequestBody::SetReviewed { .. }
         | RequestBody::SendReview { .. }
@@ -154,7 +159,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ReplaceGithubToken { .. }
         | RequestBody::RemoveGithubToken { .. }
         | RequestBody::MapProjectToken { .. }
-        | RequestBody::UpdateProject { .. } => Access::SettingsWrite,
+        | RequestBody::UpdateProject { .. }
+        // The daemon-wide default decides what every session of the daemon inherits (#2175).
+        | RequestBody::SetDaemonEnvAllowlist { .. } => Access::SettingsWrite,
     }
 }
 
@@ -202,10 +209,18 @@ mod tests {
             }
             "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
             "report_view" => r#","daemon":"d","session":"s""#,
-            "list_providers" | "get_settings" | "get_plan_usage" | "get_startup"
-            | "get_startup_script" | "update_settings" | "get_label_mapping"
+            "list_providers"
+            | "get_settings"
+            | "get_plan_usage"
+            | "get_startup"
+            | "get_startup_script"
+            | "update_settings"
+            | "get_label_mapping"
+            | "get_daemon_env_allowlist"
+            | "dismiss_env_notice"
             | "get_github_tokens" => r#","daemon":"d""#,
             "set_startup_script" => r#","daemon":"d","script":null"#,
+            "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
             "set_label_mapping" => r#","daemon":"d","entries":[]"#,
             "set_github_tokens" => r#","daemon":"d","enabled":true"#,
             "set_github_token" => r#","daemon":"d","token":null"#,
@@ -284,6 +299,7 @@ mod tests {
             "get_startup",
             "get_jira_token",
             "get_label_mapping",
+            "get_daemon_env_allowlist",
             "get_github_tokens",
             "list_github_tokens",
             "list_project_registry",
@@ -294,6 +310,7 @@ mod tests {
             "remove_github_token",
             "map_project_token",
             "update_project",
+            "set_daemon_env_allowlist",
         ];
         for kind in KINDS {
             let expected = if READ.contains(kind) {

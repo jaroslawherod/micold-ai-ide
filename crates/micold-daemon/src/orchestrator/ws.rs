@@ -407,6 +407,29 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::DismissEnvNotice { daemon } => {
+                self.directory
+                    .dismiss_env_notice(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::GetDaemonEnvAllowlist { daemon } => {
+                let (editable, names) = self
+                    .directory
+                    .daemon_env_allowlist(&daemon, None)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::DaemonEnvAllowlist { editable, names }
+            }
+            RequestBody::SetDaemonEnvAllowlist { daemon, names } => {
+                let (editable, names) = self
+                    .directory
+                    .daemon_env_allowlist(&daemon, Some(&names))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::DaemonEnvAllowlist { editable, names }
+            }
             RequestBody::ReconnectDaemon { daemon } => {
                 self.directory
                     .reconnect_daemon(&daemon)
