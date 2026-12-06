@@ -524,3 +524,163 @@ async fn raw_events_are_shown_only_when_asked() {
     assert_eq!(raw_lines(&read["entries"]).len(), 2, "{read}");
     daemon.state.stop_session(sid);
 }
+
+/// A create of a structured Claude session with `extra` fields (a `permission_mode`).
+fn create_structured(id: u64, project: &str, root: &str, extra: Value) -> Value {
+    let mut request = json!({"id":id,"type":"create_session","daemon":"d1","project":project,
+        "location":root,"kind":{"provider":"claude_code"},"structured":true});
+    request
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    request
+}
+
+/// The row the feed upserts for `session`, once it carries `mode`.
+async fn row_in_mode(ws: &mut Ws, session: &str, mode: &str) -> Value {
+    change_where(ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == session
+            && c["entity"]["value"]["permission_mode"] == mode
+    })
+    .await
+}
+
+/// #2206 T012 (FR-001, FR-003, SC-004): an explicit `permission_mode` is kept on create, an absent
+/// one is still Default in M1, and `set_permission_mode` reaches every attached client's row.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_explicit_permission_mode_is_kept_and_a_switch_reaches_every_client() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let mut other = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let _ = project_and_root(&mut other).await;
+
+    for (n, mode) in [(2, "auto"), (4, "plan"), (6, "default")] {
+        let created = ws
+            .ask(create_structured(
+                n,
+                &project,
+                &root,
+                json!({"permission_mode": mode}),
+            ))
+            .await;
+        assert_eq!(created["type"], "session_created", "{created}");
+        let session = created["session"].as_str().unwrap().to_owned();
+        row_in_mode(&mut ws, &session, mode).await;
+    }
+
+    // The session this one's CLI is to switch answers the control request.
+    stream_script(dir.path(), "control success\n");
+    let absent = ws
+        .ask(create_structured(8, &project, &root, json!({})))
+        .await;
+    let session = absent["session"].as_str().unwrap().to_owned();
+    row_in_mode(&mut ws, &session, "default").await;
+
+    let set = ws
+        .ask(json!({"id":9,"type":"set_permission_mode","daemon":"d1","session":session,"mode":"auto"}))
+        .await;
+    assert_eq!(set["type"], "ok", "{set}");
+    row_in_mode(&mut ws, &session, "auto").await;
+    row_in_mode(&mut other, &session, "auto").await;
+}
+
+/// #2206 T012 (FR-007): a `permission_mode` on a terminal or non-structured create is refused with
+/// the sentence of feature 942 FR-018, and no session is created.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_mode_on_a_terminal_create_is_refused_with_the_mode_sentence() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+    let sentence = micold_core::session::ModeRefusal::NotStructured.to_string();
+    for (n, request) in [
+        json!({"id":2,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":"terminal","permission_mode":"plan"}),
+        json!({"id":3,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":{"provider":"claude_code"},"permission_mode":"auto"}),
+        json!({"id":4,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":{"provider":"codex"},"permission_mode":"auto"}),
+        // A structured create of another provider has no mode either (FR-007).
+        json!({"id":5,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":{"provider":"codex"},"structured":true,"permission_mode":"plan"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let refused = ws.ask(request).await;
+        assert_eq!(refused["reason"], "not_structured", "{n}: {refused}");
+        assert_eq!(refused["message"], sentence.as_str(), "{n}: {refused}");
+    }
+}
+
+/// #2206 T012 (FR-011, US4 s3): an explicit Auto, on create or as a switch, is refused
+/// `daemon_needs_upgrade` for a daemon that did not announce `permission-auto/1`; another mode is
+/// not gated.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_explicit_auto_permission_mode_needs_a_daemon_announcing_the_capability() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let structured = structured_session(SessionLocation::Default);
+    let existing = structured.id.to_string();
+    let api = Api::start().await;
+    let _daemon = api
+        .daemon_lacking(
+            "d1",
+            catalog(dir.path(), vec![structured]),
+            micold_core::work_order::CAP_PERMISSION_AUTO,
+        )
+        .await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    let create = ws
+        .ask(create_structured(
+            2,
+            &project,
+            &root,
+            json!({"permission_mode":"auto"}),
+        ))
+        .await;
+    assert_eq!(create["reason"], "daemon_needs_upgrade", "{create}");
+    let switch = ws
+        .ask(json!({"id":3,"type":"set_permission_mode","daemon":"d1","session":existing,"mode":"auto"}))
+        .await;
+    assert_eq!(switch["reason"], "daemon_needs_upgrade", "{switch}");
+    let plan = ws
+        .ask(create_structured(
+            4,
+            &project,
+            &root,
+            json!({"permission_mode":"plan"}),
+        ))
+        .await;
+    assert_eq!(plan["type"], "session_created", "{plan}");
+}
+
+/// #2206 review A F1: a terminal session never shows `auto_unavailable`, even when the flag was
+/// set while it was an Auto structured session that fell back and was then switched to terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_session_row_never_carries_permission_auto_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = structured_session(SessionLocation::Default);
+    session.auto_unavailable = true;
+    session.kind = micold_core::session::SessionKind::Terminal;
+    let id = session.id.to_string();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![session])).await;
+    let mut ws = api.client().await;
+    let _ = project_and_root(&mut ws).await;
+
+    let listed = ws.ask(json!({"id":2,"type":"list_sessions"})).await;
+    let row = listed["rows"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == id.as_str()))
+        .unwrap_or_else(|| panic!("no row for {id}: {listed}"));
+    assert!(row.get("auto_unavailable").is_none(), "{row}");
+}

@@ -74,6 +74,37 @@
           }
         }
       ]
+    },
+    {
+      "run": "launched-auto",
+      "cli_version": "2.1.337",
+      "flags": [
+        "--allow-dangerously-skip-permissions",
+        "--permission-mode",
+        "auto"
+      ],
+      "control": [
+        {
+          "request": {
+            "type": "control_request",
+            "request_id": "micold-1",
+            "request": {
+              "subtype": "set_permission_mode",
+              "mode": "auto"
+            }
+          },
+          "response": {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "micold-1",
+              "response": {
+                "mode": "auto"
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -177,7 +177,19 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
-- Every signed-in user may start sessions, send prompts, answer permission prompts and set effort.
+- **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Default**
+  (asks as your rules say), **Accept edits**, **Plan**, **Bypass** (never asks) or **Auto**. In Auto
+  Claude's own classifier approves routine requests (reading files, edits and commands that are
+  clearly safe) and blocks the risky ones, which then reach you as the permission cards above, so a
+  session can run unattended without Bypass. A client of the web API picks the mode with
+  `permission_mode` on `create_session` (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and
+  changes a running session's with `set_permission_mode`; a session created without one still starts
+  in **Default**, and the **New session** dialog has no mode control yet. Sessions that already
+  exist keep the mode they have. When your account, your organisation's settings or the model do
+  not allow Auto, Claude Code starts in Default instead; the session's row then carries
+  `auto_unavailable` (the session asks as in Default), and choosing a mode clears it. A terminal
+  session has no permission mode, and a daemon that predates Auto refuses it.
+- Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode and set effort.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
   finished). They show as a tree: each subagent with the type and description the agent gave it,

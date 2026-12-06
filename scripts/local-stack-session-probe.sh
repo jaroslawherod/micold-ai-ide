@@ -233,14 +233,26 @@ say('the real claude drew its own screen ("Claude Code") in the worktree session
 ok(await conn.ask({ type: "end_session", daemon, session: real.session }), "end_session (real claude)");
 
 // The stand-in CLI, made inside the daemon's container (its /tmp is an emptyDir, the only writable place
-// besides the daemon's own data directory). In the worktree on BRANCH it commits a new file and pushes it
+// besides the daemon's own data directory). #2206: it also records the arguments of every launch, one per
+// line, in /tmp/fake-claude-argv.<pid> (the pid stays the same through the exec), so the probe can read the
+// command line the daemon launched, and a structured launch (stream-json) runs the REAL claude of the
+// image's own PATH, so its flags are parsed by the real CLI. In the worktree on BRANCH it commits a new file and pushes it
 // to the fake GitHub as the session's git does: the session's own credential helper (the daemon's, which
 // asks the project's token over the task socket) is reused for the fake's host; only the https://github.com
 // rewrite, which the daemon's own environment has and a session's has not, is added here.
 inDaemon(String.raw`
   mkdir -p /tmp/fake-bin
+  rm -f /tmp/fake-claude-argv.*
   cat >/tmp/fake-bin/claude <<"CLI"
 #!/bin/sh
+printf "%s\n" "$@" >"/tmp/.fake-claude-argv-tmp.$$"
+mv "/tmp/.fake-claude-argv-tmp.$$" "/tmp/fake-claude-argv.$$"
+for a in "$@"; do
+  if [ "$a" = stream-json ]; then
+    real="$(PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin command -v claude)"
+    exec "$real" "$@"
+  fi
+done
 echo "fake-claude: ready in $(pwd)"
 echo "fake-claude: readme: $(cat README.md)"
 if [ "$(git rev-parse --abbrev-ref HEAD)" = "${BRANCH}" ]; then
@@ -350,6 +362,64 @@ expect(review.comments.length === 1 && review.marks.length === 1, `get_review: $
 const refused = await conn.ask({ type: "list_changes", daemon, project, location: `${project}#no-such-dir` });
 expect(refused.type === "error", `list_changes of an unknown location answered ${JSON.stringify(refused)}`);
 say("API: list_changes, file_diff, edit_review, set_reviewed, get_review, a refused location");
+
+// ---- Structured sessions' permission modes (#2206, FR-016) ----
+// The launched process's command line, read from the daemon container, and the row the API lists.
+const argvFiles = () => inDaemon("ls /tmp/fake-claude-argv.* 2>/dev/null || true").split("\n").filter(Boolean);
+const argvOf = (file) => inDaemon(`cat ${file}`).split("\n").slice(0, -1);
+const modeFlag = (argv) => {
+  const i = argv.indexOf("--permission-mode");
+  expect(i === argv.lastIndexOf("--permission-mode"), `--permission-mode twice: ${argv.join(" ")}`);
+  return i < 0 ? null : argv[i + 1];
+};
+const rowOf = async (id) => (await call({ type: "list_sessions" })).rows.find((s) => s.id === id);
+/** Creates a session as a client does, and reads the command line of the process the daemon launched. */
+const launch = async (body) => {
+  const known = new Set(argvFiles());
+  const made = await call({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" }, ...body });
+  const file = await until("the launched command line", async () => argvFiles().find((f) => !known.has(f)));
+  return { session: made.session, file, argv: argvOf(file) };
+};
+const structured = { structured: true };
+
+// Auto: the real CLI parses the flags and stays up, and its own report of the mode is the row's.
+const auto = await launch({ ...structured, permission_mode: "auto" });
+expect(modeFlag(auto.argv) === "auto", `an Auto session was launched with ${JSON.stringify(auto.argv)}, not --permission-mode auto`);
+expect(auto.argv.includes("--permission-prompt-tool"), `the prompt tool is missing: ${auto.argv.join(" ")}`);
+await sleep(3000);
+const alive = inDaemon(`[ -d /proc/${auto.file.split(".").pop()} ] && echo alive || echo exited`).trim();
+expect(alive === "alive", `the real claude exited at the launch of ${auto.argv.join(" ")}`);
+const autoRow = await until("the Auto session's mode", async () => {
+  const row = await rowOf(auto.session);
+  const kept = row?.permission_mode === "auto" && !row.auto_unavailable;
+  const fellBack = row?.permission_mode === "default" && row.auto_unavailable === true; // the CLI's own fallback
+  return kept || fellBack ? row : undefined;
+});
+say(`API: an Auto session launched --permission-mode auto; shown ${autoRow.permission_mode}${autoRow.auto_unavailable ? " (the real CLI fell back: auto_unavailable)" : ""}`);
+
+const dflt = await launch({ ...structured, permission_mode: "default" });
+expect(modeFlag(dflt.argv) === null, `a Default session was launched with ${JSON.stringify(dflt.argv)}`);
+expect((await rowOf(dflt.session))?.permission_mode === "default", `the Default row: ${JSON.stringify(await rowOf(dflt.session))}`);
+const plan = await launch({ ...structured, permission_mode: "plan" });
+expect(modeFlag(plan.argv) === "plan", `a Plan session was launched with ${JSON.stringify(plan.argv)}`);
+expect((await rowOf(plan.session))?.permission_mode === "plan", `the Plan row: ${JSON.stringify(await rowOf(plan.session))}`);
+say("API: create_session in Default (no flag) and in Plan (--permission-mode plan)");
+
+// A switch of the Auto session to Default reaches the real CLI, which answers it.
+await until("set_permission_mode default", async () => {
+  const r = await conn.ask({ type: "set_permission_mode", daemon, session: auto.session, mode: "default" });
+  return r.type === "ok" ? r : undefined;
+});
+await until("the switched row", async () => ((await rowOf(auto.session))?.permission_mode === "default" ? true : undefined));
+say("API: set_permission_mode default on the Auto session");
+
+// A terminal session has no mode: no flag, and a mode on its create is refused.
+const terminal = await launch({});
+expect(modeFlag(terminal.argv) === null, `a terminal session was launched with ${JSON.stringify(terminal.argv)}`);
+const modeOnTerminal = await conn.ask({ type: "create_session", daemon, project, location, kind: { provider: "claude_code" }, permission_mode: "plan" });
+expect(modeOnTerminal.type === "error" && modeOnTerminal.reason === "not_structured", `a mode on a terminal create answered ${JSON.stringify(modeOnTerminal)}`);
+say("API: a terminal create launches no --permission-mode and refuses a permission_mode");
+for (const s of [auto, dflt, plan, terminal]) await call({ type: "end_session", daemon, session: s.session });
 
 ok(await conn.ask({ type: "end_session", daemon, session }), "end_session");
 conn.close();

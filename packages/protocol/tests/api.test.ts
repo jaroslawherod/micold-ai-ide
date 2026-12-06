@@ -20,6 +20,7 @@ function stubApi(): Api {
     openTranscript: () => ({ close: () => undefined, onEvent: () => () => undefined }),
     sendPrompt: async () => undefined,
     answerPermission: async () => undefined,
+    setPermissionMode: async () => undefined,
     setEffort: async () => undefined,
     reportView: async () => undefined,
     addProject: async () => undefined,

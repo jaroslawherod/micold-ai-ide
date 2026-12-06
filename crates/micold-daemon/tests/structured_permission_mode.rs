@@ -293,7 +293,10 @@ async fn a_terminal_session_create_with_a_mode_is_refused_and_not_recorded() {
     let dir = project.path();
     let state = service(dir, vec![]);
     let mut client = connect(&state).await;
-    for (req, mode) in (1u64..).zip(&PermissionMode::ALL[1..]) {
+    // Every mode but Default, Auto (#2206 FR-007) included.
+    let others = PermissionMode::ALL.iter().filter(|m| !m.is_default());
+    assert!(others.clone().any(|m| *m == PermissionMode::Auto));
+    for (req, mode) in (1u64..).zip(others) {
         send(&mut client, create(req, dir, SessionKind::Terminal, *mode)).await;
         match answer(&mut client, req).await {
             DaemonMsg::OperationError { message, .. } => {
@@ -470,6 +473,20 @@ impl Saved {
 
     fn listed(&self) -> PermissionMode {
         summary(&self.state, self.dir(), self.id).permission_mode
+    }
+
+    /// Whether the summary says the CLI fell back from Auto (#2206 FR-009).
+    fn flagged(&self) -> bool {
+        summary(&self.state, self.dir(), self.id).auto_unavailable
+    }
+
+    /// Whether the saved catalog holds the fallback flag.
+    fn recorded_flag(&self) -> bool {
+        load_catalog(self.store.path())
+            .workspace()
+            .find_session(self.id)
+            .map(|(_, s)| s.auto_unavailable)
+            .expect("recorded")
     }
 
     /// The mode the saved catalog holds, as a daemon restarted now would load it.
@@ -727,4 +744,112 @@ async fn an_unknown_reported_mode_is_ignored_and_logged_once() {
     let lines = mcp::log_lines_for(saved.id);
     let unknown: Vec<&String> = lines.iter().filter(|l| l.contains("dontAsk")).collect();
     assert_eq!(unknown.len(), 1, "{lines:#?}");
+}
+
+/// The `init` line of a CLI that started in `mode`.
+fn init_in(mode: &str) -> String {
+    format!(
+        "{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-2206\",\"permissionMode\":\"{mode}\"}}\n"
+    )
+}
+
+/// #2206 T008 (US3 s1, FR-009): a launch in Auto whose `init` reports `default` stores Default,
+/// sets `auto_unavailable` (in the summary and the record) and the next launch carries no mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_auto_launch_the_cli_reports_as_default_falls_back_and_is_flagged() {
+    mcp::log();
+    let saved = Saved::new(PermissionMode::Auto);
+    let launch = saved.start(&init_in("default")).await;
+    assert_eq!(launched_mode(&launch), Some("auto".into()), "{launch:#?}");
+    eventually("the fallback listed", || saved.flagged());
+    assert_eq!(saved.listed(), PermissionMode::Default);
+    assert_eq!(saved.recorded(), PermissionMode::Default, "persisted");
+    assert!(saved.recorded_flag(), "persisted flag");
+    saved.state.stop_session(saved.id);
+
+    let relaunch = saved.start("").await;
+    assert_eq!(launched_mode(&relaunch), None, "{relaunch:#?}");
+    assert!(saved.flagged(), "the notice stays until the user acts");
+}
+
+/// #2206 FR-008: a launch in Auto the CLI reports as `auto` stays Auto and sets no flag.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_auto_launch_the_cli_reports_as_auto_stays_auto() {
+    let saved = Saved::new(PermissionMode::Auto);
+    saved
+        .start(&format!("{}status auto\n", init_in("auto")))
+        .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(saved.listed(), PermissionMode::Auto);
+    assert!(!saved.flagged());
+}
+
+/// #2206 R5: only an `init` is a fallback; a `status` of `default` is followed and flags nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_status_after_auto_is_followed_without_a_flag() {
+    let saved = Saved::new(PermissionMode::Auto);
+    saved.start("status default\n").await;
+    eventually("the status mode listed", || {
+        saved.listed() == PermissionMode::Default
+    });
+    assert!(!saved.flagged());
+    assert!(!saved.recorded_flag());
+}
+
+/// #2206 FR-003, FR-009: switching a running Default session to Auto keeps Auto on the CLI's
+/// `success` with no flag; a refused switch leaves the mode and the flag.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_to_auto_is_kept_on_success_and_a_refusal_leaves_everything() {
+    let saved = Saved::new(PermissionMode::Default);
+    saved.start("control success\n").await;
+    let mut client = connect(&saved.state).await;
+    let ok = saved.change(&mut client, 1, PermissionMode::Auto).await;
+    assert!(matches!(ok, DaemonMsg::OperationOk { .. }), "{ok:?}");
+    let requests = control_requests(saved.dir());
+    assert_eq!(requests[0]["request"]["mode"], "auto", "{requests:#?}");
+    assert_eq!(saved.listed(), PermissionMode::Auto);
+    assert_eq!(saved.recorded(), PermissionMode::Auto, "persisted");
+    assert!(!saved.flagged());
+
+    let refusing = Saved::new(PermissionMode::Default);
+    refusing
+        .start("control error auto_unavailable Auto mode is not available for this account\n")
+        .await;
+    let mut client = connect(&refusing.state).await;
+    let refused = refusing.change(&mut client, 1, PermissionMode::Auto).await;
+    assert_eq!(
+        refused_with(&refused),
+        "Auto mode is not available for this account"
+    );
+    assert_eq!(refusing.listed(), PermissionMode::Default);
+    assert_eq!(refusing.recorded(), PermissionMode::Default);
+    assert!(!refusing.flagged());
+}
+
+/// #2206 R5: a user mode change clears the fallback flag, in the summary and the record.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_user_mode_change_clears_the_fallback_flag() {
+    let saved = Saved::new(PermissionMode::Auto);
+    saved
+        .start(&format!("{}control success\n", init_in("default")))
+        .await;
+    eventually("the fallback listed", || saved.flagged());
+    let mut client = connect(&saved.state).await;
+    let ok = saved.change(&mut client, 1, PermissionMode::Plan).await;
+    assert!(matches!(ok, DaemonMsg::OperationOk { .. }), "{ok:?}");
+    assert!(!saved.flagged());
+    assert!(!saved.recorded_flag(), "persisted");
+    assert_eq!(saved.recorded(), PermissionMode::Plan);
+}
+
+/// #2206 FR-006, US4 s1: a structured session recorded in Default resumes in Default, with no
+/// mode on its launch and no fallback flag.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_session_resumes_without_a_mode_or_a_flag() {
+    let saved = Saved::new(PermissionMode::Default);
+    record_conversation(saved.dir(), saved.id);
+    let launch = saved.start("").await;
+    assert_eq!(launched_mode(&launch), None, "{launch:#?}");
+    assert_eq!(saved.listed(), PermissionMode::Default);
+    assert!(!saved.flagged());
 }

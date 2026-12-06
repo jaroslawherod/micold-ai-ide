@@ -30,7 +30,7 @@ the CLI then wrote to the transcript) and `later` (the run's further prompt call
 | `always-allow` | — | always-allow, then allow | the always-allow answer (`updatedPermissions` `addRules`, destination `session`); see below |
 | `plan-approval` | `--permission-mode plan` | allow, allow | `ExitPlanMode` with `{plan, planFilePath}` approved; the CLI's `status` line moves to `default` and the `Write` that follows is asked (`later[0]`) |
 | `question-multi` | — | first option(s) | `AskUserQuestion`, two questions, the second `multiSelect`; the answers map became `"Which color?"="red", "Which fruits?"="apple, pear"` |
-| `mode-change` | see `runs` | — | `set_permission_mode`: launched without `--allow-dangerously-skip-permissions`, `acceptEdits` succeeds and `bypassPermissions` fails `bypass_not_launched`; launched with it, `bypassPermissions` succeeds. Stdout: `prompt-mode-change.jsonl` and `prompt-mode-change-bypass.jsonl` |
+| `mode-change` | see `runs` | — | `set_permission_mode`: launched without `--allow-dangerously-skip-permissions`, `acceptEdits` succeeds and `bypassPermissions` fails `bypass_not_launched`; launched with it, `bypassPermissions` succeeds; run `launched-auto` (claude 2.1.337, offline, #2206) answers `set_permission_mode` `auto` with success. Stdout: `prompt-mode-change.jsonl` and `prompt-mode-change-bypass.jsonl` |
 
 **Always allow on 2.1.306.** The `always-allow` run made the same `Bash` call twice and the stub was
 asked only once: this CLI version honoured the answer's session rule and ran the second call
