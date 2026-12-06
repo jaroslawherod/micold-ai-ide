@@ -10,7 +10,7 @@
 `permission_mode`, `confirm_bypass`. Parsing and validation live in `micold-core::mcp::tools`
 (render-free, unit-tested); the daemon applies them in `mcp/tools.rs` through the creation path the
 web client already uses: `DaemonState::create_session_in_mode` (kind Structured + mode) then the
-stored picks `keep_model` / `keep_effort`, then the fresh start. Today MCP creates only Terminal
+stored picks `keep_model` / `keep_effort` (made `pub(crate)`, see Design 2), then the fresh start. Today MCP creates only Terminal
 sessions (`ops::create_session_with_prompt` -> `DaemonState::create_session`); a parameter makes it
 Structured. **#2225 has not landed on main** (checked after `git merge origin/main`: up to date,
 no #2225 commit). The plan touches only the parameter path, so #2225 later changes the
@@ -71,12 +71,19 @@ file.
    the kind it picks today (#2225's seam; unchanged), and calls `create_session_in_mode` with
    `parameters.permission_mode` or, for a structured session with none, `PermissionMode::Auto`
    (FR-011). Model/effort are stored with `keep_model`/`keep_effort` after the record exists and
-   before `start_announced`, so the first launch carries them (FR-009); a failed store removes the
-   just-created record (rolled back) and returns the error. `create_worktree_with_session`
+   before `start_announced`, so the first launch carries them (FR-009). `keep_model` and
+   `keep_effort` are private `DaemonState` fns (`state.rs:5800`, `:5857`): the plan makes them
+   `pub(crate)` (no new public entry). Both only write the catalog row (`set_model` /
+   `set_effort`) and broadcast the catalog when it changed; neither sends a control request, so
+   storing a pick on a never-started session reaches no CLI (the first launch reads it through
+   `launch_identity`). A failed store rolls back with `DaemonState::delete_session`
+   (`state.rs:7401`, public): it archives the just-created record, removes live state and calls
+   `broadcast_origin_events`, so clients see the catalog row appear and disappear; `remove_session`
+   (`:8725`) only drops live process state and is not the rollback. `create_worktree_with_session`
    (`StartDefinition`) carries the same parameters.
 3. **Refusals before writes (FR-006, FR-007)**: in `mcp/tools.rs::create_session` and the worktree
-   start path, before the occupancy check/worktree creation: a forcing parameter with a CLI that
-   `supports_structured()` is false is refused with the existing structured-mode refusal sentence
+   start path, before the occupancy check/worktree creation: a forcing parameter with a CLI whose provider
+   `structured_args()` is `None` is refused with the existing structured-mode refusal sentence
    (`ModeRefusal::NotStructured`). Parse errors (bad value, unconfirmed Bypass) already arrive
    before any state is touched.
 4. **Reply (FR-010)**: `session_reply` adds `permission_mode`, `model`, `effort` read from the

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2226
 - **Worktree branch**: claude/project-thread-kkz7cd
 - **Started**: 2026-12-06
-- **Phase**: plan
-- **Next step**: plan review (orchestrator, fresh reviewer, plan rubric), then tasks unit
+- **Phase**: tasks
+- **Next step**: design PR merge, then M1
 
 ## Pull requests
 
@@ -22,6 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
+| M1 | T001–T009 | full | MCP session parameters end to end | - | pending |
 
 ## Decisions
 
@@ -35,7 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
-
+| Plan review | 1 | plan | - | - | orchestrator-run: 1 MEDIUM + 2 LOW, all fixed in plan.md (keep_model/keep_effort made pub(crate), no control request on never-started session; structured_args().is_some(); rollback is delete_session with origin-event broadcast). Fixes prose/design-wording only: plan CLEAN |
 | Spec review | 2 | spec | - | - | CLEAN after the round-2 finding: structure-forcing/audited set = model, effort, permission_mode; confirm_bypass alone triggers none of FR-006/010/013 (FR-013 still marks Bypass); fixed in spec.md |
 | Clarify | 1 | spec | - | - | CLEAN, no open questions |
 | Spec review | 1 | spec | - | c4334116948f02a08fc1ead6c444d360af2101a5:4b5a7ef8ec88fee8e94b58364a4bb7c99e597b63 | orchestrator-run (opus): 1 HIGH + 3 MEDIUM + 2 LOW, all fixed in spec.md (kind default vs Auto mode, terminal refusal dropped, FR-008/009 observable, create_worktree `start`, MCP-only edge, SC-001/004); effort levels verified against structured/effort.rs; round 2 by orchestrator |
