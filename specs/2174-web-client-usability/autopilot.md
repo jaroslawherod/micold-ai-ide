@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-hw22hg
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M3a reviews A and B round 1 (prompts in /tmp/scratch-2174), then PR
+- **Next step**: M3a Review A round 2 (sonnet, scoped; prompt /tmp/scratch-2174/review-A-M3a-r2.md), then PR
 
 ## Pull requests
 
