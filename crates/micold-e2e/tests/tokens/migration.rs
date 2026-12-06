@@ -176,7 +176,11 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
         "one registry row for {IDENTITY}\n{}",
         api.diagnostics()
     );
-    assert_eq!(daemons, DAEMONS, "placed on both daemons: {daemons:?}");
+    assert_eq!(
+        daemons,
+        [DAEMONS[0]],
+        "placed on daemon 0 only: {daemons:?}"
+    );
 
     // Interrupted: the daemon lost its confirmation (the record of the last step) and has its
     // token and the same marker again, as after a cut link. Restarted, it asks again with the

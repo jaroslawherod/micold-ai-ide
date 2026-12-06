@@ -139,7 +139,7 @@ Plan: rounds 1 and 2 done (round 2 CLEAN, table below). Tasks review rounds 1 an
 
 ## Handover
 
-M7 part 3 (round at a84d9af28): kind tokens suite: `flow` and `pairs` pass, b_flow failed only at its last assert (the socket base dir `/tmp/micold-tasks-<uid>` stays by design: now the test looks for leftover socket files), migration still did not finish after the daemon restart. Cause found in `migrate_linked` (directory.rs): it ran once per daemon per online period, but a quick restart never shows offline to a 1 s poll; now keyed on `Registry::confirmed_link` (new, red-first core test) so a relink migrates again. The diagnostics now also print the orchestrator's log. The ops suite failures in that job (endpoints/smoke/security/persistence) are the expected breakage runs of e2e-kind.sh, not real. Next: read the kind job on the new head; migration, 96 `needs_update` in pairs (bound now) and the b_flow tail are the untested bits. Reviews A and B owed (no Agent tool); snapshot `git diff 94e158c1a^..HEAD`.
+M7 part 3 (round at c517cd251): kind tokens suite had flow, b_flow, pairs green and migration failing only at a wrong test assertion (after daemon 0 alone the registry lists `local-0`, not both); fixed in the next commit. Remaining untested on kind: migration's retry and daemon-1 steps. The ops/restart/link failures in the job log are e2e-kind.sh's expected breakage runs. Next: read the kind job on the new head; if green, M7 is done: update the milestone table and return DONE for the orchestrator's reviews A and B (none run: no Agent tool), snapshot `git diff 94e158c1a^..HEAD`.
 
 ## Follow-ups not done
 
