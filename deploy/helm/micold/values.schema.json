@@ -275,26 +275,29 @@
         },
         "envByIndex": {
           "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1
+          "patternProperties": {
+            "^[0-9]+$": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string"
+                  }
                 },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "value"
-              ]
+                "required": [
+                  "name",
+                  "value"
+                ]
+              }
             }
-          }
+          },
+          "additionalProperties": false
         }
       }
     }

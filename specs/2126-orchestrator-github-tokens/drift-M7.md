@@ -48,11 +48,12 @@ Re-adding a forgotten project leaves its clone alone (`ensure_clone_with` return
 - Relink change (T059, found by the first kind run, c517cd251): `crates/micold-daemon/src/orchestrator/directory.rs`
   (`migrate_linked` keys each daemon by its confirmed link, so a relink inside one poll is migrated
   again) and `crates/micold-core/src/orchestrator/registry.rs` (`confirmed_link`). Red/green:
-  `ws_migration::a_daemon_that_relinks_between_two_polls_is_migrated_again` (cycle-log).
+  `crates/micold-daemon/tests/orchestrator/ws_migration.rs`
+  `a_daemon_that_relinks_between_two_polls_is_migrated_again` (cycle-log).
 - Older daemon on kind (T060, review A F2): `crates/micold-daemon/src/orchestrator_link/mod.rs`
   (`MICOLD_LINK_CAPABILITIES`, kind only, replaces the announced capabilities), chart
-  `daemons.envByIndex` (`deploy/helm/micold/templates/deployment.yaml`, `values.yaml`,
-  `values.schema.json`), `ci/tokens.yaml` (`count: 3`, `local-2`), `deploy/e2e/fake-github.yaml`
+  `daemons.envByIndex` (`deploy/helm/micold/templates/deployment.yaml`, `deploy/helm/micold/values.yaml`,
+  `deploy/helm/micold/values.schema.json`), `ci/tokens.yaml` (`count: 3`, `local-2`), `deploy/e2e/fake-github.yaml`
   (public `olden/repo`), `crates/micold-e2e/src/ws.rs` (`Ws::tell`), `crates/micold-e2e/Cargo.toml`
   (`base64`), `Cargo.lock`.
 - The reverse pair stays in process (see above).

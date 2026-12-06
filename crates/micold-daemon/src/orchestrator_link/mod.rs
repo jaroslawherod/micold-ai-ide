@@ -57,17 +57,35 @@ const CAPABILITIES: &[&str] = &[
 /// (production), the daemon announces everything it can do.
 const CAPABILITIES_ENV: &str = "MICOLD_LINK_CAPABILITIES";
 
-/// The capabilities announced: `only` (the knob's value, names split on commas) when set, else all.
+/// The capabilities announced: the names in `only` (the knob's value, split on commas) when it
+/// names any, else all.
 fn announced_capabilities(only: Option<&str>) -> BTreeSet<String> {
-    match only {
-        Some(list) => list
-            .split(',')
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned)
-            .collect(),
-        None => CAPABILITIES.iter().map(|c| (*c).to_owned()).collect(),
+    let named: BTreeSet<String> = only
+        .into_iter()
+        .flat_map(|list| list.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if named.is_empty() {
+        CAPABILITIES.iter().map(|c| (*c).to_owned()).collect()
+    } else {
+        named
     }
+}
+
+/// The announced capabilities, warning when the e2e knob overrides them.
+fn announced_from_env() -> BTreeSet<String> {
+    let knob = std::env::var(CAPABILITIES_ENV).ok();
+    let announced = announced_capabilities(knob.as_deref());
+    if knob.is_some() {
+        tracing::warn!(
+            ?announced,
+            env = CAPABILITIES_ENV,
+            "announcing overridden link capabilities; this knob is for e2e tests only"
+        );
+    }
+    announced
 }
 
 #[cfg(test)]
@@ -85,7 +103,14 @@ mod capability_tests {
             announced_capabilities(Some(" sessions , startup-edit/1,")),
             BTreeSet::from(["sessions".to_owned(), "startup-edit/1".to_owned()])
         );
-        assert!(announced_capabilities(Some("")).is_empty());
+        assert_eq!(
+            announced_capabilities(Some("")),
+            announced_capabilities(None)
+        );
+        assert_eq!(
+            announced_capabilities(Some(" , ")),
+            announced_capabilities(None)
+        );
     }
 }
 
@@ -308,7 +333,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
         kind: config.daemon.kind,
         name: config.daemon.name.clone(),
         protocol_version: PROTOCOL_VERSION,
-        capabilities: announced_capabilities(std::env::var(CAPABILITIES_ENV).ok().as_deref()),
+        capabilities: announced_from_env(),
         tenant: None,
         streams: Vec::new(),
         boot_id: Some(boot_id()),
