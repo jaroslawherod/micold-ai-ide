@@ -37,7 +37,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       testID="overview-card"
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: location.name, sessions: row.sessions.length })}
-      style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainer, opacity: stale ? 0.6 : 1 }}
+      style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }}
     >
       <Pressable
         testID="overview-card-open"

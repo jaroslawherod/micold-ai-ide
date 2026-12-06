@@ -35,6 +35,8 @@ const FOCUSABLE = '[tabindex]:not([tabindex="-1"]), button:not([disabled]), inpu
 function focusOf(target: unknown): Focusable | null {
   const node = target as Focusable | null;
   if (!node) return null;
+  const own = node as Focusable & { matches?: (s: string) => boolean };
+  if (own.matches?.("[tabindex]")) return own;
   return node.querySelector?.("[tabindex]") ?? node;
 }
 

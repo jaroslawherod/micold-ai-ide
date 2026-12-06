@@ -9,6 +9,8 @@ const rows = (page: Page) => page.getByTestId("changed-file");
 /** Opens Changes from the first project's default location (the root) or its second worktree. */
 async function openChanges(page: Page, root: boolean, label = (name: string) => `Show changes of ${name}`): Promise<void> {
   await signIn(page);
+  // Below 600 px the tree is in the modal drawer (2174 FR-005).
+  if ((await page.getByTestId("drawer").count()) === 0) await page.getByTestId("nav-toggle").click();
   const name = root ? "main" : "feature-2";
   await page.getByTestId("project-section").first().getByRole("button", { name: label(name) }).click();
   await expect(page.getByTestId("changes-view")).toBeVisible();
@@ -57,7 +59,7 @@ test("Polish at a narrow viewport: the header and the close button are translate
   await startInLocale(page, "pl");
   await openChanges(page, true, (name) => `Pokaż zmiany w ${name}`);
   await expect(page.getByTestId("changes-base")).toHaveText("niezatwierdzone zmiany względem HEAD");
-  await expect(page.getByTestId("changes-close")).toHaveText("Zamknij zmiany");
+  await expect(page.getByTestId("changes-close")).toHaveAttribute("aria-label", "Zamknij widok zmian");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByTestId("changes-close").click();
   await expect(page.getByTestId("changes-view")).toHaveCount(0);

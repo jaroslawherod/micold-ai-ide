@@ -5,7 +5,7 @@ import { expect, type Page } from "@playwright/test";
 export async function signIn(page: Page): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: /GitHub/ }).click();
-  await expect(page.getByTestId("sidebar")).toBeVisible();
+  await expect(page.getByTestId("overview-pane")).toBeVisible();
 }
 
 /** Pushes one change through the mock feed (`globalThis.__micoldMock`, mock builds only). */

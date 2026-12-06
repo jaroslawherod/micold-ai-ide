@@ -104,6 +104,11 @@ so the connection is not refused with `403 origin not allowed`.
 Select a session in the list to open it. An agent session started as a **structured transcript**
 (below) shows its transcript; a terminal session opens in its terminal instead (below).
 
+The session's header starts with a back arrow to the Overview, then where the session is: *project ›
+worktree › session*. The project name goes to the Overview and the worktree name opens that worktree's
+changes. The header's other actions are icon buttons; **Rename worktree** and **End session** are in
+its ⋮ menu.
+
 ## Structured agent sessions
 
 A Claude Code session can run as a structured transcript instead of a terminal: in **New session**,
@@ -240,7 +245,7 @@ report their own session.
 - **Switching sessions**: choosing another session in the list shows it at once; a session you
   return to continues from where it was, with no output repeated. The last eight terminals you
   viewed are kept ready; an older one is opened again from the daemon's retained output.
-- **Rename worktree**: choose **Rename worktree** on a session to give it a name; clear the name to go back to its
+- **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
   sessions in the same worktree share it, as on the desktop. A session at the project root cannot
   be renamed.
@@ -253,7 +258,7 @@ report their own session.
 - **Busy**: if the daemon stops taking a session's input, the terminal says the daemon is busy and
   takes no more input, so no command arrives with part of it missing. Switch to another session and
   back to reopen it.
-- **End**: choose **End session** in the session's header and confirm. The process stops on the
+- **End**: choose **End session** in the session header's ⋮ menu (**More session actions**) and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
   input and shows its exit status.
 - **Refusals**: when the daemon refuses a request (for example you may not use that daemon, or the
@@ -363,7 +368,8 @@ page opened is tagged but not notified.
 ### Checking a repository's changes
 
 **Changes** beside a worktree row, and beside the project's root row ("Default"), opens that location's
-changes in the right-hand pane. Close it with **Close changes** to get back to the Overview or a session.
+changes in the right-hand pane. Close it with the back arrow at the start of its header to get back to
+where you were. The view has its own address (`?changes=…`), so the browser's Back closes it too.
 
 The header shows the branch, what it is compared with, and the pull request and checks badge as the
 sidebar shows it, including "PR status off" and a refused status read. A worktree is compared with the
@@ -378,14 +384,16 @@ its old and new path. When more files changed than the list holds, a note says h
 listed. A location with no changes says "No changes."
 
 The view opens on the first file, its diff already shown; when the view itself is 600 px or wider
-(beside the sidebar, a window of about 950 px) the list and the diff sit side by side. Select another file, with the pointer or with the arrow keys and Enter, to read
-its diff:
+(beside the drawer, a window of about 950 px) the list and the diff sit side by side. Narrower, the
+list comes first with the first file marked; tapping a file opens its diff as a level of its own
+(`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
+with the pointer or with the arrow keys and Enter, to read its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A
 diff over the size limits is not shown until you choose **Show anyway**. The whole view is in English
 and Polish and works with the keyboard alone.
 
-**Refresh**, beside the title, reads the list, the header and the open diff again, for instance after an
+**Refresh** (the circular-arrow icon), beside the title, reads the list, the header and the open diff again, for instance after an
 agent has worked. When the selected file no longer has changes, it is deselected and a note says so.
 
 When the location's daemon is offline, the view says so. If a list was already shown, it stays on
@@ -449,9 +457,10 @@ To comment on several lines, press the **+** of the first line, then hold **Shif
 A slim bar, 48 px tall, runs across the top of every page once you are signed in. From the start
 edge it holds:
 
-- **The navigation icon** (☰). It hides the sidebar beside the home screen and shows it again; the
-  client remembers your choice in this browser, so the sidebar stays hidden after a reload until you
-  show it. Its tooltip says what it will do (**Hide navigation** or **Show navigation**).
+- **The navigation icon** (☰). In a window 600 px or wider it hides the navigation drawer and shows
+  it again; the client remembers your choice in this browser, so the drawer stays hidden after a
+  reload until you show it. Its tooltip says what it will do (**Hide navigation** or **Show
+  navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
 - **Micold**, the app's name.
 - **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
 - **Settings** (the gear icon), which opens the Settings page.
@@ -462,6 +471,44 @@ edge it holds:
 Every icon button shows its name in a tooltip when you point at it or reach it with Tab, and on a
 long press on a touch screen. When content scrolls under the bar, the bar takes a slightly darker
 tone so you can see where the page continues.
+
+## The navigation drawer
+
+In a window 600 px or wider the home screen has a navigation drawer at its start edge, 300 px wide, on
+a slightly different tone from the page, with a thin line between them. From the top it holds:
+
+- **New session**, a floating action button with a plus icon. It opens the New session dialog, on
+  the worktree selected in the tree if there is one. While no daemon is online it is greyed out and
+  its tooltip says why.
+- **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
+- The **Needs attention** list and the project tree, which scroll while the button and **Overview**
+  stay in place.
+- **Add project**, at the end of the tree.
+
+Settings is not in the drawer; it is the gear in the top app bar. With the keyboard, Tab runs through
+the top app bar, then the drawer (New session first), then the page.
+
+Headers and Overview cards show their actions as icon buttons. Each has a name that screen readers
+read and a tooltip on hover, focus and long press. Actions you need less often, or that cannot be
+undone, sit in a ⋮ menu: a session's **Rename worktree** and **End session**, for instance. Regions of
+the page sit on different tones in light and dark: the drawer, the page, the cards on it, and any
+open menu or dialog.
+
+## On a phone
+
+Below 600 px the client shows one level at a time:
+
+- The **list level** is the Overview. **New session** floats at its bottom end corner; the list
+  leaves room for it, so it never covers the last card.
+- Tapping a session or a worktree's changes opens the **detail level** in its place, its header at the
+  top of the screen. The back arrow at the start of the header, or the browser's Back, returns to the
+  list where you had scrolled to. The detail level has no New session button.
+- **The navigation icon** opens the drawer over a dimmed page: **Overview**, the tree and **Add
+  project**. The keyboard moves to **Overview** and stays in the drawer. Choosing **Overview**, a
+  session or a worktree's **Changes** closes it and shows that; **Esc**, a tap on the dimmed page or
+  the browser's Back closes it without going anywhere and returns the keyboard to the navigation icon.
+
+Widening the window past 600 px keeps what you had open, with the drawer beside it.
 
 ## Signing in
 

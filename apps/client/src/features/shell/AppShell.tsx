@@ -5,7 +5,7 @@
 // and hides the drawer, remembered as `drawerCollapsed` (the rail arrives with M4b); below 600 px it
 // opens the drawer's contents in a modal drawer (FR-005). A page without `drawer` (Settings) keeps
 // the icon's show/hide alone.
-import React, { useRef, type ReactNode } from "react";
+import React, { useEffect, useRef, type ReactNode } from "react";
 import { View } from "react-native";
 import { Button, useTheme } from "react-native-paper";
 import { useRouter } from "expo-router";
@@ -33,7 +33,13 @@ export interface ShellDrawer {
   modalOpen: boolean;
   onModalOpen(): void;
   onModalClose(): void;
+  /** What the content pane shows: closing the modal drawer over the same view refocuses the navigation icon. */
+  view: string;
 }
+
+/** The view the modal drawer was open over: the router mounts the page afresh for each history entry,
+ * so the closed drawer's page refocuses the navigation icon from here when it shows that view (FR-043). */
+let closedOver: string | undefined;
 
 export interface AppShellProps {
   /** Opens the quick switcher. */
@@ -56,6 +62,21 @@ export function AppShell({ onGoTo, scrolled = false, drawer, children }: AppShel
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
   const goTo = t("shell.goTo", { mod: modKeyLabel() });
   const modal = drawer && !wide;
+  const modalOpen = !!drawer?.modalOpen;
+  const view = drawer?.view;
+  useEffect(() => {
+    if (modalOpen) {
+      return () => {
+        closedOver = view;
+      };
+    }
+    if (closedOver !== undefined && closedOver === view) {
+      type Focusable = { focus?: () => void; matches?: (s: string) => boolean; querySelector?: (s: string) => Focusable | null };
+      const node = navIcon.current as unknown as Focusable | null;
+      (node?.matches?.("[tabindex]") ? node : (node?.querySelector?.("[tabindex]") ?? node))?.focus?.();
+    }
+    closedOver = undefined;
+  }, [modalOpen, view]);
   const navigation = modal
     ? { label: t("shell.nav.open"), onPress: drawer.onModalOpen, expanded: drawer.modalOpen, ref: navIcon }
     : { label: t(collapsed ? "shell.nav.show" : "shell.nav.hide"), onPress: () => setCollapsed(!collapsed), expanded: !collapsed, ref: navIcon };

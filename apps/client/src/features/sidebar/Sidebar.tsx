@@ -223,7 +223,18 @@ function DaemonSection({
   );
 }
 
-export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?: (id: SessionId) => void; open?: SessionId; onOpenChanges?: (row: LocationRowModel) => void } = {}) {
+export function Sidebar({
+  onOpenSession,
+  open,
+  onOpenChanges,
+  onSelectLocation,
+}: {
+  onOpenSession?: (id: SessionId) => void;
+  open?: SessionId;
+  onOpenChanges?: (row: LocationRowModel) => void;
+  /** The worktree selected in the tree, for the drawer's New session FAB (2174 FR-010). */
+  onSelectLocation?: (id: LocationId | undefined) => void;
+} = {}) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
@@ -240,6 +251,7 @@ export function Sidebar({ onOpenSession, open, onOpenChanges }: { onOpenSession?
   );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = snapshot && selected ? sidebarTree(snapshot).flatMap((d) => d.projects.flatMap((p) => p.locations)).find((l) => l.key === selected)?.location.id : undefined;
+  useEffect(() => onSelectLocation?.(selectedLocation), [selectedLocation, onSelectLocation]);
   let body: React.ReactNode;
   if (failed) body = <Notice id="sidebar.loadFailed" alert />;
   else if (!snapshot) body = <Notice id="sidebar.loading" />;

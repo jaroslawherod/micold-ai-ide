@@ -42,7 +42,7 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   await startInLocale(page, "pseudo");
   await signIn(page);
   const plainIn = (testId: string) => plainTextIn(page, testId);
-  await page.getByTestId("sidebar").getByRole("button").first().click();
+  await page.getByTestId("new-session-fab").click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   expect(await plainIn("new-session-dialog")).toEqual([]);
   // The daemon's default kind is an agent (2174 FR-010): pick Terminal for the terminal view.
@@ -54,12 +54,14 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   await page.keyboard.press("Enter");
   await expect(page.locator(".xterm-rows")).toContainText("echo hello");
   // Rename (T042): offered on a worktree session; its dialog is translated too.
+  await page.getByTestId("session-menu").click();
   if (await page.getByTestId("rename-session-action").count()) {
     await page.getByTestId("rename-session-action").click();
     await expect(page.getByTestId("rename-session-dialog")).toBeVisible();
     expect(await plainIn("rename-session-dialog")).toEqual([]);
     await page.getByTestId("rename-session-dialog").getByRole("button").first().click();
     await expect(page.getByTestId("rename-session-dialog")).toHaveCount(0);
+    await page.getByTestId("session-menu").click();
   }
   expect(await plainIn("terminal-view")).toEqual([]);
   await page.getByTestId("end-session-action").click();
@@ -73,7 +75,7 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
 test("the pseudo-locale transforms the structured choice, the transcript and the composer", async ({ page }) => {
   await startInLocale(page, "pseudo");
   await signIn(page);
-  await page.getByTestId("sidebar").getByRole("button").first().click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("radio", { name: "claude_code" }).click();
@@ -123,7 +125,7 @@ test("the pseudo-locale transforms the status bar and the session header", async
   await signIn(page);
   expect(await plainTextIn(page, "status-bar")).toEqual([]);
   await page.getByTestId("session-row").first().click();
-  await expect(page.getByTestId("session-breadcrumb")).toBeVisible();
+  await expect(page.getByTestId("breadcrumb")).toBeVisible();
   expect(await plainTextIn(page, "session-content")).toEqual([]);
 });
 
@@ -169,7 +171,7 @@ test("the pseudo-locale transforms the triage Overview and the New session searc
   expect(await plainTextIn(page, "status-bar")).toEqual([]);
   const labels = await page.getByTestId("overview-pane").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
   expect(labels.filter((l) => /^Open /.test(l))).toEqual([]);
-  await page.getByTestId("sidebar").getByRole("button").first().click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
   const search = dialog.getByTestId("new-session-location-search");
@@ -206,4 +208,20 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   await expect(page.getByTestId("changes-view")).toBeVisible();
   await expect(page.getByTestId("diff-line-added").first()).toBeVisible();
   expect(await plainTextIn(page, "changes-view")).toEqual([]);
+});
+
+// 2174 T095 (SC-009): the navigation drawer, the phone's modal drawer and the session header show no
+// untransformed string.
+test("the pseudo-locale transforms the navigation drawer, the modal drawer and the session header", async ({ page }) => {
+  await startInLocale(page, "pseudo");
+  await signIn(page);
+  expect(await plainTextIn(page, "drawer")).toEqual([]);
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("session-header")).toBeVisible();
+  const labels = await page.getByTestId("session-header").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  expect(labels.filter((l) => /^(Back to the Overview|More session actions)$/.test(l))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("modal-drawer")).toBeVisible();
+  expect(await plainTextIn(page, "modal-drawer")).toEqual([]);
 });

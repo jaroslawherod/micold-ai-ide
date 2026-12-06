@@ -253,7 +253,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   }, [entry, path, review, pr, anchor, focus, locationId]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
+      <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
         <IconAction icon={BACK_ICON} mirrored label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />
         <Text variant="titleMedium" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
           {t("changes.title", { name: location.name })}

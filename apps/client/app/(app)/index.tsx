@@ -4,7 +4,7 @@
 // session FAB, the detail level a session or a worktree's Changes alone, and the navigation icon opens
 // the drawer's contents in a modal drawer. What the pane shows is in the address (history.ts).
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Drawer } from "react-native-paper";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
@@ -39,6 +39,11 @@ export default function Index() {
  * minimum and its frame, the session header and its gap, in px. */
 const MIN_SESSION_HEIGHT = 600;
 
+/** The list's scroll offset (FR-005): kept while a detail level is shown and restored on return.
+ * Module state, not a ref: the router mounts the screen afresh for each history entry. `saved` is
+ * taken when the list is left, since the press that leaves it can scroll it back to its top first. */
+const listMemory = { offset: 0, saved: 0 };
+
 function Home() {
   const t = useT();
   const { width: windowWidth, wide } = useLayout();
@@ -55,7 +60,17 @@ function Home() {
   const changesLocation = history.changes ? snapshot?.locations.find((l) => l.id === history.changes) : undefined;
   const changesProject = changesLocation ? snapshot?.projects.find((p) => p.id === changesLocation.projectId) : undefined;
   const changesOf = changesLocation && changesProject ? { project: changesProject, location: changesLocation } : undefined;
-  const openChanges = useCallback((row: LocationRowModel) => history.openChanges(row.location.id), [history.openChanges]);
+  const onListNow = useRef(true);
+  const leaveList = useCallback(() => {
+    if (onListNow.current) listMemory.saved = listMemory.offset;
+  }, []);
+  const openChanges = useCallback(
+    (row: LocationRowModel) => {
+      leaveList();
+      history.openChanges(row.location.id);
+    },
+    [history.openChanges, leaveList],
+  );
   // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
   const listed = useRef(new Set<SessionId>());
   for (const s of snapshot?.sessions ?? []) listed.current.add(s.id);
@@ -82,43 +97,57 @@ function Home() {
   // New session from the FAB or the Overview's empty state, Add project from that empty state (2174 T007).
   const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
+  // The FAB's New session opens on the worktree selected in the tree (2174 FR-010).
+  const [selectedLocation, setSelectedLocation] = useState<LocationId | undefined>(undefined);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
   const openSession = useCallback(
     (id: SessionId) => {
       setOverviewDialog(null);
       setEndedNotice(false);
+      leaveList();
       setOpen(id);
     },
-    [setOpen],
+    [setOpen, leaveList],
   );
   const showOverview = useCallback(() => setOpen(undefined), [setOpen]);
   // Content scrolled under the top app bar gives it the scrolled-under tone (FR-041).
   const [scrolled, setScrolled] = useState(false);
   const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : "list";
   const onList = level === "list";
-  // Below 600 px the list keeps its scroll offset while a detail level is shown (FR-005).
-  const listOffset = useRef(0);
-  const restore = useRef(false);
+  onListNow.current = onList;
+  // The offset the list is being put back at, until a scroll event reports it there (its rows may still
+  // be loading: it tries again every 50 ms and on each new content size), or a second passes.
+  const restore = useRef<number | undefined>(undefined);
   const listScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const putBack = useCallback(() => {
+    if (restore.current !== undefined) listScroll.current?.scrollTo({ y: restore.current, animated: false });
+  }, []);
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
       setScrolled(y > 0);
-      if (onList && !restore.current) listOffset.current = y;
+      if (!onList) return;
+      if (restore.current === undefined) listMemory.offset = y;
+      else if (Math.abs(y - restore.current) < 1) restore.current = undefined;
     },
     [onList],
   );
   // A new level starts at its top; the list at the offset it was left at.
   useEffect(() => {
-    setScrolled(onList && !wide && listOffset.current > 0);
-    restore.current = onList && listOffset.current > 0;
-  }, [level]);
-  const restoreList = useCallback(() => {
-    if (!restore.current) return;
-    restore.current = false;
-    listScroll.current?.scrollTo({ y: listOffset.current, animated: false });
-  }, []);
+    const y = listMemory.saved;
+    setScrolled(onList && y > 0);
+    if (!onList || y === 0) return;
+    restore.current = y;
+    listMemory.offset = y;
+    const tries = setInterval(() => (restore.current === undefined ? clearInterval(tries) : putBack()), 50);
+    const done = setTimeout(() => (restore.current = undefined), 1000);
+    return () => {
+      clearInterval(tries);
+      clearTimeout(done);
+      restore.current = undefined;
+    };
+  }, [level, putBack]);
   // Leaving the narrow layout gives the modal drawer's entry up: the standard drawer shows instead.
   useEffect(() => {
     if (wide && history.drawer) history.closeDrawer();
@@ -147,12 +176,13 @@ function Home() {
     ),
     body: (
       <View testID="sidebar-pane">
-        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} />
+        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} onSelectLocation={setSelectedLocation} />
       </View>
     ),
     modalOpen: history.drawer && !wide,
     onModalOpen: history.openDrawer,
     onModalClose: history.closeDrawer,
+    view: level,
   };
   const pad = spacing.lg;
   const estimatedWidth = width - 2 * pad;
@@ -222,7 +252,7 @@ function Home() {
               accessibilityLabel={onList ? t("overview.title") : undefined}
               style={{ flex: 1 }}
               onScroll={onScroll}
-              onContentSizeChange={onList ? restoreList : undefined}
+              onContentSizeChange={onList ? putBack : undefined}
               scrollEventThrottle={16}
             >
               {content}
@@ -233,7 +263,7 @@ function Home() {
         </View>
         <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>
-      {overviewDialog === "session" ? <NewSessionDialog visible openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
+      {overviewDialog === "session" ? <NewSessionDialog visible preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
       {overviewDialog === "add-project" ? <AddProjectDialog onDismiss={closeOverviewDialog} onAdded={closeOverviewDialog} /> : null}
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
     </>
