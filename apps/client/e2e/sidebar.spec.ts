@@ -18,11 +18,12 @@ test("one Tab enters the tree and one more leaves it; arrows, Home, End and Ente
     await page.keyboard.press("Tab");
     steps += 1;
   }
-  expect((await focused(page)).label).toBe("workstation");
+  expect((await focused(page)).label).toBe("workstation, Online");
   await page.keyboard.press("Tab");
-  expect((await focused(page)).role).not.toBe("treeitem");
+  // Out of the tree altogether: its rows' buttons are not tab stops (review A r1 F1).
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="sidebar-tree"]'))).toBe(false);
   await page.keyboard.press("Shift+Tab");
-  expect((await focused(page)).label).toBe("workstation");
+  expect((await focused(page)).label).toBe("workstation, Online");
   await page.keyboard.press("ArrowDown");
   expect((await focused(page)).label).toBe("project-11");
   await page.keyboard.press("ArrowLeft");
@@ -41,7 +42,14 @@ test("one Tab enters the tree and one more leaves it; arrows, Home, End and Ente
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("End");
   await page.keyboard.press("Home");
-  expect((await focused(page)).label).toBe("workstation");
+  expect((await focused(page)).label).toBe("workstation, Online");
+  // Enter opens or closes a project once (review A r1 F2: keydown and the press both toggled).
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(tree.getByRole("treeitem", { name: "project-11" })).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await expect(tree.getByRole("treeitem", { name: "project-11" })).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Home");
   // Down to main's first session, then Enter opens it.
   for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -54,8 +62,8 @@ test("worktrees nest under their mock parents, the unlisted parent's under main"
   await expect(row("main")).toHaveAttribute("aria-level", "3");
   await expect(row("feature-2")).toHaveAttribute("aria-level", "4");
   await expect(row("feature-5")).toHaveAttribute("aria-level", "4");
-  await row("feature-2").click();
-  await page.keyboard.press("ArrowRight");
+  // The chevron opens a row for the pointer (review A r1 F3).
+  await row("feature-2").getByTestId("tree-toggle").click();
   await expect(row("feature-3")).toHaveAttribute("aria-level", "5");
   await expect(row("feature-4")).toHaveAttribute("aria-level", "5");
 });

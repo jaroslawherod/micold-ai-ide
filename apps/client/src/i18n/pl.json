@@ -674,5 +674,6 @@
   "sidebar.filter": "Filtruj drzewo",
   "sidebar.filterClear": "Wyczyść filtr",
   "sidebar.noMatches": "Brak wyników",
-  "sidebar.projectActions": "Więcej działań dla {name}"
+  "sidebar.projectActions": "Więcej działań dla {name}",
+  "sidebar.lastKnown": "ostatni znany stan"
 }

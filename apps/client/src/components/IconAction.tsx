@@ -49,7 +49,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
       selected={selected}
       disabled={disabled}
       testID={testID}
-      {...(tabbable ? {} : { focusable: false })}
+      {...(tabbable ? {} : { focusable: false, tabIndex: -1 })}
       accessibilityLabel={label}
       aria-expanded={expanded}
       aria-selected={selected}

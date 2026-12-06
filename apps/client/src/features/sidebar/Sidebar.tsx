@@ -66,20 +66,18 @@ function CloneRow({ project, live, onDialog }: { project: Project; live: boolean
       </Text>
       {onDialog && live ? (
         <View style={{ flexDirection: "row", gap: spacing.xs }}>
+          {/* In a tree row: out of the tab order, reached with Shift+F10 (2174 SC-003). */}
           {clone.state === "failed" ? (
-            <Button
-              compact
+            <IconAction
+              icon="refresh"
               testID="retry-clone-action"
               disabled={busy}
+              tabbable={false}
               onPress={() => run(() => orchestrator.addProjectByUrl(project.daemonId, `https://github.com/${clone.repo}`), () => {})}
-              accessibilityLabel={t("project.clone.retryLabel", { name: project.name })}
-            >
-              {t("project.clone.retry")}
-            </Button>
+              label={t("project.clone.retryLabel", { name: project.name })}
+            />
           ) : null}
-          <Button compact testID="remove-project-action" disabled={busy} onPress={() => onDialog({ kind: "forget-project", project })} accessibilityLabel={t("project.clone.removeLabel", { name: project.name })}>
-            {t("common.remove")}
-          </Button>
+          <IconAction icon="delete-outline" testID="remove-project-action" disabled={busy} tabbable={false} onPress={() => onDialog({ kind: "forget-project", project })} label={t("project.clone.removeLabel", { name: project.name })} />
         </View>
       ) : null}
       {failure ? (
@@ -280,16 +278,32 @@ export function Sidebar({
     return keys;
   }, [tree, opened, closed]);
   const items = useMemo(() => visibleRows(tree, expanded, filter, (s) => sessionLabel(s, t)), [tree, expanded, filter, t]);
-  const onExpand = useCallback((key: RowKey, on: boolean) => {
-    setOpened((s) => toggled(s, key, on));
-    setClosed((s) => toggled(s, key, !on));
-  }, []);
+  // Under a filter every row shown is forced open: opening and closing wait until it is cleared.
+  const filtering = filter.trim() !== "";
+  const onExpand = useCallback(
+    (key: RowKey, on: boolean) => {
+      if (filtering) return;
+      setOpened((s) => toggled(s, key, on));
+      setClosed((s) => toggled(s, key, !on));
+    },
+    [filtering],
+  );
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = snapshot && selected ? worktreesInOrder(snapshot).find((w) => w.row.key === selected)?.row.location.id : undefined;
   useEffect(() => onSelectLocation?.(selectedLocation), [selectedLocation, onSelectLocation]);
   const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
+  // A memoised row renders again when its own entity changes, or when one of these does.
+  const daemonStates = tree.map((d) => `${d.key}:${d.daemon.status}:${staleDaemons.has(d.key)}`).join("\n");
+  const rowDeps = useMemo(() => ({}), [reviews, daemonStates, t, onOpenChanges]);
+  // Setup opens on the project's group as it is when pressed, not as it was when the row last rendered.
+  const groupsRef = React.useRef(groups);
+  groupsRef.current = groups;
+  const openSetup = useCallback((project: string) => {
+    const group = groupsRef.current.get(project);
+    if (group) setDialog({ kind: "setup", project: group });
+  }, []);
   // Actions need the daemon up and the rows fresh.
   const liveOf = (key: RowKey) => !staleOf(key) && tree.find((d) => d.key === key.split("/")[0])?.daemon.status === "online";
   const onActivate = (item: VisibleRow) => {
@@ -315,7 +329,7 @@ export function Sidebar({
             stale={stale}
             review={readingOf(reviews.get(row.project.id))?.rows.get(row.location.id)}
             onOpenChanges={onOpenChanges}
-            onOpenSetup={live && group && !row.project.clone ? () => setDialog({ kind: "setup", project: group }) : undefined}
+            onOpenSetup={live && group && !row.project.clone ? () => openSetup(row.project.id) : undefined}
           />
         );
       }
@@ -327,7 +341,16 @@ export function Sidebar({
     const { row } = item;
     if (row.kind === "worktree") return worktreeLabel(locationModel(row), staleOf(row.key), t);
     if (row.kind === "session") return sessionRowLabel({ key: row.key, session: row.session }, t);
-    return row.kind === "daemon" ? row.daemon.name : row.project.name;
+    // What the row shows as text besides its name, so a screen reader hears it too.
+    if (row.kind === "daemon") return [row.daemon.name, t(statusLabel(row.daemon.status)), ...(staleOf(row.key) ? [t("sidebar.lastKnown")] : []), ...(row.children.length === 0 ? [t("sidebar.noProjects")] : [])].join(", ");
+    const clone = row.project.clone;
+    const review = reviews.get(row.project.id);
+    return [
+      row.project.name,
+      ...(clone ? [clone.state === "cloning" ? t("project.clone.cloning", { repo: clone.repo }) : t("project.clone.failed", { repo: clone.repo, reason: t(CLONE_REASON[clone.reason] ?? "project.clone.reason.other") })] : []),
+      ...(readingOf(review) && !readingOf(review)!.pullRequests ? [t("review.prOff")] : []),
+      ...(liveOf(row.key) && review?.kind === "failed" ? [t("review.failed", { reason: t(review.reason) })] : []),
+    ].join(", ");
   };
   let body: React.ReactNode;
   if (failed) body = <Notice id="sidebar.loadFailed" alert />;
@@ -345,8 +368,11 @@ export function Sidebar({
         renderItem={renderItem}
         labelOf={labelOf}
         itemTestID={(i) => ITEM_TEST_ID[i.row.kind]}
-        selectedKey={openSessionKey ?? selected}
+        selectedKey={selected}
+        currentKey={openSessionKey}
         dimmed={(i) => staleOf(i.key)}
+        sameItem={sameRow}
+        deps={rowDeps}
       />
     );
   return (
@@ -424,6 +450,17 @@ export function Sidebar({
       ) : null}
     </View>
   );
+}
+
+/** Same entity, same place in the tree: the row shows the same thing. */
+function sameRow(a: VisibleRow, b: VisibleRow): boolean {
+  if (a.key !== b.key || a.level !== b.level || a.expanded !== b.expanded || a.expandable !== b.expandable || a.setSize !== b.setSize || a.posInSet !== b.posInSet || a.row.kind !== b.row.kind) return false;
+  const x = a.row;
+  const y = b.row;
+  if (x.kind === "daemon" && y.kind === "daemon") return x.daemon === y.daemon && x.children.length === y.children.length;
+  if (x.kind === "project" && y.kind === "project") return x.project === y.project;
+  if (x.kind === "worktree" && y.kind === "worktree") return x.location === y.location && x.project === y.project;
+  return x.kind === "session" && y.kind === "session" && x.session === y.session;
 }
 
 function toggled(set: ReadonlySet<RowKey>, key: RowKey, on: boolean): ReadonlySet<RowKey> {

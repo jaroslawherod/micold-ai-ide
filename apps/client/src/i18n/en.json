@@ -674,5 +674,6 @@
   "sidebar.filter": "Filter the tree",
   "sidebar.filterClear": "Clear the filter",
   "sidebar.noMatches": "No matches",
-  "sidebar.projectActions": "More actions for {name}"
+  "sidebar.projectActions": "More actions for {name}",
+  "sidebar.lastKnown": "last known state"
 }

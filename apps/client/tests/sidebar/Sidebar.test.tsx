@@ -84,6 +84,20 @@ describe("Sidebar tree", () => {
     expect(screen.getAllByTestId("daemon-row")[0]!.props.tabIndex).toBe(0);
   });
 
+  it("opens a row with its chevron, names a daemon's status, and keeps the expansion while filtering", async () => {
+    await shown();
+    const f2 = () => screen.getAllByTestId("location-row")[1]!;
+    await act(async () => fireEvent.press(within(f2()).getByTestId("tree-toggle", { includeHiddenElements: true })));
+    expect(f2().props.accessibilityState).toMatchObject({ expanded: true });
+    expect(screen.getAllByTestId("daemon-row")[0]!.props.accessibilityLabel).toBe("workstation, Online");
+    await act(async () => fireEvent.changeText(screen.getByTestId("sidebar-filter"), "feature"));
+    // Left on a forced-open row under a filter changes nothing that comes back after it.
+    await act(async () => fireEvent(screen.getAllByTestId("project-section")[0]!, "keyDown", { nativeEvent: { key: "ArrowLeft" }, preventDefault: () => {} }));
+    await act(async () => fireEvent.changeText(screen.getByTestId("sidebar-filter"), ""));
+    expect(screen.getAllByTestId("project-section")[0]!.props.accessibilityState).toMatchObject({ expanded: true });
+    expect(f2().props.accessibilityState).toMatchObject({ expanded: true });
+  });
+
   it("steps Alt+Up/Down through sessions in the tree's order", () => {
     const snap = buildFixture();
     // Move feature-3 (l3) under feature-5 (l5): the order is l1, l2, l4, l5, l3.
