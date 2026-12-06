@@ -48,7 +48,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 102;
+export const MOCK_PROTOCOL_VERSION = 105;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The names the mock refuses on an allowlist, as the orchestrator does (core `session_env::is_reserved_env_name`). */
 /** The orchestrator's rule (core `session_env`): trimmed, blanks and repeats dropped, a malformed or reserved name refused. */

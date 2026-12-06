@@ -364,9 +364,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// script edit (`StartupScriptGet`, `StartupScriptSet`); 101 → 102 for #2061's first prompt of a new
 /// session (`SessionCreate.first_prompt`); 102 → 103 for #2126's per-task tokens
 /// (`WorkOrder.token`, `WorkOrderKind::Clone`, `TokenUpdate`, `TokenRevoke`, `EndTask`); 103 → 104
+/// for #2174's worktree parent (`WorktreeSnapshot.parent_dir`); 104 → 105
 /// for #2175's explicit session environment (`WorkOrder.env_allowlist`, `SessionSummary.env_received`,
-/// `EnvNotice`, `EnvNoticeAck`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 104;
+/// `EnvNotice`, `EnvNoticeAck`, `EnvAllowlistGet`, `EnvAllowlistSet`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 105;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

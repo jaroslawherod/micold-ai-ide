@@ -22,9 +22,10 @@ function to(href: { params?: Params }, how: "push" | "replace") {
   emit();
 }
 
-export const routerCalls: { push: jest.Mock; replace: jest.Mock } = {
+export const routerCalls: { push: jest.Mock; replace: jest.Mock; back: jest.Mock } = {
   push: jest.fn((href) => to(href, "push")),
   replace: jest.fn((href) => to(href, "replace")),
+  back: jest.fn(() => back()),
 };
 
 /** Resets to one entry with `params`, as a page loaded with that URL. */
@@ -33,6 +34,7 @@ export function loadPage(params: Params = {}) {
   at = 0;
   routerCalls.push.mockClear();
   routerCalls.replace.mockClear();
+  routerCalls.back.mockClear();
   emit();
 }
 

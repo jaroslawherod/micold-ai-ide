@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-6amwf3
+- **Worktree branch**: claude/project-thread-ba58fp
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M1b reviews done (round 2 CLEAN, two prose-only MINORs fixed), branch pushed; orchestrator opens the M1b PR from /tmp/scratch-2174/pr-title and pr-body, records its number here, waits on CI and merges
+- **Next step**: M3b review A and B (prompts in /tmp/scratch-2174), then the PR
 
 ## Pull requests
 
@@ -19,16 +19,19 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2177 | design | merged (squash) | 3e9ec7c5b4d5a3cdee1eb3f0aa111ec5fdc00548 |
 | #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
+| #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
+| #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
+| #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
-| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | PR pending (branch pushed) | reviews CLEAN; on 42c0670f7, M1a's merge |
-| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 103), set from a live parent worktree, gone when it is removed | — | planned |
-| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | — | planned |
-| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
+| M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
+| M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
+| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
+| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | implemented; reviews pending |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
 | M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
 
@@ -74,6 +77,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B M1b (conformance, sonnet) | 1 | M1b | 8ac80d61aff471e27780f0d10a6930c199aadac6 | 5ab27edce000eedf28d7c21bcd6b1066cf63e4f1:4b1a2fc88291e11538d3c92edc5253461ad6f89b | CLEAN (sonnet; no BLOCKER or MAJOR; Verify: jest 969, Chromium composer/terminal/changes/pseudo 22 passed) |
 | Review A M1b (code-review high) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; no findings) |
 | Review B M1b (conformance, sonnet) | 2 | M1b fixes | 6f657a59b7d756e422a9e619b41ad0c5940c01c8 | ae7e1a9584e6683dc26499c34ac38d56bb145674:6f657a59b7d756e422a9e619b41ad0c5940c01c8 | CLEAN (sonnet, scoped; Verify: jest 977, lint 0, typecheck 0, web:export:mock 0, Chromium composer/terminal/changes/pseudo 23 passed; plan-drift no MISSING. 2 MINOR, both fixed, prose only, no new round: F1 spec.md FR-030 and US9 scenario 2 say "Changes pane 600 px or wider" (D17); F2 user guide's pinned-composer condition now names both the 600 px window width and the session pane's 600 px least height (`MIN_SESSION_HEIGHT`), not width alone) |
+| Review A M2 (code-review high) | 1 | M2 | 0176f5a8d00ce7f324603d2e4cf07c78e1c655d2 | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | CLEAN (opus; 1 MINOR F1 fixed in 0176f5a8d: mockContract test drops the hand-inverted wire round-trip, keeps the three-case asserts; no new round) |
+| Review B M2 (conformance, sonnet) | 1 | M2 | 0176f5a8d00ce7f324603d2e4cf07c78e1c655d2 | a82331c27b6c31fed2aa4af6c5562b56e187fb77:79e1a6ade9183713cec3c28834b77cb43384fe8f | CLEAN (sonnet; Verify: targeted tests, api-types --check, protocol jest 209, plan-drift clean, cycle-log C1-C4 red-then-green; quickstart B M2 not runnable here) |
+| Review A M3a (code-review high) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CHANGES (opus; 1 MAJOR, 2 MINOR); F1 (provider never re-read a returning or failed daemon) fixed test-first in 389ba5324, F2 (narrow Back went home after a wide pick) and F3 (scrolled tone kept on a new view) fixed there too |
+| Review B M3a (conformance, sonnet) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CLEAN (sonnet; Verify: lint 0, typecheck 0, jest 1063; Chromium topbar, settings, settings-tokens, screenshots, pseudo 33 passed; drift UNPLANNED lines explained in drift-M3a.md); no re-run: no fixes to its own findings |
+| Review A M3a (code-review high) | 2 | M3a | b4ced270e4481fae8ca138e5e44794a04e1f7270 | 345ff2f2a75b9461f49b9eb906397c5b473131b0:389ba53249262a70ad2218d599b20300c514ff49 | MINOR-ONLY (sonnet, scoped; F1 browser Back left the pushed flag set: fixed in b4ced270e, effect clears it on the list, e2e added; no new round). Client lint 0, typecheck 0, jest 1065, Chromium settings/topbar/settings-tokens 17 passed |
+| Review A M3b (code-review high) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F8 MAJOR/MINOR, fixed in c6f0b0c2e; cycle-log C5) |
+| Review A M3b (code-review high) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-A-M3b-r2.md (sonnet) |
+| Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F3 MAJOR, F4 MINOR; red evidence C3/C4, drift rows, slide added in c6f0b0c2e) |
+| Review B M3b (conformance, sonnet) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-B-M3b-r2.md (sonnet) |
 
 ## Declined review findings
 
@@ -83,7 +95,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None. (Previous: M1a merged as PR #2181 (squash 42c0670f72cbd53baabeeab6690a81e76221a900) after Review A r3 CLEAN and green CI. Next: M1b, T022–T034, tier full. Cloud orchestration that worked: units (autopilot-unit, model opus) have no Agent tool, so they write reviewer prompts to /tmp/scratch-<n> and ESCALATE; the orchestrator runs autopilot-reviewer subagents and continues with a fresh part. /tmp does not survive a new thread: a new orchestrator re-creates /tmp/scratch-2174. PR titles must be `#2174: Web client: usability improvements from the layout review — <milestone>` (jaro's rule), not pr.md's format. jaro approved merging all #2174 PRs on green (2026-12-05 card); merge via `gh api -X PUT .../pulls/<n>/merge -f merge_method=squash -f sha=<head>`.)
+None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
 
 ## Open escalation
 
@@ -91,6 +103,18 @@ None.
 
 ## Follow-ups not done
 
+- M3b unit (r1 fixes): client jest 1101, lint 0, typecheck 0, Chromium mock phone+md3 25 passed. No Rust changed since the M3b gate run (fmt/clippy green; env-only red `a_signed_commit_succeeds_with_the_delivered_key`), so `scripts/gate.sh` not re-run.
+
+- M3b unit: `scripts/gate.sh` (nextest shimmed to `cargo test`) at 3e2df01f: fmt and clippy green; one env-only failure, `micold-daemon session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no ssh-keygen signing here), GATE_EXIT=101, `scripts/tests/*.test.sh` not run. No Rust changed. Client jest 1097, lint 0, typecheck 0, Chromium mock e2e 105 passed; Firefox/WebKit left to CI.
+- M3b unit: the Settings route still has no drawer (its navigation icon writes `drawerCollapsed` only); the drawer's tree needs the home screen's navigation. Fits M4a/M4b (drift-M3b.md).
+- M3b unit (r1 fixes): `e2e/md3.spec.ts`'s filled/text-button counts are heuristics over computed styles (Paper exposes no button mode in the DOM); the filled count now matches a labelled button on an opaque saturated fill. Review A r1 F2 (Tab trap under a dialog), F3 (narrow comment open), F8 and the drawer slide have no automated test (cycle-log C5).
+- M3b unit: an unused catalog pair remains (`changes.close`, `changes.refresh` now only the labels are shown); the catalog tests did not object.
+
+- M3a unit (round-2 MINOR F1): the new e2e `after the browser's Back to the list, a wide pick then the narrow Back stays in Settings` passed in Chromium (mock build) with the fix stashed too, so it guards the behaviour but did not reproduce the stale flag; the fix (an effect clearing `pushed` on the list) is defensive.
+- M3a unit: the Settings route has the top app bar, but its navigation icon only writes `drawerCollapsed` (no sidebar on that page) until M3b makes the drawer app-wide (drift-M3a.md). IconAction has no `shortcut` prop until M4b's registry. A disabled IconAction's reason shows on hover and long press, not keyboard focus (it leaves the tab order).
+- M3a unit: `scripts/gate.sh` stopped at `cargo nextest` (GATE_EXIT=101); `scripts/tests/*.test.sh` not run here; Firefox and WebKit e2e left to CI.
+- M2 orchestrator: `mutants on the diff` failed on #2183 (advisory, not inspected); `tests/sidebar/latency.test.tsx` 100 ms bound flaked once in CI (119 ms).
+- M2 unit: `scripts/gate.sh` fmt and both clippy passes green at 79e1a6ade, stopped at `cargo nextest` (not installed), so the full Rust suite and `scripts/tests/*.test.sh` are left to CI; targeted M2 tests green (core lib 2443, core protocol/schema tests 86, daemon M2 lib 2, `--test mcp worktree_parent` 41, `--test orchestrator ws_projects` 7, api-types --check, protocol jest 209, client jest 982). Quickstart §B M2 (live daemon) not run in the cloud container.
 - M1a unit: delete `attentionSessions` (apps/client/src/features/attention/attention.ts) and point tests/attention/needsYou.test.ts and tests/attention/attention.test.tsx at `needsYou` (Review B r2 F1). Not folded into M1b: no M1b task touches attention.ts or its tests (M1b is composer, terminal, Changes); fits M4a (sidebar tree) or a chore.
 - M1a unit: the full `mise run gate` could not run in the cloud container (no mise; `cargo nextest` not installed, GATE_EXIT=101 at the test step). The diff is client-only (TypeScript, docs, specs); client lint, typecheck, jest (942) and the Chromium e2e suite (55) passed. Tree recorded in autopilot-gate-ok; CI runs the full gate.
 - M1b unit: `scripts/gate.sh` at 4b1a2fc88: fmt, clippy (core, workspace) and doctests passed; GATE_EXIT=101 at `cargo nextest` (not installed), as in M1a, so `scripts/tests/*.test.sh` did not run. The diff is client-only: client lint, typecheck, jest (969) and the Chromium e2e suite (60, incl. composer, terminal, changes, pseudo) passed. Firefox/WebKit left to CI.

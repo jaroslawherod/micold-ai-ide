@@ -1,9 +1,13 @@
-// Home (US2, US3): the sidebar beside the Overview from 600 px, stacked above it below.
+// Home (US2, US3; 2174 US2, US11): under the app's top app bar, from 600 px the MD3 navigation drawer
+// (the New session FAB, the Overview destination, the sidebar and Add project) beside the content
+// pane; below 600 px one level at a time (FR-005): the list level is the Overview with a floating New
+// session FAB, the detail level a session or a worktree's Changes alone, and the navigation icon opens
+// the drawer's contents in a modal drawer. What the pane shows is in the address (history.ts).
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { Location, Project, SessionId } from "@micold/protocol";
-import { ScrollView, View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
-import { LocalePicker } from "../../src/components/LocalePicker";
+import type { LocationId, SessionId } from "@micold/protocol";
+import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Drawer } from "react-native-paper";
+import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
 import { useSessionHistory } from "../../src/features/navigation/history";
 import { neighbourSession } from "../../src/features/navigation/matches";
 import { QuickSwitcher, useSessionStepShortcut, useSwitcherShortcut } from "../../src/features/navigation/QuickSwitcher";
@@ -13,13 +17,14 @@ import { AddProjectDialog } from "../../src/features/projects/AddProjectDialog";
 import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
+import { AppShell } from "../../src/features/shell/AppShell";
 import type { LocationRowModel } from "../../src/features/sidebar/store";
-import { Sidebar } from "../../src/features/sidebar/Sidebar";
+import { Notice, Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
 import { useT } from "../../src/i18n/IntlProvider";
 import { useTitle } from "../../src/i18n/useTitle";
-import { SIDEBAR_WIDTH, useLayout } from "../../src/theme/layout";
+import { usePreferences } from "../../src/platform/preferences";
+import { useLayout } from "../../src/theme/layout";
 import { spacing } from "../../src/theme/tokens.generated";
 
 export default function Index() {
@@ -31,33 +36,55 @@ export default function Index() {
 }
 
 /** The least height an open session gets before its pane scrolls as a whole: a terminal's 320 px
- * minimum and its frame, the session header, the breadcrumb and the Overview link, in px. */
+ * minimum and its frame, the session header and its gap, in px. */
 const MIN_SESSION_HEIGHT = 600;
+
+/** The list's scroll offset (FR-005): kept while a detail level is shown and restored on return.
+ * Module state, not a ref: the router mounts the screen afresh for each history entry. `saved` is
+ * taken when the list is left, since the press that leaves it can scroll it back to its top first. */
+const listMemory = { offset: 0, saved: 0 };
 
 function Home() {
   const t = useT();
-  const theme = useTheme();
-  const { width, wide } = useLayout();
+  const { width: windowWidth, wide } = useLayout();
+  const drawerShown = !usePreferences((s) => s.drawerCollapsed);
+  const drawerWidth = usePreferences((s) => s.drawerWidth);
+  const width = windowWidth - (wide && drawerShown ? drawerWidth : 0);
   useTitle("app.title");
   const history = useSessionHistory();
   const setOpen = history.go;
-  // The location whose Changes view fills the content pane (#2098); opening a session replaces it.
-  const [changesOf, setChangesOf] = useState<{ project: Project; location: Location } | undefined>(undefined);
-  // Any way of opening or leaving a session (sidebar, switcher, shortcut, history, URL) replaces the Changes view.
-  useEffect(() => {
-    setChangesOf(undefined);
-  }, [history.open]);
-  const openChanges = useCallback((row: LocationRowModel) => setChangesOf({ project: row.project, location: row.location }), []);
   const snapshot = useSnapshot((s) => s.snapshot);
   // A session named by the URL or history that is gone (or never was) shows the Overview (T087).
   const open = history.open && (!snapshot || snapshot.sessions.some((s) => s.id === history.open)) ? history.open : undefined;
+  // The worktree whose Changes view fills the content pane (#2098), by its address (2174 FR-030).
+  const changesLocation = history.changes ? snapshot?.locations.find((l) => l.id === history.changes) : undefined;
+  const changesProject = changesLocation ? snapshot?.projects.find((p) => p.id === changesLocation.projectId) : undefined;
+  const changesOf = changesLocation && changesProject ? { project: changesProject, location: changesLocation } : undefined;
+  const onListNow = useRef(true);
+  const leaveList = useCallback(() => {
+    if (onListNow.current) listMemory.saved = listMemory.offset;
+  }, []);
+  const openChanges = useCallback(
+    (row: LocationRowModel) => {
+      leaveList();
+      history.openChanges(row.location.id);
+    },
+    [history.openChanges, leaveList],
+  );
   // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
   const listed = useRef(new Set<SessionId>());
   for (const s of snapshot?.sessions ?? []) listed.current.add(s.id);
   const gone = history.open !== undefined && open === undefined && listed.current.has(history.open);
+  // The phone says why its session went away (FR-005): ended elsewhere, in another window.
+  const [endedNotice, setEndedNotice] = useState(false);
   // Its entry is replaced, so Back skips a session that has ended.
   useEffect(() => {
-    if (gone) history.replace(undefined);
+    if (history.open !== undefined && !gone) setEndedNotice(false);
+  }, [history.open, gone]);
+  useEffect(() => {
+    if (!gone) return;
+    setEndedNotice(true);
+    history.replace(undefined);
   }, [gone, history.replace]);
   const step = useCallback(
     (by: 1 | -1) => {
@@ -67,106 +94,185 @@ function Home() {
     [snapshot, open, setOpen],
   );
   useSessionStepShortcut(step);
-  const [settings, setSettings] = useState(false);
-  // The session pane's height as laid out, for its least height below (wide layout).
+  // The session pane's height as laid out, for its least height below.
   const [paneHeight, setPaneHeight] = useState(0);
   const [switcher, setSwitcher] = useState(false);
-  // The Overview's empty state offers these two (2174 T007).
+  // New session from the FAB or the Overview's empty state, Add project from that empty state (2174 T007).
   const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
+  // The FAB's New session opens on the worktree selected in the tree (2174 FR-010).
+  const [selectedLocation, setSelectedLocation] = useState<LocationId | undefined>(undefined);
   const showSwitcher = useCallback(() => setSwitcher(true), []);
   useSwitcherShortcut(showSwitcher);
   const openSession = useCallback(
     (id: SessionId) => {
-      setChangesOf(undefined);
       setOverviewDialog(null);
+      setEndedNotice(false);
+      leaveList();
       setOpen(id);
     },
-    [setOpen],
+    [setOpen, leaveList],
   );
+  const showOverview = useCallback(() => setOpen(undefined), [setOpen]);
+  // Content scrolled under the top app bar gives it the scrolled-under tone (FR-041).
+  const [scrolled, setScrolled] = useState(false);
+  const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : "list";
+  const onList = level === "list";
+  onListNow.current = onList;
+  // The offset the list is being put back at, until a scroll event reports it there (its rows may still
+  // be loading: it tries again every 50 ms and on each new content size), or a second passes.
+  const restore = useRef<number | undefined>(undefined);
+  const listScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const putBack = useCallback(() => {
+    if (restore.current !== undefined) listScroll.current?.scrollTo({ y: restore.current, animated: false });
+  }, []);
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      setScrolled(y > 0);
+      if (!onList) return;
+      if (restore.current === undefined) listMemory.offset = y;
+      else if (Math.abs(y - restore.current) < 1) {
+        // Restored once: a later return to the list by another path starts at its top. Cleared only
+        // when the list is there, not when the effect starts: a level shown and dropped before it is
+        // (a transient render or a remount) would otherwise take the offset with it.
+        restore.current = undefined;
+        listMemory.saved = 0;
+      }
+    },
+    [onList],
+  );
+  // A new level starts at its top; the list at the offset it was left at.
+  useEffect(() => {
+    const y = listMemory.saved;
+    setScrolled(onList && y > 0);
+    if (!onList || y === 0) return;
+    restore.current = y;
+    listMemory.offset = y;
+    const tries = setInterval(() => (restore.current === undefined ? clearInterval(tries) : putBack()), 50);
+    const done = setTimeout(() => (restore.current = undefined), 1000);
+    return () => {
+      clearInterval(tries);
+      clearTimeout(done);
+      restore.current = undefined;
+    };
+  }, [level, putBack]);
+  // Leaving the narrow layout gives the modal drawer's entry up: the standard drawer shows instead.
+  useEffect(() => {
+    if (wide && history.drawer) history.closeDrawer();
+  }, [wide, history.drawer, history.closeDrawer]);
+  const online = snapshot?.daemons.some((d) => d.status === "online") ?? false;
+  const fab = (variant: "extended" | "floating") => (
+    <NewSessionFab
+      variant={variant}
+      label={t("session.new.action")}
+      onPress={() => setOverviewDialog("session")}
+      {...(online ? {} : { disabledReason: t("session.new.noDaemon") })}
+    />
+  );
+  const drawer = {
+    fab: fab("extended"),
+    header: (
+      <Drawer.Item
+        testID="overview-destination"
+        icon="view-dashboard-outline"
+        label={t("overview.title")}
+        accessibilityLabel={t("overview.title")}
+        active={onList}
+        onPress={showOverview}
+        style={{ marginHorizontal: 0 }}
+      />
+    ),
+    body: (
+      <View testID="sidebar-pane">
+        <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} onSelectLocation={setSelectedLocation} />
+      </View>
+    ),
+    modalOpen: history.drawer && !wide,
+    onModalOpen: history.openDrawer,
+    onModalClose: history.closeDrawer,
+    view: level,
+  };
   const pad = spacing.lg;
-  const header = (
-    <View style={{ padding: pad, gap: spacing.sm, flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch" }}>
-      <Text variant="headlineMedium" accessibilityRole="header" style={{ flex: wide ? 1 : undefined }}>
-        {t("app.title")}
-      </Text>
-      <Button mode="outlined" compact testID="quick-switcher-open" onPress={showSwitcher} accessibilityLabel={t("switcher.open")}>
-        {t("switcher.open")}
-      </Button>
-      <Button mode="outlined" compact testID="settings-open" onPress={() => setSettings(true)} accessibilityLabel={t("settings.open")}>
-        {t("settings.open")}
-      </Button>
-      <LocalePicker />
+  const estimatedWidth = width - 2 * pad;
+  const content = changesOf ? (
+    <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
+      <ChangesView
+        project={changesOf.project}
+        location={changesOf.location}
+        width={estimatedWidth}
+        onClose={() => (history.file === undefined ? history.up() : history.replace(undefined))}
+        {...(history.file !== undefined ? { file: history.file } : {})}
+        onFile={history.openFile}
+      />
     </View>
-  );
-  const sidebar = (
-    <View testID="sidebar-pane" style={wide ? { width: SIDEBAR_WIDTH, flexShrink: 0 } : { alignSelf: "stretch" }}>
-      <Sidebar onOpenSession={openSession} open={open} onOpenChanges={openChanges} />
+  ) : open ? (
+    // An open session fills the pane and scrolls inside it, its composer pinned below (2174 FR-027);
+    // its header sits right under the top app bar (FR-042, SC-002).
+    <View testID="overview-pane" style={{ flex: 1, minWidth: 0, minHeight: 0, paddingHorizontal: pad, paddingVertical: spacing.sm }}>
+      <SessionContent
+        sessionId={open}
+        wide={wide}
+        focus={!history.fromHistory}
+        onBack={history.up}
+        onOpenChanges={(location) => history.openChanges(location)}
+        onEnded={() => history.replace(undefined)}
+        onOpenSession={openSession}
+      />
     </View>
-  );
-  const overview = (estimatedWidth: number) => (
-    <View testID="overview-pane" style={{ flex: wide ? 1 : undefined, minWidth: 0, padding: pad }}>
-      {changesOf ? (
-        <ChangesView project={changesOf.project} location={changesOf.location} width={estimatedWidth} onClose={() => setChangesOf(undefined)} />
-      ) : open ? (
-        <View style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
-          <Button mode="text" compact onPress={() => setOpen(undefined)} accessibilityLabel={t("overview.title")} style={{ alignSelf: "flex-start" }}>
-            {t("overview.title")}
-          </Button>
-          <SessionContent sessionId={open} wide={wide} focus={!history.fromHistory} onEnded={() => history.replace(undefined)} onOpenSession={openSession} />
-        </View>
-      ) : (
-        <Overview
-          wide={wide}
-          estimatedWidth={estimatedWidth}
-          onOpenSession={openSession}
-          onOpenChanges={openChanges}
-          onAddProject={() => setOverviewDialog("add-project")}
-          onNewSession={() => setOverviewDialog("session")}
-        />
-      )}
+  ) : (
+    <View testID="overview-pane" style={{ minWidth: 0, padding: pad, paddingBottom: wide ? pad : FAB_RESERVE }}>
+      {!wide && endedNotice ? <Notice id="session.endedElsewhere" /> : null}
+      <Overview
+        wide={wide}
+        estimatedWidth={estimatedWidth}
+        onOpenSession={openSession}
+        onOpenChanges={openChanges}
+        onAddProject={() => setOverviewDialog("add-project")}
+        onNewSession={() => setOverviewDialog("session")}
+      />
     </View>
   );
   return (
     <>
-      <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        {wide ? (
-          <>
-            {header}
-            <View testID="home-body" style={{ flex: 1, flexDirection: "row" }}>
-              <ScrollView style={{ width: SIDEBAR_WIDTH, flexGrow: 0 }}>{sidebar}</ScrollView>
-              {/* An open session fills the pane and scrolls inside it, its composer pinned below (2174
-                  FR-027). Anything else scrolls as a whole: focusable so the keyboard can scroll it
-                  whatever it shows (axe scrollable-region-focusable). */}
-              {open && !changesOf ? (
-                // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a
-                // terminal's minimum height or the composer is never cut off (Review A M1b F3).
-                <ScrollView
-                  testID="session-scroll"
-                  style={{ flex: 1 }}
-                  onLayout={(e) => setPaneHeight(e.nativeEvent.layout.height)}
-                  contentContainerStyle={paneHeight > 0 ? { height: Math.max(paneHeight, MIN_SESSION_HEIGHT) } : { flexGrow: 1 }}
-                >
-                  {overview(width - SIDEBAR_WIDTH - 2 * pad)}
-                </ScrollView>
-              ) : (
-                <ScrollView focusable accessibilityLabel={t("overview.title")} style={{ flex: 1 }}>{overview(width - SIDEBAR_WIDTH - 2 * pad)}</ScrollView>
-              )}
-            </View>
-          </>
-        ) : (
-          <ScrollView testID="home-scroll" style={{ flex: 1 }}>
-            {header}
-            <View testID="home-body" style={{ flexDirection: "column" }}>
-              {sidebar}
-              {overview(width - 2 * pad)}
-            </View>
-          </ScrollView>
-        )}
+      <AppShell onGoTo={showSwitcher} scrolled={scrolled} drawer={drawer}>
+        <View testID="home-body" style={{ flex: 1, minHeight: 0 }}>
+          {open ? (
+            // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a
+            // terminal's minimum height or the composer is never cut off (Review A M1b F3).
+            <ScrollView
+              key={level}
+              testID="session-scroll"
+              style={{ flex: 1 }}
+              onLayout={(e) => setPaneHeight(e.nativeEvent.layout.height)}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              contentContainerStyle={paneHeight > 0 ? { height: Math.max(paneHeight, MIN_SESSION_HEIGHT) } : { flexGrow: 1 }}
+            >
+              {content}
+            </ScrollView>
+          ) : (
+            // Focusable so the keyboard can scroll it whatever it shows (axe scrollable-region-focusable).
+            <ScrollView
+              key={level}
+              ref={onList ? listScroll : undefined}
+              testID={onList ? "home-scroll" : "changes-scroll"}
+              focusable
+              accessibilityLabel={onList ? t("overview.title") : undefined}
+              style={{ flex: 1 }}
+              onScroll={onScroll}
+              onContentSizeChange={onList ? putBack : undefined}
+              scrollEventThrottle={16}
+            >
+              {content}
+            </ScrollView>
+          )}
+          {/* The phone's list level has the floating FAB (FR-038); a detail level has none. */}
+          {!wide && onList ? fab("floating") : null}
+        </View>
         <StatusBar open={open} onOpenSession={openSession} />
-      </View>
-      <SettingsDialog visible={settings} onDismiss={() => setSettings(false)} />
-      {overviewDialog === "session" ? <NewSessionDialog visible onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
+      </AppShell>
+      {overviewDialog === "session" ? <NewSessionDialog visible preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
       {overviewDialog === "add-project" ? <AddProjectDialog onDismiss={closeOverviewDialog} onAdded={closeOverviewDialog} /> : null}
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
     </>

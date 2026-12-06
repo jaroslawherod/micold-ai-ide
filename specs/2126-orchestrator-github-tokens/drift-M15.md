@@ -42,14 +42,14 @@ What M15 built differs from plan.md and contracts/work-order.md here; later mile
   Settings (`DaemonEnvAllowlist.tsx`), through the client requests `get_daemon_env_allowlist` and
   `set_daemon_env_allowlist` (answered `daemon_env_allowlist`), which the orchestrator relays to the
   daemon as `ClientMsg::EnvAllowlistGet` / `EnvAllowlistSet` (answered `OperationResult::EnvAllowlist`;
-  same protocol 104, `session-env/1`). The daemon rewrites `session.env_allowlist` in its own
+  same protocol 105, `session-env/1`). The daemon rewrites `session.env_allowlist` in its own
   configuration file (`env_allowlist_edit.rs`, as `startup_edit.rs` does the start script), refusing a
   reserved name (`env_reserved`) or malformed one (`env_name_invalid`) first, and `not_editable` for a
   daemon without a file or a container or pod daemon. The orchestrator checks the names itself before
   asking the daemon. Setting it is `SettingsWrite` (Owner), reading it a read.
 - **Windows (review A-F2, declined).** Micold is Linux only (jaro, #1897): no case-insensitive `PATH`
   handling is added, and the Windows basics the first user-guide text listed are removed.
-- **Wire.** Protocol 104; capability `session-env/1` (`CAP_SESSION_ENV`); `WorkOrder.env_allowlist`;
+- **Wire.** Protocol 105 (104 → 105, after #2174 took 103 → 104); capability `session-env/1` (`CAP_SESSION_ENV`); `WorkOrder.env_allowlist`;
   `SessionSummary.env_received` (no `skip_serializing_if`: postcard); client API `RegistryProject` and
   `ProjectPatch.env_allowlist`, `Session.env_received`, `DaemonDetail.env_notice`, error codes
   `env_reserved` and `env_name_invalid`; registry migration `0006`.
@@ -65,7 +65,7 @@ file, with its reason (path by path):
   `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts`
   are its output, not hand-edited. It was run again for the review fixes.
 - `contracts/migration.md` (planned): the Sub-epic E section is under `specs/`; amended for `0007`.
-- Wire (one protocol bump, 104): `crates/micold-core/src/protocol/messages.rs` and `protocol/version.rs`
+- Wire (one protocol bump, 104 → 105): `crates/micold-core/src/protocol/messages.rs` and `protocol/version.rs`
   (the new messages, the bump note), `crates/micold-core/src/work_order.rs` (`WorkOrder.env_allowlist`,
   `CAP_SESSION_ENV`), `crates/micold-core/src/client_api/messages.rs` and `client_api/classify.rs`
   (client requests and answers; classified), `crates/micold-core/src/project_registry.rs` (`ProjectEntry.env_allowlist`),

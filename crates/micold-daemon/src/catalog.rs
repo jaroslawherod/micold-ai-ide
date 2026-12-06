@@ -149,6 +149,17 @@ impl From<io::Error> for CreateSessionError {
     }
 }
 
+/// Worktree `dir`'s display name: its rename override in `names` (one project's), else `dir`.
+pub(crate) fn display_name_of(
+    names: Option<&std::collections::BTreeMap<String, String>>,
+    dir: &str,
+) -> String {
+    names
+        .and_then(|m| m.get(dir))
+        .cloned()
+        .unwrap_or_else(|| dir.to_owned())
+}
+
 /// The location a session request names: `""` is the project root (`Default`).
 pub fn location_of(worktree_dir: &str) -> SessionLocation {
     if worktree_dir.is_empty() {
@@ -494,18 +505,11 @@ impl Catalog {
                 let worktrees = dirs
                     .into_iter()
                     .map(|dir_name| {
-                        let display_name = overrides
-                            .and_then(|m| m.get(&dir_name))
-                            .cloned()
-                            .unwrap_or_else(|| dir_name.clone());
-                        let parent = parents.get(&dir_name).map(|view| {
-                            view.label(|dir| {
-                                overrides
-                                    .and_then(|m| m.get(dir))
-                                    .cloned()
-                                    .unwrap_or_else(|| dir.to_string())
-                            })
-                        });
+                        let display_name = display_name_of(overrides, &dir_name);
+                        let (parent, parent_dir) = parents
+                            .get(&dir_name)
+                            .map(|view| view.wire(|dir| display_name_of(overrides, dir)))
+                            .unzip();
                         WorktreeSnapshot {
                             daemon: self.daemon.clone(),
                             // The durable half knows a worktree only by the key its sessions were
@@ -519,6 +523,7 @@ impl Catalog {
                             status: WorktreeStatus::Clean,
                             included: false,
                             parent,
+                            parent_dir: parent_dir.flatten(),
                         }
                     })
                     .collect();
@@ -2899,5 +2904,57 @@ mod jira_tests {
             after.jira_connections.contains_key("/work/other"),
             "the snapshot's empty map did not overwrite the file's"
         );
+    }
+}
+
+#[cfg(test)]
+mod parent_dir_tests {
+    //! #2174 T037 (FR-022, contracts/location-parent.md): the catalog-only snapshot, sent before
+    //! discovery has run, already names a worktree's live parent directory.
+
+    use super::*;
+    use micold_core::project::Project;
+
+    #[test]
+    fn a_catalog_only_worktree_carries_its_live_parent_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let mut catalog = Catalog::ephemeral();
+        catalog
+            .workspace
+            .projects
+            .push(Project::new(path.clone(), false, Availability::Available));
+        catalog.workspace.worktree_names.insert(
+            path.clone(),
+            [("auth", "Auth"), ("login", "login"), ("top", "top")]
+                .into_iter()
+                .map(|(d, n)| (d.to_owned(), n.to_owned()))
+                .collect(),
+        );
+        let auth = wp::ParentChoice::Worktree("auth".into());
+        catalog.record_worktree_parent(&path, "auth", None).unwrap();
+        catalog
+            .record_worktree_parent(&path, "login", Some(&auth))
+            .unwrap();
+        catalog
+            .record_worktree_parent(&path, "top", Some(&wp::ParentChoice::Default))
+            .unwrap();
+
+        let snapshot = catalog.snapshot();
+        let worktrees = &snapshot.projects[0].worktrees;
+        let of = |d: &str| {
+            let w = worktrees.iter().find(|w| w.dir_name == d).expect(d);
+            (
+                w.parent.as_ref().map(|p| p.name.as_str()),
+                w.parent_dir.as_deref(),
+            )
+        };
+        assert_eq!(of("login"), (Some("Auth"), Some("auth")));
+        assert_eq!(
+            of("top"),
+            (Some("default"), None),
+            "the root is no directory"
+        );
+        assert_eq!(of("auth"), (None, None));
     }
 }

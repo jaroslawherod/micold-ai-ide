@@ -1,0 +1,139 @@
+// 2174 T082 (US2, FR-005, FR-030, FR-038, FR-043, SC-002): the phone's levels at 390 x 844 against
+// the mock. The list level is the Overview with a floating New session FAB; a tapped session is the
+// detail level alone, its header at the top; the back arrow and the browser's Back return to the list
+// where it was scrolled to; the navigation icon opens the tree in a modal drawer.
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+});
+
+const list = (page: Page) => page.getByTestId("home-scroll");
+const scrollTop = (page: Page) => list(page).evaluate((el) => el.scrollTop);
+
+test("a tapped session's header is at the top with no scrolling, and the detail level has no FAB", async ({ page }) => {
+  await page.getByTestId("overview-session").first().click();
+  const header = (await page.getByTestId("session-header").boundingBox())!;
+  expect(header.y).toBeLessThan(112);
+  await expect(page.getByTestId("overview-grid")).toHaveCount(0);
+  await expect(page.getByTestId("new-session-fab")).toHaveCount(0);
+});
+
+for (const how of ["back arrow", "browser Back"] as const) {
+  test(`the ${how} returns to the list at its scroll position`, async ({ page }) => {
+    await page.mouse.move(200, 400);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(500);
+    // WebKit scrolls a wheel step smoothly: wait for the offset to settle before recording it.
+    let before = -1;
+    await expect
+      .poll(async () => {
+        const now = await scrollTop(page);
+        const settled = now === before;
+        before = now;
+        return settled;
+      })
+      .toBe(true);
+    // A row well inside the list's viewport: clicking one scrolled out of view makes Playwright scroll the list to it first,
+    // and the list then rightly comes back where it was tapped, not at `before`.
+    const rows = page.getByTestId("overview-session");
+    const onScreen = await rows.evaluateAll((els) => {
+      const box = document.querySelector('[data-testid="home-scroll"]')!.getBoundingClientRect();
+      return els.findIndex((el) => {
+        const r = el.getBoundingClientRect();
+        return r.height > 0 && r.top >= box.top + box.height / 4 && r.bottom <= box.bottom - box.height / 4;
+      });
+    });
+    expect(onScreen).toBeGreaterThanOrEqual(0);
+    await rows.nth(onScreen).click();
+    await expect(page.getByTestId("session-header")).toBeVisible();
+    if (how === "back arrow") await page.getByTestId("session-back").click();
+    else await page.goBack();
+    await expect(page.getByTestId("overview-grid")).toBeVisible();
+    await expect.poll(() => scrollTop(page)).toBe(before);
+  });
+}
+
+test("the floating FAB does not cover the last row at the list's end", async ({ page }) => {
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 100_000);
+  await expect.poll(() => list(page).evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
+  const fab = (await page.getByTestId("new-session-fab").boundingBox())!;
+  const last = (await page.getByTestId("overview-card").last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(fab.y);
+});
+
+test("the modal drawer takes focus, keeps it, and Escape, the scrim and Back close it, refocusing the navigation icon", async ({ page }) => {
+  const toggle = page.getByTestId("nav-toggle");
+  const open = async () => {
+    await toggle.click();
+    await expect(page.getByTestId("modal-drawer")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="overview-destination"]') || document.activeElement?.querySelector('[data-testid="overview-destination"]') !== null)).toBe(true);
+  };
+  await open();
+  // The FAB is under the scrim: a press there lands on the scrim, not the FAB.
+  const fab = (await page.getByTestId("new-session-fab").boundingBox())!;
+  await page.mouse.click(fab.x + fab.width / 2, fab.y + fab.height / 2);
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await open();
+  for (let i = 0; i < 40; i++) await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="modal-drawer"]'))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await open();
+  await page.goBack();
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+  await expect(page.getByTestId("overview-grid")).toBeVisible();
+});
+
+test("a session chosen in the modal drawer closes it and opens the session", async ({ page }) => {
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("modal-drawer").getByTestId("session-row").first().click();
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+  await expect(page.getByTestId("session-header")).toBeVisible();
+});
+
+test("in Changes a tapped file opens as its own level, and its back arrow returns to the list", async ({ page }) => {
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click();
+  await expect(page.getByTestId("changes-list")).toBeVisible();
+  await expect(page.getByTestId("changes-diff")).toHaveCount(0);
+  await page.getByTestId("changed-file").first().click();
+  await expect(page.getByTestId("changes-diff")).toBeVisible();
+  await expect(page.getByTestId("changes-list")).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get("file")).toBeTruthy();
+  await page.getByTestId("changes-file-back").click();
+  await expect(page.getByTestId("changes-list")).toBeVisible();
+});
+
+// 2174 M3b review A round 1.
+test("F1: the back arrow from a session opened over another session returns to the list", async ({ page }) => {
+  await page.getByTestId("overview-session").first().click();
+  await expect(page.getByTestId("session-header")).toBeVisible();
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("modal-drawer").getByTestId("session-row").nth(1).click();
+  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+  await page.getByTestId("session-back").click();
+  await expect(page.getByTestId("overview-grid")).toBeVisible();
+  await expect(page.getByTestId("session-header")).toHaveCount(0);
+});
+
+test("F4: a file the Changes list does not hold shows the list, not an empty diff level", async ({ page }) => {
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("project-section").first().getByRole("button", { name: "Show changes of feature-2" }).click();
+  await expect(page.getByTestId("changes-list")).toBeVisible();
+  const url = new URL(page.url());
+  url.searchParams.set("file", "no/such/file.ts");
+  await page.evaluate((href) => {
+    history.pushState(history.state, "", href);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, url.toString());
+  await expect(page.getByTestId("changes-list")).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.get("file")).toBeNull();
+});

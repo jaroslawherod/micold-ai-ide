@@ -54,3 +54,8 @@ export function remove(entry: OverlayEntry): void {
 export function isEmpty(): boolean {
   return stack.length === 0;
 }
+
+/** Whether `entry` is the topmost open overlay (a modal's focus trap pauses under another). */
+export function isTop(entry: OverlayEntry): boolean {
+  return stack[stack.length - 1] === entry;
+}

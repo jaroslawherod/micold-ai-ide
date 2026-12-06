@@ -62,7 +62,7 @@ describe("RealOrchestratorApi environment notice and daemon-wide allowlist (#217
     transport.deliver({
       id: lastId(),
       type: "daemon_details",
-      rows: [{ id: "d1", name: "box", status: "online", kind: "host", protocol_version: 104, last_seen: 1, capabilities: [], env_notice: ["AWS_SECRET"] }],
+      rows: [{ id: "d1", name: "box", status: "online", kind: "host", protocol_version: 105, last_seen: 1, capabilities: [], env_notice: ["AWS_SECRET"] }],
     });
     await expect(rows).resolves.toMatchObject([{ id: "d1", envNotice: ["AWS_SECRET"] }]);
     const done = api.dismissEnvNotice(d1);

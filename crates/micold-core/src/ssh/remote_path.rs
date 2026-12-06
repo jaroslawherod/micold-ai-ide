@@ -299,6 +299,7 @@ mod tests {
                     status: crate::protocol::messages::WorktreeStatus::Clean,
                     path: PathBuf::from("/srv/r-feat"),
                     included: false,
+                    parent_dir: None,
                 }],
                 sessions: vec![],
                 pane_layout: None,

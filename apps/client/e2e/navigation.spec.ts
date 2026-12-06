@@ -35,7 +35,8 @@ test("Alt+ArrowDown opens the next session; the header shows its place and the s
   // Clicking the row gave the terminal the keyboard; xterm leaves Alt+Down to the page.
   await page.keyboard.press("Alt+ArrowDown");
   await expect(title(page)).not.toHaveText(first);
-  await expect(page.getByTestId("session-breadcrumb")).toHaveText(/project-\d+ \/ main$/);
+  await expect(page.getByTestId("breadcrumb-project")).toHaveText(/^project-\d+$/);
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("main");
   await expect(page.getByTestId("status-bar")).toContainText(/Sessions: \d+/);
 });
 

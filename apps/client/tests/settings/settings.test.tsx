@@ -4,27 +4,16 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { ApiError, daemonId, projectId } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
 import { Sidebar } from "../../src/features/sidebar/Sidebar";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { openSettings } from "../support/settings";
 
 jest.setTimeout(20_000);
 const flip = (el: Parameters<typeof fireEvent>[0], value: boolean) => act(async () => fireEvent(el, "valueChange", value));
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 
-async function openSettings(mock = createMockApi()) {
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 
 describe("settings (#2061 M5d)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));

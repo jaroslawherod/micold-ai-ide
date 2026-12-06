@@ -1,28 +1,14 @@
-// #2061 M5g3a: the daemons in the settings dialog: details from the registry, reconnect, and forget
+// #2061 M5g3a: the daemons in Settings › Daemons: details from the registry, reconnect, and forget
 // for a daemon that is not linked (refused while it is online).
-import React from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi, MOCK_PROTOCOL_VERSION } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SettingsDialog } from "../../src/features/settings/SettingsDialog";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
-import { renderWithApi } from "../support/renderWithApi";
+import { openSettings } from "../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 
-async function openSettings(mock = createMockApi()) {
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsDialog visible onDismiss={() => undefined} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await act(async () => {});
-  return mock;
-}
 const row = (id: string) => screen.getByTestId(`daemon-row-${id}`);
 
 describe("daemon connections (#2061 M5g3a)", () => {

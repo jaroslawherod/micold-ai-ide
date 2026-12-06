@@ -43,6 +43,7 @@ fn location(id: &str, project_id: &str, is_default: bool) -> Location {
         },
         is_default,
         status: Default::default(),
+        parent_id: None,
     }
 }
 

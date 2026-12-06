@@ -1,0 +1,52 @@
+// 2174 T050 (FR-007, FR-036, FR-041, contracts/client-ui.md TopAppBar): navigation icon, title,
+// trailing actions; 48 px tall; scrolled-under tone.
+import React from "react";
+import { StyleSheet, Text } from "react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { TopAppBar } from "../../src/components/TopAppBar";
+import { buildTheme } from "../../src/theme/buildTheme";
+import { renderWithApi } from "../support/renderWithApi";
+
+async function show(scrolled?: boolean) {
+  const onNav = jest.fn();
+  const { view } = renderWithApi(
+    <TopAppBar navigation={{ label: "Hide navigation", onPress: onNav, expanded: true }} title="Micold" scrolled={scrolled}>
+      <Text testID="trailing">x</Text>
+    </TopAppBar>,
+  );
+  await view;
+  return onNav;
+}
+
+const bg = () => StyleSheet.flatten(screen.getByTestId("top-app-bar").props.style).backgroundColor;
+
+describe("TopAppBar", () => {
+  it("holds the navigation icon, the title as a header, then the trailing actions", async () => {
+    const onNav = await show();
+    const nav = screen.getByTestId("nav-toggle");
+    expect(nav.props.accessibilityLabel).toBe("Hide navigation");
+    await act(async () => fireEvent.press(nav));
+    expect(onNav).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("header", { name: "Micold" })).toBeTruthy();
+    expect(screen.getByTestId("trailing")).toBeTruthy();
+  });
+
+  it("marks whether the navigation it toggles is expanded", async () => {
+    await show();
+    expect(screen.getByTestId("nav-toggle")).toBeExpanded();
+  });
+
+  it("is 48 px tall", async () => {
+    await show();
+    expect(StyleSheet.flatten(screen.getByTestId("top-app-bar").props.style).height).toBe(48);
+  });
+
+  it("switches to the surface-container tone when content scrolls under it", async () => {
+    const theme = buildTheme("light");
+    await show(false);
+    expect(bg()).toBe(theme.colors.surface);
+    screen.unmount();
+    await show(true);
+    expect(bg()).toBe(theme.extraColors.surfaceContainer);
+  });
+});

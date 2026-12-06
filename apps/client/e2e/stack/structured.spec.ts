@@ -23,8 +23,8 @@ async function signIn(page: Page): Promise<void> {
 
 /** Starts a structured Claude Code session from the dialog; returns its name as the header shows it. */
 async function startStructured(page: Page): Promise<string> {
-  await expect(page.getByRole("button", { name: "New session" })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "New session" }).click();
+  await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog.getByRole("radio", { name: "claude_code" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "claude_code" }).click();
@@ -107,6 +107,9 @@ test("US3-3: a session that asks for the user while elsewhere is listed in the a
   await startStructured(page);
   const rows = page.getByTestId("attention-row");
   const before = await rows.count();
+  // Waiting sessions left by earlier tests are in the list without the flag: count the flags apart.
+  const flags = page.getByTestId("session-attention");
+  const flagged = await flags.count();
   // The user is elsewhere: this window has no focus, so it reports nothing in view (M5g1). Without
   // that the daemon counts the session as read while the withdrawal from leaving it is in flight,
   // and the agent's request (instant here) raises no attention.
@@ -121,7 +124,7 @@ test("US3-3: a session that asks for the user while elsewhere is listed in the a
   await expect(page.getByTestId("transcript-view")).toHaveCount(0);
   await expect(page.getByTestId("attention-list")).toBeVisible({ timeout: 30_000 });
   await expect(rows).toHaveCount(before + 1, { timeout: 30_000 });
-  await expect(page.getByTestId("session-attention")).toHaveCount(before + 1);
+  await expect(flags).toHaveCount(flagged + 1);
   // Opening it from the list shows the question that waits for the user.
   await rows.last().click();
   await expect(page.getByTestId("permission-card").last()).toBeVisible({ timeout: 30_000 });

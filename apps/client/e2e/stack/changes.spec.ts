@@ -54,7 +54,7 @@ async function openChanges(page: Page): Promise<number> {
 }
 
 async function addProject(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Add project" }).click();
+  await page.getByTestId("add-project-action").click();
   await page.getByTestId("add-project-dialog").getByRole("radio", { name: "Path on the daemon" }).click();
   await page.getByTestId("add-project-path").fill(repo);
   await page.getByTestId("add-project-dialog").getByRole("button", { name: "Add" }).click();
