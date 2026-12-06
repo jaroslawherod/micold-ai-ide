@@ -81,10 +81,12 @@ async fn registry(ws: &mut Ws) -> Vec<Value> {
     reply["projects"].as_array().cloned().unwrap_or_default()
 }
 
-/// Waits until the token file in `github` is gone: the daemon's last step.
+/// Waits until the daemon has applied the confirmation in `github`: token file and marker gone.
 async fn token_file_gone(github: &Path) {
-    within("the token file is deleted", async {
-        while github_tokens::token_saved(github) {
+    // The confirmation's last step removes the marker, after the token file and the record: wait
+    // for it, or an assertion on either races the daemon.
+    within("the token file is deleted and the marker removed", async {
+        while github_tokens::token_saved(github) || migration_files::pending(github).is_some() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     })
