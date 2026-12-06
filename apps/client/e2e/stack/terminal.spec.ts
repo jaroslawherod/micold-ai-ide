@@ -23,7 +23,7 @@ const screenText = (page: Page) => page.locator(".xterm-rows");
 
 /** Starts a Terminal session from the dialog; returns its name as the header shows it. */
 async function startTerminal(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "New session" }).click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog.getByRole("radio", { name: "Terminal" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "Terminal" }).click();
@@ -48,7 +48,7 @@ async function endOpenSession(page: Page, name: string): Promise<void> {
 
 test("SC-001: start a terminal, run echo hello, end it, in under 30 s", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("button", { name: "New session" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
   const start = Date.now();
   const name = await startTerminal(page);
   await run(page, "echo hello");
@@ -198,7 +198,7 @@ test("Edge Concurrency: two tabs on one session both see output and both see it 
 
 test("FR-013 and US1-5: rename a session, clear its name, and paste into it", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("button", { name: "New session" }).click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await dialog.getByRole("radio", { name: /feature/ }).click({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "Terminal" }).click();
