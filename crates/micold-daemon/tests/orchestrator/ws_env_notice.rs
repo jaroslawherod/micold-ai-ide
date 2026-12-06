@@ -58,8 +58,11 @@ async fn a_notice_not_yet_seen_survives_an_orchestrator_restart_until_the_owner_
         "{names:?}"
     );
     // The daemon was told it was kept: it is over there (the marker is written, the file is gone).
+    // `acknowledge` writes the marker, then removes the pending file: wait for both.
     for _ in 0..100 {
-        if data.path().join("env-notice").exists() {
+        if data.path().join("env-notice").exists()
+            && !data.path().join("env-notice.pending").exists()
+        {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
