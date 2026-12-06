@@ -11,12 +11,12 @@ use micold_core::agent_run::{AgentRun, AgentRunState};
 use micold_core::client_api::content::entries;
 use micold_core::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
-    ChecksState, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine, DiffLineKind,
-    ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location, LocationReview,
-    LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead, Project, PullRequest,
-    PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark, ServerBody,
-    ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot,
-    StartupRun, StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState,
+    ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
+    DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, IssueStatus, JiraTicket, Location,
+    LocationReview, LocationStatus, NewSessionKind, PlanUsage, PlanWindow, PrHead, Project,
+    PullRequest, PullRequestState, ReviewComment, ReviewDecision, ReviewEdit, ReviewMark,
+    ServerBody, ServerMessage, Session, SessionKind, SessionState, Settings, SettingsChange,
+    Snapshot, StartupRun, StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState,
     TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
@@ -33,10 +33,13 @@ use micold_core::protocol::messages::{
     WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, MissingReason, WireDaemonId};
+use micold_core::session::ModeRefusal;
 use micold_core::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::structured::attachment::ImageAttachment;
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::work_order::{build_work_order, OrderRequest, TaskId, WorkOrder, CAP_WORK_ORDER};
+use micold_core::work_order::{
+    build_work_order, OrderRequest, TaskId, WorkOrder, CAP_PERMISSION_AUTO, CAP_WORK_ORDER,
+};
 use micold_core::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
@@ -129,6 +132,17 @@ pub struct GithubTokensState {
     pub saved: bool,
 }
 
+/// What a create asks beyond where it goes and what runs (#2061 M3a, M6c3; #2206).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CreateOptions<'a> {
+    /// Run the provider's CLI as a structured session.
+    pub structured: bool,
+    /// The session's first input.
+    pub prompt: Option<&'a str>,
+    /// The structured session's permission mode; absent is Default until the client chooses (#2206).
+    pub permission_mode: Option<ClientPermissionMode>,
+}
+
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
     /// Every daemon, project, location and session, in the stable order (epoch and seq 0).
@@ -164,10 +178,9 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
         location: &'a str,
         kind: &'a NewSessionKind,
-        structured: bool,
-        prompt: Option<&'a str>,
+        options: CreateOptions<'a>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        let _ = (daemon, project, location, kind, structured, prompt);
+        let _ = (daemon, project, location, kind, options);
         async { Err(unsupported()) }.boxed()
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
@@ -235,6 +248,16 @@ pub trait LinkDirectory: Send + Sync {
         choice: PermissionChoice,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, session, prompt, choice);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Switch a structured session's permission mode (#2206, FR-003).
+    fn set_permission_mode<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        mode: ClientPermissionMode,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, mode);
         async { Err(unsupported()) }.boxed()
     }
     /// Set a session's reasoning effort: a level name, or `None` for the agent's default (#2061
@@ -887,6 +910,8 @@ impl InProcess {
         // the order, for the worktree's git (its submodules too); an older one gets none and its
         // own credentials apply until M6 retires them.
         if self.takes_task_tokens(daemon) {
+            // The capability gap is refused before any token is handed over (as for a location).
+            self.require_relay(daemon, identity.as_str()).await?;
             let task = request.task_id.clone();
             let handed = tokio::task::spawn_blocking(move || {
                 tokens.work_order_handed("orchestrator", &identity, request)
@@ -1075,24 +1100,21 @@ impl InProcess {
         project: &str,
         location: &str,
         kind: &NewSessionKind,
-        structured: bool,
-        prompt: Option<&str>,
+        options: CreateOptions<'_>,
     ) -> Result<String, ApiError> {
+        let CreateOptions {
+            structured,
+            prompt,
+            permission_mode,
+        } = options;
         if structured && *kind == NewSessionKind::Terminal {
             return Err(ApiError::refused(
                 "not_structured",
                 "a terminal session cannot be structured",
             ));
         }
-        let first_prompt = prompt
-            .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
-            .map(str::to_owned);
-        if first_prompt.is_some() && self.predates_first_prompt(daemon) {
-            return Err(ApiError::refused(
-                "daemon_outdated",
-                "this daemon is too old to type a first prompt; update it, or create the session without one",
-            ));
-        }
+        // #2206 FR-007: only a structured session has a permission mode; the sentence is 942
+        // FR-018's.
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -1102,6 +1124,24 @@ impl InProcess {
                     ApiError::refused("unknown_provider", format!("no provider {name}"))
                 })?,
         };
+        if permission_mode.is_some()
+            && (!structured || *kind == NewSessionKind::Terminal || provider != AiCli::ClaudeCode)
+        {
+            return Err(ApiError::refused(
+                "not_structured",
+                ModeRefusal::NotStructured.to_string(),
+            ));
+        }
+        self.check_auto_capability(daemon, permission_mode)?;
+        let first_prompt = prompt
+            .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
+            .map(str::to_owned);
+        if first_prompt.is_some() && self.predates_first_prompt(daemon) {
+            return Err(ApiError::refused(
+                "daemon_outdated",
+                "this daemon is too old to type a first prompt; update it, or create the session without one",
+            ));
+        }
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (found, dir, _) = find_location(&catalog, project, location)?;
         // #2126 M6 (FR-008, FR-011): the session's git asks its location's task for the project's
@@ -1124,7 +1164,9 @@ impl InProcess {
             } else {
                 micold_core::session::SessionKind::Terminal
             },
-            permission_mode: micold_core::session::PermissionMode::default(),
+            // #2206: an explicit mode is kept; absent stays Default until the web client chooses
+            // (M2).
+            permission_mode: permission_mode.map(Into::into).unwrap_or_default(),
             // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
             first_prompt,
         };
@@ -1495,6 +1537,43 @@ impl InProcess {
                 session,
                 id: PromptId(prompt),
                 choice: choice.into(),
+            }
+        })
+        .await
+    }
+
+    /// Refuse `daemon_needs_upgrade` when `mode` is Auto and `daemon` did not announce
+    /// `permission-auto/1`: it would read the wire's `Auto` wrongly (#2206 FR-011).
+    fn check_auto_capability(
+        &self,
+        daemon: &str,
+        mode: Option<ClientPermissionMode>,
+    ) -> Result<(), ApiError> {
+        if mode == Some(ClientPermissionMode::Auto) && !self.announced(daemon, CAP_PERMISSION_AUTO)
+        {
+            return Err(ApiError::refused(
+                "daemon_needs_upgrade",
+                "this daemon is too old to run sessions in Auto mode; update it, or choose another mode",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Switch session `session`'s permission mode (#2206, FR-003): a running session's CLI is
+    /// asked, so the answer is allowed as long as a create's. A terminal session is refused by the
+    /// daemon with the sentence of [`ModeRefusal::NotStructured`].
+    async fn permission_mode(
+        &self,
+        daemon: &str,
+        session: &str,
+        mode: ClientPermissionMode,
+    ) -> Result<(), ApiError> {
+        self.check_auto_capability(daemon, Some(mode))?;
+        self.operate(daemon, session, false, CREATE_DEADLINE, |session| {
+            ClientMsg::SetPermissionMode {
+                req: REQ,
+                session,
+                mode: mode.into(),
             }
         })
         .await
@@ -3291,10 +3370,9 @@ impl LinkDirectory for InProcess {
         project: &'a str,
         location: &'a str,
         kind: &'a NewSessionKind,
-        structured: bool,
-        prompt: Option<&'a str>,
+        options: CreateOptions<'a>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.create(daemon, project, location, kind, structured, prompt)
+        self.create(daemon, project, location, kind, options)
             .boxed()
     }
 
@@ -3354,6 +3432,15 @@ impl LinkDirectory for InProcess {
         choice: PermissionChoice,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.permission(daemon, session, prompt, choice).boxed()
+    }
+
+    fn set_permission_mode<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        mode: ClientPermissionMode,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.permission_mode(daemon, session, mode).boxed()
     }
 
     fn set_effort<'a>(
@@ -3971,6 +4058,8 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             state: state(session),
             display_name: renamed(project, session.worktree_dir.as_deref()),
             exit_status: None,
+            permission_mode: (!session.kind.is_terminal()).then(|| session.permission_mode.into()),
+            auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
             effort: match &session.effort {
                 EffortChoice::Default => None,
                 EffortChoice::Level(level) => Some(level.as_str().to_owned()),
@@ -3979,6 +4068,10 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             attention: session.unread,
             agents: agent_rows(&session.agents),
             env_received: session.env_received.clone(),
+            start_failure: match &session.lifecycle {
+                WireLifecycle::Failed { reason, .. } => Some(reason.clone()),
+                _ => None,
+            },
         });
     }
 }
@@ -4134,6 +4227,55 @@ mod tests {
             clone: None,
             pane_layout: None,
         }
+    }
+
+    /// #2205: a session whose start failed carries the daemon's reason to the client, beside
+    /// `state: error`; a running one carries none.
+    #[test]
+    fn a_failed_start_carries_its_reason_to_the_client() {
+        use micold_core::protocol::messages::{ActivitySignal, SessionSummary};
+        use micold_core::session::SessionLabel;
+        let summary = |n: u128, lifecycle: WireLifecycle| SessionSummary {
+            daemon: Default::default(),
+            id: SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+            worktree_dir: None,
+            title: SessionLabel::Pending,
+            lifecycle,
+            activity: ActivitySignal::Unknown,
+            provider: AiCli::ClaudeCode,
+            kind: Default::default(),
+            permission_mode: Default::default(),
+            model: Default::default(),
+            effort: Default::default(),
+            env_received: Vec::new(),
+            input_serial: 0,
+            live_shells: Vec::new(),
+            attention_seq: 0,
+            unread: false,
+            origin: None,
+            agents: Vec::new(),
+            main: false,
+            paused_on_user: false,
+            hook_activity: None,
+            auto_unavailable: false,
+        };
+        let reason = "Claude Code isn't in micold-daemon:dev.";
+        let mut project = project_with(vec![]);
+        project.sessions = vec![
+            summary(
+                1,
+                WireLifecycle::Failed {
+                    reason: reason.into(),
+                    attempts: 0,
+                },
+            ),
+            summary(2, WireLifecycle::Running),
+        ];
+        let mut out = Snapshot::default();
+        add_project(&mut out, &project, "d1");
+        assert_eq!(out.sessions[0].state, SessionState::Error);
+        assert_eq!(out.sessions[0].start_failure.as_deref(), Some(reason));
+        assert_eq!(out.sessions[1].start_failure, None);
     }
 
     /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a

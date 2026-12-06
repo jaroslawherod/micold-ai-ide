@@ -687,6 +687,8 @@
   "error.envReserved": "This variable is set by the daemon or carries a credential; use the token store or an upstream credential instead",
   "error.envNameInvalid": "A variable name has letters, digits and underscores, and does not start with a digit.",
   "session.envReceived": "Environment received: {names}",
+  "session.startFailure": "This session did not start: {reason}",
+  "transcript.signInNeeded": "Claude Code on this daemon is not signed in, and a structured transcript cannot sign it in. Sign in once on the daemon's machine with claude auth login (on the kind local stack: kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login). The sign-in is kept for every later session.",
   "settings.daemons.envNotice": "Sessions no longer inherit these variables of this daemon: {names}. Add the ones they need to a project's allowlist.",
   "settings.daemons.envNoticeDismiss": "Dismiss the notice of {name}",
   "settings.daemons.envAllowlist.title": "Variables for every project of this daemon",

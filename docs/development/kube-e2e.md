@@ -141,7 +141,12 @@ session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCA
 (`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
 probe adds a project by that URL over `/api/ws`, waits for the clone and reads a `claude_code`
-terminal session's output. User guide:
+terminal session's output. Before it writes the stand-in (#2205), it starts a structured
+`claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
+an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
+carry `sign_in_needed`; and a `codex` session (not in the image) must show `state: error` with a
+`start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
+stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
 
 ### The flow micold is for: worktree, session, change, push (#2199)
@@ -183,6 +188,17 @@ project is cloned and the fake `claude` session runs:
   session has no structured content), `rename_session` (refused at the project root, accepted in a worktree), `list_branches`, `create_worktree`, `get_settings`, `update_settings`,
   `list_changes`, `file_diff`, `edit_review` (`add`), `set_reviewed`, `get_review`, and a refused
   `list_changes` of an unknown location.
+- **Permission modes of structured sessions (#2206, FR-016).** The stand-in `claude` also records the
+  arguments of every launch (`/tmp/fake-claude-argv.<pid>`, one per line), and a structured launch
+  (`stream-json`) then `exec`s the **real** Claude Code of the image, so the real CLI parses the flags
+  the daemon built. The probe reads each command line from the daemon container and asserts: a
+  structured create in `auto` launches `--permission-mode auto` with the prompt tool, the real process
+  stays up, and the row shows `auto` (or, when the real CLI falls back, `default` with
+  `auto_unavailable`); `default` launches no `--permission-mode` and `plan` launches `--permission-mode
+  plan`, each with its row; `set_permission_mode default` on the Auto session is answered `ok` by the
+  real CLI; a terminal create launches no `--permission-mode` and a `permission_mode` on it is refused
+  `not_structured`. Offline the real CLI reaches `system/init` with the requested mode before its
+  sign-in failure, so no account is needed. A daemon build that omits the flag fails the assertion.
 - not covered, because each needs something the stack does not fake yet: `ping`, `list_issues`,
   `review_status`, `list_pr_changes` and `set_reviewed` with `pr` (a fake `gh`/GitHub API);
   `list_tickets`, `get_jira_token`, `set_jira_token` (a fake Jira); `get_github_tokens`,
@@ -190,7 +206,7 @@ project is cloned and the fake `claude` session runs:
   writes that need their own persistence check); `forget_project` (it would drop the probe's
   project from later restart checks); the structured-session requests `open_transcript`,
   `close_transcript`, `send_prompt`, `answer_permission`, `set_effort` (a fake `claude` speaking
-  stream-json); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
+  stream-json; only the launch and permission mode of structured sessions are covered, above); `terminal_input`, `terminal_resize`, `close_terminal`; the other `edit_review`
   operations, `send_review` and `file_diff` with `force_large`.
 
 ## The fake GitHub and the missing `gh` (#2126, FR-021, FR-022)

@@ -514,8 +514,8 @@ fn effort_answer(req: u64, outcome: Result<(), crate::state::EffortRefused>) -> 
 pub fn spawn_mode_reports(state: Arc<DaemonState>) {
     if let Some(mut reports) = state.mode_reports().take_receiver() {
         tokio::spawn(async move {
-            while let Some((session, mode)) = reports.recv().await {
-                state.follow_reported_mode(session, mode);
+            while let Some((session, mode, from_init)) = reports.recv().await {
+                state.follow_reported_mode(session, mode, from_init);
             }
         });
     }

@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2175
-- **Worktree branch**: claude/project-thread-23o613
+- **Worktree branch**: claude/project-thread-ys1w0i
 - **Started**: 2026-12-05
-- **Phase**: M17 reviews CLEAN after round 2; main merged in (has #2191 daemon image); PR #2202 awaiting CI (kind e2e first live run), then squash-merge
-- **Next step**: CI round 2 on the fix below (kind job), then squash-merge. Earlier: CI rounds for the kind job on PR #2202 (relay test is blind-written: no kind here; needs #2191 for the Claude Code image).
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -20,6 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2176 | Design (sub-epic E spec, plan, tasks) | merged | 82f2c73 |
 | #2185 | M15 session env allowlist | merged 2026-12-06 | 3c57cab |
 | #2195 | M16 credential relay | merged 2026-12-06 | 95685c8 |
+| #2202 | M17 kind e2e of relay and allowlist | merged 2026-12-06 | dea1998 |
+| #2215 | Close (#2175 sub-epic E) | open | |
 
 ## Milestones
 
@@ -27,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M15 | T101–T109, T104a, T107a | full | explicit session environment and allowlist (needs #2126 M4, M5a) | #2185 | merged (3c57cab) |
 | M16 | T110–T119, T112a, T115a, T116a | full | credential relay (needs M5a, M5b); 10 tasks, kept whole: the relay, store and hand-over share one acceptance path (US12) | #2195 | merged (95685c8) |
-| M17 | T120–T122 | full | e2e on kind with fakes | #2202 | implemented, review round 1 fixed, round 2 owed |
+| M17 | T120–T122 | full | e2e on kind with fakes | #2202 | merged (dea1998) |
 
 ## Decisions
 
@@ -78,7 +80,7 @@ Plan round 1 fixes: F1 relay-owned header-aware parser, forwarded-header allowli
 
 ## Handover
 
-None.
+M17 merged as #2202 (dea1998). Reviews A/B CLEAN after round 2; kind CI took 3 rounds (first lacked the #2191 image; second caught a real bug: AI CLI sessions skipped allowlisted env, fixed in state.rs `start_session_gated`; third was a main merge). Deferred M16 items stay deferred (drift-M16.md). Next: the close unit, in a fresh thread.
 
 ## Open escalation
 
@@ -99,6 +101,13 @@ None. <or, one question:>
 Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 
 ## Follow-ups not done
+
+- Deferred from M16, each needs a protocol change (see drift-M16.md): an audit row per credential use (`upstream.used`); a typed kind for held tokens (`HeldTokens.kind`); a session notice when the relay is unavailable (`SkipReason::RelayUnavailable`).
+- Close (#2175): worktree-order ordering fixed (`require_relay` before the token is built); covered by the daemon-level test `ws_upstreams::a_refused_worktree_order_hands_over_no_token_first`, not by kind e2e (kind daemons all announce `mcp-relay/1`). Test-strength E-3, E-4, E-5 of `tdd/verification-E.md` fixed.
+- Still open from `tdd/verification-E.md`: E-2 (HIGH) no spawn-level test that a structured session starts from `apply_session_base` (needs a fake provider CLI at `structured.rs`); E-6 to E-12 (MED/LOW: stand-in filter in `startup_script.rs`, eager tests, fixed sleeps, close assertions). The verdict was FAIL on test-after discipline for M15/M16 (no reds recorded, squash merges hide order); accepted, not rewritable after the fact.
+- Close gate (this container): fmt and clippy green; `scripts/gate.sh` stops at the missing `cargo nextest`, so `cargo test --workspace --no-fail-fast` ran: only the known container failures (root-permission tests, `a_signed_commit_succeeds_with_the_delivered_key`) plus two load flakes that pass alone (`mcp_relay::a_stateful_upstream_gets_its_session_id_back_and_the_reply_is_unchanged` 502, `link_drop`); `scripts/tests/autopilot.test.sh`, `container-runtime.test.sh`, `local-stack-kind.test.sh` fail here (container PATH/tools), untouched by this diff. CI runs the full gate.
+- The spec's `**Status**` stays `Draft`: spec.md covers all of #2126, only sub-epic E is closed here.
+- Close-unit limits: no `Agent` tool was available, so no fresh-subagent diff review ran; the diff is one 2-line fix and tests, each mutation-checked. `speckit-converge` skipped: review B CLEAN for M15 and M17, M16 checked by plan-drift (recorded in drift-M16.md).
 
 - M15 scope cut, recorded in `drift-M15.md` (the daemon-wide default allowlist cut was removed by review B-F1: it is now shown and edited in the client): the upgrade notice is a `DaemonMsg::EnvNotice` shown on the daemon's Settings row, not an `attention.rs` item; a work order refusal is an `OperationError` `env_reserved:`, not a `WorkOrderAck`.
 - M15 Playwright spec `apps/client/e2e/settings-allowlist.spec.ts` was written but not run here (no browsers in the container); CI runs it.

@@ -1589,3 +1589,46 @@ async fn the_next_request_after_a_mode_change_is_raised_and_answered() {
     assert_ok(&decide(&mut a, 2, request.session, request.id, PromptChoice::Allow).await);
     assert_eq!(prompt_answers(dir, 1), [allow(bash("ls"))]);
 }
+
+/// #2206 T008 (US1 s3, FR-004): a session in Auto, launched with the prompt tool, raises exactly
+/// one permission request for the call its CLI hands over, and the user's decision returns to the
+/// CLI.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_the_auto_classifier_hands_over_is_asked_once_and_the_decision_returns() {
+    let daemon = Daemon::new(1).await;
+    daemon.set_mode(0, PermissionMode::Auto).await;
+    let mut a = window(&daemon.state).await;
+    let dir = daemon.dir(0);
+    let script = format!(
+        "{}\n{}",
+        json!({"type": "system", "subtype": "status", "permissionMode": "auto"}),
+        prompt(dir, "p1", "Bash", bash("make"))
+    );
+    daemon.start(0, &script).await;
+    let launch: Vec<String> = structured::record(dir, "argv-record")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        launch
+            .windows(2)
+            .any(|w| w[0] == "--permission-mode" && w[1] == "auto"),
+        "{launch:#?}"
+    );
+    assert!(
+        launch.iter().any(|a| a == "--permission-prompt-tool"),
+        "the prompt tool stays on an Auto launch: {launch:#?}"
+    );
+    let request = requested(&mut a).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(daemon.mode(0), PermissionMode::Auto);
+    assert_eq!(prompt_answer_count(dir), 0, "held for the user");
+    assert_ok(&decide(&mut a, 1, request.session, request.id, PromptChoice::Allow).await);
+    assert_eq!(prompt_answers(dir, 1), [allow(bash("make"))]);
+    let more = permission_messages_within(&mut a, Duration::from_millis(500)).await;
+    assert!(
+        more.iter()
+            .all(|m| !matches!(m, DaemonMsg::PermissionRequested { .. })),
+        "exactly one request was raised: {more:#?}"
+    );
+}

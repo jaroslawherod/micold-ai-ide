@@ -51,6 +51,8 @@ const CAPABILITIES: &[&str] = &[
     crate::startup_edit::CAPABILITY,
     micold_core::work_order::CAP_SESSION_ENV,
     micold_core::work_order::CAP_MCP_RELAY,
+    // It reads `PermissionMode::Auto` and launches `--permission-mode auto` (#2206).
+    micold_core::work_order::CAP_PERMISSION_AUTO,
 ];
 
 /// Kind e2e only (#2126 M7, SC-012): a comma list that replaces the capabilities this daemon
@@ -546,5 +548,20 @@ impl Link {
                 self.policy.after_failure()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CAPABILITIES;
+
+    /// #2206 FR-011: the link announces `permission-auto/1`, which the orchestrator's capability
+    /// gate for an explicit Auto reads.
+    #[test]
+    fn the_announced_capabilities_include_permission_auto() {
+        assert!(
+            CAPABILITIES.contains(&"permission-auto/1"),
+            "{CAPABILITIES:?}"
+        );
     }
 }

@@ -395,6 +395,36 @@
         }
       ]
     },
+    "ClientPermissionMode": {
+      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::session::PermissionMode) as the client API names it.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "The CLI's classifier approves routine requests and hands the rest to the user.",
+          "type": "string"
+        },
+        {
+          "const": "default",
+          "description": "Ask as the user's rules say.",
+          "type": "string"
+        },
+        {
+          "const": "accept_edits",
+          "description": "Change files without asking.",
+          "type": "string"
+        },
+        {
+          "const": "plan",
+          "description": "Investigate and propose only, until the user approves a plan.",
+          "type": "string"
+        },
+        {
+          "const": "bypass",
+          "description": "Never ask.",
+          "type": "string"
+        }
+      ]
+    },
     "ClientRequest": {
       "description": "A request from a client.",
       "oneOf": [
@@ -668,6 +698,17 @@
             "location": {
               "description": "The location's id.",
               "type": "string"
+            },
+            "permission_mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ClientPermissionMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
             },
             "project": {
               "description": "The project's id.",
@@ -988,6 +1029,38 @@
             "session",
             "prompt",
             "choice"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Switch a structured session's permission mode; answered `ok`, or `refused` with the CLI's\nor the daemon's reason (#2206, FR-003). `auto` for a daemon without `permission-auto/1` is\nrefused `daemon_needs_upgrade`.",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "mode": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ClientPermissionMode"
+                }
+              ],
+              "description": "The mode it is to run in."
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_permission_mode",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "mode"
           ],
           "type": "object"
         },
@@ -2636,6 +2709,10 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "sign_in_needed": {
+          "description": "The agent's CLI answered that it is not signed in (Claude Code's `authentication_failed`):\nthe client says how to sign it in, which a structured session cannot do itself (#2205).",
+          "type": "boolean"
         },
         "text": {
           "description": "The text, at most [`MAX_ENTRY_TEXT`] bytes.",
@@ -6506,6 +6583,10 @@
           "description": "Whether it asked for the user while no window had it in view and has not been seen since\n(#2061 M3d, FR-030).",
           "type": "boolean"
         },
+        "auto_unavailable": {
+          "description": "The CLI fell back from Auto to Default when the session launched (#2206, FR-009); absent\nwhen false.",
+          "type": "boolean"
+        },
         "display_name": {
           "description": "The name the user gave it, shown instead of `name` (#2061, FR-013).",
           "type": [
@@ -6555,9 +6636,27 @@
           "description": "Its label.",
           "type": "string"
         },
+        "permission_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClientPermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The permission mode of a structured session (#2206); absent for a terminal session."
+        },
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",
           "type": "boolean"
+        },
+        "start_failure": {
+          "description": "Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not\ninstalled, its folder gone, the spawn refused. Without it a failed start showed only\n\"Error\" (#2205).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "state": {
           "allOf": [

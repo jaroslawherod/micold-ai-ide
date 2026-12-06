@@ -74,7 +74,7 @@ import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { daemonId, locationId, projectId, sessionId, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
+import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -234,10 +234,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
-    const reply = await this.request(options.structured ? { ...body, structured: true, ...prompt } : { ...body, ...prompt });
+    const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
+    const reply = await this.request(options.structured ? { ...body, structured: true, ...prompt, ...mode } : { ...body, ...prompt, ...mode });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -373,6 +374,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void> {
     const reply = await this.request({ type: "answer_permission", daemon: ref.daemon, session: ref.session, prompt, choice });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void> {
+    const reply = await this.request({ type: "set_permission_mode", daemon: ref.daemon, session: ref.session, mode });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
