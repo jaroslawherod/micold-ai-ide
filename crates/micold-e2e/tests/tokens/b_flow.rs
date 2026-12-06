@@ -77,6 +77,17 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
             .expect("forget_project"),
         "forget_project",
     );
+    // `cloned_project` reuses a listed project: wait until the forgotten one has left the list, so
+    // the next call adds it again.
+    api.until(
+        "the forgotten project to leave the list",
+        Duration::from_secs(60),
+        || {
+            let reply = api.connect().ask(json!({"type":"subscribe"})).ok()?;
+            let rows = reply["snapshot"]["projects"].as_array()?.clone();
+            (!rows.iter().any(|p| p["id"] == json!(acme))).then_some(())
+        },
+    );
     let acme = cloned_project(&api, &mut ws, daemon, ACME_URL);
     only_own(&api, "acme/lib", ACME, acme_clone);
     only_own(&api, "globex/app", GLOBEX, globex_clone);
