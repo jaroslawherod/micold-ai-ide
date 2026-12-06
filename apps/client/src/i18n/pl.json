@@ -323,7 +323,6 @@
   "project.clone.reason.diskFull": "dysk demona jest pełny.",
   "project.clone.reason.interrupted": "klonowanie zostało przerwane.",
   "project.clone.reason.other": "git zgłosił błąd.",
-  "project.clone.retry": "Ponów",
   "project.clone.retryLabel": "Ponów klonowanie {name}",
   "project.clone.removeLabel": "Usuń projekt {name}",
   "project.forget.cloneBody": "{name} znika z listy. Klonowanie zostaje anulowane, a folder klonu usunięty.",

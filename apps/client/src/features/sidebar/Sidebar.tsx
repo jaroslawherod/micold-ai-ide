@@ -145,7 +145,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
 }
 
 /** A project row (2174 FR-023): its full name wraps; New worktree is an icon button, Setup and Forget an overflow menu. */
-function ProjectRowContent({ row, live, review, onDialog, group }: { row: ProjectTreeRow; live: boolean; review: ReviewState | undefined; onDialog?: (dialog: OpenDialog) => void; group?: ProjectGroup }) {
+function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: ProjectTreeRow; live: boolean; review: ReviewState | undefined; onDialog?: (dialog: OpenDialog) => void; onSetup: (project: string) => void }) {
   const t = useT();
   const theme = useTheme();
   const { project } = row;
@@ -164,16 +164,8 @@ function ProjectRowContent({ row, live, review, onDialog, group }: { row: Projec
               tabbable={false}
               testID="project-actions"
               items={[
-                ...(group
-                  ? [
-                      {
-                        id: "project-setup-action",
-                        label: t("setup.open"),
-                        icon: "cog-play-outline",
-                        onPress: () => onDialog({ kind: "setup", project: group }),
-                      },
-                    ]
-                  : []),
+                // The project's worktrees are read when Setup is pressed: the row may be a memoised one.
+                { id: "project-setup-action", label: t("setup.open"), icon: "cog-play-outline", onPress: () => onSetup(project.id) },
                 {
                   id: "forget-project-action",
                   label: t("common.forget"),
@@ -245,6 +237,7 @@ export function Sidebar({
   const snapshot = useSnapshot((s) => s.snapshot);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
+  const updatedAt = useSnapshot((s) => s.updatedAt);
   const [selected, setSelected] = useState<RowKey | undefined>(undefined);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   // The user's own openings and closings, over the default (daemons, projects, `default` rows).
@@ -319,7 +312,7 @@ export function Sidebar({
       case "daemon":
         return <DaemonRowContent row={row} stale={stale} />;
       case "project":
-        return <ProjectRowContent row={row} live={liveOf(row.key)} review={reviews.get(row.project.id)} onDialog={setDialog} group={groups.get(row.project.id)} />;
+        return <ProjectRowContent row={row} live={liveOf(row.key)} review={reviews.get(row.project.id)} onDialog={setDialog} onSetup={openSetup} />;
       case "worktree": {
         const live = liveOf(row.key);
         const group = groups.get(row.project.id);
@@ -342,7 +335,7 @@ export function Sidebar({
     if (row.kind === "worktree") return worktreeLabel(locationModel(row), staleOf(row.key), t);
     if (row.kind === "session") return sessionRowLabel({ key: row.key, session: row.session }, t);
     // What the row shows as text besides its name, so a screen reader hears it too.
-    if (row.kind === "daemon") return [row.daemon.name, t(statusLabel(row.daemon.status)), ...(staleOf(row.key) ? [t("sidebar.lastKnown")] : []), ...(row.children.length === 0 ? [t("sidebar.noProjects")] : [])].join(", ");
+    if (row.kind === "daemon") return [row.daemon.name, t(statusLabel(row.daemon.status)), ...(staleOf(row.key) && updatedAt !== null ? [t("sidebar.lastKnown")] : []), ...(row.children.length === 0 ? [t("sidebar.noProjects")] : [])].join(", ");
     const clone = row.project.clone;
     const review = reviews.get(row.project.id);
     return [
@@ -454,7 +447,7 @@ export function Sidebar({
 
 /** Same entity, same place in the tree: the row shows the same thing. */
 function sameRow(a: VisibleRow, b: VisibleRow): boolean {
-  if (a.key !== b.key || a.level !== b.level || a.expanded !== b.expanded || a.expandable !== b.expandable || a.setSize !== b.setSize || a.posInSet !== b.posInSet || a.row.kind !== b.row.kind) return false;
+  if (a.key !== b.key || a.parentKey !== b.parentKey || a.level !== b.level || a.expanded !== b.expanded || a.expandable !== b.expandable || a.setSize !== b.setSize || a.posInSet !== b.posInSet || a.row.kind !== b.row.kind) return false;
   const x = a.row;
   const y = b.row;
   if (x.kind === "daemon" && y.kind === "daemon") return x.daemon === y.daemon && x.children.length === y.children.length;

@@ -146,7 +146,7 @@ export function TreeView<T extends TreeItem>({ label, items, onExpand, onActivat
   const pending = useRef<string | undefined>(undefined);
   const shown = new Set(items.map((i) => i.key));
   for (const i of items) parents.current.set(i.key, i.parentKey);
-  const wanted = focusKey ?? (selectedKey !== undefined && shown.has(selectedKey) ? selectedKey : undefined);
+  const wanted = focusKey ?? [selectedKey, currentKey].find((k) => k !== undefined && shown.has(k));
   const stop = survivor(wanted, shown, parents.current, items[0]?.key);
 
   // The focused row went away (filtered out, its parent closed elsewhere, removed): the keyboard goes to
@@ -216,7 +216,12 @@ export function TreeView<T extends TreeItem>({ label, items, onExpand, onActivat
   latest.current = { onKey, onActivate, onExpand, renderItem };
   const stable = useRef({
     onKey: (item: T, e: KeyEvent) => latest.current.onKey(item, e),
-    onToggle: (item: T) => latest.current.onExpand(item.key, !item.expanded),
+    // A click on the chevron (out of the tab order) puts the keyboard on its row, so the keys go on working.
+    onToggle: (item: T) => {
+      setFocusKey(item.key);
+      refs.current.get(item.key)?.focus?.();
+      latest.current.onExpand(item.key, !item.expanded);
+    },
     onPress: (item: T) => {
       setFocusKey(item.key);
       latest.current.onActivate(item);

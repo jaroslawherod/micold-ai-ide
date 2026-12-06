@@ -64,6 +64,9 @@ test("worktrees nest under their mock parents, the unlisted parent's under main"
   await expect(row("feature-5")).toHaveAttribute("aria-level", "4");
   // The chevron opens a row for the pointer (review A r1 F3).
   await row("feature-2").getByTestId("tree-toggle").click();
+  // The click leaves the keyboard on the row (review A r2 F1).
+  await page.keyboard.press("ArrowDown");
+  expect((await focused(page)).label).toMatch(/^session \d+, /);
   await expect(row("feature-3")).toHaveAttribute("aria-level", "5");
   await expect(row("feature-4")).toHaveAttribute("aria-level", "5");
 });
