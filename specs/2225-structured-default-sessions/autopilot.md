@@ -91,3 +91,5 @@ Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
 ## Follow-ups not done
 
 None.
+
+M1 diff review (fresh, round 1): CLEAN. M2 must fix MED: catalog.rs `new_session_kind` picks Auto for `structured: None` with no Auto-capability fallback (comment claims one); and LOW: messages.rs ClientMsg permission_mode doc describes M2 behaviour.
