@@ -115,6 +115,12 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     // Fetch: a terminal of the project runs `git fetch` with its task's token, the only credential
     // it holds. The fake's log grows, and every new request carried the project's own token.
     let before = api.git_tokens("acme/lib").len();
+    let opened = api.check(
+        ws.ask(json!({"type":"open_terminal","daemon":daemon,"session":sessions[0]}))
+            .expect("open_terminal"),
+        "open_terminal",
+    );
+    assert_eq!(opened["type"], "terminal_opened", "{opened}");
     ws.tell(json!({
         "type":"terminal_input","session":sessions[0],"serial":1,
         "data":base64::engine::general_purpose::STANDARD.encode("git fetch origin\n"),
