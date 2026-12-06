@@ -21,6 +21,21 @@ ctx="${MICOLD_LOCAL_CONTEXT:-kind-micold-local}"
 ns="${MICOLD_LOCAL_NAMESPACE:-micold}"
 release="${MICOLD_LOCAL_RELEASE:-micold}"
 
+# #2190: the fake CLI below stands in for the session's process, so first prove the REAL `claude` is
+# installed in the daemon's image and its HOME is writable. Without this the probe passed on a daemon
+# image that had no Claude Code at all, because /tmp/fake-bin comes first on the PATH. The PATH is the
+# image's own, not the fake's: a plain `claude` call would run a leftover fake (it sleeps for an hour).
+kx() { kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrator" -c daemon-0 -- "$@"; }
+if ! out="$(kx env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version 2>&1)"; then
+  echo "local-stack-session-probe: Claude Code (claude) is not installed in the daemon image of daemon-0: $(printf '%s' "$out" | tail -n 1)" >&2
+  exit 1
+fi
+echo "local-stack-session-probe: real claude in daemon-0: $out"
+if ! out="$(kx sh -c 'd="${HOME:?HOME is not set}/.claude" && mkdir -p "$d" && touch "$d/.probe" && rm "$d/.probe"' 2>&1)"; then
+  echo "local-stack-session-probe: HOME is not writable in daemon-0, so Claude Code has no ~/.claude: $(printf '%s' "$out" | tail -n 1)" >&2
+  exit 1
+fi
+
 # The fake CLI, made inside the daemon's container: its /tmp is an emptyDir, the only writable place
 # besides the daemon's own data directory.
 kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrator" -c daemon-0 -- sh -eu -c '
