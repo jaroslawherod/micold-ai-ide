@@ -1030,6 +1030,17 @@ impl Catalog {
         self.change_session(id, mode, |session| &mut session.permission_mode)
     }
 
+    /// Set session `id`'s Auto-fallback flag and persist it (#2206, FR-009): `Ok(true)` when it
+    /// changed, `Ok(false)` when it already was `value` (nothing written). A failed write leaves
+    /// the earlier flag in place.
+    pub fn set_auto_unavailable(
+        &mut self,
+        id: SessionId,
+        value: bool,
+    ) -> Result<bool, SetModeError> {
+        self.change_session(id, value, |session| &mut session.auto_unavailable)
+    }
+
     /// Set session `id`'s model choice and persist it (#943, FR-017), in either kind: `Ok(true)`
     /// when it changed, `Ok(false)` when it already was `model` (nothing written). A failed write
     /// leaves the earlier choice in place.
@@ -2517,6 +2528,7 @@ fn session_summary(
         permission_mode: session.permission_mode,
         model: session.model.clone(),
         effort: session.effort.clone(),
+        auto_unavailable: session.auto_unavailable,
         env_received: Vec::new(),
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,

@@ -236,7 +236,7 @@ pub struct DaemonState {
     plan_usage_feed: crate::plan_usage::Feed,
     /// The permission modes structured sessions' CLIs report, on their way to
     /// [`Self::follow_reported_mode`] (#942 FR-016): a reader never takes the state's lock.
-    mode_reports: crate::plan_usage::Feed<(SessionId, PermissionMode)>,
+    mode_reports: crate::plan_usage::Feed<(SessionId, PermissionMode, bool)>,
     /// The CLIs' answers to model changes, on their way to [`Self::follow_model_answer`] (#943
     /// FR-016): a reader never takes the state's lock.
     model_answers: crate::plan_usage::Feed<(SessionId, ModelAnswer)>,
@@ -299,6 +299,9 @@ struct Inner {
     /// The names of the allowlisted variables each running session received (#2175, FR-047):
     /// names only, runtime-only, like `start_failures`.
     env_received: HashMap<SessionId, Vec<String>>,
+    /// Sessions with a `set_permission_mode` sent to their CLI and not yet answered (#2206 R5): a
+    /// `default` report landing meanwhile is not an Auto fallback.
+    mode_switching: std::collections::HashSet<SessionId>,
     /// Sessions whose current run was started by resuming a conversation (#1459). Only such a run
     /// that exits is asked whether the conversation is still there before it is restarted: a new
     /// conversation has not necessarily recorded anything yet.
@@ -1345,6 +1348,7 @@ impl DaemonState {
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
                 env_received: HashMap::new(),
+                mode_switching: std::collections::HashSet::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
                 structured_inputs: HashMap::new(),
@@ -3413,8 +3417,9 @@ impl DaemonState {
     }
 
     /// The feed of the permission modes structured sessions' CLIs report (#942 FR-016), drained by
-    /// [`crate::server::spawn_mode_reports`].
-    pub fn mode_reports(&self) -> &crate::plan_usage::Feed<(SessionId, PermissionMode)> {
+    /// [`crate::server::spawn_mode_reports`]. Each report is the session, the mode and whether it
+    /// came from the CLI's `init` (a launch) rather than a `status` line (#2206 R5).
+    pub fn mode_reports(&self) -> &crate::plan_usage::Feed<(SessionId, PermissionMode, bool)> {
         &self.mode_reports
     }
 
@@ -6049,18 +6054,61 @@ impl DaemonState {
             }
         };
         if let Some(child) = running {
-            child
-                .set_permission_mode(mode)
-                .await
-                .map_err(|why| why.to_string())?;
+            self.lock().mode_switching.insert(session);
+            let answer = child.set_permission_mode(mode).await;
+            self.lock().mode_switching.remove(&session);
+            answer.map_err(|why| why.to_string())?;
         }
         self.keep_permission_mode(session, mode)
+            .map_err(|why| why.to_string())?;
+        // The user picked a mode, so a launch fallback's notice has done its work (#2206 R5).
+        self.set_auto_unavailable(session, false)
             .map_err(|why| why.to_string())
+    }
+
+    /// Record, and broadcast when it changed, whether `session`'s CLI fell back from Auto (#2206).
+    fn set_auto_unavailable(
+        &self,
+        session: SessionId,
+        value: bool,
+    ) -> Result<(), crate::catalog::SetModeError> {
+        let changed = self.lock().catalog.set_auto_unavailable(session, value)?;
+        if changed {
+            self.broadcast_catalog();
+        }
+        Ok(())
     }
 
     /// The mode `session`'s CLI reported in its `init` or a `status` line (FR-016): kept, and
     /// broadcast, when it differs from the persisted one.
-    pub fn follow_reported_mode(&self, session: SessionId, mode: PermissionMode) {
+    ///
+    /// Auto (#2206 R5): a report of `auto` clears the fallback flag; a `default` in the `init` of
+    /// a launch whose stored mode is Auto, with no switch in flight, is the CLI's fallback, so the
+    /// session is Default with `auto_unavailable` set (FR-009). A `default` from a `status` line
+    /// is followed and sets no flag.
+    pub fn follow_reported_mode(&self, session: SessionId, mode: PermissionMode, from_init: bool) {
+        let fell_back = from_init && mode == PermissionMode::Default && {
+            let inner = self.lock();
+            !inner.mode_switching.contains(&session)
+                && inner
+                    .catalog
+                    .workspace()
+                    .find_session(session)
+                    .is_some_and(|(_, s)| s.permission_mode == PermissionMode::Auto)
+        };
+        if fell_back {
+            tracing::warn!(
+                session = %session.0,
+                "the CLI started in default although Auto was requested; Auto is not available for this session"
+            );
+            if let Err(err) = self.set_auto_unavailable(session, true) {
+                tracing::warn!(session = %session.0, %err, "the Auto fallback was not recorded");
+            }
+        } else if mode == PermissionMode::Auto {
+            if let Err(err) = self.set_auto_unavailable(session, false) {
+                tracing::warn!(session = %session.0, %err, "the Auto fallback was not cleared");
+            }
+        }
         if let Err(err) = self.keep_permission_mode(session, mode) {
             tracing::warn!(session = %session.0, %err, "the mode the CLI reported was not kept");
         }
@@ -8074,7 +8122,8 @@ impl DaemonState {
                 match PermissionMode::from_cli(name) {
                     // A send fails only once the service is stopping.
                     Some(mode) => {
-                        let _ = modes.send((id, mode));
+                        let from_init = matches!(event, StructuredEvent::Init { .. });
+                        let _ = modes.send((id, mode, from_init));
                     }
                     None if !unknown_mode_logged => {
                         unknown_mode_logged = true;

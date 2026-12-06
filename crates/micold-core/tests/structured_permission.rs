@@ -3,6 +3,8 @@
 //! and the answer core builds for the recorded choice equals the answer the CLI acted on (SC-004).
 
 use micold_core::protocol::messages::{PromptChoice, QuestionAnswer};
+use micold_core::session::PermissionMode;
+use micold_core::structured::control::encode_set_mode;
 use micold_core::structured::permission::{
     answer, classify, parse_call, validate, AllowRule, DecisionRefusal, PromptCall, RequestKind,
 };
@@ -301,4 +303,38 @@ fn a_question_cannot_be_submitted_until_every_one_is_answered() {
             "US4 scenario 4: {answers:?}"
         );
     }
+}
+
+/// #2206 T005 (FR-003, FR-008): the `auto` run of `mode-change` was recorded from a real CLI; the
+/// request core encodes for Auto is the recorded request, and the CLI's success names `auto`,
+/// which maps back to Auto.
+#[test]
+fn the_recorded_switch_to_auto_is_the_request_core_encodes() {
+    let recorded = fixture("mode-change");
+    let run = recorded["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|run| run["run"] == "launched-auto")
+        .expect("the auto run is recorded");
+    assert_eq!(
+        run["flags"],
+        json!([
+            "--allow-dangerously-skip-permissions",
+            "--permission-mode",
+            "auto"
+        ])
+    );
+    let exchange = &run["control"][0];
+    let request_id = exchange["request"]["request_id"].as_str().unwrap();
+    let sent: Value =
+        serde_json::from_str(&encode_set_mode(request_id, PermissionMode::Auto)).unwrap();
+    assert_eq!(sent, exchange["request"]);
+    let reported = exchange["response"]["response"]["response"]["mode"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        PermissionMode::from_cli(reported),
+        Some(PermissionMode::Auto)
+    );
 }

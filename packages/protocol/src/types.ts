@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ClientPermissionMode, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -19,6 +19,8 @@ export const sessionId = (raw: string): SessionId => raw as SessionId;
 
 export type DaemonStatus = "online" | "offline" | "needs-update";
 export type SessionKind = "structured" | "terminal";
+/** How a structured session asks before Claude uses a tool (#2206): the generated wire type, so the two cannot drift. */
+export type PermissionMode = ClientPermissionMode;
 export type SessionState = "working" | "waiting" | "idle" | "error" | "stopped";
 
 export interface Daemon {
@@ -62,6 +64,10 @@ export interface Session {
   displayName?: string;
   /** Its reasoning effort level (#2061 M3c); absent for the agent's default. */
   effort?: string;
+  /** Its permission mode (#2206); absent for a terminal session. */
+  permissionMode?: PermissionMode;
+  /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */
+  autoUnavailable?: boolean;
   /** False while its daemon is offline (FR-014a); absent means reachable. */
   reachable?: boolean;
   /** It asked for the user while no window had it in view (#2061 M3d); absent means not. */

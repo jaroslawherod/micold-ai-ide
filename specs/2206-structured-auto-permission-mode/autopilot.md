@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: tasks
-- **Next step**: run tasks round-3 review (sonnet, prompt /tmp/scratch-2206/tasks-r3-prompt.txt), then PR (title/body in /tmp/scratch-2206)
+- **Phase**: implement (M1)
+- **Next step**: M1 implemented (T001-T018 ticked); run full gate, review A (code-review high) and review B (conformance) via the orchestrator, then push
 
 ## Pull requests
 
@@ -22,7 +22,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | pending |
+| M1 | T001–T018 | full | explicit Auto: core, daemon, API, kind e2e | | implemented, in review |
 | M2 | T019–T025 | full | web control and Auto default | | pending |
 
 ## Decisions
