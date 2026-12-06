@@ -66,7 +66,7 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     await press(within(dialog).getByRole("radio", { name: "claude_code" }));
     expect(screen.getByTestId("new-session-first-prompt").props.value).toBe(RENDERED);
     await press(within(dialog).getByRole("button", { name: "Start" }));
-    expect(created).toEqual([[{ provider: "claude_code" }, { prompt: RENDERED }]]);
+    expect(created).toEqual([[{ provider: "claude_code" }, { structured: true, prompt: RENDERED }]]);
   });
 
   it("keeps what the user typed, sends it exactly, and sends none when it is cleared", async () => {
@@ -79,7 +79,7 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     await press(within(dialog).getByRole("radio", { name: "claude_code" }));
     expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("  Only this\n");
     await press(within(dialog).getByRole("button", { name: "Start" }));
-    expect(created).toEqual([[{ provider: "claude_code" }, { prompt: "  Only this\n" }]]);
+    expect(created).toEqual([[{ provider: "claude_code" }, { structured: true, prompt: "  Only this\n" }]]);
   });
 
   it("sends no issue title once the branch named from the issue was changed", async () => {
@@ -116,7 +116,7 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     await act(async () => resolve(RENDERED));
     expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("Mine");
     await press(within(dialog).getByRole("button", { name: "Start" }));
-    expect(created).toEqual([[{ provider: "claude_code" }, { prompt: "Mine" }]]);
+    expect(created).toEqual([[{ provider: "claude_code" }, { structured: true, prompt: "Mine" }]]);
   });
 
   it("leaves the field empty when the render fails, and still starts", async () => {
@@ -126,7 +126,7 @@ describe("the first prompt of a new worktree's session (#2061 M6c3)", () => {
     await press(within(dialog).getByRole("radio", { name: "claude_code" }));
     expect(screen.getByTestId("new-session-first-prompt").props.value).toBe("");
     await press(within(dialog).getByRole("button", { name: "Start" }));
-    expect(created).toEqual([[{ provider: "claude_code" }]]);
+    expect(created).toEqual([[{ provider: "claude_code" }, { structured: true }]]);
   });
 
   it("starts a plain terminal with no prompt", async () => {

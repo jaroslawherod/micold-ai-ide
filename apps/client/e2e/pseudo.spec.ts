@@ -79,7 +79,8 @@ test("the pseudo-locale transforms the structured choice, the transcript and the
   const dialog = page.getByTestId("new-session-dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("radio", { name: "claude_code" }).click();
-  await dialog.getByRole("checkbox").click();
+  // Ticked by default (#2205).
+  await expect(dialog.getByRole("checkbox")).toBeChecked();
   expect(await plainTextIn(page, "new-session-dialog")).toEqual([]);
   await dialog.getByRole("button").last().click();
   await expect(page.getByTestId("transcript-view")).toBeVisible();
@@ -191,7 +192,7 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
   await page.getByTestId("session-row").first().click();
   await expect(page.getByTestId("composer-hint")).toBeVisible();
-  await expect(page.getByTestId("composer-hint")).not.toHaveText(/to send$/);
+  await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
   await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");
   await page.getByTestId("effort-chip").click();
   const items = await page.getByRole("menuitem").allTextContents();

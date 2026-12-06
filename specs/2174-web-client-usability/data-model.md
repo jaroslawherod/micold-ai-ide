@@ -94,5 +94,5 @@ type TreeRow =
 `{ id, label: MessageId, keys: { mac: string; other: string }, match?(e: KeyboardEvent): boolean,
 scope: "global" | "composer" }`; global ones are skipped when the target is a text field or a dialog
 is open. Entries: quick switcher (Ctrl/Cmd+K), next/previous session (Alt+Down/Up), new session
-(Alt+N / Option+N), shortcut sheet (`?`), send (Ctrl/Cmd+Enter, display only), close dialog (Escape,
+(Alt+N / Option+N), shortcut sheet (`?`), send (Enter, display only), new line (Alt/Option+Enter, Shift+Enter, display only), close dialog (Escape,
 display only).

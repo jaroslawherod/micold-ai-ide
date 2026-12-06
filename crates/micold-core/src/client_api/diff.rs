@@ -228,6 +228,7 @@ mod tests {
             attention: false,
             agents: Vec::new(),
             env_received: Vec::new(),
+            start_failure: None,
         }
     }
 

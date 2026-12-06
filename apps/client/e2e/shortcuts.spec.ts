@@ -16,7 +16,7 @@ test("? opens the sheet listing every shortcut, and Escape closes it", async ({ 
   await page.keyboard.press("Shift+Slash");
   const sheet = page.getByTestId("shortcut-sheet");
   await expect(sheet).toBeVisible();
-  for (const id of ["sheet", "switcher", "newSession", "next", "previous", "send", "close"]) await expect(sheet.getByTestId(`shortcut-row-${id}`)).toBeVisible();
+  for (const id of ["sheet", "switcher", "newSession", "next", "previous", "send", "newline", "close"]) await expect(sheet.getByTestId(`shortcut-row-${id}`)).toBeVisible();
   await expect(sheet.getByTestId("shortcut-row-newSession")).toContainText("Alt+N");
   await expect(sheet.getByTestId("shortcut-row-switcher")).toContainText("Ctrl+K");
   await page.keyboard.press("Escape");
