@@ -833,10 +833,20 @@ async fn a_message_to_a_session_nothing_hosts_resumes_it_then_goes_to_it() {
     );
 
     state.stop_session(id);
-    let got = send_text(&mut client, 3, id, "after the stop").await;
-    assert_ok(&got, "a message to a session nothing hosts");
+    // Each result delivers the next queued message, as the daemon's input driver does.
+    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    // Two back to back: one resume, and both go out in the order sent (the second is queued
+    // behind the first's turn).
+    for (req, text) in [(3, "after the stop"), (4, "and then")] {
+        client
+            .send(Frame::Control(user_message(req, id, text)))
+            .await
+            .expect("sent");
+    }
+    assert_ok(&answer(&mut client, 4).await, "the second message");
     started_times(project.path(), 2).await;
-    delivered_is(project.path(), ["first", "after the stop"]).await;
+    delivered_is(project.path(), ["first", "after the stop", "and then"]).await;
+    assert_eq!(structured::starts(project.path()), 2, "resumed once");
     // The second start's arguments: each start writes the record anew.
     let argv = record(project.path(), "argv-record");
     assert!(
@@ -867,7 +877,10 @@ async fn a_message_whose_session_does_not_resume_says_why() {
     let DaemonMsg::OperationError { message, .. } = &got else {
         unreachable!()
     };
-    assert!(message.contains("did not start"), "says why: {message}");
+    assert!(
+        message.contains("folder no longer exists"),
+        "says why: {message}"
+    );
 }
 
 /// Edge case, FR-014: the CLI ends mid-turn: a `TurnEndedWithoutResult` note, and once restarted

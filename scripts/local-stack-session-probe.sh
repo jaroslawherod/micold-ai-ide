@@ -154,7 +154,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
     const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
     const row = rows.find((r) => r.id === s.session);
     if (row?.state === "error") fail(`the structured session did not start: ${row.start_failure ?? "(no start_failure: the client would show only Error)"}`);
-    const entries = [...(opened.entries ?? []), ...conn.frames.filter((f) => f.type === "transcript_entries" && f.session === s.session).flatMap((f) => f.entries)];
+    const entries = [...(opened.entries ?? []), ...conn.frames.slice(mark).filter((f) => f.type === "transcript_entries" && f.session === s.session).flatMap((f) => f.entries)];
     return entries.find((e) => e.role === "assistant" && e.kind === "text");
   });
   if (/not logged in/i.test(answer.text) && !answer.sign_in_needed) fail(`the signed-out answer lacks sign_in_needed: ${JSON.stringify(answer)}`);
@@ -168,20 +168,23 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
     { encoding: "utf8" }).trim() || "0");
   const before = restarts();
   // The daemon is the container's first process and stops on TERM; the kubelet starts it again.
-  inDaemon("kill 1");
+  // The exec's stream may end with the container: the restart count says whether it happened.
+  try { inDaemon("kill 1"); } catch { /* checked below */ }
   await until("daemon-0 to restart", async () => (restarts() > before ? true : undefined));
   await until("the restarted daemon to be online", async () => {
     const r = ok(await conn.ask({ type: "list_daemons" }), "list_daemons");
     return r.rows.find((d) => d.id === daemon && d.status === "online") ? true : undefined;
   });
   say("daemon-0 restarted and is online again");
+  // Frames from here on only: the relay before the restart numbered its entries afresh.
+  const mark = conn.frames.length;
   const reopened = await until("the transcript after the restart", async () => ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript after the restart"));
   const seen = (reopened.entries ?? []).filter((e) => e.role === "assistant" && e.kind === "text").length;
   const lastSeq = Math.max(0, ...(reopened.entries ?? []).map((e) => e.seq));
   const sent = await conn.ask({ type: "send_prompt", daemon, session: s.session, text: "Reply with the single word OK again." });
   if (sent.type === "error") fail(`a prompt to a session from before the daemon restart was refused: ${sent.code}: ${sent.reason ?? ""} ${sent.message}`);
   const again = await until("the real claude's answer after the restart", async () => {
-    const entries = [...(reopened.entries ?? []), ...conn.frames.filter((f) => f.type === "transcript_entries" && f.session === s.session)
+    const entries = [...(reopened.entries ?? []), ...conn.frames.slice(mark).filter((f) => f.type === "transcript_entries" && f.session === s.session)
       .flatMap((f) => f.entries).filter((e) => e.seq > lastSeq)];
     const answers = entries.filter((e) => e.role === "assistant" && e.kind === "text");
     return answers.length > seen ? answers.at(-1) : undefined;

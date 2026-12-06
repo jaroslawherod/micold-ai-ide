@@ -479,7 +479,6 @@ fn switch_answer(req: u64, outcome: Result<(), crate::state::SwitchRefusal>) -> 
     }
 }
 
-/// `OperationOk` for `req`, or `OperationError` with the refusal's sentence.
 /// The answer to a user message `submit_user_message` took or refused (feature 938, FR-008): a
 /// refusal names itself in `detail` (BUG-2216); a delivery is written off the connection loop, as the
 /// write to the CLI's stdin may block on a full pipe, and answered once written. The text and
@@ -523,9 +522,11 @@ fn refused_message(req: u64, why: &micold_core::structured::UserMessageRefusal) 
 }
 
 /// Resume `session` (BUG-2216: nothing hosts it, as after a restart of the daemon), then submit
-/// `message` to it. A start the location's occupancy blocks is refused `start_blocked`, one that
-/// fails `not_started`, each with the daemon's reason; the session's catalog row shows the failure
-/// too, as any failed start's.
+/// `message` to it. The place in the session's gate is taken here, on the connection loop, and the
+/// submit runs holding it, so two messages sent back to back keep their order and the second finds
+/// the session the first resumed. A start the location's occupancy blocks is refused
+/// `start_blocked`, one that fails `not_started`, each with the start's own reason; the session's
+/// catalog row shows the failure too, as any failed start's.
 fn resume_then_submit(
     state: &Arc<DaemonState>,
     client: crate::state::ClientId,
@@ -533,19 +534,25 @@ fn resume_then_submit(
     session: micold_core::session::SessionId,
     message: micold_core::structured::input::Message,
 ) {
-    let additional = micold_core::occupancy::Additional::No;
-    if let Some(why) = state.start_refusal(session, additional) {
-        state.send(client, start_refused(req, "start_blocked", why));
-        return;
-    }
+    let gate = ops::queue_for_gate(state, session);
     let state = Arc::clone(state);
     tokio::spawn(async move {
-        if !ops::start_announced(&state, session, LaunchMode::Resume, additional).await {
-            let why = state
-                .start_failure(session)
-                .unwrap_or_else(|| "the session's process did not start".to_owned());
-            state.send(client, start_refused(req, "not_started", why));
-            return;
+        let _serialized = gate.await;
+        if !state.is_hosted(session) {
+            state.begin_start(session);
+            state.broadcast_catalog();
+            let additional = micold_core::occupancy::Additional::No;
+            if let Err(err) =
+                ops::start_holding_gate(&state, session, LaunchMode::Resume, additional).await
+            {
+                let detail = if err.kind() == io::ErrorKind::WouldBlock {
+                    "start_blocked"
+                } else {
+                    "not_started"
+                };
+                state.send(client, start_refused(req, detail, err.to_string()));
+                return;
+            }
         }
         let submitted = state.submit_user_message(client, session, message);
         answer_submitted(&state, client, req, submitted);
@@ -562,6 +569,7 @@ fn start_refused(req: u64, detail: &str, why: String) -> DaemonMsg {
     }
 }
 
+/// `OperationOk` for `req`, or `OperationError` with the refusal's sentence.
 fn ack_or_refused(req: u64, outcome: Result<(), String>) -> DaemonMsg {
     match outcome {
         Ok(()) => DaemonMsg::OperationOk {

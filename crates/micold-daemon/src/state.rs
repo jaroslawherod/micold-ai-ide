@@ -9784,15 +9784,13 @@ impl DaemonState {
     /// Whether a message to `session`, refused as not running, should resume it first (BUG-2216):
     /// a structured session the user has not archived, whose record says no process hosts it or
     /// is about to (`Idle` after a restart of the daemon, `InterruptedResumable`, or `Failed`, which
-    /// the user may retry), with no start or switch of it in flight. A crash that supervision is
-    /// restarting is not: its own restart comes first.
+    /// the user may retry), with no switch of it in flight. A crash that supervision is restarting
+    /// is not: its own restart comes first. A start in flight is no reason to refuse: the resume
+    /// waits for it at the session's gate and finds the session running.
     pub fn resumes_on_message(&self, session: SessionId) -> bool {
         use micold_core::session::SessionLifecycle;
         let inner = self.lock();
-        if inner.sessions.contains_key(&session)
-            || inner.starting.contains_key(&session)
-            || inner.switching.contains_key(&session)
-        {
+        if inner.sessions.contains_key(&session) || inner.switching.contains_key(&session) {
             return false;
         }
         inner
@@ -9811,10 +9809,9 @@ impl DaemonState {
             })
     }
 
-    /// Why `session`'s last start failed, as the catalog shows it (feature 026, FR-010); `None`
-    /// when it did not, or the reason is not known.
-    pub fn start_failure(&self, session: SessionId) -> Option<String> {
-        self.lock().start_failures.get(&session).cloned()
+    /// Whether a process hosts `session` now.
+    pub fn is_hosted(&self, session: SessionId) -> bool {
+        self.lock().sessions.contains_key(&session)
     }
 
     fn kind_of(inner: &Inner, session: SessionId) -> Option<SessionKind> {
