@@ -14,7 +14,7 @@ mise run gate          # before pushing
 
 Kind (CI job `local-stack-kind`, or locally `MICOLD_LOCAL_FAKES=1 mise run local-stack`, then
 `scripts/local-stack-session-probe.sh`): the probe prints `argv: --permission-mode auto` for a create with
-no mode, none for Default, `--permission-mode plan` for Plan.
+`auto` (M1) or with no mode (M2), none for Default, `--permission-mode plan` for Plan.
 
 ## B. Manual / visual (M2, and SC-002 with a real account)
 

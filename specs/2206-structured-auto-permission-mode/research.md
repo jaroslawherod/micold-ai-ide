@@ -68,8 +68,8 @@ stored record without the field: breaks FR-005/FR-006); a daemon-side "new struc
 
 ## R4. Client API shape
 
-**Decision**: `CreateSession` gains `permission_mode: Option<ClientPermissionMode>` (absent: Auto for a
-structured Claude create, Default otherwise); a new request `SetPermissionMode { daemon, session,
+**Decision**: `CreateSession` gains `permission_mode: Option<ClientPermissionMode>` (absent: Default in M1; from M2 Auto for a
+structured Claude create on a daemon announcing `permission-auto/1`, else Default); a new request `SetPermissionMode { daemon, session,
 mode }` (answered `ok`, or `refused` with the CLI's reason, as `SetEffort`); `Session` row gains
 `permission_mode` (always present for a structured session, absent for terminal) and
 `auto_unavailable` (omitted when false). `ClientPermissionMode` is a new snake_case enum (`auto`,
@@ -91,7 +91,9 @@ falls back at launch: spec edge case), and only while no mode switch is in fligh
 - any report of `auto` **clears** `auto_unavailable` and stores Auto (a switch back to Auto that the CLI
   accepts removes the notice even if an earlier stale `default` set it).
 - a `status` report of `default` while the stored mode is Auto is followed as today (stored Default) and
-  sets no flag; the CLI's next `auto` report puts it back (the existing 942 behavior, state.rs:8049).
+  sets no flag. FR-009 is narrowed to launch and restart for this reason: after a switch the CLI's own
+  answer (the `success`, or the refusal reason of FR-003) and the shown mode are the feedback, so no
+  notice follows a switch; the CLI's next `auto` report puts it back (the existing 942 behavior, state.rs:8049).
 - a report of any other mode leaves the flag alone.
 Any user-chosen mode change (`set_permission_mode`, `create`) clears the flag. The flag is persisted
 (additive field) so the notice survives a daemon restart until the user acts. A refused switch to Auto
@@ -129,7 +131,9 @@ not rewritten; a stand-in whose `init` reports `default` after an Auto launch yi
 Default -> Auto switch's `success` stores Default without the flag, and the CLI's following `auto` report
 restores Auto with the flag clear; an `auto` report clears a set flag; `set_permission_mode auto` refused
 leaves Default with the reason; a terminal create in Auto is refused with no record; `dontAsk` report
-leaves the mode.
+leaves the mode; a `default` `status` report after a **completed switch** to Auto sets no flag and
+shows no notice (FR-009 narrowed); a restart or daemon restart into stored Auto whose `init` reports
+`default` sets the flag.
 
 ## R8. Milestones
 

@@ -12,5 +12,5 @@ Runs in `scripts/local-stack-session-probe.sh` (CI `local-stack-kind`), real dae
 | `set_permission_mode` `default` on the Auto session | `ok`; row `default` |
 | terminal create | no `--permission-mode` in argv; a `permission_mode` on it is `refused` |
 
-Offline, Claude Code 2.1.337 reaches `system/init` with the requested mode before the not-logged-in failure (research R10), so no account is needed. Fails on a build whose create default is Default, or whose launch omits the flag (SC-006, checked once
-by reverting and recorded in the PR). `docs/development/kube-e2e.md` lists the new coverage.
+Offline, Claude Code 2.1.337 reaches `system/init` with the requested mode before the not-logged-in failure (research R10), so no account is needed. From M2 it fails on a build whose create default is Default; in M1 (default still Default) SC-006 is checked by
+reverting the launch flag. A build whose launch omits the flag fails in both (recorded once in the PR). `docs/development/kube-e2e.md` lists the new coverage.

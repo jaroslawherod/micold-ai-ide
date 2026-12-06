@@ -143,7 +143,7 @@ review well (research R8).
 | FR-006 | No migration code; `store.rs` fixture of the four old modes (SC-003) and a Default session resumed without the flag. |
 | FR-007 | `SessionKind::check_mode` refuses any non-Default for Terminal (already, `Auto` included as `!is_default()`); orchestrator refuses `permission_mode` on a terminal or non-Claude create with the 942 FR-018 sentence. |
 | FR-008 | `from_cli("auto") = Some(Auto)`; `dontAsk`, `manual`, unknown stay `None` and log once (state.rs:8074). Fixture + test. |
-| FR-009 | Fallback rule in R5; `auto_unavailable` on wire, store, client row; notice in the view; test with a stand-in that reports `default`. |
+| FR-009 | Fallback rule in R5; `auto_unavailable` on wire, store, client row; notice in the view; FR-009 covers launch and restart only (a switch shows the CLI's answer); tests: stand-in reporting `default` at `init` sets the flag; a `default` status after a switch does not. |
 | FR-010 | Dialog pre-selects Auto; Bypass confirm reused from the chip; no default to Bypass anywhere (grep test in the web test). |
 | FR-011 | Variant appended last; version 108; capability gate (R2); stored record without the field reads as before (store test). |
 | FR-012, FR-013 | M2: dialog control; chip and Bypass confirmation. |

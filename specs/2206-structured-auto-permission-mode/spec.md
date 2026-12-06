@@ -257,10 +257,10 @@ session without `--permission-mode auto`.
   `manual` and any unknown name stay mapped to nothing, leave the stored mode unchanged and are
   logged once per session. This replaces the statement in feature 942 research.md R6 that `auto` is a mode
   the app never sets.
-- **FR-009**: When a session launched in (or switched to) Auto is reported by the CLI to be in
+- **FR-009**: When a session launched in (or restarted into) Auto is reported by the CLI to be in
   Default, the session's view MUST say that Auto is not available and that the session asks as in
   Manual. The stored and shown mode become Default, following the report (feature 942
-  FR-016), and the fallback is logged once per session. After a fallback the session stays Default (later launches carry no `--permission-mode`) until the user switches it to Auto again.
+  FR-016), and the fallback is logged once per session. A switch to Auto the CLI refuses or answers with `default` is not a fallback: the switch result and the reported mode already show it (the refusal reason is shown, FR-003). After a fallback the session stays Default (later launches carry no `--permission-mode`) until the user switches it to Auto again.
 - **FR-010**: Bypass MUST NOT be pre-selected or chosen by any default, and choosing it keeps the
   confirmation naming its effect (feature 942 FR-014).
 
