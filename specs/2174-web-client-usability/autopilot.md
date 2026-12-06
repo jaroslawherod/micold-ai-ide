@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-pd3vp2
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M4a reviews A and B, gate, PR
+- **Next step**: orchestrator: review B on the PR head, CI, merge; then M4b
 
 ## Pull requests
 
@@ -33,7 +33,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
 | M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
 | M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | #2188 | merged 40c0eec1c |
-| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | implemented; reviews running |
+| M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | implemented; review A done, review B pending |
 | M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
 
 ## Decisions
@@ -86,6 +86,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M3a (code-review high) | 2 | M3a | b4ced270e4481fae8ca138e5e44794a04e1f7270 | 345ff2f2a75b9461f49b9eb906397c5b473131b0:389ba53249262a70ad2218d599b20300c514ff49 | MINOR-ONLY (sonnet, scoped; F1 browser Back left the pushed flag set: fixed in b4ced270e, effect clears it on the list, e2e added; no new round). Client lint 0, typecheck 0, jest 1065, Chromium settings/topbar/settings-tokens 17 passed |
 | Review A M4a (code-review high) | 1 | M4a | 732f7a7a3e4b1f6d5fe1183cd7f4ffe361740557 | 66c73a459a3cdc7419f5e4e7454616ddc2efee28:732f7a7a3e4b1f6d5fe1183cd7f4ffe361740557 | CHANGES (forked code-review skill; 4 important, 4 nit). F1 row buttons still tab stops (tabIndex -1 now; clone Retry/Remove became IconActions), F2 Enter toggled twice on the web (Enter left to the Pressable there), F3 no pointer way to open a row (chevron), F4 daemon/project labels lost status (labels built from status, stale, clone, review), F5 rows re-rendered on every change (Row memoised, `sameRow`, `deps`), F6 open session hid the selected worktree (`currentKey`), F7 collapse under a filter leaked (ignored while filtering): fixed in the M4a fix commit; F8 declined (see Declined) |
 | Review A M4a (code-review high) | 2 | M4a fixes | e157d3318099bbaad123b1085ba37cea0383c42d | 23b0fbb9486997aa6bc18b4b31a293468ce30cf5:e157d3318099bbaad123b1085ba37cea0383c42d | CHANGES (forked code-review skill, scoped; 2 important, 5 nit). F1 a chevron click left focus on the chevron (it now focuses its row), F2 project row's Setup kept a stale group in a memoised row (reads the group when pressed), F4 Tab into the tree lands on the open session, F5 `sameRow` compares `parentKey`, F6 "last known" only with a timestamp, F7 unused `project.clone.retry` removed: fixed in the r2 fix commit. F3 (Left under a filter does nothing on a forced-open row) left: see Follow-ups |
+| Review A M4a (code-review) | 3 | M4a r2 fixes | 94ddf0f7d | e157d3318:94ddf0f7d | MINOR-ONLY (forked code-review skill, medium, scoped; 3 nits): F1 e2e waits for the row to open before ArrowDown (fixed); F2 Setup item shown when no group (every project row has one; kept); F3 chevron under a filter does nothing (same follow-up as r2 F3) |
 | Review A M3b (code-review high) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F8 MAJOR/MINOR, fixed in c6f0b0c2e; cycle-log C5) |
 | Review A M3b (code-review high) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-A-M3b-r2.md (sonnet) |
 | Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F3 MAJOR, F4 MINOR; red evidence C3/C4, drift rows, slide added in c6f0b0c2e) |
@@ -109,6 +110,7 @@ None.
 
 ## Follow-ups not done
 
+- M4a unit: local checks at the PR head: client jest 1122, lint 0, typecheck 0, Chromium mock e2e 112 passed before the r2 fixes and sidebar/dialogs/projects/smoke after; Firefox/WebKit left to CI. No Rust changed since 40c0eec1c and `scripts/gate.sh` stops at `cargo nextest` here, so it was not run: CI runs the full gate.
 - M4a unit: under a filter, Left on a forced-open row does nothing (opening and closing wait for the filter to clear); WAI-ARIA would move to the parent. Review A r2 F3, nit.
 - M4a unit: Review B (conformance) not run: this unit had no subagent tool (no `Agent`), and review A ran through the forked `code-review` skill. The orchestrator should dispatch review B on the PR's head.
 - M4a unit: the Settings route still has no drawer (M3b follow-up), not folded: it needs the filter state and the home screen's navigation lifted out of `index.tsx`. Fits M4b.
