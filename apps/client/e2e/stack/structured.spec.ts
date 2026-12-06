@@ -130,3 +130,21 @@ test("US3-3: a session that asks for the user while elsewhere is listed in the a
   await rows.last().click();
   await expect(page.getByTestId("permission-card").last()).toBeVisible({ timeout: 30_000 });
 });
+
+test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's init, and switches", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  // The dialog sends Auto untouched; the chip shows the mode the daemon stored for the launch.
+  const chip = page.getByTestId("mode-chip");
+  await expect(chip).toHaveText("Mode: Auto", { timeout: 30_000 });
+  // The CLI's `init` reports the launched mode: a build that launched without `--permission-mode auto`
+  // would report Default here, and the session would fall back with the notice.
+  await page.getByLabel("Prompt").fill("hello in auto");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("transcript-view")).toContainText("Echo: hello in auto", { timeout: 30_000 });
+  await expect(chip).toHaveText("Mode: Auto");
+  await expect(page.getByTestId("mode-auto-unavailable")).toHaveCount(0);
+  await chip.click();
+  await page.getByRole("menuitem", { name: "Plan", exact: true }).click();
+  await expect(chip).toHaveText("Mode: Plan", { timeout: 30_000 });
+});
