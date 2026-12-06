@@ -438,6 +438,9 @@ pub enum RequestBody {
         /// The title of the issue or ticket the worktree was made from, when the client holds it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         issue_title: Option<String>,
+        /// The plain-text body of that issue, when the client holds it (#2198).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        issue_body: Option<String>,
     },
     /// Change the named settings of a daemon, leaving the absent ones; answered `settings` with
     /// the daemon's settings after the change (#2061 M5c).
@@ -766,7 +769,7 @@ pub enum BranchSource {
 }
 
 /// One open GitHub issue (#2061 M4c1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct GithubIssue {
     /// Its number.
     pub number: u64,
@@ -778,6 +781,23 @@ pub struct GithubIssue {
     pub updated_at: String,
     /// Who opened it.
     pub author: String,
+    /// Its whole body as plain text, for the prompt's `{issue_body}` (#2198); empty when absent.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+/// The body is user text: it stays out of every log line and panic message (038 FR-025).
+impl std::fmt::Debug for GithubIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GithubIssue")
+            .field("number", &self.number)
+            .field("title", &self.title)
+            .field("labels", &self.labels)
+            .field("updated_at", &self.updated_at)
+            .field("author", &"<redacted>")
+            .field("body", &"<redacted>")
+            .finish()
+    }
 }
 
 /// A pull request's state (#2061 M4c1).

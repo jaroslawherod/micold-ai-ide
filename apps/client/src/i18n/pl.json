@@ -742,6 +742,7 @@
   "shell.account": "Konto",
   "shell.signOut": "Wyloguj się",
   "settings.sections": "Sekcje ustawień",
+  "settings.sections.open": "Otwórz sekcje ustawień",
   "settings.back": "Wszystkie ustawienia",
   "settings.section.appearance": "Wygląd",
   "settings.section.integrations": "Integracje",

@@ -29,7 +29,7 @@ export function matchBranches(rows: BranchRow[], query: string): BranchRow[] {
 }
 
 /** `issueTitle`: the title of the issue or ticket the worktree was made from, for its first prompt (#2061 M6c3). */
-export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: Project; onDismiss(): void; onCreated(location: LocationId, issueTitle?: string): void }) {
+export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: Project; onDismiss(): void; onCreated(location: LocationId, issueTitle?: string, issueBody?: string): void }) {
   const t = useT();
   const { orchestrator } = useApi();
   const [source, setSource] = useState<"new" | "existing" | "issue" | "ticket">("new");
@@ -99,9 +99,10 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
     // The picked issue's title, while the branch is still the one named from it: an edited name may
     // no longer refer to that issue.
     const issueTitle = (source === "issue" || source === "ticket") && name.trim() === autoName.current ? pickedRow.current?.row.title : undefined;
+    const issueBody = issueTitle !== undefined && pickedRow.current?.kind === "issue" ? pickedRow.current.row.body : undefined;
     run(
       () => orchestrator.createWorktree(project.daemonId, project.id, branch, from),
-      (location) => onCreated(location, issueTitle),
+      (location) => onCreated(location, issueTitle, issueBody),
     );
   };
   // The branch name field, typed for a new branch or prefilled from an issue.

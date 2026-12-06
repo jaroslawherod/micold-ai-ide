@@ -1238,6 +1238,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                     labels: vec!["bug".into()],
                     updated_at: "2026-12-01T10:00:00Z".into(),
                     author: "octo".into(),
+                    body: "It crashes.\nSteps below.".into(),
                 }],
                 total_open: 40,
                 complete: false,
