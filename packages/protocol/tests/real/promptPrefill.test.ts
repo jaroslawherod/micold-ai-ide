@@ -25,6 +25,19 @@ describe("RealOrchestratorApi prompt prefill (#2061 M6c3)", () => {
     expect(await read).toBe("Fix #42 Crash");
   });
 
+  it("sends the issue body beside the title, and maps a listed issue's body (#2198)", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.renderPromptTemplate(d1, p1, l1, "Crash", "It crashes");
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type: "render_prompt_template", daemon: "d1", project: "p1", location: "p1#fix-42_crash", issue_title: "Crash", issue_body: "It crashes" });
+    transport.deliver({ id: lastId(), type: "rendered_prompt", text: "Fix Crash: It crashes" });
+    expect(await read).toBe("Fix Crash: It crashes");
+    const list = api.listIssues(d1, p1);
+    transport.deliver({ id: lastId(), type: "issues", issues: [{ number: 42, title: "Crash", labels: [], updated_at: "t", author: "a", body: "It crashes" }, { number: 7, title: "Bare", labels: [], updated_at: "t", author: "a" }], total_open: 2, complete: true });
+    const { issues } = await list;
+    expect(issues[0]?.body).toBe("It crashes");
+    expect(issues[1]).not.toHaveProperty("body");
+  });
+
   it("sends no title it does not hold and reads an answer without text as none", async () => {
     const { api, transport, lastId } = await connected();
     const read = api.renderPromptTemplate(d1, p1, l1);
@@ -54,6 +67,8 @@ describe("mock prompt prefill (#2061 M6c3)", () => {
     expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBeNull();
     await orchestrator.updateSettings(d1, { defaultPromptTemplate: "Fix {issue_title} on {branch} {{ok}}" });
     expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBe("Fix Crash on  {ok}");
+    await orchestrator.updateSettings(d1, { defaultPromptTemplate: "{issue_title}|{issue_body}" });
+    expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash", "It crashes")).toBe("Crash|It crashes");
     for (const bad of ["Fix {issuee_title}", "Fix {", "Fix }"]) {
       control.storePromptTemplate(d1, bad);
       expect(await orchestrator.renderPromptTemplate(d1, p1, l1, "Crash")).toBeNull();

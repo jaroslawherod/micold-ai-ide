@@ -1,0 +1,13 @@
+  ✘  1 [chromium] › e2e/settings-shortcuts.spec.ts:13:1 › below 600 px a drawer button opens the settings sections and picks one (30.0s)
+  ✘  2 [chromium] › e2e/settings-shortcuts.spec.ts:26:1 › a Choice reports its checked state to assistive tech (6.7s)
+  ✓  3 [chromium] › e2e/settings-shortcuts.spec.ts:37:1 › Edit on the start script shows once the daemon says it is editable (2.0s)
+  ✘  4 [chromium] › e2e/settings-shortcuts.spec.ts:43:1 › Edit on the start script never shows for a read-only daemon (6.9s)
+  ✘  5 [chromium] › e2e/settings-shortcuts.spec.ts:52:1 › a worktree made from an issue prefills the issue body into the first prompt (7.0s)
+  ✘  6 [chromium] › e2e/settings-shortcuts.spec.ts:64:1 › Alt+N with no daemon online opens no dialog and shows a toast (6.6s)
+  ✓  7 [chromium] › e2e/settings-shortcuts.spec.ts:74:1 › ? and Alt+N typed in a focused terminal reach it and open no overlay (1.9s)
+    Error: expect(locator).toHaveAttribute(expected) failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toHaveValue(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+  5 failed
+  2 passed (1.1m)

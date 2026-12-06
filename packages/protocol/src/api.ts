@@ -99,7 +99,7 @@ export interface OrchestratorApi {
   /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
   getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
   /** The daemon's default prompt template rendered for a worktree, with the title of the issue or ticket it was made from; `null` when the daemon has no template or it renders blank (#2061 M6c3). */
-  renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string): Promise<string | null>;
+  renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`, and a `defaultPromptTemplate` that does not parse is refused `unknown_placeholder` or `unbalanced_brace` with nothing stored (1161 FR-005). */
   updateSettings(daemon: DaemonId, change: SettingsChange): Promise<DaemonSettings>;
   /** The daemon's start script as its configuration file resolved it, and how this start's run of it went; read only (#2061 M6a3). */
@@ -364,6 +364,8 @@ export interface IssueRow {
   author: string;
   /** RFC 3339. */
   updatedAt: string;
+  /** The whole body as plain text, for `{issue_body}`; absent when the daemon sends none (#2198). */
+  body?: string;
 }
 
 /** What `listIssues` returns: `complete` when every open issue is held, so a search can stay local. */
