@@ -18,6 +18,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
+| #2209 | close | open | |
 | #2186 | M3 | merged | b9fd89a09 |
 | #2159 | M2 | merged | eed9787a7 |
 | #2153 | M1 | merged | 04b7c66cc |
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T019 | full | CA core + token enrollment over HTTPS endpoint and `micold-daemon enroll` | #2153 | merged 04b7c66 |
 | M2 | T020–T032 | full | Renewal, revocation disconnect, identity from cert, CA doc | #2159 | merged eed9787a7 |
 | M3 | T033–T039 | full | Owner client API and web token UI, e2e | #2186 | merged b9fd89a09 |
-| close | T040 | docs | Quickstart walk-through, no code: done in the close PR | close PR | open |
+| close | T040 | docs | Quickstart walk-through, no code: done in the close PR | #2209 | open |
 
 ## Decisions
 
