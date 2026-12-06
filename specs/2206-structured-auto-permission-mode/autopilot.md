@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2206
 - **Worktree branch**: claude/project-thread-gikhsm
 - **Started**: 2026-12-06
-- **Phase**: close
-- **Next step**: close review round 2 (sonnet, fix diff from snapshot daef1be…) then finish the ledger (Phase done, handoff) and push
+- **Phase**: done
+- **Next step**: handoff (merge #2217, then the close PR; close issue #2206)
 
 ## Pull requests
 
@@ -73,6 +73,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Close 2206 | 1 | close | b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | pending |
 | Close 2206 | 1 | close | 2d6a612bf317746bc8fd5bde8cceb36050219643 | daef1be16fad2e4c7ff96cbe0691062a517cc6c8:b540c1d21fb46e1d1b0f3049b0a235ad6fa8bb7e | CHANGES (F1-F2 MAJOR, F3-F4 MINOR; all fixed in 2d6a612bf317746bc8fd5bde8cceb36050219643) |
 | Close 2206 | 2 | close | cc2173c5c968317f7dcb7b21be298c008206cad7 | 32a64c5129e98e9a4557b1d9df0d0c8c49a9d33f:cc2173c5c968317f7dcb7b21be298c008206cad7 | pending |
+| Close 2206 | 2 | close | cc2173c5c968317f7dcb7b21be298c008206cad7 | 32a64c5129e98e9a4557b1d9df0d0c8c49a9d33f:cc2173c5c968317f7dcb7b21be298c008206cad7 | CLEAN |
 
 ## Declined review findings
 
