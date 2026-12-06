@@ -543,7 +543,7 @@ mod tests {
     #[test]
     fn a_session_changed_replaces_that_sessions_summary_only() {
         let (a, b) = (SessionId::new(), SessionId::new());
-        let mut held = vec![
+        let mut held = [
             summary(a, SessionLabel::Pending),
             summary(b, SessionLabel::Pending),
         ];
