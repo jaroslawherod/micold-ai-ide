@@ -2,6 +2,11 @@
 # scripts/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
 # naming Claude Code when the daemon image lacks it, fails on an unwritable HOME, and runs the real
 # `claude --version` with the image's own PATH (never the fake's).
+#
+# #2199: then the flow against a stub kubectl and a stub /api/ws: a worktree, the REAL claude's own
+# screen ("Claude Code") in a session there before the stand-in CLI is planted, a scripted session in
+# the same worktree that pushes, and the assertions on the fake GitHub's record of the push (branch,
+# commit, token) and on the worktree (clean, ahead 0). The probe stops there (MICOLD_PROBE_STOP_AFTER).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -19,10 +24,89 @@ echo "$*" >>"$STUB_LOG"
 case "$*" in
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
   *'HOME is not set'*) [ -z "${STUB_RO_HOME:-}" ] || { echo "touch: Read-only file system" >&2; exit 1; } ;;
-  *) echo "stub kubectl reached the fake-CLI step" >&2; exit 42 ;;
+  *"get --raw"*"/__pushes") printf '%s\n' "${STUB_PUSHES:-[]}" ;;
+  *"cat >/tmp/fake-bin/claude"*) echo planted >>"$STUB_LOG" ;;
+  *"worktree list --porcelain"*) echo /data/octo/repo/.claude/worktrees/probe-work ;;
+  *"git rev-parse HEAD"*) echo "$STUB_HEAD" ;;
+  *"git status --porcelain"*) printf '%s' "${STUB_STATUS:-}" ;;
+  *"git rev-list --count"*) echo "${STUB_AHEAD:-0}" ;;
+  *"rm -f /tmp/fake-bin/claude"*) ;;
+  *) echo "stub kubectl: unexpected $*" >&2; exit 42 ;;
 esac
 STUB
 chmod +x "$tmp/bin/kubectl"
+# The stub /api/ws: the requests the probe makes up to the push flow; the sessions are s1 (the real
+# claude), s2 (the stand-in at the root) and s3 (the scripted push in the worktree).
+cat >"$tmp/api.mjs" <<'JS'
+import { createServer } from "node:http";
+import { createHash } from "node:crypto";
+const [port] = process.argv.slice(2);
+const HEAD = process.env.STUB_HEAD;
+const text = [process.env.STUB_REAL_TEXT, "fake-claude: ready in /data/octo/repo\r\nfake-claude: readme: # hello from the fake GitHub\r\n",
+  process.env.STUB_PUSH_TEXT ?? `fake-claude: pushed ${HEAD}\r\n`];
+const frame = (s) => { const b = Buffer.from(s); const h = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); return Buffer.concat([h, b]); };
+const srv = createServer((req, res) => res.end("x"));
+srv.on("upgrade", (req, sock) => {
+  const key = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
+  let buf = Buffer.alloc(0);
+  sock.on("data", (d) => {
+    buf = Buffer.concat([buf, d]);
+    for (;;) {
+      if (buf.length < 2) return;
+      let len = buf[1] & 0x7f, at = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+      if (buf.length < at + 4 + len) return;
+      const mask = buf.subarray(at, at + 4), op = buf[0] & 0x0f;
+      const body = Buffer.from(buf.subarray(at + 4, at + 4 + len).map((x, i) => x ^ mask[i % 4])).toString();
+      buf = buf.subarray(at + 4 + len);
+      if (op === 1) answer(JSON.parse(body));
+    }
+  });
+  sock.on("error", () => {});
+  let sessions = 0;
+  const send = (o) => sock.write(frame(JSON.stringify(o)));
+  function answer(r) {
+    const reply = (o) => send({ id: r.id, ...o });
+    switch (r.type) {
+      case "list_daemons": return reply({ type: "daemons", rows: [{ id: "d1", status: "online" }] });
+      case "list_providers": return reply({ type: "providers", rows: ["claude_code"] });
+      case "add_github_token": return reply({ type: "github_token_list", tokens: [] });
+      case "add_project": return reply({ type: "project_added", project: "p1" });
+      case "subscribe": return reply({ type: "snapshot", snapshot: { projects: [{ id: "p1" }], locations: [{ id: "p1#", project_id: "p1", is_default: true }] } });
+      case "create_worktree": return reply({ type: "worktree_created", location: "p1#probe-work" });
+      case "create_session": return reply({ type: "session_created", session: `s${++sessions}` });
+      case "open_terminal": {
+        reply({ type: "terminal_opened" });
+        const data = Buffer.from(text[Number(r.session.slice(1)) - 1]).toString("base64");
+        return send({ type: "terminal_output", session: r.session, data });
+      }
+      case "end_session": return reply({ type: "ok" });
+      default: return reply({ type: "error", code: "stub", message: `the stub does not know ${r.type}` });
+    }
+  }
+});
+srv.listen(Number(port), "127.0.0.1");
+JS
+port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+GOOD_HEAD=0123456789abcdef0123456789abcdef01234567
+GOOD_PUSH="[{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"}]"
+REAL=$'\e[1mWelcome to Claude\e[1C Code v2.1.337\e[0m\r\nLet\'s get started.\r\n'
+pids=()
+trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$tmp"' EXIT
+# flow <name> <expected stderr text, or "ok"> VAR=value...: one probe run against a fresh stub API.
+flow() {
+  local name="$1" want="$2" p; shift 2
+  p="$(port)"
+  local scenario=(STUB_HEAD="$GOOD_HEAD" STUB_PUSHES="$GOOD_PUSH" STUB_REAL_TEXT="$REAL" "$@")
+  env "${scenario[@]}" node "$tmp/api.mjs" "$p" >/dev/null 2>&1 & pids+=($!); sleep 0.5
+  : >"$tmp/log"
+  if env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "${scenario[@]}" \
+      MICOLD_LOCAL_API_PORT="$p" MICOLD_PROBE_TIMEOUT=3 MICOLD_PROBE_STOP_AFTER=push "$PROBE" >"$tmp/o" 2>&1; then
+    [ "$want" = ok ] && pass "$name" || fail "$name: passed, wanted: $want"
+  elif [ "$want" != ok ] && grep -qF -- "$want" "$tmp/o"; then pass "$name"
+  else fail "$name: $(tail -n 3 "$tmp/o")"; fi
+}
 run() { env PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" "$@" "$PROBE" >"$tmp/o" 2>&1; }
 
 : >"$tmp/log"
@@ -33,7 +117,22 @@ if run STUB_RO_HOME=1; then fail "passed with a read-only HOME"
 elif grep -q "HOME is not writable in daemon-0" "$tmp/o"; then pass "names the unwritable HOME"; else fail "ro home: $(cat "$tmp/o")"; fi
 
 : >"$tmp/log"
-run X=1; rc=$?
-if [ "$rc" = 42 ] && grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
-  pass "runs the real claude on the image's PATH, then goes on to the fake CLI"; else fail "good: rc $rc $(cat "$tmp/o") $(cat "$tmp/log")"; fi
+flow "a worktree, the real claude's screen, then a commit and a push the fake GitHub received" ok
+if grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
+  pass "runs the real claude on the image's PATH"; else fail "version check: $(cat "$tmp/log")"; fi
+rm_at="$(grep -n 'rm -f /tmp/fake-bin/claude' "$tmp/log" | head -n 1 | cut -d: -f1)"; plant_at="$(grep -n '^planted$' "$tmp/log" | head -n 1 | cut -d: -f1)"
+if [ -n "$rm_at" ] && [ -n "$plant_at" ] && [ "$rm_at" -lt "$plant_at" ]; then
+  pass "clears a leftover stand-in first and plants the stand-in only after the real claude's session"
+else fail "order: $(cat "$tmp/log")"; fi
+grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude drew its own screen ("Claude Code")' "$tmp/o" \
+  && pass "reports the worktree and the real claude's screen" || fail "report: $(cat "$tmp/o")"
+
+flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
+flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
+flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'
+flow "fails when the fake GitHub received no push" "the fake GitHub received no push of probe-pushed" STUB_PUSHES='[]'
+flow "fails when the push carried another token" "the push carried a token other than the project's" STUB_PUSHES="${GOOD_PUSH/fake-good-probe-push-token/fake-good-other}"
+flow "fails when the fake GitHub has another commit" "the fake GitHub received" STUB_PUSHES="${GOOD_PUSH/0123456789abcdef/ffffffffffffffff}"
+flow "fails when the worktree is dirty after the push" "the worktree is not clean after the push" STUB_STATUS=$' M README.md\n'
+flow "fails when the worktree is ahead of the push" "the worktree is 1 commits ahead" STUB_AHEAD=1
 exit "$failures"
