@@ -524,6 +524,7 @@ mod tests {
             provider: AiCli::ClaudeCode,
             kind: Default::default(),
             permission_mode: Default::default(),
+            auto_unavailable: false,
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
