@@ -48,7 +48,13 @@ async function stackUp(child: ChildProcess, log: () => string): Promise<void> {
   throw new Error(`the stack did not come up in 60 s:\n${log()}`);
 }
 
+export const STACK_ENROLL_PORT = Number(process.env.MICOLD_LOCAL_ENROLL_PORT ?? 8732);
+export const STACK_LINK_PORT = STACK_ENROLL_PORT + 1;
+
 export interface StackOptions {
+  /** Turns on the enrollment endpoint on `STACK_ENROLL_PORT` and the TLS link listener on `STACK_LINK_PORT` (#1729). */
+  enroll?: boolean;
+
   /** A directory put first on the daemon's `PATH`, e.g. one holding a stand-in agent CLI. */
   pathFirst?: string;
   /** Keeps the orchestrator and web server up when the daemon alone is stopped (its pid is in `<dir>/daemon.pid`). */
@@ -66,6 +72,7 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
       ...(options.pathFirst ? { PATH: `${options.pathFirst}${delimiter}${process.env.PATH ?? ""}` } : {}),
       MICOLD_LOCAL_MODE: "process",
       MICOLD_LOCAL_DEMO: "1",
+      ...(options.enroll ? { MICOLD_LOCAL_ENROLL_PORT: String(STACK_ENROLL_PORT), MICOLD_LOCAL_LINK_PORT: String(STACK_LINK_PORT) } : {}),
       ...(options.daemonOptional ? { MICOLD_LOCAL_DAEMON_OPTIONAL: "1" } : {}),
       MICOLD_LOCAL_DIR: dir,
       MICOLD_LOCAL_API_PORT: String(STACK_API_PORT),

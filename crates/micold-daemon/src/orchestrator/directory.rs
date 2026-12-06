@@ -303,6 +303,19 @@ pub trait LinkDirectory: Send + Sync {
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
         async { Err(unsupported()) }.boxed()
     }
+    /// The enrollment service (#1729), where this orchestrator has a CA; the Owner's enrollment
+    /// requests are refused `unsupported` without it.
+    fn enrollment_service(
+        &self,
+    ) -> Option<Arc<micold_core::orchestrator::enroll::EnrollmentService>> {
+        None
+    }
+    /// The time the enrollment rules read, Unix seconds.
+    fn enrollment_now(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
     /// Drop an offline daemon from the registry; an online one is refused `daemon_online`
     /// (#2061 M5g3a).
     fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
@@ -3110,6 +3123,16 @@ impl LinkDirectory for InProcess {
         self.tokens.clone()
     }
 
+    fn enrollment_service(
+        &self,
+    ) -> Option<Arc<micold_core::orchestrator::enroll::EnrollmentService>> {
+        self.shared.enrollment().cloned()
+    }
+
+    fn enrollment_now(&self) -> u64 {
+        self.shared.wall_secs()
+    }
+
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
         async move {
             // The notices are in the store: read them off the runtime's thread.
@@ -3117,7 +3140,7 @@ impl LinkDirectory for InProcess {
             let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
                 .await
                 .unwrap_or_default();
-            Ok(self
+            let details: Vec<DaemonDetail> = self
                 .shared
                 .registry()
                 .list()
@@ -3127,7 +3150,9 @@ impl LinkDirectory for InProcess {
                     detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
                     detail
                 })
-                .collect())
+                .collect();
+            super::enroll_api::with_certs(self.enrollment_service(), details, self.enrollment_now())
+                .await
         }
         .boxed()
     }
@@ -3801,6 +3826,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         protocol_version: record.protocol_version,
         last_seen: record.last_seen,
         capabilities: record.capabilities.iter().cloned().collect(),
+        cert: None,
         env_notice: Vec::new(),
     }
 }

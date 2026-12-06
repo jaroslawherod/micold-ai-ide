@@ -232,6 +232,69 @@ pub struct EnrollmentService {
     lifetime: CertLifetime,
     nonces: Mutex<HashMap<[u8; NONCE_LEN], u64>>,
     watch: RevocationWatch,
+    endpoints: Option<Endpoints>,
+}
+
+/// The URLs a new daemon uses to reach this orchestrator, as an Owner's create reply names them
+/// (#1729 FR-019): set once from the configuration the listener was started with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoints {
+    /// The orchestrator's public base URL (`--public-url`), for pairing links.
+    pub url: String,
+    /// The full enrollment URL, `https://<host>[:<port>]/v1/enroll`.
+    pub enroll_url: String,
+}
+
+/// Why a pending token was not revoked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevokeTokenRefusal {
+    /// No such token.
+    Unknown,
+    /// The token was redeemed, revoked or has expired: only a pending one is revoked.
+    NotPending,
+    /// The store failed.
+    Failed(String),
+}
+
+impl RevokeTokenRefusal {
+    /// The refusal for a store failure while revoking a token read as pending: a store refusal
+    /// means it was redeemed in between (the conditional update lost the race), so it is no
+    /// longer pending; any other failure is the store's.
+    fn from_revoke(error: StoreError) -> Self {
+        match error {
+            StoreError::Refused { .. } => Self::NotPending,
+            other => Self::Failed(other.to_string()),
+        }
+    }
+}
+
+impl From<StoreError> for RevokeTokenRefusal {
+    fn from(error: StoreError) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
+/// Where an enrolled daemon's certificate stands at a moment (FR-022). `renewing` is a UI hint
+/// derived from the expiry window, never a state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CertState {
+    /// Not revoked and not past its expiry.
+    Valid,
+    /// Past its expiry and not renewed.
+    Expired,
+    /// Revoked for good.
+    Revoked,
+}
+
+impl CertState {
+    /// The name the API uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Valid => "valid",
+            Self::Expired => "expired",
+            Self::Revoked => "revoked",
+        }
+    }
 }
 
 impl EnrollmentService {
@@ -251,7 +314,20 @@ impl EnrollmentService {
             lifetime,
             nonces: Mutex::default(),
             watch: RevocationWatch::default(),
+            endpoints: None,
         }
+    }
+
+    /// This service, naming `endpoints` in what an Owner is shown for a new token.
+    #[must_use]
+    pub fn with_endpoints(mut self, endpoints: Endpoints) -> Self {
+        self.endpoints = Some(endpoints);
+        self
+    }
+
+    /// The URLs a daemon enrolls through, when the listener's configuration named them.
+    pub fn endpoints(&self) -> Option<&Endpoints> {
+        self.endpoints.as_ref()
     }
 
     /// The CA this service signs with.
@@ -314,6 +390,49 @@ impl EnrollmentService {
     pub fn revoke_token(&self, actor: &UserId, token_id: &str, now: u64) -> Result<(), StoreError> {
         self.store.revoke_enrollment(token_id, now)?;
         self.audit_row(now, actor.as_str(), action::TOKEN_REVOKED, token_id, "")
+    }
+
+    /// Revoke `token_id` only while it is pending: a redeemed, revoked or expired token is
+    /// refused [`RevokeTokenRefusal::NotPending`] and nothing is written (FR-019).
+    pub fn revoke_pending_token(
+        &self,
+        actor: &UserId,
+        token_id: &str,
+        now: u64,
+    ) -> Result<(), RevokeTokenRefusal> {
+        let row = self
+            .store
+            .enrollments()?
+            .into_iter()
+            .find(|row| row.token_id == token_id)
+            .ok_or(RevokeTokenRefusal::Unknown)?;
+        if row.state(now) != super::auth::EnrollmentState::Pending {
+            return Err(RevokeTokenRefusal::NotPending);
+        }
+        self.revoke_token(actor, token_id, now)
+            .map_err(RevokeTokenRefusal::from_revoke)
+    }
+
+    /// Every enrolled daemon's certificate state and expiry at `now` (FR-022).
+    pub fn cert_states(
+        &self,
+        now: u64,
+    ) -> Result<HashMap<WireDaemonId, (CertState, u64)>, StoreError> {
+        Ok(self
+            .store
+            .enrolled_daemons()?
+            .into_iter()
+            .map(|row| {
+                let state = if row.revoked_at.is_some() {
+                    CertState::Revoked
+                } else if now >= row.current_expires_at {
+                    CertState::Expired
+                } else {
+                    CertState::Valid
+                };
+                (row.daemon_id, (state, row.current_expires_at))
+            })
+            .collect())
     }
 
     /// Enroll a daemon: check the token, check the CSR, sign, and spend the token atomically.
@@ -1523,5 +1642,24 @@ mod tests {
                 Err(EnrollRefusal::Revoked)
             );
         }
+    }
+
+    #[test]
+    fn a_store_refusal_while_revoking_is_not_pending_other_failures_stay_failures() {
+        let refused = StoreError::Refused {
+            reason: "the enrollment was already redeemed".to_owned(),
+        };
+        assert_eq!(
+            RevokeTokenRefusal::from_revoke(refused),
+            RevokeTokenRefusal::NotPending
+        );
+        let lost = StoreError::Unavailable {
+            target: "db:5432".to_owned(),
+            reason: "gone".to_owned(),
+        };
+        assert!(matches!(
+            RevokeTokenRefusal::from_revoke(lost),
+            RevokeTokenRefusal::Failed(_)
+        ));
     }
 }

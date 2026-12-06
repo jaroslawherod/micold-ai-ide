@@ -42,6 +42,36 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// Create a one-time enrollment token; answered `enrollment_token_created`, the only reply
+    /// that carries the secret (#1729 FR-019). Owner only.
+    CreateEnrollmentToken {
+        /// Seconds it stays valid, 300 to 86400; 3600 when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_seconds: Option<u64>,
+        /// A note shown beside the token.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        /// The daemon id the token enrolls, when the Owner fixes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bound_daemon_id: Option<String>,
+    },
+    /// Every enrollment token, newest first, never with its secret; answered `enrollment_tokens`
+    /// (#1729 FR-019). Owner only.
+    ListEnrollmentTokens,
+    /// Revoke a pending enrollment token; answered `ok`, or refused `not_pending` when it was
+    /// redeemed, revoked or expired (#1729 FR-019). Owner only.
+    RevokeEnrollmentToken {
+        /// The token's public id.
+        token_id: String,
+    },
+    /// Revoke an enrolled daemon for good and close its links; answered `ok` (#1729 FR-019).
+    /// Owner only.
+    RevokeDaemon {
+        /// The daemon's id.
+        daemon_id: String,
+        /// Why, kept in the audit trail.
+        reason: String,
+    },
     /// Every session across all daemons; answered `sessions`.
     ListSessions,
     /// One structured session's content; answered `session_content`.
@@ -1381,6 +1411,10 @@ impl RequestBody {
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
             | Self::UpdateProject { .. }
+            | Self::CreateEnrollmentToken { .. }
+            | Self::ListEnrollmentTokens
+            | Self::RevokeEnrollmentToken { .. }
+            | Self::RevokeDaemon { .. }
             | Self::Ping
             | Self::ListDaemons
             | Self::ListDaemonDetails
@@ -1480,6 +1514,13 @@ pub enum ServerBody {
     DaemonDetails {
         /// In the registry's order (by id).
         rows: Vec<DaemonDetail>,
+    },
+    /// The answer to `create_enrollment_token`: the secret, once (#1729 FR-019).
+    EnrollmentTokenCreated(CreatedEnrollmentToken),
+    /// The answer to `list_enrollment_tokens`: newest first, never a secret.
+    EnrollmentTokens {
+        /// The tokens.
+        tokens: Vec<EnrollmentTokenRow>,
     },
     /// The answer to `list_sessions`.
     Sessions {
@@ -2109,6 +2150,73 @@ pub struct DaemonDetail {
     /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_notice: Vec<String>,
+    /// Its certificate, when it enrolled with one (#1729 FR-022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert: Option<DaemonCert>,
+}
+
+/// A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).
+/// Its `Debug` hides the secret.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CreatedEnrollmentToken {
+    /// The public id.
+    pub token_id: String,
+    /// The secret, `mce_...`: this reply is the only place it appears.
+    pub token: String,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// The orchestrator's public base URL; empty when it has none.
+    pub url: String,
+    /// The full enrollment URL a daemon posts to.
+    pub enroll_url: String,
+    /// SHA-256 of the CA certificate, lower-case hex: the pin a daemon checks.
+    pub ca_sha256: String,
+    /// The `micold-daemon enroll` command for this token.
+    pub command: String,
+    /// The TOML keys for the same enrollment.
+    pub config_line: String,
+}
+
+impl std::fmt::Debug for CreatedEnrollmentToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedEnrollmentToken")
+            .field("token_id", &self.token_id)
+            .field("token", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An enrollment token as the list shows it: no secret, not even a hash (#1729 FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EnrollmentTokenRow {
+    /// The public id.
+    pub token_id: String,
+    /// `pending`, `redeemed`, `revoked` or `expired`.
+    pub state: String,
+    /// Who created it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// The note, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The daemon that redeemed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_by_daemon: Option<String>,
+}
+
+/// An enrolled daemon's certificate as the Daemons list shows it (#1729 FR-022).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DaemonCert {
+    /// `valid`, `expired` or `revoked`.
+    pub state: String,
+    /// Unix seconds its newest certificate expires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
 }
 
 /// A daemon's link state.

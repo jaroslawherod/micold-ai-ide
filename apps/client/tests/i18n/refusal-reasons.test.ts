@@ -73,6 +73,13 @@ const REASONS = [
   "pr_moved",
   "diff_too_large",
   "daemon_online",
+  // Enrollment tokens (#1729 FR-019, crates/micold-daemon/src/orchestrator/enroll_api.rs).
+  "not_pending",
+  "ttl_out_of_range",
+  "invalid_label",
+  "invalid_daemon_id",
+  "daemon_enrolled",
+  "enroll_not_configured",
 ];
 
 describe("refusal reasons", () => {
