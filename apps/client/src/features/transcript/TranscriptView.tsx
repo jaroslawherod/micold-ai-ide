@@ -9,7 +9,7 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Switch, Text, useTheme } from "react-native-paper";
-import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type ProjectId, type SessionId } from "@micold/protocol";
+import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -137,6 +137,9 @@ export interface TranscriptViewProps {
   sessionId: SessionId;
   /** The session row's effort level; absent is the agent's default (#2061 T057). */
   effort?: string;
+  /** The session row's permission mode and whether Auto fell back to Default (#2206 FR-009, FR-013). */
+  permissionMode?: PermissionMode;
+  autoUnavailable?: boolean;
   /** The session row's subagent runs (#2061 T059). */
   agents?: readonly AgentRow[];
 }
@@ -146,7 +149,7 @@ const NO_AGENTS: readonly AgentRow[] = [];
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
-export function TranscriptView({ daemon, project, sessionId, effort, agents = NO_AGENTS }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, effort, permissionMode, autoUnavailable, agents = NO_AGENTS }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -252,7 +255,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, agents = NO
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-        <Composer daemon={daemon} sessionId={sessionId} effort={effort} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+        <Composer daemon={daemon} sessionId={sessionId} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
       </ScrollView>
     </View>
   );

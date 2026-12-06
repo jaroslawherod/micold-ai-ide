@@ -2,14 +2,17 @@
 // one of the agent providers that daemon offers or Terminal. A refusal is shown translated and the
 // form stays open; with no daemon online the form says so and cannot be sent. It opens on the selected
 // worktree, else the open session's, and on the daemon's default kind (2174 FR-010); a search box
-// filters the locations (FR-011), and Start is its one filled button (FR-012).
+// filters the locations (FR-011), and Start is its one filled button (FR-012). A structured session
+// also offers its permission mode, Auto pre-selected and always sent; Bypass asks first (#2206 FR-012).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Dialog, Searchbar, Text, TextInput } from "react-native-paper";
 import { AppDialog } from "../../components/AppDialog";
-import type { DaemonId, Location, LocationId, NewSessionKind, Project, ProjectId, SessionId } from "@micold/protocol";
+import type { DaemonId, Location, LocationId, NewSessionKind, PermissionMode, Project, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { Choice } from "../../components/Choice";
+import { BypassConfirmDialog } from "./BypassConfirmDialog";
+import { DEFAULT_PERMISSION_MODE, PERMISSION_MODES } from "./permissionModes";
 import { useT } from "../../i18n/IntlProvider";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -26,6 +29,8 @@ export interface FirstPromptSource {
   daemon: DaemonId;
   project: ProjectId;
   issueTitle?: string;
+  /** The plain-text body of that issue, for `{issue_body}` (#2198). */
+  issueBody?: string;
 }
 
 export interface NewSessionDialogProps {
@@ -87,11 +92,15 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   // Checked by default: the structured transcript is the way sessions run for now (#2205).
   const [structured, setStructured] = useState(true);
   const offersStructured = STRUCTURED_PROVIDERS.has(kind);
+  // The mode of a structured session: Auto until the user picks another, never Bypass unasked (FR-010).
+  const [mode, setMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
+  const [confirmingBypass, setConfirmingBypass] = useState(false);
+  const offersMode = offersStructured && structured;
   const { busy, failure, run } = useRequest();
   // The first prompt: the rendered template until the user types in the field, then theirs (1161 FR-007).
   const [prompt, setPrompt] = useState("");
   const edited = useRef(false);
-  const { daemon: promptDaemon, project: promptProject, issueTitle } = firstPrompt ?? {};
+  const { daemon: promptDaemon, project: promptProject, issueTitle, issueBody } = firstPrompt ?? {};
   // Only an agent's session in the new worktree itself takes it: a plain terminal runs a shell.
   const offersPrompt = firstPrompt !== undefined && kind !== TERMINAL && (picked ?? firstChoice) === locationId;
 
@@ -99,14 +108,14 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     if (!visible || !promptDaemon || !promptProject || !locationId) return;
     let current = true;
     // No template, or a failed render, leaves the field empty: it never stops the start (1161 FR-012).
-    orchestrator.renderPromptTemplate(promptDaemon, promptProject, locationId, issueTitle).then(
+    orchestrator.renderPromptTemplate(promptDaemon, promptProject, locationId, issueTitle, issueBody).then(
       (text) => current && !edited.current && setPrompt(text ?? ""),
       () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [orchestrator, visible, promptDaemon, promptProject, locationId, issueTitle]);
+  }, [orchestrator, visible, promptDaemon, promptProject, locationId, issueTitle, issueBody]);
 
   useEffect(() => {
     // Another daemon offers other providers: forget the old list and choice until it answers.
@@ -114,6 +123,8 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     setKind(undefined);
     setDefaultKind(undefined);
     setStructured(true);
+    setMode(DEFAULT_PERMISSION_MODE);
+    setConfirmingBypass(false);
     setKindKnown(false);
     if (!visible || !daemon) return;
     let current = true;
@@ -141,11 +152,12 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.project.daemonId, project: choice.project.id, location: choice.location.id };
     // Exactly what the field holds; a blank one is no prompt (1161 FR-006, FR-007).
-    const options = { ...(offersStructured && structured ? { structured: true } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
+    const options = { ...(offersMode ? { structured: true, permissionMode: mode } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
     run(() => (Object.keys(options).length ? orchestrator.createSession(where, chosen, options) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
   return (
+    <>
     <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="new-session-dialog">
       <Dialog.Title>{t("session.new.title")}</Dialog.Title>
       <Dialog.ScrollArea>
@@ -170,6 +182,19 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
                 <View>
                   <Choice role="checkbox" checked={structured} onPress={() => setStructured((v) => !v)} label={t("session.new.structured")} />
                   <Text variant="bodySmall">{t("session.new.structuredHint")}</Text>
+                </View>
+              ) : null}
+              {offersMode ? (
+                <View testID="new-session-mode">
+                  <Text variant="labelLarge">{t("mode.label")}</Text>
+                  <View accessibilityRole="radiogroup" accessibilityLabel={t("mode.label")}>
+                    {PERMISSION_MODES.map((m) => (
+                      <View key={m.value}>
+                        <Choice checked={mode === m.value} onPress={() => (m.bypass ? setConfirmingBypass(true) : setMode(m.value))} label={t(m.label)} />
+                        <Text variant="bodySmall">{t(m.hint)}</Text>
+                      </View>
+                    ))}
+                  </View>
                 </View>
               ) : null}
               {offersPrompt ? (
@@ -228,5 +253,15 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
         </Button>
       </Dialog.Actions>
     </AppDialog>
+      {confirmingBypass ? (
+        <BypassConfirmDialog
+          onConfirm={() => {
+            setMode("bypass");
+            setConfirmingBypass(false);
+          }}
+          onCancel={() => setConfirmingBypass(false)}
+        />
+      ) : null}
+    </>
   );
 }

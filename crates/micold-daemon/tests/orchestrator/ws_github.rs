@@ -196,6 +196,12 @@ async fn issues_are_listed_and_searched_and_worktrees_show_their_pull_request_an
                 total_open: 2,
                 next_cursor: None,
             })
+            // The list query carries no bodies: they come from the description pass (#2198).
+            .with_descriptions(Ok(micold_core::github::DescriptionPage {
+                descriptions: vec![(12, "Login".into())],
+                bodies: vec![(12, "Login fails on retry.".into())],
+                next_cursor: None,
+            }))
             .with_search(Ok(vec![issue(12, "Login fails")]))
             .with_lookup(Err(IssueLookupError::NotOpenIssue { closed: true })),
         prs: FakePullRequestSource::new()
@@ -212,7 +218,8 @@ async fn issues_are_listed_and_searched_and_worktrees_show_their_pull_request_an
     assert_eq!(
         listed["issues"][0],
         json!({"number":12,"title":"Login fails","labels":["bug"],
-               "updated_at":"2026-12-01T10:00:00Z","author":"octo"}),
+               "updated_at":"2026-12-01T10:00:00Z","author":"octo",
+               "body":"Login fails on retry."}),
         "{listed}"
     );
 

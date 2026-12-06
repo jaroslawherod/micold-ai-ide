@@ -427,8 +427,9 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
         location: &'a str,
         issue_title: Option<&'a str>,
+        issue_body: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
-        let _ = (daemon, project, location, issue_title);
+        let _ = (daemon, project, location, issue_title, issue_body);
         async { Err(unsupported()) }.boxed()
     }
     /// Change the named settings of `daemon`; its settings after the change (#2061 M5c).
@@ -1164,9 +1165,18 @@ impl InProcess {
             } else {
                 micold_core::session::SessionKind::Terminal
             },
-            // #2206: an explicit mode is kept; absent stays Default until the web client chooses
-            // (M2).
-            permission_mode: permission_mode.map(Into::into).unwrap_or_default(),
+            // #2206 FR-005: an explicit mode is kept; a structured Claude session that named none
+            // starts in Auto when its daemon announces `permission-auto/1`, else in Default.
+            permission_mode: permission_mode.map(Into::into).unwrap_or_else(|| {
+                if structured
+                    && provider == AiCli::ClaudeCode
+                    && self.announced(daemon, CAP_PERMISSION_AUTO)
+                {
+                    micold_core::session::PermissionMode::Auto
+                } else {
+                    micold_core::session::PermissionMode::default()
+                }
+            }),
             // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
             first_prompt,
         };
@@ -1948,6 +1958,7 @@ impl InProcess {
                 labels: i.labels,
                 updated_at: i.updated_at,
                 author: i.author,
+                body: i.body,
             })
             .collect();
         Ok((issues, total_open, complete))
@@ -2278,6 +2289,7 @@ impl InProcess {
         project: &str,
         location: &str,
         issue_title: Option<&str>,
+        issue_body: Option<&str>,
     ) -> Result<Option<String>, ApiError> {
         let (conversation, catalog) = self.welcome(daemon).await?;
         let (_, dir, worktree) = find_location(&catalog, project, location)?;
@@ -2289,6 +2301,7 @@ impl InProcess {
             None => WorktreeFacts::default(),
         };
         facts.issue_title = issue_title.unwrap_or_default().to_owned();
+        facts.issue_body = issue_body.unwrap_or_default().to_owned();
         let template = conversation
             .welcomed()
             .map(|(_, settings)| settings.default_prompt_template.as_str())
@@ -3675,8 +3688,10 @@ impl LinkDirectory for InProcess {
         project: &'a str,
         location: &'a str,
         issue_title: Option<&'a str>,
+        issue_body: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
-        self.prefill(daemon, project, location, issue_title).boxed()
+        self.prefill(daemon, project, location, issue_title, issue_body)
+            .boxed()
     }
 
     fn update_settings<'a>(

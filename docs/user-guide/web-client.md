@@ -175,18 +175,37 @@ pick **claude_code**; **Structured transcript** is ticked already (untick it for
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
-- **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Default**
-  (asks as your rules say), **Accept edits**, **Plan**, **Bypass** (never asks) or **Auto**. In Auto
-  Claude's own classifier approves routine requests (reading files, edits and commands that are
-  clearly safe) and blocks the risky ones, which then reach you as the permission cards above, so a
-  session can run unattended without Bypass. A client of the web API picks the mode with
-  `permission_mode` on `create_session` (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and
-  changes a running session's with `set_permission_mode`; a session created without one still starts
-  in **Default**, and the **New session** dialog has no mode control yet. Sessions that already
-  exist keep the mode they have. When your account, your organisation's settings or the model do
-  not allow Auto, Claude Code starts in Default instead; the session's row then carries
-  `auto_unavailable` (the session asks as in Default), and choosing a mode clears it. A terminal
-  session has no permission mode, and a daemon that predates Auto refuses it.
+- **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
+  **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
+  structured session starts in Auto**, so it can run unattended without Bypass: Claude's own
+  classifier approves routine requests (reading files, edits and commands that are clearly safe) and
+  blocks the risky ones, which then reach you as the permission cards above.
+  - **Choosing at the start**: in **New session**, once **Structured transcript** is ticked, a **Permission
+    mode** list shows the five modes, each with a one-line description and **Auto** selected. Pick
+    another to start the session in it. The list is not shown for a terminal session, which has no
+    permission mode.
+  - **Changing it later**: the **Mode** chip beside **Effort** under the transcript names the
+    session's mode; choose another from its list at any time. The change takes effect for the next
+    request without a restart and without losing the conversation, and every window shows it. If the
+    change is refused, the chip says the mode was not changed and why.
+  - **Bypass asks first**: choosing **Bypass**, in the dialog or on the chip, opens a confirmation
+    saying that Claude will then run every tool, edit and command without asking; **Use Bypass**
+    confirms and **Cancel** (or **Escape**) leaves the mode as it was. Bypass is never the default.
+  - **When Auto is not available**: if your account, your organisation's settings or the model do not
+    allow Auto, Claude Code starts in Default instead. The session then shows the mode **Default** and
+    a notice, "Auto is not available for this session ...", and it asks before using tools until you
+    pick a mode again. A daemon that predates Auto refuses a session started in Auto, saying to update it or
+    choose another mode.
+  - **Existing sessions** keep the mode they have; only sessions created after this change start in
+    Auto. A session you set to Default stays in Default when it is restarted or resumed.
+  - **Polish**: with the client in Polish the mode names are **Auto**, **Domyślny**, **Akceptuj
+    edycje**, **Plan** and **Bypass**, the list is **Tryb uprawnień**, the chip reads **Tryb: ...**, and the
+    confirmation and the notice are in Polish too.
+  - **Web API**: a client of the API picks the mode with `permission_mode` on `create_session`
+    (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and changes a running session's with
+    `set_permission_mode`; a `create_session` of a structured Claude session that names none starts in Auto
+    on a daemon that supports it, in Default on one that does not. The session's row carries
+    `auto_unavailable` after a fallback, and choosing a mode clears it.
 - Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode and set effort.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
@@ -370,10 +389,10 @@ has not listed yet is kept, and the session opens once it appears.
 
 When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
 default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
-issue or ticket number and title, branch, type and name (the issue's body is not filled in here).
+issue or ticket number and title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none).
 Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
-With no template on the daemon the field starts empty. The issue's title is filled in only while the
-branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
+With no template on the daemon the field starts empty. The issue's title and body are filled in only while
+the branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
 first message at once. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
@@ -639,7 +658,9 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 menu or the phone's drawer is open, so they never take a character you are typing. **Alt+N** is the
 key marked N whatever your keyboard layout; **AltGr+N**, which types a letter such as *ń* on some
 layouts, does not open New session. Tooltips name the shortcut of the control they describe: **New
-session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face.
+session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face. With no daemon online, **Alt+N**
+opens no dialog and a short message says so. In a terminal that has the keyboard, **?** and **Alt+N**
+go to the terminal, not to the page.
 
 ## Moving between sessions
 
@@ -670,7 +691,8 @@ session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face.
 section in `?section=`, for example `/settings?section=tokens`), so you can bookmark a section, and
 the browser's **Back** returns to where you were. The page has five sections, listed beside the
 content on a wide window; below 600 px the list is a page of its own, a section opens over it, and
-the arrow at the top (or **Back**) returns to the list.
+the arrow at the top (or **Back**) returns to the list, and the menu button beside it opens a drawer
+with the sections, so you can go straight to another one.
 
 ### Account
 
