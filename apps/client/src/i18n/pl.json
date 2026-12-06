@@ -664,5 +664,11 @@
   "settings.theme.label": "Motyw",
   "settings.theme.system": "Systemowy",
   "settings.theme.light": "Jasny",
-  "settings.theme.dark": "Ciemny"
+  "settings.theme.dark": "Ciemny",
+  "shell.nav.open": "Otwórz nawigację",
+  "shell.drawer": "Nawigacja",
+  "session.back": "Wróć do przeglądu",
+  "session.menu": "Więcej działań sesji",
+  "session.endedElsewhere": "Otwarta sesja została zakończona.",
+  "changes.file.back": "Wróć do zmienionych plików"
 }

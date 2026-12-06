@@ -58,4 +58,57 @@ describe("session header", () => {
     expect(within(screen.getByTestId("session-header")).getByRole("button", { name: "Wklej" })).toBeTruthy();
     await act(async () => off());
   });
+
+  // 2174 T086 (US8 scenario 1, FR-006, FR-039): a back arrow, a breadcrumb whose parts open what
+  // they name, and End session and Rename in an overflow menu.
+  async function withNav(kind: "terminal" | "structured") {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const s = snap.sessions.find((x) => x.kind === kind && !snap.locations.find((l) => l.id === x.locationId)?.isDefault)!;
+    mock.api.orchestrator.readSession = async () => [];
+    const onBack = jest.fn();
+    const onOpenChanges = jest.fn();
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <SessionContent sessionId={s.id} onBack={onBack} onOpenChanges={onOpenChanges} />
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    const location = snap.locations.find((l) => l.id === s.locationId)!;
+    const project = snap.projects.find((p) => p.id === location.projectId)!;
+    return { onBack, onOpenChanges, location, project };
+  }
+
+  it("shows a back arrow in place of the Overview text button", async () => {
+    const { onBack } = await withNav("structured");
+    const header = within(screen.getByTestId("session-header"));
+    expect(header.queryByRole("button", { name: "Overview" })).toBeNull();
+    await act(async () => fireEvent.press(header.getByTestId("session-back")));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(header.getByRole("button", { name: "Back to the Overview" })).toBeTruthy();
+  });
+
+  it("shows project › worktree › session, the project opening the Overview and the worktree its Changes", async () => {
+    const { onBack, onOpenChanges, location, project } = await withNav("structured");
+    const crumb = within(screen.getByTestId("breadcrumb"));
+    expect(crumb.getByRole("link", { name: project.name })).toBeTruthy();
+    expect(crumb.getByTestId("session-title")).toBeTruthy();
+    await act(async () => fireEvent.press(crumb.getByRole("link", { name: location.name })));
+    expect(onOpenChanges).toHaveBeenCalledWith(location.id);
+    await act(async () => fireEvent.press(crumb.getByRole("link", { name: project.name })));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts Rename and End session in an overflow menu, not in the header row", async () => {
+    await withNav("structured");
+    const header = within(screen.getByTestId("session-header"));
+    expect(header.queryByRole("button", { name: "End session" })).toBeNull();
+    await act(async () => fireEvent.press(header.getByTestId("session-menu")));
+    expect(screen.getByTestId("rename-session-action")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByTestId("end-session-action")));
+    expect(screen.getByTestId("end-session-dialog")).toBeTruthy();
+  });
 });
+

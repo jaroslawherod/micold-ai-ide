@@ -20,14 +20,19 @@ export interface IconActionProps {
   selected?: boolean;
   /** For a control that shows and hides something: whether that is shown. */
   expanded?: boolean;
+  /** Mirrored under a right-to-left locale: a back arrow points the way back. */
+  mirrored?: boolean;
   testID?: string;
 }
+
+/** The back arrow's icon; pass `mirrored` with it. */
+export const BACK_ICON = "arrow-left";
 
 /** The touch target, in px (MD3: 48 for a 24 px icon). */
 export const ICON_TARGET = 48;
 
 export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
-  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, testID },
+  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, testID },
   ref,
 ) {
   const theme = useTheme();
@@ -37,7 +42,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
   const button = (
     <IconButton
       ref={ref as never}
-      icon={icon}
+      icon={mirrored ? { source: icon, direction: "auto" } : icon}
       size={24}
       selected={selected}
       disabled={disabled}

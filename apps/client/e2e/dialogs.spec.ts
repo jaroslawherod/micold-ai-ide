@@ -20,6 +20,7 @@ const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }
     testID: "rename-session-dialog",
     open: async (page) => {
       await openSession(page);
+      await page.getByTestId("session-menu").click();
       await page.getByTestId("rename-session-action").click();
     },
   },
@@ -28,6 +29,7 @@ const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }
     testID: "end-session-dialog",
     open: async (page) => {
       await openSession(page);
+      await page.getByTestId("session-menu").click();
       await page.getByTestId("end-session-action").click();
     },
   },
@@ -57,10 +59,10 @@ test("New session from a selected worktree starts the default kind there with St
   const row = page.getByTestId("location-row").nth(2);
   const worktree = (await row.getByTestId("location-name").textContent()) ?? "";
   await row.click();
-  await page.getByRole("button", { name: "New session", exact: true }).first().click();
+  await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
   await dialog.getByRole("button", { name: "Start" }).click();
   // The mock names a session after its kind: an agent of the default kind started, not a terminal.
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
-  await expect(page.getByTestId("session-breadcrumb")).toContainText(worktree);
+  await expect(page.getByTestId("breadcrumb")).toContainText(worktree);
 });

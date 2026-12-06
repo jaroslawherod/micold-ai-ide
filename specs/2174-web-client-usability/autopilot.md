@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2174
-- **Worktree branch**: claude/project-thread-hw22hg
+- **Worktree branch**: claude/project-thread-ba58fp
 - **Started**: 2026-12-05
 - **Phase**: milestone
-- **Next step**: M3a PR (orchestrator opens it from /tmp/scratch-2174/pr-title and pr-body.md), CI, merge
+- **Next step**: M3b review A and B (prompts in /tmp/scratch-2174), then the PR
 
 ## Pull requests
 
@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2181 | M1a | merged (squash) | 42c0670f72cbd53baabeeab6690a81e76221a900 |
 | #2182 | M1b | merged (squash) | 2efb147395698ceff1b25a90e7341dd745ac2094 |
 | #2183 | M2 | merged (squash) | aed38d81269c01b617537e1335d6be5daa5eccd1 |
+| #2187 | M3a | merged (squash) | 5e93c69f2e366816d428ce2c7d01fb1ece282978 |
 
 ## Milestones
 
@@ -29,8 +30,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1a | T001–T021 | full | Triage Overview with pressable cards and one needs-you rule; Escape on every dialog; New session defaults, search, filled Start | #2181 | merged 42c0670f7 |
 | M1b | T022–T034 | full | Pinned composer with effort chip and send hint; framed terminal with placeholder and Paste in header; Changes opens on first file | #2182 | merged 2efb14739 |
 | M2 | T035–T046 | full | `Location.parent_id` on the wire (protocol 104), set from a live parent worktree, gone when it is removed | #2183 | merged aed38d812 |
-| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | to-open | reviews done; pushed b4ced270e |
-| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | planned |
+| M3a | T047–T073 | full | 48 px top app bar with account menu; Settings page with Appearance language and theme; sign-in card; colour-literal lint | #2187 | merged 5e93c69f2 |
+| M3b | T074–T096 | full | MD3 drawer with FAB; phone levels with modal drawer; session back arrow and breadcrumb; icon buttons, overflow menus, tones | — | implemented; reviews pending |
 | M4a | T097–T106 | full | Keyboard-navigable sidebar tree nested by parent, filter, project-row actions, Changes badge | — | planned |
 | M4b | T107–T119 | full | Resizable drawer and navigation rail, remembered; shortcut sheet, Alt+N, shortcut tooltips | — | planned |
 
@@ -81,6 +82,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A M3a (code-review high) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CHANGES (opus; 1 MAJOR, 2 MINOR); F1 (provider never re-read a returning or failed daemon) fixed test-first in 389ba5324, F2 (narrow Back went home after a wide pick) and F3 (scrolled tone kept on a new view) fixed there too |
 | Review B M3a (conformance, sonnet) | 1 | M3a | 389ba53249262a70ad2218d599b20300c514ff49 | 6a8c6a91f86a44e2146b8a701e5f9847172da678:e407ef67739bc199a26852126867551d988500a3 | CLEAN (sonnet; Verify: lint 0, typecheck 0, jest 1063; Chromium topbar, settings, settings-tokens, screenshots, pseudo 33 passed; drift UNPLANNED lines explained in drift-M3a.md); no re-run: no fixes to its own findings |
 | Review A M3a (code-review high) | 2 | M3a | b4ced270e4481fae8ca138e5e44794a04e1f7270 | 345ff2f2a75b9461f49b9eb906397c5b473131b0:389ba53249262a70ad2218d599b20300c514ff49 | MINOR-ONLY (sonnet, scoped; F1 browser Back left the pushed flag set: fixed in b4ced270e, effect clears it on the list, e2e added; no new round). Client lint 0, typecheck 0, jest 1065, Chromium settings/topbar/settings-tokens 17 passed |
+| Review A M3b (code-review high) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F8 MAJOR/MINOR, fixed in c6f0b0c2e; cycle-log C5) |
+| Review A M3b (code-review high) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-A-M3b-r2.md (sonnet) |
+| Review B M3b (conformance, sonnet) | 1 | M3b | 3e2df01fa7acccc8f0622b206eec9818ee0f8160 | 05b06a3b30df99f18aea07415449f4fc9b5c9ada:3e2df01fa7acccc8f0622b206eec9818ee0f8160 | CHANGES (F1-F3 MAJOR, F4 MINOR; red evidence C3/C4, drift rows, slide added in c6f0b0c2e) |
+| Review B M3b (conformance, sonnet) | 2 | M3b | c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | 3e2df01fa7acccc8f0622b206eec9818ee0f8160:c6f0b0c2e4e944e4c5e6304d6a96df4fdd607716 | pending: prompt /tmp/scratch-2174/review-B-M3b-r2.md (sonnet) |
 
 ## Declined review findings
 
@@ -90,13 +95,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+None. (M3a's handover done: M3b started from 5e93c69f2, PR #2187's merge.)
 
 ## Open escalation
 
 None.
 
 ## Follow-ups not done
+
+- M3b unit (r1 fixes): client jest 1101, lint 0, typecheck 0, Chromium mock phone+md3 25 passed. No Rust changed since the M3b gate run (fmt/clippy green; env-only red `a_signed_commit_succeeds_with_the_delivered_key`), so `scripts/gate.sh` not re-run.
+
+- M3b unit: `scripts/gate.sh` (nextest shimmed to `cargo test`) at 3e2df01f: fmt and clippy green; one env-only failure, `micold-daemon session_extras::tests::a_signed_commit_succeeds_with_the_delivered_key` (no ssh-keygen signing here), GATE_EXIT=101, `scripts/tests/*.test.sh` not run. No Rust changed. Client jest 1097, lint 0, typecheck 0, Chromium mock e2e 105 passed; Firefox/WebKit left to CI.
+- M3b unit: the Settings route still has no drawer (its navigation icon writes `drawerCollapsed` only); the drawer's tree needs the home screen's navigation. Fits M4a/M4b (drift-M3b.md).
+- M3b unit (r1 fixes): `e2e/md3.spec.ts`'s filled/text-button counts are heuristics over computed styles (Paper exposes no button mode in the DOM); the filled count now matches a labelled button on an opaque saturated fill. Review A r1 F2 (Tab trap under a dialog), F3 (narrow comment open), F8 and the drawer slide have no automated test (cycle-log C5).
+- M3b unit: an unused catalog pair remains (`changes.close`, `changes.refresh` now only the labels are shown); the catalog tests did not object.
 
 - M3a unit (round-2 MINOR F1): the new e2e `after the browser's Back to the list, a wide pick then the narrow Back stays in Settings` passed in Chromium (mock build) with the fix stashed too, so it guards the behaviour but did not reproduce the stale flag; the fix (an effect clearing `pushed` on the list) is defensive.
 - M3a unit: the Settings route has the top app bar, but its navigation icon only writes `drawerCollapsed` (no sidebar on that page) until M3b makes the drawer app-wide (drift-M3a.md). IconAction has no `shortcut` prop until M4b's registry. A disabled IconAction's reason shows on hover and long press, not keyboard focus (it leaves the tab order).

@@ -40,12 +40,12 @@ it("shows the breadcrumb, marks the open row and counts in the status bar", asyn
   expect(screen.getByTestId("need-you-jump")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.state === "waiting" || s.attention).length}`);
   await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
-  expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));
+  expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ main$/));
   expect(screen.getAllByTestId("session-row")[0]).toHaveProp("accessibilityState", expect.objectContaining({ selected: true }));
   expect(screen.getAllByTestId("session-row")[1]).toHaveProp("accessibilityState", expect.objectContaining({ selected: false }));
   await act(async () => localeStore.getState().setLocale("pl"));
   expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sesje: ${snap.sessions.length}`);
-  expect(screen.getByTestId("session-breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
+  expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
 });
 
 // Review B F2: connected but no snapshot yet, only the connection is shown, not zero counts.

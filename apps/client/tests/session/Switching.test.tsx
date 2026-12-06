@@ -255,7 +255,7 @@ describe("two panes side by side (M5g2 T153)", () => {
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await sideBySide();
-    expect(screen.getByTestId("terminal-split-close")).toHaveTextContent("Jeden panel");
+    expect(screen.getByTestId("terminal-split-close")).toHaveProp("accessibilityLabel", "Jeden panel");
     expect(screen.getByTestId("terminal-pane-activate")).toHaveTextContent(/^Przełącz na /);
   });
 });

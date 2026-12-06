@@ -216,3 +216,38 @@ Red and green commands run from `apps/client`.
 - Red: `Expected number of calls: 2 / Received number of calls: 1` (both)
 - Green: client jest `1065 passed`; lint 0; typecheck 0; Chromium settings, settings-tokens, topbar,
   navigation, daemons `21 passed`
+
+## M3b
+
+### C1 — T074–T079 NewSessionFab, NavigationDrawer, ModalDrawer
+
+- Test: `tests/components/NewSessionFab.test.tsx` (4), `NavigationDrawer.test.tsx` (2),
+  `ModalDrawer.test.tsx` (5)
+- Red: `Cannot find module '../../src/components/NewSessionFab'` (and the two others)
+- Green: `tests/components` 51 passed
+
+### C2 — T080, T083 history: `?changes=`, `&file=`, the modal drawer's entry
+
+- Test: `tests/navigation/history.test.ts` (7 new)
+- Red: 7 failed (`result.current.openChanges is not a function` and the like)
+- Green: 12 passed
+
+### C3 — T081, T084, T086, T087, T090, T091 shell, phone levels, session header
+
+- Test: `tests/shell/AppShell.test.tsx` (navigation drawer 4, phone levels 6), `tests/session/sessionHeader.test.tsx` (3)
+- Red (written with the shell rewrite; proved red afterwards, review B r1 F1): the C3 tests run against origin/main's `AppShell.tsx` and `SessionContent.tsx` — 12 failed, 14 passed: navigation drawer 4 (FAB first, disabled reason, opens New session, document order), phone levels 4 (modal drawer from the icon, session alone with back arrow, drawer choice closes it, widening keeps the session), session header 3 (back arrow, breadcrumb, overflow menu), and the sidebar toggle. The scroll-offset tests pass on both (the restore lives in `index.tsx`; asserted in e2e)
+- The first green run found a real fault: the modal drawer in Paper's portal lost the translator and API providers, fixed by rendering it in place
+- Green: client jest 1097 passed; lint 0; typecheck 0
+
+### C4 — T082, T085, T088, T089, T095 e2e (red proved afterwards, review B r1 F2)
+
+- Test: `e2e/phone.spec.ts`, `e2e/md3.spec.ts`, `e2e/screenshots.spec.ts` geometry gates, `e2e/pseudo.spec.ts`
+- Red: Chromium against a mock export of origin/main (5e93c69f2): 31 failed, 16 passed. Failing: every phone.spec test (header at top, back arrow / browser Back scroll, FAB clear of the last row, modal drawer focus, drawer choice, Changes file level — T082/T085), md3.spec modal drawer axe, distinct tones, text buttons, theme switch, focus order (T088), the screenshots geometry gates at 1440 and 390 (T089), and pseudo.spec's drawer/modal drawer/session header case (T095) with four older pseudo cases that now open the tree from the drawer. md3's per-view filled-button and axe cases pass on both (no regression to catch there)
+- Green: Chromium mock e2e (phone, md3) 25 passed at the fix commit
+
+### C5 — review A r1 fixes (F1, F5, F6, F7 history; F4 Changes)
+
+- Test: `tests/navigation/history.test.ts` (4 new), `e2e/phone.spec.ts` F1 and F4
+- Red: against the round-1 `history.ts`, 4 failed (F1 opened the session below; F5 two `back()` calls; F6 and F7 no `back()`). F4 e2e against the round-1 build: the list not shown. The F1 e2e passed on the round-1 build too (the drawer's replace hides it); the jest case is its red
+- Green: history 16 passed; client jest all green; phone/md3 25 passed
+- Not tested automatically: F2 (Tab trap under a dialog: web-only `document` listener, no jsdom suite for it), F3 (no mock review comment on a narrow Changes), F8, the slide animation

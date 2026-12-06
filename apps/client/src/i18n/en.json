@@ -664,5 +664,11 @@
   "settings.theme.label": "Theme",
   "settings.theme.system": "System",
   "settings.theme.light": "Light",
-  "settings.theme.dark": "Dark"
+  "settings.theme.dark": "Dark",
+  "shell.nav.open": "Open navigation",
+  "shell.drawer": "Navigation",
+  "session.back": "Back to the Overview",
+  "session.menu": "More session actions",
+  "session.endedElsewhere": "The session you had open has ended.",
+  "changes.file.back": "Back to the changed files"
 }

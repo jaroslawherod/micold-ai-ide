@@ -22,6 +22,7 @@ const luminance = (rgb: string) => {
 test("Settings has its own address, its sections, and Back returns to where the user was", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").first().click();
+  await expect(page).toHaveURL(/session=/);
   const before = page.url();
   await page.getByTestId("settings-open").click();
   await expect(page).toHaveURL(/\/settings/);

@@ -8,7 +8,7 @@ import { Button, Divider, Text, useTheme } from "react-native-paper";
 import { useApi } from "../../api/ApiProvider";
 import { useSession } from "../../auth/SessionProvider";
 import { ChoiceGroup } from "../../components/ChoiceGroup";
-import { IconAction } from "../../components/IconAction";
+import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { LocalePicker } from "../../components/LocalePicker";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -76,7 +76,7 @@ export function SettingsPage({ section, onSection }: SettingsPageProps) {
       {shown ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.xs }}>
-            <IconAction icon="arrow-left" label={t("settings.back")} onPress={() => onSection(undefined)} testID="settings-back" />
+            <IconAction icon={BACK_ICON} mirrored label={t("settings.back")} onPress={() => onSection(undefined)} testID="settings-back" />
           </View>
           {content}
         </>
