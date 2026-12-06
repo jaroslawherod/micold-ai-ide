@@ -24,3 +24,7 @@ Files beyond the task lines (T058 to T061):
   `ws_migration` tests).
 - **Nothing here ran locally**: no kind or kubectl in the authoring environment; the suite compiles
   and is clippy-clean, CI's kind job is its first run.
+
+Full paths of the test files, for plan-drift: `crates/micold-e2e/tests/tokens/b_flow.rs`,
+`crates/micold-e2e/tests/tokens/migration.rs`, `crates/micold-e2e/tests/tokens/pairs.rs`,
+`crates/micold-e2e/tests/tokens/support.rs`, `crates/micold-e2e/tests/tokens/main.rs`.
