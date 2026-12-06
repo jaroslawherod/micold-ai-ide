@@ -17,7 +17,9 @@ use crate::naming::{ConventionalType, WorktreeNaming};
 use crate::project::{validate_rename, RenameError};
 use crate::review::comment::{CommentRef, Outcome, MAX_REPLY_CHARS};
 use crate::review::prompt::REPORT_TOOL;
-use crate::session::AiCli;
+use crate::session::{AiCli, PermissionMode};
+use crate::structured::effort::{parse_effort_arg, EffortChoice, EffortLevel, EFFORT_LEVELS};
+use crate::structured::model::{ModelChoice, ModelName};
 use crate::worktree::CreateMode;
 
 /// The worktree a tool targets: the project root (`default`) or a worktree directory name.
@@ -190,6 +192,8 @@ pub enum Operation {
         /// An explicit request for a session beside the worktree's existing one (feature 776,
         /// FR-015): `allow_additional_session`, default `No`.
         additional: crate::occupancy::Additional,
+        /// The model, effort and permission mode to start it with (#2226).
+        parameters: SessionParameters,
     },
     /// Start an idle, failed or resumable session, as the sidebar does.
     StartSession {
@@ -237,6 +241,155 @@ pub struct StartSession {
     pub ai_cli: Option<AiCli>,
     /// The session's first input, typed once its CLI is ready.
     pub prompt: Option<String>,
+    /// The model, effort and permission mode to start it with (#2226).
+    pub parameters: SessionParameters,
+}
+
+/// The names `permission_mode` accepts, with the mode each stands for (#2226, FR-002).
+const PERMISSION_MODE_NAMES: [(&str, PermissionMode); 5] = [
+    ("auto", PermissionMode::Auto),
+    ("default", PermissionMode::Default),
+    ("accept_edits", PermissionMode::AcceptEdits),
+    ("plan", PermissionMode::Plan),
+    ("bypass", PermissionMode::Bypass),
+];
+
+/// What `create_session` and `create_worktree` may pick for the session they create (#2226).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionParameters {
+    /// `model`: a name, or `default`.
+    pub model: Option<ModelChoice>,
+    /// `effort`: a level, or `default`.
+    pub effort: Option<EffortChoice>,
+    /// `permission_mode`; `Bypass` only ever with `confirm_bypass: true` (FR-005).
+    pub permission_mode: Option<PermissionMode>,
+    /// `confirm_bypass`, as sent. It alone changes nothing.
+    pub confirm_bypass: bool,
+}
+
+impl SessionParameters {
+    /// Whether any of model, effort or permission mode was given: such a call creates a
+    /// structured session (FR-006). `confirm_bypass` alone does not.
+    pub fn forces_structured(&self) -> bool {
+        self.model.is_some() || self.effort.is_some() || self.permission_mode.is_some()
+    }
+
+    /// The given parameters as `(name, value)` pairs for the audit line (FR-013). Never a prompt.
+    pub fn audit_fields(&self) -> Vec<(&'static str, String)> {
+        let mut fields = Vec::new();
+        if let Some(model) = &self.model {
+            fields.push(("model", model.cli_value().to_string()));
+        }
+        if let Some(effort) = &self.effort {
+            let value = match effort {
+                EffortChoice::Default => "default".to_string(),
+                EffortChoice::Level(level) => level.as_str().to_string(),
+            };
+            fields.push(("effort", value));
+        }
+        if let Some(mode) = self.permission_mode {
+            fields.push(("permission_mode", permission_mode_name(mode).to_string()));
+        }
+        fields
+    }
+}
+
+/// The name `permission_mode` takes for `mode`.
+pub fn permission_mode_name(mode: PermissionMode) -> &'static str {
+    PERMISSION_MODE_NAMES
+        .iter()
+        .find(|(_, m)| *m == mode)
+        .map_or("default", |(name, _)| name)
+}
+
+/// `permission_mode`'s value: one of the five names (FR-002).
+fn parse_permission_mode(name: &str) -> Result<PermissionMode, OpError> {
+    PERMISSION_MODE_NAMES
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, mode)| *mode)
+        .ok_or_else(|| {
+            let accepted: Vec<&str> = PERMISSION_MODE_NAMES.iter().map(|(n, _)| *n).collect();
+            OpError::invalid_input(format!(
+                "permission_mode must be one of {}, not \"{name}\"",
+                accepted.join(", ")
+            ))
+        })
+}
+
+/// `model`, `effort`, `permission_mode` and `confirm_bypass` of a create call (#2226,
+/// FR-002..FR-005). A refusal comes before anything is created.
+fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, OpError> {
+    let model = optional_string(args, "model")?
+        .map(|name| {
+            if name == "default" {
+                return Ok(ModelChoice::Default);
+            }
+            ModelName::parse(&name)
+                .map(ModelChoice::Named)
+                .map_err(|_| {
+                    OpError::invalid_input(
+                    "model must be a model name without spaces or a leading \"-\", or \"default\"",
+                )
+                })
+        })
+        .transpose()?;
+    let effort = optional_string(args, "effort")?
+        .map(|given| {
+            let offered: Vec<EffortLevel> = EFFORT_LEVELS
+                .iter()
+                .filter_map(|l| EffortLevel::parse(l).ok())
+                .collect();
+            // `auto` is the CLI's own spelling of default for `/effort`; this tool takes the
+            // levels and `default` only (FR-003).
+            let unaccepted = given.trim().eq_ignore_ascii_case("auto");
+            match parse_effort_arg(&given, &offered) {
+                Ok(choice) if !unaccepted => Ok(choice),
+                _ => Err(OpError::invalid_input(format!(
+                    "effort must be one of {}, default, not \"{given}\"",
+                    EFFORT_LEVELS.join(", ")
+                ))),
+            }
+        })
+        .transpose()?;
+    let permission_mode = optional_string(args, "permission_mode")?
+        .map(|name| parse_permission_mode(&name))
+        .transpose()?;
+    let confirm_bypass = optional_bool(args, "confirm_bypass")?.unwrap_or(false);
+    if permission_mode == Some(PermissionMode::Bypass) && !confirm_bypass {
+        return Err(OpError::invalid_input(
+            "permission_mode \"bypass\" never asks before using a tool: pass confirm_bypass: true \
+             with it to confirm",
+        ));
+    }
+    Ok(SessionParameters {
+        model,
+        effort,
+        permission_mode,
+        confirm_bypass,
+    })
+}
+
+/// The schema of the four session parameters, merged into a create tool's properties.
+fn session_parameter_properties(mut properties: Value) -> Value {
+    let modes: Vec<&str> = PERMISSION_MODE_NAMES.iter().map(|(n, _)| *n).collect();
+    let mut levels: Vec<&str> = EFFORT_LEVELS.to_vec();
+    levels.push("default");
+    properties["model"] = json!({"type": "string", "minLength": 1,
+        "description": "The model the session starts on: a name its CLI accepts (such as \
+            \"haiku\"), or \"default\" for the CLI's own. Any of model, effort and \
+            permission_mode makes the session structured (Claude Code only; other CLIs are \
+            refused)."});
+    properties["effort"] = json!({"type": "string", "enum": levels,
+        "description": "The effort level the session starts on, or \"default\" for the \
+            CLI's own."});
+    properties["permission_mode"] = json!({"type": "string", "enum": modes,
+        "description": "The permission mode the session starts in (default: auto). \"bypass\" \
+            never asks before using a tool and needs confirm_bypass: true."});
+    properties["confirm_bypass"] = json!({"type": "boolean", "default": false,
+        "description": "Must be true with permission_mode \"bypass\"; otherwise it has no \
+            effect."});
+    properties
 }
 
 /// What `create_worktree` was asked for. Built only by the parser (feature 550, data-model.md).
@@ -350,6 +503,15 @@ impl Operation {
             Operation::ListResumableSessions { .. } => "list_resumable_sessions",
             Operation::RenameWorktree { .. } => "rename_worktree",
             Operation::DeleteWorktree { .. } => "delete_worktree",
+        }
+    }
+
+    /// The session parameters a create call gave (#2226): `None` for any other call.
+    pub fn session_parameters(&self) -> Option<&SessionParameters> {
+        match self {
+            Operation::CreateSession { parameters, .. } => Some(parameters),
+            Operation::CreateWorktree(request) => request.start().map(|s| &s.parameters),
+            _ => None,
         }
     }
 
@@ -587,7 +749,7 @@ const TOOLS: &[Tool] = &[
             not_readable; details_error when none could be read). Being blocked is reported, never \
             enforced. Fails while GitHub issues are turned off in Settings.",
         properties: || {
-            json!({
+            session_parameter_properties(json!({
                 "branch": {"type": "string", "minLength": 1,
                     "description": "The literal branch the worktree checks out. Required unless \
                         type, ticket or name derive one."},
@@ -623,7 +785,7 @@ const TOOLS: &[Tool] = &[
                     "description": "The session's first input, typed once its CLI is ready. Without \
                         one, the user's default prompt template from Settings is typed, if \
                         they set one."},
-            })
+            }))
         },
         required: &[],
         read_only: false,
@@ -684,9 +846,12 @@ const TOOLS: &[Tool] = &[
             confirm a second session; an agent is refused unless it sets \
             allow_additional_session: true, because nobody is present to confirm and silently \
             doubling the sessions in one worktree is the harm the limit guards against. The \
-            first session of a worktree is its main session; extra sessions are helpers.",
+            first session of a worktree is its main session; extra sessions are helpers. Optional model, \
+            effort and permission_mode choose how the session starts (Claude Code only; any of them \
+            makes it a structured session, in permission mode auto unless given); permission_mode \
+            \"bypass\" needs confirm_bypass: true.",
         properties: || {
-            json!({
+            session_parameter_properties(json!({
                 "worktree": {"type": "string", "minLength": 1,
                     "description": "A worktree ref from list_worktrees, or \"default\"."},
                 "ai_cli": {"type": "string",
@@ -696,7 +861,7 @@ const TOOLS: &[Tool] = &[
                 "allow_additional_session": {"type": "boolean", "default": false,
                     "description": "Create the session even though the worktree already has \
                         one, leaving the existing session untouched."},
-            })
+            }))
         },
         required: &["worktree"],
         read_only: false,
@@ -946,6 +1111,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
             additional: optional_bool(args, "allow_additional_session")?
                 .unwrap_or(false)
                 .into(),
+            parameters: session_parameters(args)?,
         },
         "start_session" => Operation::StartSession {
             session: required_session(args, "session")?,
@@ -996,7 +1162,15 @@ fn create_worktree_request(args: &Map<String, Value>) -> Result<CreateWorktreeRe
     let prompt = optional_text(args, "prompt")?;
     // A blank prompt is no prompt, as for the dialog (feature 776); either field defines a session.
     let prompt = prompt.filter(|p| !p.trim().is_empty());
-    let start = (ai_cli.is_some() || prompt.is_some()).then_some(StartSession { ai_cli, prompt });
+    let parameters = session_parameters(args)?;
+    // A session parameter defines the session too, as a prompt alone does (#2226).
+    let start = (ai_cli.is_some() || prompt.is_some() || parameters.forces_structured()).then_some(
+        StartSession {
+            ai_cli,
+            prompt,
+            parameters,
+        },
+    );
     let parent = optional_worktree(args, "parent")?;
     let literal = ["branch", "mode", "remote"]
         .into_iter()

@@ -288,6 +288,24 @@ leaves no session behind. The reply gives the same reason and action a person is
 that "Source a script before each session" is off, or that the startup script was not found. See
 When a CLI isn't installed.
 
+### Choosing the model, effort and permission mode
+
+`create_session`, and `create_worktree` when it starts a session, take four optional arguments that
+choose how the new session starts, as the new-session dialog does:
+
+- `model`: a model name its CLI accepts (such as `haiku`), or `default` for the CLI's own.
+- `effort`: `low`, `medium`, `high`, `xhigh`, `max`, or `default`.
+- `permission_mode`: `auto`, `default`, `accept_edits`, `plan` or `bypass`.
+- `confirm_bypass`: must be `true` with `permission_mode: "bypass"`, which never asks before using a
+  tool; the call is refused without it. With any other mode it has no effect.
+
+Any of `model`, `effort` and `permission_mode` makes the session a structured session (Claude Code
+only: another AI CLI is refused, and nothing is created). Without `permission_mode` it starts in
+`auto`, the structured default. A bad value is refused with the accepted ones listed, before any
+worktree or session exists. The result adds `permission_mode`, `model` and `effort` as the session
+holds them. Without these arguments the call is as it always was. The log line names the picks
+(`model=`, `effort=`, `permission_mode=`, and `bypass=true` for a bypass session).
+
 ### One session per worktree is a soft limit
 
 A worktree, or `default`, holds one session unless you ask for more on purpose. `create_session`

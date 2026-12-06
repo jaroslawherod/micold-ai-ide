@@ -149,8 +149,9 @@ has the same shape.
   send it).
 - MCP only: this feature adds no browser surface and does not touch the web client's New session
   dialog.
-- `create_worktree` takes the parameters inside its `start` argument; without `start` it creates no
-  session, so no parameter can be given (the schema has nowhere to put one).
+- `create_worktree` takes the parameters as top-level arguments beside `ai_cli` and `prompt`; any
+  of `model`, `effort`, `permission_mode` defines the worktree's session as `prompt` alone does
+  (default CLI); `confirm_bypass` alone defines none.
 - `model: "default"` / `effort: "default"`: the CLI's own default, same as the clients' "Default"
   choice; no `--model`/`--effort` is launched.
 - A location that already has a session: the existing occupancy refusal comes first (feature 776),

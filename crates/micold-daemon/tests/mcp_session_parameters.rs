@@ -1,0 +1,562 @@
+//! #2226 (FR-006..FR-014; SC-001..SC-004): `create_session` and `create_worktree` start a session on
+//! the model, effort and permission mode the agent picked, refuse bad input before anything is
+//! created, and audit the picks.
+//!
+//! The stand-in `claude` of `support/structured.rs` records its argv in its working directory, one
+//! argument per line; the daemon's own view of the session is read from the state.
+
+// unix-only: the stand-in CLI is a POSIX program on `PATH`.
+#![cfg(unix)]
+
+#[path = "support/conn.rs"]
+mod conn;
+#[path = "support/mcp.rs"]
+mod mcp_support;
+#[path = "support/stand_in_cli.rs"]
+mod stand_in_cli;
+#[path = "support/structured.rs"]
+mod structured;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use mcp_support::*;
+use micold_core::session::{AiCli, PermissionMode, SessionId, SessionKind, TerminalMode};
+use micold_core::structured::effort::EffortChoice;
+use micold_core::structured::model::ModelChoice;
+use micold_daemon::state::{DaemonState, ModelPick};
+use serde_json::{json, Value};
+use stand_in_cli::{trust_project, Env};
+
+/// The tests change process-wide variables (`PATH`, `HOME`, ...); one at a time.
+static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct Sandbox {
+    _env: Env,
+    project: tempfile::TempDir,
+    _home: tempfile::TempDir,
+    store: tempfile::TempDir,
+    state: Arc<DaemonState>,
+    addr: std::net::SocketAddr,
+    caller: SessionId,
+}
+
+impl Sandbox {
+    async fn new() -> Self {
+        log();
+        structured::fake_stream_cli();
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        init_repo(project.path());
+        add_worktree(project.path(), "caller");
+        trust_project(home.path(), project.path());
+        let env = Env::set(&[
+            ("HOME", Some(home.path().into())),
+            (
+                "XDG_DATA_HOME",
+                Some(home.path().join(".local/share").into()),
+            ),
+            ("CLAUDE_CONFIG_DIR", Some(home.path().join("claude").into())),
+            ("MICOLD_IMAGE_REFERENCE", None),
+        ]);
+        let caller = sid(3);
+        let state = state_over(
+            vec![(
+                project.path().to_path_buf(),
+                true,
+                vec![session(
+                    caller,
+                    Some("caller"),
+                    TerminalMode::AiCli,
+                    AiCli::ClaudeCode,
+                )],
+            )],
+            store.path(),
+        );
+        let addr = serve_tool_server(&state, store.path().join("mcp")).await;
+        Self {
+            _env: env,
+            project,
+            _home: home,
+            store,
+            state,
+            addr,
+            caller,
+        }
+    }
+
+    /// A worktree `dir` whose stand-in stays up, reading its input, once started.
+    fn worktree(&self, dir: &str) -> PathBuf {
+        let path = add_worktree(self.project.path(), dir);
+        self.state.refresh_worktrees(self.project.path());
+        self.script(&path);
+        path
+    }
+
+    fn script(&self, cwd: &Path) {
+        structured::stream_script(cwd, "on-message\n");
+    }
+
+    fn credential(&self) -> String {
+        full_view_credential(&self.state, self.caller)
+    }
+
+    async fn call(&self, tool: &str, args: Value) -> Value {
+        call_ok(self.addr, &self.credential(), tool, args).await
+    }
+
+    async fn refused(&self, tool: &str, args: Value) -> Value {
+        call_err(self.addr, &self.credential(), tool, args).await
+    }
+
+    /// `create_session` in `dir` as Claude Code with `extra` added.
+    fn session_args(dir: &str, extra: Value) -> Value {
+        let mut args = json!({"worktree": dir, "ai_cli": "claude_code"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    }
+
+    fn sessions(&self) -> usize {
+        self.state
+            .catalog_snapshot()
+            .projects
+            .iter()
+            .map(|p| p.sessions.len())
+            .sum()
+    }
+
+    fn worktree_dirs(&self) -> Vec<String> {
+        let root = self.project.path().join(".claude/worktrees");
+        let mut dirs: Vec<String> = std::fs::read_dir(root)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        dirs.sort();
+        dirs
+    }
+
+    /// Every stand-in start in any worktree.
+    fn starts(&self) -> usize {
+        self.worktree_dirs()
+            .iter()
+            .map(|d| structured::starts(&self.project.path().join(".claude/worktrees").join(d)))
+            .sum()
+    }
+}
+
+fn session_id(reply: &Value) -> SessionId {
+    SessionId::from_uuid(reply["session"].as_str().unwrap().parse().unwrap())
+}
+
+/// The stand-in's argv, one argument per line.
+fn argv(cwd: &Path) -> Vec<String> {
+    structured::record(cwd, "argv-record")
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn count(args: &[String], flag: &str) -> usize {
+    args.iter().filter(|a| *a == flag).count()
+}
+
+fn value_of(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+/// US1, FR-008, SC-001: each of the five modes is the daemon's stored mode and the exact launch
+/// flag; `default` launches none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_permission_mode_is_stored_and_launched() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    for (n, (name, mode, flag)) in [
+        ("auto", PermissionMode::Auto, Some("auto")),
+        ("default", PermissionMode::Default, None),
+        (
+            "accept_edits",
+            PermissionMode::AcceptEdits,
+            Some("acceptEdits"),
+        ),
+        ("plan", PermissionMode::Plan, Some("plan")),
+        ("bypass", PermissionMode::Bypass, Some("bypassPermissions")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dir = format!("m{n}");
+        let cwd = s.worktree(&dir);
+        let mut extra = json!({"permission_mode": name});
+        if name == "bypass" {
+            extra["confirm_bypass"] = json!(true);
+        }
+        let out = s
+            .call("create_session", Sandbox::session_args(&dir, extra))
+            .await;
+        let id = session_id(&out);
+        assert_eq!(
+            s.state.session_kind(id),
+            Some(SessionKind::Structured),
+            "{name}"
+        );
+        assert_eq!(s.state.session_picks(id).unwrap().0, mode, "{name}");
+        assert_eq!(out["permission_mode"], json!(name), "{out}");
+        let args = argv(&cwd);
+        assert_eq!(
+            value_of(&args, "--permission-mode").as_deref(),
+            flag,
+            "{name}: {args:?}"
+        );
+        assert_eq!(
+            count(&args, "--permission-mode"),
+            usize::from(flag.is_some()),
+            "{name}"
+        );
+        assert_eq!(
+            count(&args, "--model") + count(&args, "--effort"),
+            0,
+            "{name}"
+        );
+    }
+}
+
+/// US2, FR-009, SC-002: the daemon holds model and effort and each flag appears exactly once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn model_and_effort_are_held_and_launched_once() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let cwd = s.worktree("me");
+    let out = s
+        .call(
+            "create_session",
+            Sandbox::session_args("me", json!({"model": "haiku", "effort": "high"})),
+        )
+        .await;
+    let id = session_id(&out);
+    let (mode, model, effort) = s.state.session_picks(id).unwrap();
+    assert_eq!(
+        mode,
+        PermissionMode::Auto,
+        "FR-011: structured defaults to Auto"
+    );
+    assert_eq!(model.cli_value(), "haiku");
+    assert_eq!(effort.to_string(), "high");
+    assert_eq!(
+        (
+            out["model"].as_str(),
+            out["effort"].as_str(),
+            out["permission_mode"].as_str()
+        ),
+        (Some("haiku"), Some("high"), Some("auto")),
+        "{out}"
+    );
+    let args = argv(&cwd);
+    assert_eq!(count(&args, "--model"), 1, "{args:?}");
+    assert_eq!(value_of(&args, "--model").as_deref(), Some("haiku"));
+    assert_eq!(count(&args, "--effort"), 1, "{args:?}");
+    assert_eq!(value_of(&args, "--effort").as_deref(), Some("high"));
+}
+
+/// US2 s3, FR-008: all three at once; `default` model and effort launch no flag.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn all_three_together_and_default_picks() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let cwd = s.worktree("all");
+    let out = s
+        .call(
+            "create_session",
+            Sandbox::session_args(
+                "all",
+                json!({"model": "haiku", "effort": "low", "permission_mode": "plan"}),
+            ),
+        )
+        .await;
+    let args = argv(&cwd);
+    assert_eq!(
+        value_of(&args, "--permission-mode").as_deref(),
+        Some("plan")
+    );
+    assert_eq!(value_of(&args, "--model").as_deref(), Some("haiku"));
+    assert_eq!(value_of(&args, "--effort").as_deref(), Some("low"));
+    assert_eq!(
+        s.state.session_picks(session_id(&out)).unwrap().0,
+        PermissionMode::Plan
+    );
+
+    let cwd = s.worktree("dflt");
+    let out = s
+        .call(
+            "create_session",
+            Sandbox::session_args("dflt", json!({"model": "default", "effort": "default"})),
+        )
+        .await;
+    let (_, model, effort) = s.state.session_picks(session_id(&out)).unwrap();
+    assert_eq!(
+        (model, effort),
+        (ModelChoice::Default, EffortChoice::Default)
+    );
+    let args = argv(&cwd);
+    assert_eq!(
+        count(&args, "--model") + count(&args, "--effort"),
+        0,
+        "{args:?}"
+    );
+}
+
+/// US2 s4: `create_worktree` with the parameters starts its session with them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn create_worktree_with_start_carries_the_parameters() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let cwd = s.project.path().join(".claude/worktrees/feat-p");
+    std::fs::create_dir_all(&cwd).ok();
+    // The worktree directory does not exist yet: the stand-in script is read from it once made.
+    std::fs::remove_dir_all(&cwd).ok();
+    let out = s
+        .call(
+            "create_worktree",
+            json!({"branch": "feat-p", "ai_cli": "claude_code", "model": "haiku",
+                   "effort": "max", "permission_mode": "accept_edits"}),
+        )
+        .await;
+    let id = session_id(&out);
+    let (mode, model, effort) = s.state.session_picks(id).unwrap();
+    assert_eq!(mode, PermissionMode::AcceptEdits);
+    assert_eq!(
+        (model.cli_value(), effort.to_string().as_str()),
+        ("haiku", "max")
+    );
+    assert_eq!(out["permission_mode"], json!("accept_edits"), "{out}");
+    let args = argv(&cwd);
+    assert_eq!(
+        value_of(&args, "--permission-mode").as_deref(),
+        Some("acceptEdits")
+    );
+    assert_eq!(count(&args, "--model"), 1, "{args:?}");
+    assert_eq!(count(&args, "--effort"), 1, "{args:?}");
+}
+
+/// US3, FR-005..FR-007, SC-003: every refusal leaves no session, no process and no worktree.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refusals_create_nothing() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("free");
+    let (sessions, dirs, starts) = (s.sessions(), s.worktree_dirs(), s.starts());
+    let bad = [
+        json!({"permission_mode": "yolo"}),
+        json!({"effort": "ultra"}),
+        json!({"model": "  "}),
+        json!({"permission_mode": "bypass"}),
+        json!({"permission_mode": "bypass", "confirm_bypass": false}),
+    ];
+    for extra in bad {
+        let err = s
+            .refused(
+                "create_session",
+                Sandbox::session_args("free", extra.clone()),
+            )
+            .await;
+        assert_eq!(err["category"], json!("invalid_input"), "{extra}: {err}");
+        let err = s
+            .refused(
+                "create_worktree",
+                Sandbox::session_args("ignored", extra.clone())
+                    .as_object()
+                    .map(|a| {
+                        let mut a = a.clone();
+                        a.remove("worktree");
+                        a.insert("branch".into(), json!("feat-bad"));
+                        Value::Object(a)
+                    })
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(err["category"], json!("invalid_input"), "{extra}: {err}");
+    }
+    let err = s
+        .refused(
+            "create_session",
+            json!({"worktree": "free", "permission_mode": "bypass"}),
+        )
+        .await;
+    assert!(
+        err["message"].as_str().unwrap().contains("confirm_bypass"),
+        "{err}"
+    );
+    let err = s
+        .refused(
+            "create_session",
+            json!({"worktree": "free", "effort": "ultra"}),
+        )
+        .await;
+    assert!(err["message"].as_str().unwrap().contains("xhigh"), "{err}");
+    // A CLI with no structured mode.
+    let err = s
+        .refused(
+            "create_session",
+            json!({"worktree": "free", "ai_cli": "copilot", "permission_mode": "plan"}),
+        )
+        .await;
+    assert!(
+        err["message"].as_str().unwrap().contains("structured"),
+        "{err}"
+    );
+    let err = s
+        .refused(
+            "create_worktree",
+            json!({"branch": "feat-cp", "ai_cli": "copilot", "model": "haiku"}),
+        )
+        .await;
+    assert!(
+        err["message"].as_str().unwrap().contains("structured"),
+        "{err}"
+    );
+    assert_eq!(s.sessions(), sessions);
+    assert_eq!(s.worktree_dirs(), dirs);
+    assert_eq!(s.starts(), starts);
+}
+
+/// US4, FR-011, FR-012, SC-004: no parameter changes nothing, and `confirm_bypass` alone is no
+/// parameter: the kind, the mode and the launch are those of a call without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_parameter_and_confirm_bypass_alone_change_nothing() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let mut seen = Vec::new();
+    for (dir, extra) in [
+        ("plain", json!({})),
+        ("confirm", json!({"confirm_bypass": true})),
+    ] {
+        let cwd = s.worktree(dir);
+        let out = s
+            .call("create_session", Sandbox::session_args(dir, extra))
+            .await;
+        let id = session_id(&out);
+        for field in ["permission_mode", "model", "effort"] {
+            assert!(out.get(field).is_none(), "{dir}: {field} in {out}");
+        }
+        let args = argv(&cwd);
+        for flag in ["--model", "--effort", "--permission-mode"] {
+            assert_eq!(count(&args, flag), 0, "{dir}: {flag} in {args:?}");
+        }
+        assert_eq!(
+            s.state.session_picks(id).unwrap().0,
+            PermissionMode::Default
+        );
+        seen.push(s.state.session_kind(id));
+    }
+    assert_eq!(
+        seen[0], seen[1],
+        "the kind main gives a call without parameters"
+    );
+}
+
+/// FR-013: the audit line names the parameters and values, marks Bypass, and never holds the prompt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_audit_line_names_the_parameters_and_marks_bypass() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.worktree("a1");
+    s.worktree("a2");
+    s.call(
+        "create_session",
+        Sandbox::session_args(
+            "a1",
+            json!({"model": "haiku", "effort": "low", "permission_mode": "plan",
+                   "prompt": "secret-prompt-text"}),
+        ),
+    )
+    .await;
+    s.call(
+        "create_session",
+        Sandbox::session_args(
+            "a2",
+            json!({"permission_mode": "bypass", "confirm_bypass": true}),
+        ),
+    )
+    .await;
+    let lines: Vec<String> = log_lines_for(s.caller)
+        .into_iter()
+        .filter(|l| {
+            l.contains(" micold::mcp:") && (l.contains("target=a1 ") || l.contains("target=a2 "))
+        })
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let field = |line: &str, name: &str| {
+        let key = format!("{name}=");
+        line.split_whitespace()
+            .find_map(|w| w.strip_prefix(key.as_str()))
+            .map(|v| v.trim_matches('"').to_owned())
+    };
+    assert_eq!(
+        field(&lines[0], "model").as_deref(),
+        Some("haiku"),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(field(&lines[0], "effort").as_deref(), Some("low"));
+    assert_eq!(field(&lines[0], "permission_mode").as_deref(), Some("plan"));
+    assert_eq!(field(&lines[0], "bypass"), None);
+    assert!(!lines[0].contains("secret-prompt-text"));
+    assert_eq!(
+        field(&lines[1], "permission_mode").as_deref(),
+        Some("bypass")
+    );
+    assert_eq!(
+        field(&lines[1], "bypass").as_deref(),
+        Some("true"),
+        "{}",
+        lines[1]
+    );
+}
+
+/// Plan, design 2: a model or effort pick on a session that never started stores the pick and sends
+/// no control request: nothing is launched for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pick_on_a_never_started_session_sends_no_control_request() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let cwd = s.worktree("idle");
+    let id = s
+        .state
+        .create_session_in_mode(
+            s.project.path(),
+            "idle",
+            AiCli::ClaudeCode,
+            SessionKind::Structured,
+            PermissionMode::Auto,
+            micold_core::occupancy::Additional::No,
+        )
+        .unwrap();
+    let model =
+        ModelChoice::Named(micold_core::structured::model::ModelName::parse("haiku").unwrap());
+    match s.state.pick_model(id, model.clone()) {
+        ModelPick::Answered(Ok(())) => {}
+        ModelPick::Answered(Err(why)) => panic!("refused: {why}"),
+        ModelPick::Asked(_) => panic!("a control request was written for a never-started session"),
+    }
+    let effort =
+        EffortChoice::Level(micold_core::structured::effort::EffortLevel::parse("low").unwrap());
+    assert!(
+        !matches!(
+            s.state.pick_effort(id, effort.clone()),
+            micold_daemon::state::EffortPick::Asked(_)
+        ),
+        "a control request was written for a never-started session"
+    );
+    let (_, kept_model, kept_effort) = s.state.session_picks(id).unwrap();
+    assert_eq!((kept_model, kept_effort), (model, effort));
+    assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
+    assert!(s.state.live_session(id).is_none());
+    let _ = &s.store;
+}

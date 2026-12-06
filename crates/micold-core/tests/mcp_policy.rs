@@ -141,6 +141,7 @@ fn a_default_caller_keeps_every_operation_that_touches_no_worktree() {
             ai_cli: None,
             prompt: None,
             additional: Additional::No,
+            parameters: Default::default(),
         },
     ] {
         assert_eq!(
@@ -570,6 +571,7 @@ fn the_explicit_request_does_not_change_the_policy_decision_for_create_session()
                 ai_cli: None,
                 prompt: None,
                 additional,
+                parameters: Default::default(),
             };
             assert_eq!(
                 decide_for(location.clone(), &ask(Additional::Yes)),

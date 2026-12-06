@@ -81,6 +81,13 @@ pub async fn call(
             .map(Operation::audit_target)
             .unwrap_or_default()
     });
+    // What a create call picked (#2226, FR-013): names and values, never the prompt.
+    let picks = parsed
+        .as_ref()
+        .ok()
+        .and_then(Operation::session_parameters)
+        .filter(|p| p.forces_structured())
+        .cloned();
     let mut deferred = None;
     // `send_parent_input`'s session and parent ref, once chosen (FR-018).
     let mut reached = None;
@@ -139,11 +146,44 @@ pub async fn call(
             op = %name,
             target = %object,
             parent = parent.as_deref().map(tracing::field::display),
+            model = picks_field(&picks, "model").as_deref(),
+            effort = picks_field(&picks, "effort").as_deref(),
+            permission_mode = picks_field(&picks, "permission_mode").as_deref(),
+            bypass = picks
+                .as_ref()
+                .map(|p| p.permission_mode == Some(micold_core::session::PermissionMode::Bypass))
+                .filter(|bypass| *bypass),
             outcome = %outcome,
             "tool call"
         );
     }
     (result, deferred)
+}
+
+/// The value of audit field `name` among the session parameters a call gave (#2226, FR-013).
+fn picks_field(
+    picks: &Option<micold_core::mcp::tools::SessionParameters>,
+    name: &str,
+) -> Option<String> {
+    picks
+        .as_ref()?
+        .audit_fields()
+        .into_iter()
+        .find_map(|(field, value)| (field == name).then_some(value))
+}
+
+/// A forcing parameter needs a CLI with a structured mode (FR-006): refused with the existing
+/// sentence, before anything is created.
+fn check_structured_mode(
+    cli: AiCli,
+    parameters: &micold_core::mcp::tools::SessionParameters,
+) -> Result<(), OpError> {
+    if parameters.forces_structured() {
+        micold_core::session::SessionKind::Structured
+            .check(cli)
+            .map_err(|refusal| OpError::invalid_input(refusal.to_string()))?;
+    }
+    Ok(())
 }
 
 /// An accepted operation that ends the caller's own session, run only after the tool's result has
@@ -292,7 +332,16 @@ async fn dispatch(
             ai_cli,
             prompt,
             additional,
-        } => create_session(&state, caller, worktree, ai_cli, prompt, additional, asked).await,
+            parameters,
+        } => {
+            let call = SessionCall {
+                ai_cli,
+                prompt,
+                additional,
+                parameters,
+            };
+            create_session(&state, caller, worktree, call, asked).await
+        }
         Operation::StartSession {
             session,
             additional,
@@ -1529,8 +1578,11 @@ async fn create_with_optional_session(
             ai_cli: Some(cli),
             prompt: None,
             additional: micold_core::occupancy::Additional::No,
+            parameters: Default::default(),
         },
     )?;
+    // Before the worktree exists, so a refused call leaves none (FR-007).
+    check_structured_mode(cli, &start.parameters)?;
     let prompt = first_prompt_for(
         state,
         project,
@@ -1555,6 +1607,7 @@ async fn create_with_optional_session(
             cli,
             prompt: first,
             parent,
+            parameters: Some(&start.parameters),
         },
     )
     .await;
@@ -1570,7 +1623,16 @@ async fn create_with_optional_session(
              no session, and create_session starts one"
         )),
     })?;
-    let mut reply = session_reply(state, caller, session, cli, prompt.is_some(), typed).await?;
+    let mut reply = session_reply(
+        state,
+        caller,
+        session,
+        cli,
+        prompt.is_some(),
+        typed,
+        &start.parameters,
+    )
+    .await?;
     if let Some(fields) = reply.as_object_mut() {
         fields.insert("setup".into(), setup_word(setup).into());
     }
@@ -2123,6 +2185,14 @@ fn parent_target<'a>(
         .map(|(id, ..)| id)
 }
 
+/// What a `create_session` call asks for besides the worktree.
+struct SessionCall {
+    ai_cli: Option<AiCli>,
+    prompt: Option<String>,
+    additional: micold_core::occupancy::Additional,
+    parameters: micold_core::mcp::tools::SessionParameters,
+}
+
 /// `create_session` (contracts/mcp-tools.md): scope and the worktree, then the CLI's availability
 /// where the session would run, then the sidebar's own create and start (FR-009), then the
 /// optional first prompt once the CLI is ready for it (FR-017).
@@ -2130,11 +2200,15 @@ async fn create_session(
     state: &Arc<DaemonState>,
     caller: SessionId,
     worktree: WorktreeRef,
-    ai_cli: Option<AiCli>,
-    prompt: Option<String>,
-    additional: micold_core::occupancy::Additional,
+    call: SessionCall,
     asked: tokio::time::Instant,
 ) -> Result<Value, OpError> {
+    let SessionCall {
+        ai_cli,
+        prompt,
+        additional,
+        parameters,
+    } = call;
     let st = Arc::clone(state);
     let place = worktree.clone();
     let (who, project, cwd) = blocking(move || {
@@ -2165,8 +2239,11 @@ async fn create_session(
             ai_cli: Some(cli),
             prompt: None,
             additional,
+            parameters: Default::default(),
         },
     )?;
+    // Before the occupancy check and anything created (FR-006, FR-007).
+    check_structured_mode(cli, &parameters)?;
 
     // A worktree has at most one session (feature 776, FR-002): said before the CLI is looked at,
     // so the answer does not depend on what is installed. `create_session` below checks again
@@ -2213,6 +2290,7 @@ async fn create_session(
             cwd: &cwd,
             cli,
             additional,
+            parameters: Some(&parameters),
         },
         first,
     )
@@ -2221,7 +2299,16 @@ async fn create_session(
         crate::catalog::CreateSessionError::Occupied(existing, _) => occupied(&existing, &dir),
         e => OpError::service_error(format!("could not create the session: {e}")),
     })?;
-    session_reply(state, caller, session, cli, prompt_given, typed).await
+    session_reply(
+        state,
+        caller,
+        session,
+        cli,
+        prompt_given,
+        typed,
+        &parameters,
+    )
+    .await
 }
 
 /// The reply of `create_session`, and of `create_worktree` for the session it created: the id, the
@@ -2233,6 +2320,7 @@ async fn session_reply(
     cli: AiCli,
     prompt_given: bool,
     typed: Result<(), ops::FirstPromptUndelivered>,
+    parameters: &micold_core::mcp::tools::SessionParameters,
 ) -> Result<Value, OpError> {
     let undelivered = typed.err().map(|why| match why {
         // A terminal that went away or refused the write: said as for a CLI never ready.
@@ -2263,6 +2351,14 @@ async fn session_reply(
     });
     if let Some(reason) = undelivered {
         out["prompt_reason"] = json!(reason);
+    }
+    // What the daemon holds for the picks the call made (FR-010).
+    if parameters.forces_structured() {
+        if let Some((mode, model, effort)) = state.session_picks(session) {
+            out["permission_mode"] = json!(micold_core::mcp::tools::permission_mode_name(mode));
+            out["model"] = json!(model.cli_value());
+            out["effort"] = json!(effort.to_string().to_ascii_lowercase());
+        }
     }
     Ok(out)
 }
