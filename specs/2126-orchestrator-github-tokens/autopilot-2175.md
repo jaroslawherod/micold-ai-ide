@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2175
-- **Worktree branch**: claude/project-thread-23o613
+- **Worktree branch**: claude/project-thread-ys1w0i
 - **Started**: 2026-12-05
 - **Phase**: M17 merged as #2202 (dea1998); all sub-epic E milestones (M15-M17) merged
 - **Next step**: close unit for #2175 in a fresh thread (`/speckit-autopilot resume`): close-out review, handoff, close the issue. Optional cheap follow-up: worktree-order path hands over the token before `require_relay` can refuse (M17 review A round 2 MINOR).
