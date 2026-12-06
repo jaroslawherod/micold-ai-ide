@@ -132,15 +132,19 @@ function Home() {
       setScrolled(y > 0);
       if (!onList) return;
       if (restore.current === undefined) listMemory.offset = y;
-      else if (Math.abs(y - restore.current) < 1) restore.current = undefined;
+      else if (Math.abs(y - restore.current) < 1) {
+        // Restored once: a later return to the list by another path starts at its top. Cleared only
+        // when the list is there, not when the effect starts: a level shown and dropped before it is
+        // (a transient render or a remount) would otherwise take the offset with it.
+        restore.current = undefined;
+        listMemory.saved = 0;
+      }
     },
     [onList],
   );
   // A new level starts at its top; the list at the offset it was left at.
   useEffect(() => {
     const y = listMemory.saved;
-    // Restored once: a later return to the list by another path starts at its top.
-    if (onList) listMemory.saved = 0;
     setScrolled(onList && y > 0);
     if (!onList || y === 0) return;
     restore.current = y;
