@@ -10,7 +10,7 @@ import { Platform, Pressable, View } from "react-native";
 import { Icon, useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
 import { spacing } from "../theme/tokens.generated";
-import { isRtl } from "../platform/direction";
+import { useIsRtl } from "../platform/direction";
 
 export interface TreeItem {
   key: string;
@@ -140,7 +140,9 @@ const Row = React.memo(
 
 const same = (a: unknown, b: unknown) => a === b;
 
-export function TreeView<T extends TreeItem>({ label, items, onExpand, onActivate, renderItem, labelOf, itemTestID, selectedKey, currentKey, dimmed, sameItem = same, deps, rtl = isRtl(), testID }: TreeViewProps<T>) {
+export function TreeView<T extends TreeItem>({ label, items, onExpand, onActivate, renderItem, labelOf, itemTestID, selectedKey, currentKey, dimmed, sameItem = same, deps, rtl: rtlProp, testID }: TreeViewProps<T>) {
+  const documentRtl = useIsRtl();
+  const rtl = rtlProp ?? documentRtl;
   const [focusKey, setFocusKey] = useState<string | undefined>(undefined);
   const refs = useRef(new Map<string, Element>());
   const parents = useRef(new Map<string, string | undefined>());

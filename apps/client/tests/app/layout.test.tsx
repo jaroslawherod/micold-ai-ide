@@ -51,10 +51,16 @@ describe("root layout and index", () => {
 
   it("hands dir=rtl to the tree under an RTL page, so start/end styles mirror", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "mock";
-    const spy = jest.spyOn(require("../../src/platform/direction"), "isRtl").mockReturnValue(true);
-    await render(<RootLayout />);
-    spy.mockRestore();
-    expect(dirAbove()).toBe("rtl");
+    // This project renders native components with no DOM: stand in a document whose root is dir=rtl.
+    const g = globalThis as { document?: unknown };
+    const saved = g.document;
+    g.document = { documentElement: { getAttribute: (name: string) => (name === "dir" ? "rtl" : null) } };
+    try {
+      await render(<RootLayout />);
+      expect(dirAbove()).toBe("rtl");
+    } finally {
+      g.document = saved;
+    }
   });
 
   it("wraps the protected group's routes in the auth gate", async () => {

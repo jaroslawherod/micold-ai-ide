@@ -42,10 +42,10 @@ describe("app shell", () => {
     await home();
     const bar = within(screen.getByTestId("top-app-bar"));
     expect(bar.getAllByRole("button").map((b) => b.props.testID)).toEqual(["nav-toggle", "quick-switcher-open", "settings-open", "account-menu"]);
-    expect(bar.getByRole("link", { name: "Micold home" })).toBeTruthy();
+    expect(bar.getByRole("link", { name: "Micold home" })).toBeOnTheScreen();
     expect(bar.getByTestId("quick-switcher-open")).toHaveTextContent(/^Go to… Ctrl\+K$/);
-    expect(bar.getByRole("button", { name: "Settings" })).toBeTruthy();
-    expect(bar.getByRole("button", { name: "Account" })).toBeTruthy();
+    expect(bar.getByRole("button", { name: "Settings" })).toBeOnTheScreen();
+    expect(bar.getByRole("button", { name: "Account" })).toBeOnTheScreen();
   });
 
   it("shows no language picker", async () => {
@@ -56,7 +56,7 @@ describe("app shell", () => {
   it("opens the quick switcher from Go to", async () => {
     await home();
     await act(async () => fireEvent.press(screen.getByTestId("quick-switcher-open")));
-    expect(screen.getByTestId("quick-switcher-field")).toBeTruthy();
+    expect(screen.getByTestId("quick-switcher-field")).toBeOnTheScreen();
   });
 
   it("opens the Settings page from the Settings icon", async () => {
@@ -91,7 +91,7 @@ describe("app shell", () => {
   it("names the home link in Polish (BUG-2231)", async () => {
     localeStore.getState().setLocale("pl");
     await home();
-    expect(screen.getByRole("link", { name: "Micold, strona główna" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Micold, strona główna" })).toBeOnTheScreen();
   });
 
   it("signs out from the account menu and lands on sign-in", async () => {
@@ -106,14 +106,14 @@ describe("app shell", () => {
   it("hides and shows the sidebar from the navigation icon, and remembers it", async () => {
     await home();
     const toggle = () => act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
-    expect(screen.getByTestId("sidebar-pane")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-pane")).toBeOnTheScreen();
     expect(screen.getByTestId("nav-toggle")).toBeExpanded();
     await toggle();
     expect(screen.queryByTestId("sidebar-pane")).toBeNull();
     expect(screen.getByTestId("nav-toggle")).not.toBeExpanded();
     expect(preferences.getState().drawerCollapsed).toBe(true);
     await toggle();
-    expect(screen.getByTestId("sidebar-pane")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-pane")).toBeOnTheScreen();
     expect(preferences.getState().drawerCollapsed).toBe(false);
   });
 
@@ -127,8 +127,8 @@ describe("app shell", () => {
     localeStore.getState().setLocale("pl");
     await home();
     const bar = within(screen.getByTestId("top-app-bar"));
-    expect(bar.getByRole("button", { name: "Ustawienia" })).toBeTruthy();
-    expect(bar.getByRole("button", { name: "Konto" })).toBeTruthy();
+    expect(bar.getByRole("button", { name: "Ustawienia" })).toBeOnTheScreen();
+    expect(bar.getByRole("button", { name: "Konto" })).toBeOnTheScreen();
   });
 });
 
@@ -150,9 +150,9 @@ describe("navigation drawer", () => {
     await home();
     const drawer = screen.getByTestId("drawer");
     expect(StyleSheet.flatten(drawer.props.style)).toMatchObject({ width: 300, backgroundColor: buildTheme("light").extraColors.surfaceContainerLow, borderEndWidth: StyleSheet.hairlineWidth });
-    expect(within(drawer).getByText("New session")).toBeTruthy();
+    expect(within(drawer).getByText("New session")).toBeOnTheScreen();
     expect(order(["new-session-fab", "overview-destination", "sidebar", "add-project-action"])).toEqual(["new-session-fab", "overview-destination", "sidebar", "add-project-action"]);
-    expect(within(drawer).getByTestId("add-project-action")).toBeTruthy();
+    expect(within(drawer).getByTestId("add-project-action")).toBeOnTheScreen();
   });
 
   it("runs top app bar, drawer (FAB first), content pane in document order", async () => {
@@ -163,7 +163,7 @@ describe("navigation drawer", () => {
   it("opens New session from the FAB", async () => {
     await home();
     await act(async () => fireEvent.press(screen.getByTestId("new-session-fab")));
-    expect(screen.getByTestId("new-session-dialog")).toBeTruthy();
+    expect(screen.getByTestId("new-session-dialog")).toBeOnTheScreen();
   });
 
   it("disables the FAB with a reason when no daemon is online", async () => {
@@ -185,18 +185,18 @@ describe("phone levels", () => {
   it("shows the Overview as the list level, with the floating FAB and no drawer", async () => {
     await home();
     expect(screen.queryByTestId("drawer")).toBeNull();
-    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+    expect(screen.getByTestId("overview-grid")).toBeOnTheScreen();
     expect(StyleSheet.flatten(screen.getByTestId("new-session-fab-slot").props.style).position).toBe("absolute");
   });
 
   it("shows a tapped session alone with a back arrow and no FAB; the back arrow returns to the list", async () => {
     await home();
     await act(async () => fireEvent.press(screen.getAllByTestId("overview-session")[0]!));
-    expect(screen.getByTestId("session-content")).toBeTruthy();
+    expect(screen.getByTestId("session-content")).toBeOnTheScreen();
     expect(screen.queryByTestId("overview-grid")).toBeNull();
     expect(screen.queryByTestId("new-session-fab")).toBeNull();
     await act(async () => fireEvent.press(screen.getByTestId("session-back")));
-    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+    expect(screen.getByTestId("overview-grid")).toBeOnTheScreen();
     expect(routerCalls.back).toHaveBeenCalledTimes(1);
   });
 
@@ -205,17 +205,17 @@ describe("phone levels", () => {
     await act(async () => fireEvent.press(screen.getAllByTestId("overview-session")[0]!));
     sized(1280);
     await act(async () => void (await rerenderHome(<Index />)));
-    expect(screen.getByTestId("drawer")).toBeTruthy();
-    expect(screen.getByTestId("session-content")).toBeTruthy();
+    expect(screen.getByTestId("drawer")).toBeOnTheScreen();
+    expect(screen.getByTestId("session-content")).toBeOnTheScreen();
   });
 
   it("opens a modal drawer from the navigation icon holding the Overview destination, the sidebar and Add project", async () => {
     await home();
     await act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
     const drawer = within(screen.getByTestId("modal-drawer"));
-    expect(drawer.getByTestId("overview-destination")).toBeTruthy();
-    expect(drawer.getByTestId("sidebar")).toBeTruthy();
-    expect(drawer.getByTestId("add-project-action")).toBeTruthy();
+    expect(drawer.getByTestId("overview-destination")).toBeOnTheScreen();
+    expect(drawer.getByTestId("sidebar")).toBeOnTheScreen();
+    expect(drawer.getByTestId("add-project-action")).toBeOnTheScreen();
     expect(drawer.queryByTestId("new-session-fab")).toBeNull();
     expect(screen.getByTestId("nav-toggle")).toBeExpanded();
   });
@@ -225,7 +225,7 @@ describe("phone levels", () => {
     await act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
     await act(async () => fireEvent.press(within(screen.getByTestId("modal-drawer")).getAllByTestId("session-row")[0]!));
     expect(screen.queryByTestId("modal-drawer")).toBeNull();
-    expect(screen.getByTestId("session-content")).toBeTruthy();
+    expect(screen.getByTestId("session-content")).toBeOnTheScreen();
   });
 
   it("closes the modal drawer without navigating on Back", async () => {
@@ -233,7 +233,7 @@ describe("phone levels", () => {
     await act(async () => fireEvent.press(screen.getByTestId("nav-toggle")));
     await act(async () => back());
     expect(screen.queryByTestId("modal-drawer")).toBeNull();
-    expect(screen.getByTestId("overview-grid")).toBeTruthy();
+    expect(screen.getByTestId("overview-grid")).toBeOnTheScreen();
   });
 
   it("returns to the list with a notice when the open session ends in another window", async () => {
@@ -246,8 +246,8 @@ describe("phone levels", () => {
     const project = snap.projects.find((p) => p.id === location.projectId)!;
     await act(async () => mock.api.orchestrator.endSession({ daemon: project.daemonId, session: id.id }));
     await act(async () => {});
-    expect(screen.getByTestId("overview-grid")).toBeTruthy();
-    expect(screen.getByText("The session you had open has ended.")).toBeTruthy();
+    expect(screen.getByTestId("overview-grid")).toBeOnTheScreen();
+    expect(screen.getByText("The session you had open has ended.")).toBeOnTheScreen();
   });
 });
 

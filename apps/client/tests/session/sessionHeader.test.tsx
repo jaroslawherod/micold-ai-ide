@@ -31,7 +31,7 @@ describe("session header", () => {
   it("puts a terminal session's Paste action in the header row, pasting into its terminal", async () => {
     const id = await open("terminal");
     const header = screen.getByTestId("session-header");
-    expect(within(header).getByTestId("session-title")).toBeTruthy();
+    expect(within(header).getByTestId("session-title")).toBeOnTheScreen();
     const pasted = jest.fn();
     let off: () => void = () => undefined;
     await act(async () => void (off = registerPaste(id, pasted)));
@@ -55,7 +55,7 @@ describe("session header", () => {
     const id = await open("terminal");
     let off: () => void = () => undefined;
     await act(async () => void (off = registerPaste(id, jest.fn())));
-    expect(within(screen.getByTestId("session-header")).getByRole("button", { name: "Wklej" })).toBeTruthy();
+    expect(within(screen.getByTestId("session-header")).getByRole("button", { name: "Wklej" })).toBeOnTheScreen();
     await act(async () => off());
   });
 
@@ -87,14 +87,14 @@ describe("session header", () => {
     expect(header.queryByRole("button", { name: "Overview" })).toBeNull();
     await act(async () => fireEvent.press(header.getByTestId("session-back")));
     expect(onBack).toHaveBeenCalledTimes(1);
-    expect(header.getByRole("button", { name: "Back to the Overview" })).toBeTruthy();
+    expect(header.getByRole("button", { name: "Back to the Overview" })).toBeOnTheScreen();
   });
 
   it("shows project › worktree › session, the project opening the Overview and the worktree its Changes", async () => {
     const { onBack, onOpenChanges, location, project } = await withNav("structured");
     const crumb = within(screen.getByTestId("breadcrumb"));
-    expect(crumb.getByRole("link", { name: project.name })).toBeTruthy();
-    expect(crumb.getByTestId("session-title")).toBeTruthy();
+    expect(crumb.getByRole("link", { name: project.name })).toBeOnTheScreen();
+    expect(crumb.getByTestId("session-title")).toBeOnTheScreen();
     await act(async () => fireEvent.press(crumb.getByRole("link", { name: location.name })));
     expect(onOpenChanges).toHaveBeenCalledWith(location.id);
     await act(async () => fireEvent.press(crumb.getByRole("link", { name: project.name })));
@@ -106,9 +106,9 @@ describe("session header", () => {
     const header = within(screen.getByTestId("session-header"));
     expect(header.queryByRole("button", { name: "End session" })).toBeNull();
     await act(async () => fireEvent.press(header.getByTestId("session-menu")));
-    expect(screen.getByTestId("rename-session-action")).toBeTruthy();
+    expect(screen.getByTestId("rename-session-action")).toBeOnTheScreen();
     await act(async () => fireEvent.press(screen.getByTestId("end-session-action")));
-    expect(screen.getByTestId("end-session-dialog")).toBeTruthy();
+    expect(screen.getByTestId("end-session-dialog")).toBeOnTheScreen();
   });
 });
 
