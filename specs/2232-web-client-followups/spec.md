@@ -103,6 +103,7 @@ The open TDD items T125-T129 and the missing conformance check (M4a Review B) ar
 2. **Given** the latency test, **When** it runs 10 times, **Then** it passes every time.
 3. **Given** AppShell, sessionHeader and SettingsPage tests, **When** a target element is wrong, **Then** the assertion fails on its value, not only on absence.
 4. **Given** M4a, **When** a fresh reviewer checks the milestone against its tasks and files, **Then** the verdict is recorded.
+5. **Given** T125 and T129 of #2174, **When** the close PR is opened, **Then** it links the red evidence (or the recorded reason it cannot be run) for the M4a C6 and M4b C7 tests, and the Firefox and WebKit CI results for SC-004 and SC-008.
 
 ---
 
@@ -159,7 +160,7 @@ The open TDD items T125-T129 and the missing conformance check (M4a Review B) ar
 - **SC-001**: In both FR-001 and FR-002 cases, 0 background subagent rows show running after the event.
 - **SC-002**: 0 keystrokes are lost silently in an opening terminal over the e2e cases.
 - **SC-003**: The phone drawer pick is retained in 100% of the e2e close routes (pick, Escape, backdrop).
-- **SC-004**: Each of FR-004 to FR-008 has at least one e2e that fails when the fix (FR-004, FR-005) or the pinned behaviour (FR-006 to FR-008) is removed.
+- **SC-004**: Each of FR-001 to FR-008 has at least one e2e that fails when the fix (FR-001 to FR-005) or the pinned behaviour (FR-006 to FR-008) is removed.
 - **SC-005**: The latency and md3 tests pass 10 and 3 consecutive runs respectively.
 - **SC-006**: The #2206 SC-002 steps are in the repo and jaro can run them in under 15 minutes.
 
