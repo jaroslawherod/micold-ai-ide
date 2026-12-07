@@ -32,7 +32,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
+| Spec | 1 | design | 176efcd998968e6b956d90dccbce6efdc80e22d9 | 403dc26b1a9ff79ad774bef80ed7187a496a3e93:0ca13089368ed9ab80c5d19953e5ee51ccc3956a | CHANGES: 6 MAJOR 2 MINOR, all fixed |
 
 ## Declined review findings
 

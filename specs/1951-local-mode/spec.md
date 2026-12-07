@@ -167,7 +167,7 @@ command, then reset and confirm the browser is signed out.
   plain-http loopback is not used. WebKit is exercised on Linux through its Linux build (the same
   engine Safari uses), against the Linux loopback orchestrator.
 - A local process floods the API with refused requests: the audit log records refusals coalesced
-  (one entry per source and minute with a count), not one row per request.
+  (one entry per refusal reason and minute, with a count), not one row per request.
 - Two orchestrators started for the same data directory: the second refuses to start (existing
   single-instance rule).
 - The link appears in output that others may read (a shared terminal, a captured log): it is single
@@ -244,8 +244,8 @@ command, then reset and confirm the browser is signed out.
   MUST close within 5 seconds.
 - **FR-016**: Every link creation, successful exchange, refused exchange (with its reason), reset
   and refused API request MUST be written to the audit log without any secret (FR-020 of
-  `specs/1722-rn-client-k8s/spec.md`); repeated refusals from one source MUST be coalesced into one
-  entry per minute with a count.
+  `specs/1722-rn-client-k8s/spec.md`); repeated refusals with the same reason MUST be coalesced into one
+  entry per reason and minute, with a count.
 - **FR-017**: The client MUST, when it has no valid session in local mode, show a local-access page
   that explains how to get a link (the link command, or the orchestrator's output), instead of
   #1735's provider sign-in screen.
@@ -293,7 +293,8 @@ command, then reset and confirm the browser is signed out.
   WebKit engines.
 - **SC-006**: After an orchestrator restart, a browser with an unexpired session reaches the home
   view without a new link.
-- **SC-007**: After a reset, every open client connection closes within 5 seconds.
+- **SC-007**: After a reset, or when a connection's access token expires, that client connection
+  closes within 5 seconds.
 
 ## Assumptions
 
