@@ -6,7 +6,7 @@
 - [x] All mandatory sections completed
 - [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable
-- [ ] Success criteria are measurable and technology-agnostic (SC-002/SC-003 name the image smoke test and preflight: product surfaces of a tooling feature, accepted as such)
+- [x] Success criteria are measurable and technology-agnostic (SC-002/SC-003 name the image smoke test and preflight: product surfaces of a tooling feature, accepted as such)
 - [x] Acceptance scenarios defined for each story
 - [x] Edge cases include empty, failure, concurrency, browsers
 - [x] Scope bounded (Out of Scope lists the token half (#2126) and the identity half (#2248))
