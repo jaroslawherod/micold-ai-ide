@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-sfgq18
 - **Started**: 2026-12-07
 - **Phase**: spec
-- **Next step**: clarify (no markers open), then plan, tasks
+- **Next step**: spec review round 2 (Sonnet, fix diff), then clarify, plan, tasks
 
 ## Pull requests
 
@@ -32,6 +32,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
 |---|---|---|---|---|---|
+| Spec | 1 | spec.md | 59d286cce5c0 | 59d286cce5c01e2bee17f9da15cab1d38d493a3f:a2265901a0101f6929868c21b5734eb189be5dc2 | CHANGES (F1,F2 MAJOR fixed; F3-F5 MINOR fixed) |
 
 ## Declined review findings
 

@@ -134,14 +134,14 @@ The open TDD items T125-T129 and the missing conformance check (M4a Review B) ar
 
 - **FR-001**: A background subagent MUST leave the running state when its session's CLI exits while no turn is in progress.
 - **FR-002**: A background call whose only result is an error MUST end its run in an error state and MUST NOT show as running.
-- **FR-003**: Keys typed while a returning terminal is opening MUST be delivered once it opens, or a visible note MUST say they were not sent.
+- **FR-003**: Keys typed while a returning terminal is opening MUST be delivered once it opens, or a visible note MUST say they were not sent. If the terminal fails to open, the failure and a note that the typed input was not sent MUST both be visible.
 - **FR-004**: Below 600 px a worktree picked in the modal drawer MUST remain selected after the drawer closes by any route.
 - **FR-005**: The Settings page MUST show the navigation drawer, with the same behaviour as the home page's, at desktop and phone widths.
 - **FR-006**: With no daemon online, Alt+N MUST show a no-daemon state and create no session.
-- **FR-007**: In the xterm terminal, `?` and Alt+N MUST reach the terminal and MUST NOT open the shortcut sheet or start a new session (the terminal counts as a text field under #2174 FR-031; FR-033 is silent, so the shell keeps Alt+N), pinned by e2e.
-- **FR-008**: In RTL, drawer, rail, breadcrumb, FAB and resize handle MUST appear mirrored.
-- **FR-009**: Every fix above MUST ship with an e2e that fails without the fix.
-- **FR-010**: T125-T129 of #2174 MUST be closed as in User Story 6, and M4a's conformance review recorded.
+- **FR-007**: In the xterm terminal, `?` and Alt+N MUST reach the terminal and MUST NOT open the shortcut sheet or start a new session (the terminal counts as a text field under #2174 FR-031 and FR-033, which limit Alt+N to outside text fields), pinned by e2e.
+- **FR-008**: In RTL, drawer, rail, breadcrumb, FAB and resize handle MUST appear mirrored. Checkable outcome: their positions under `dir=rtl` are asserted mirrored in the browser; if react-native-web cannot mirror, a style-level test is the pin and the reason is recorded in the spec's close-out.
+- **FR-009**: Every fix above (FR-001 to FR-005) MUST ship with an e2e that fails without the fix; FR-006 to FR-008 pin existing behaviour and their e2e fails when the behaviour is removed.
+- **FR-010**: T125-T129 of #2174 MUST be closed as in User Story 6, and M4a's conformance review recorded. T125: the M4a C6 and M4b C7 tests are run in a worktree at 40c0eec and 4e241b2, the assertion failures recorded in #2174's `tdd/cycle-log.md`, or the reason they cannot be run recorded. T129: the Firefox and WebKit CI results for SC-004 and SC-008 of #2174 are recorded with links in the close PR.
 - **FR-011**: SC-002 of #2206 MUST have an automated part for what needs no real account and written manual steps for the rest.
 - **FR-012**: New user-visible strings MUST exist in en and pl.
 
@@ -159,18 +159,18 @@ The open TDD items T125-T129 and the missing conformance check (M4a Review B) ar
 - **SC-001**: In both FR-001 and FR-002 cases, 0 background subagent rows show running after the event.
 - **SC-002**: 0 keystrokes are lost silently in an opening terminal over the e2e cases.
 - **SC-003**: The phone drawer pick is retained in 100% of the e2e close routes (pick, Escape, backdrop).
-- **SC-004**: Each of FR-004 to FR-008 has at least one e2e that fails when the fix is reverted.
+- **SC-004**: Each of FR-004 to FR-008 has at least one e2e that fails when the fix (FR-004, FR-005) or the pinned behaviour (FR-006 to FR-008) is removed.
 - **SC-005**: The latency and md3 tests pass 10 and 3 consecutive runs respectively.
 - **SC-006**: The #2206 SC-002 steps are in the repo and jaro can run them in under 15 minutes.
 
 ## Assumptions
 
-- The daemon keeps no exit marker outside a turn; the client or daemon derives the exit from session state it already sends (resolved in plan).
-- RTL e2e is feasible by setting the locale direction in the page; if react-native-web cannot mirror, the case is pinned at the style level and recorded.
+- The daemon keeps no exit marker outside a turn; the client derives the exit from session state it already sends, or the plan adds a small daemon idle-exit signal if that is not enough (resolved in plan).
+- RTL e2e is feasible by setting the locale direction in the page; if react-native-web cannot mirror, the case is pinned at the style level and the reason recorded. FR-006 to FR-008 describe existing behaviour: there is no fix to revert, the test fails when the behaviour is removed.
 - The real classifier cannot run in CI; the automated part is the stand-in CLI.
 - Work proceeds in 3 to 4 milestones: M1 FR-001 to FR-003; M2 FR-004 to FR-008; M3 FR-010 and FR-011 with the M4a check.
 
 ## Out of Scope
 
-- New client features beyond the listed gaps; Rust changes beyond carrying `is_error`.
+- New client features beyond the listed gaps; Rust changes beyond carrying `is_error` and, only if the plan needs it, a small daemon idle-exit signal.
 - Replacing the mock e2e harness; running a real classifier in CI.
