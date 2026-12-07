@@ -18,12 +18,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2252 | design | merged | b9095932459b6d17af44322194ef0b0dc8569650 |
+| #2254 | M1 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | | implemented; A clean, B round 2 pending |
+| M1 | T001–T006, T006a, T007, T008 | full | daemon image carries jq python3 mise uptime; shared session tool list smoke- and drift-tested | #2254 | open (CI running); A clean, B clean |
 | M2 | T009, T009a, T009b, T010–T012 | full | preflight names every missing tool once | | pending |
 
 ## Decisions
@@ -48,6 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Tasks | 2 | tasks.md | e0f9426b7881ba7ab73672a15d003a1d6dd8473a | c46887f2ac6c124de42fe1744bfca56175bca58e:e0f9426b7881ba7ab73672a15d003a1d6dd8473a | CLEAN |
 | A (code-review high) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CLEAN (2 MINOR: A-F1 verify target named, A-F2 shared install-mise.sh; A-F1 fixed, A-F2 declined) |
 | B (conformance) | 1 | M1 | b44e0be601bee2322f33b4114df243c43cd5d7c4 | 4e15a8d59..b44e0be60 | CHANGES (B-F1 MAJOR kube-e2e.md named on T007 + drift-M1.md; B-F2..F4 MINOR fixed) |
+| B (conformance) | 2 | M1 | 882640ee273e35796745cfc9fb189c5ace114c2e | b44e0be60..882640ee2 | CLEAN (1 MINOR: Dockerfile.orchestrator:42 comment line ~120 cols; left as is) |
 
 ## Declined review findings
 
