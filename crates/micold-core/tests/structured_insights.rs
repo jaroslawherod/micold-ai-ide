@@ -635,6 +635,7 @@ fn a_result_without_usage_has_no_tokens_and_is_left_out() {
     let events = numbered(
         [
             result(0.01, None, json!({ "m": model_usage(1, 1, 0.01, 1000) })),
+            sent(),
             StructuredEvent::TurnEndedWithoutResult,
             result(
                 0.02,
@@ -651,6 +652,38 @@ fn a_result_without_usage_has_no_tokens_and_is_left_out() {
     let totals = insights.totals();
     assert_eq!((totals.turns_counted, totals.turns_left_out), (1, 2));
     assert!(close(totals.cost_usd, 0.01));
+}
+
+fn sent() -> StructuredEvent {
+    StructuredEvent::UserSent {
+        text: "go".into(),
+        attachments: Vec::new(),
+    }
+}
+
+#[test]
+fn an_idle_exit_note_leaves_out_no_turn() {
+    let events = numbered(
+        [
+            sent(),
+            result(
+                0.01,
+                Some(usage(1, 0, 0, 1)),
+                json!({ "m": model_usage(1, 1, 0.01, 1000) }),
+            ),
+            StructuredEvent::TurnEndedWithoutResult,
+            sent(),
+            StructuredEvent::TurnEndedWithoutResult,
+            StructuredEvent::TurnEndedWithoutResult,
+        ],
+        0,
+    );
+    let totals = built(0, &events).totals().clone();
+    assert_eq!(
+        (totals.turns_counted, totals.turns_left_out),
+        (1, 1),
+        "only the note that ended an open turn leaves one out"
+    );
 }
 
 #[test]

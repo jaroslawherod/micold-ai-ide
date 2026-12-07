@@ -425,7 +425,33 @@ export function createMockApi(): { api: Api; control: MockControl } {
           return;
         }
         const run: ContentEntry[] = [];
-        if (/background subagent/i.test(text)) {
+        // #2232 US1 triggers (FR-001, FR-002):
+        // - "refused background": a background call the agent answers with an error result
+        //   (`is_error`), as a refused call is; the turn ends.
+        // - "idle exit": a background run launches, the turn ends, then the CLI exits while idle: the
+        //   daemon's `TurnEndedWithoutResult` note, a `cli_exited` outcome, 1 s later.
+        // - "long background subagent": a background run that never reports finished.
+        if (/refused background/i.test(text)) {
+          const id = `toolu_mock_agent_${nextAgent++}`;
+          run.push(addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"general-purpose","description":"Deploy","prompt":"Deploy.","run_in_background":true}', id));
+          const refused = addEntry(ref.session, "system", "tool_result", "Permission to use Task was denied.", id);
+          refused.is_error = true;
+          run.push(refused);
+        } else if (/idle exit|long background subagent/i.test(text)) {
+          const id = `toolu_mock_agent_${nextAgent++}`;
+          run.push(
+            addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"general-purpose","description":"Watch the logs","prompt":"Watch the logs.","run_in_background":true}', id),
+            addEntry(ref.session, "system", "tool_result", "Async agent launched successfully.", id),
+          );
+          if (/idle exit/i.test(text))
+            setTimeout(() => {
+              if (!snap.sessions.some((s) => s.id === ref.session)) return;
+              const exited = addEntry(ref.session, "system", "status", "");
+              exited.turn_end = true;
+              exited.cli_exited = true;
+              tell(ref.session, { type: "entries", entries: [exited] });
+            }, 1000);
+        } else if (/background subagent/i.test(text)) {
           const id = `toolu_mock_agent_${nextAgent++}`;
           run.push(
             addEntry(ref.session, "assistant", "tool_call", 'Task {"subagent_type":"general-purpose","description":"Watch the build","prompt":"Watch the build.","run_in_background":true}', id),

@@ -2697,6 +2697,10 @@ pub struct ContentEntry {
     /// started, a background one included, ended with it (#2198 FR-010).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cli_exited: bool,
+    /// A tool result the agent marked as an error, such as a refused call: the client ends the
+    /// call's subagent run as failed (#2232 FR-002).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_error: bool,
 }
 
 impl ContentEntry {
@@ -2722,6 +2726,7 @@ impl ContentEntry {
             usage: None,
             sign_in_needed: false,
             cli_exited: false,
+            is_error: false,
         }
     }
 }

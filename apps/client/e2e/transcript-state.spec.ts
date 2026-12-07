@@ -18,7 +18,7 @@ test("a CLI that exits mid-turn leaves no subagent shown running", async ({ page
   await expect(page.getByTestId("transcript-cli-exited")).toBeVisible();
   const runs = page.getByTestId("spawn-run");
   await expect(runs).toHaveCount(1);
-  await expect(runs.first()).toHaveText("general-purpose, finished: Run the checks");
+  await expect(runs.first()).toHaveText("general-purpose, ended: the CLI exited: Run the checks");
 });
 
 test("a background subagent stays running past its turn until it reports finished", async ({ page }) => {

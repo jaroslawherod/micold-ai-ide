@@ -2545,6 +2545,11 @@ export interface ContentEntry {
    */
   cli_exited?: boolean;
   /**
+   * A tool result the agent marked as an error, such as a refused call: the client ends the
+   * call's subagent run as failed (#2232 FR-002).
+   */
+  is_error?: boolean;
+  /**
    * What.
    */
   kind: EntryKind;

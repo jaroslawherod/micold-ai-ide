@@ -205,7 +205,9 @@ async fn events_written_before_an_exit_stay_in_the_history() {
     while pid_alive(&pid) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let expected = fixture_events(name);
+    // The CLI exits on its own after its turn: the daemon's idle-exit note follows (#2232 FR-001).
+    let mut expected = fixture_events(name);
+    expected.push(micold_core::structured::StructuredEvent::TurnEndedWithoutResult);
     let mut client = viewer(&state, project.path(), id).await;
     let got = events_until(&mut client, id, |got| got.len() >= expected.len()).await;
     assert_eq!(events_of(&got), expected);

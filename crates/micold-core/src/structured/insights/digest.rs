@@ -25,6 +25,8 @@ pub(super) enum Digest {
     },
     /// The daemon's note that a turn ended without a result.
     TurnEndedWithoutResult,
+    /// A user message was written: a turn is open until its result or note (#2232 R1 a).
+    TurnOpened,
     /// An `autocompact_state` line: the threshold when compaction is enabled.
     Autocompact { threshold: Option<u64> },
     /// The CLI process started or restarted (R6): an `init` line with `startup_timing`. The `init`
@@ -69,6 +71,7 @@ pub(super) fn digest(event: &StructuredEvent) -> Option<Digest> {
             ..
         } => Some(parented(parent, blocks)),
         StructuredEvent::TurnEndedWithoutResult => Some(Digest::TurnEndedWithoutResult),
+        StructuredEvent::UserSent { .. } => Some(Digest::TurnOpened),
         StructuredEvent::ConversationReset { .. } => Some(Digest::Reset),
         StructuredEvent::Init { raw, .. } => process_start(raw).then_some(Digest::Init),
         StructuredEvent::Unrecognised { raw } if raw.contains("\"autocompact_state\"") => {

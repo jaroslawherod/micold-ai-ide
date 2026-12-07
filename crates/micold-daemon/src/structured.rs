@@ -536,6 +536,9 @@ pub struct StructuredSession {
     output_ended: Arc<ReadersDone>,
     /// Set by the first [`Self::teardown`]; a later call does nothing.
     torn_down: AtomicBool,
+    /// Set before the daemon kills the process: its exit was asked for, so an idle exit adds no
+    /// note (#2232 R1 b).
+    stop_asked: Arc<AtomicBool>,
 }
 
 /// How many of a session's two readers have not yet seen end-of-file.
@@ -684,16 +687,19 @@ impl StructuredSession {
         let reader_ended = Arc::clone(&stdout_ended);
         let serial = NEXT_SERIAL.fetch_add(1, Ordering::Relaxed);
         let reader_control = Arc::clone(&control);
+        let stop_asked = Arc::new(AtomicBool::new(false));
+        let reader_stop_asked = Arc::clone(&stop_asked);
         let readers = [
             spawn_reader(
                 format!("stream-out-{id}"),
                 Arc::clone(&output_ended),
                 move || {
                     let mut on_turn_end = on_turn_end;
-                    read_events(
+                    let idle_note = read_events(
                         stdout,
                         &reader_turn,
                         &reader_emit,
+                        &reader_stop_asked,
                         |turn, by, interrupted| {
                             if by == ClosedBy::Exit {
                                 reader_ended.store(true, Ordering::Release);
@@ -709,6 +715,11 @@ impl StructuredSession {
                     );
                     reader_control.close();
                     on_end();
+                    // After the process end, so a request it withdraws says so, not "turn ended"
+                    // (#2232 R1 d): the idle note ends no turn.
+                    if let Some(note) = idle_note {
+                        (lock(&reader_emit).on_event)(note);
+                    }
                 },
             ),
             spawn_reader(
@@ -746,6 +757,7 @@ impl StructuredSession {
             readers: Mutex::new(readers),
             output_ended,
             torn_down: AtomicBool::new(false),
+            stop_asked,
         };
         // #943 R1: ask for the commands and models before anything else reaches stdin; the
         // answer is not waited for. A CLI that cannot take it leaves the list unknown.
@@ -784,6 +796,7 @@ impl StructuredSession {
 
     /// Terminate and reap the child and its process tree: [`SupervisedChild::kill`].
     pub fn kill(&self) -> io::Result<()> {
+        self.stop_asked.store(true, Ordering::Release);
         self.process.kill()
     }
 
@@ -1260,13 +1273,15 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// noted after the event that ended the turn before it (#941 R3). No line, however unreadable,
 /// stops the reading. Each turn a `result` ends is reported to `on_turn_end` after its event. At
 /// the end, a turn still in progress ends with its note, the last event of this process, and the
-/// end is reported with the turn it cut off.
+/// end is reported with the turn it cut off. An idle exit the daemon did not ask for
+/// (`stop_asked`) returns its note instead, for the caller to emit after the process end.
 fn read_events(
     stdout: impl Read,
     turn: &Mutex<TurnState>,
     emit: &Mutex<Emit>,
+    stop_asked: &AtomicBool,
     mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool),
-) {
+) -> Option<StructuredEvent> {
     read_lines(stdout, |event| {
         let ended = {
             let mut emit = lock(emit);
@@ -1279,7 +1294,7 @@ fn read_events(
             on_turn_end(Some(ended.turn), ClosedBy::Result, ended.interrupted);
         }
     });
-    let cut_off = {
+    let (cut_off, idle_note) = {
         let mut emit = lock(emit);
         let (cut_off, note) = {
             let mut turn = lock(turn);
@@ -1289,20 +1304,25 @@ fn read_events(
                 } => Some((turn, interrupt != InterruptAsk::None)),
                 Turn::Idle => None,
             };
-            (cut_off, turn.on_exit())
+            (cut_off, turn.on_exit(stop_asked.load(Ordering::Acquire)))
         };
         // Passed on as it is: the note of a message whose write is still going on waits for that
-        // write's own outcome.
-        if let Some(note) = note {
-            (emit.on_event)(note);
-        }
-        cut_off
+        // write's own outcome. An idle exit's note goes back to the caller, to follow the process end.
+        let idle_note = match (cut_off, note) {
+            (Some(_), Some(note)) => {
+                (emit.on_event)(note);
+                None
+            }
+            (_, note) => note,
+        };
+        (cut_off, idle_note)
     };
     on_turn_end(
         cut_off.map(|(turn, _)| turn),
         ClosedBy::Exit,
         cut_off.is_some_and(|(_, interrupted)| interrupted),
     );
+    idle_note
 }
 
 /// Read `stdout` to its end, one event per line in order, the trailing partial line last.

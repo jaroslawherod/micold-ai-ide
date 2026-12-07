@@ -19,7 +19,8 @@ export function TranscriptHeader({ usage, agents, runs = [] }: { usage: SessionU
   const theme = useTheme();
   const muted = { color: theme.colors.onSurfaceVariant };
   if (!usage && agents.length === 0 && runs.length === 0) return null;
-  const state = (running: boolean, type: string | null | undefined) => t(running ? "agents.running" : "agents.stopped", { type: type ?? t("agents.untyped") });
+  const state = (running: boolean, type: string | null | undefined, end: SpawnRun["end"] = null) =>
+    t(end === "error" ? "spawn.error" : end === "exited" ? "spawn.exited" : running ? "agents.running" : "agents.stopped", { type: type ?? t("agents.untyped") });
   return (
     <View testID="transcript-header" style={{ gap: spacing.xs }}>
       {usage ? (
@@ -35,7 +36,7 @@ export function TranscriptHeader({ usage, agents, runs = [] }: { usage: SessionU
           </Text>
           {runs.length > 0
             ? flatten(runs).map(({ run, depth }) => {
-                const label = run.description ? t("agents.described", { run: state(run.running, run.agentType), description: run.description }) : state(run.running, run.agentType);
+                const label = run.description ? t("agents.described", { run: state(run.running, run.agentType, run.end), description: run.description }) : state(run.running, run.agentType, run.end);
                 return (
                   <Text key={run.id} testID="spawn-run" role="listitem" accessibilityLabel={label} variant="bodySmall" style={{ marginStart: depth * spacing.md }}>
                     {label}

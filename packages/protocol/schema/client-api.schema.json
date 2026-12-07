@@ -2695,6 +2695,10 @@
           "description": "The agent's CLI exited mid-turn (a turn outcome with no `result`): every subagent run it\nstarted, a background one included, ended with it (#2198 FR-010).",
           "type": "boolean"
         },
+        "is_error": {
+          "description": "A tool result the agent marked as an error, such as a refused call: the client ends the\ncall's subagent run as failed (#2232 FR-002).",
+          "type": "boolean"
+        },
         "kind": {
           "allOf": [
             {

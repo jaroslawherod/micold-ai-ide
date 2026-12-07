@@ -131,9 +131,16 @@ pub(super) struct UsageState {
     pub(super) turns: Vec<TurnUsage>,
     pub(super) totals: SessionTotals,
     previous: Option<Running>,
+    /// A user message was written since the last result or turn-end note.
+    open: bool,
 }
 
 impl UsageState {
+    /// A user message was written: the turn it opens counts if it ends without a result.
+    pub(super) fn opened(&mut self) {
+        self.open = true;
+    }
+
     /// Folds one turn result at `seq`, given how many events before the first held one are not
     /// held.
     pub(super) fn result(
@@ -144,6 +151,7 @@ impl UsageState {
         models_cum: Option<&Vec<(String, ModelFigures)>>,
         omitted: u64,
     ) {
+        self.open = false;
         let (cost_usd, models, restarted) = match &self.previous {
             None if omitted == 0 => (cost_cum, models_cum.cloned(), false),
             None => (None, None, false),
@@ -187,9 +195,12 @@ impl UsageState {
         });
     }
 
-    /// Folds a turn that ended without a result: left out of the totals.
+    /// Folds a turn that ended without a result: left out of the totals. An idle exit's note
+    /// ends no turn and counts nothing (#2232 R1 a).
     pub(super) fn ended_without_result(&mut self) {
-        self.totals.turns_left_out += 1;
+        if std::mem::take(&mut self.open) {
+            self.totals.turns_left_out += 1;
+        }
     }
 
     pub(super) fn turn(&self, result_seq: u64) -> Option<&TurnUsage> {

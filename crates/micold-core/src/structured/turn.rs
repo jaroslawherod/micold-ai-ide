@@ -145,10 +145,12 @@ impl TurnState {
     }
 
     /// The process ended or is restarting: the turn is over. Returns the note to append to the
-    /// history when a turn was in progress (FR-014's daemon note).
-    pub fn on_exit(&mut self) -> Option<StructuredEvent> {
-        (std::mem::take(&mut self.now) != Turn::Idle)
-            .then_some(StructuredEvent::TurnEndedWithoutResult)
+    /// history when a turn was in progress (FR-014's daemon note), or when the session was idle
+    /// and the daemon did not ask for the exit (`requested` false): background work dies with the
+    /// process, and the note is how the client learns it (#2232 FR-001).
+    pub fn on_exit(&mut self, requested: bool) -> Option<StructuredEvent> {
+        let was_in_turn = std::mem::take(&mut self.now) != Turn::Idle;
+        (was_in_turn || !requested).then_some(StructuredEvent::TurnEndedWithoutResult)
     }
 }
 
@@ -318,14 +320,25 @@ mod tests {
     }
 
     #[test]
-    fn an_exit_mid_turn_ends_it_with_a_note_and_an_idle_exit_adds_none() {
-        let mut turn = open(T1);
+    fn an_exit_mid_turn_ends_it_with_a_note_requested_or_not() {
+        for requested in [false, true] {
+            let mut turn = open(T1);
+            assert_eq!(
+                turn.on_exit(requested),
+                Some(StructuredEvent::TurnEndedWithoutResult)
+            );
+            assert!(turn.is_idle());
+        }
+    }
+
+    #[test]
+    fn an_idle_exit_adds_a_note_unless_the_daemon_asked_for_it() {
+        let mut turn = TurnState::default();
         assert_eq!(
-            turn.on_exit(),
+            turn.on_exit(false),
             Some(StructuredEvent::TurnEndedWithoutResult)
         );
-        assert!(turn.is_idle());
-        assert_eq!(turn.on_exit(), None);
+        assert_eq!(turn.on_exit(true), None);
         assert!(turn.is_idle());
     }
 }

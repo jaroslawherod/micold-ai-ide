@@ -1026,29 +1026,7 @@ async fn an_idle_interrupt_is_ignored_and_pictures_over_the_limits_are_refused()
 /// A structured process of the stand-in in `dir`, started with `script`, outside any daemon state:
 /// what `StructuredSession::send_control` is tested on (#943 T026).
 fn bare_process(dir: &Path, script: &str) -> micold_daemon::structured::StructuredSession {
-    fake_stream_cli();
-    stream_script(dir, script);
-    let session_id = uuid::Uuid::new_v4();
-    let spec = micold_core::terminal::LaunchSpec {
-        cwd: dir.to_path_buf(),
-        session_id,
-        resume_handle: session_id,
-        provider: AiCli::ClaudeCode,
-        mode: LaunchMode::Fresh,
-        env: Vec::new(),
-        model: Default::default(),
-        effort: Default::default(),
-        cli_args: Vec::new(),
-    };
-    micold_daemon::structured::StructuredSession::spawn(
-        SessionId(session_id),
-        &spec,
-        &[],
-        |_| {},
-        |_| {},
-        || {},
-    )
-    .expect("the stand-in spawns")
+    collected_process(dir, script).0
 }
 
 /// #943 T026 (I-4): `send_control` writes the line and returns the CLI's answer for its id.
@@ -1113,4 +1091,80 @@ async fn send_control_unanswered_fails_no_answer_after_the_bound() {
         "{failed:?}"
     );
     assert!(asked.elapsed() >= micold_daemon::structured::CONTROL_ANSWER_BOUND);
+}
+
+/// A bare process of `script` whose events are collected.
+fn collected_process(
+    dir: &Path,
+    script: &str,
+) -> (
+    micold_daemon::structured::StructuredSession,
+    Arc<Mutex<Vec<StructuredEvent>>>,
+) {
+    fake_stream_cli();
+    stream_script(dir, script);
+    let session_id = uuid::Uuid::new_v4();
+    let spec = micold_core::terminal::LaunchSpec {
+        cwd: dir.to_path_buf(),
+        session_id,
+        resume_handle: session_id,
+        provider: AiCli::ClaudeCode,
+        mode: LaunchMode::Fresh,
+        env: Vec::new(),
+        model: Default::default(),
+        effort: Default::default(),
+        cli_args: Vec::new(),
+    };
+    let events: Arc<Mutex<Vec<StructuredEvent>>> = Arc::default();
+    let sink = Arc::clone(&events);
+    let process = micold_daemon::structured::StructuredSession::spawn(
+        SessionId(session_id),
+        &spec,
+        &[],
+        move |e| sink.lock().unwrap().push(e),
+        |_| {},
+        || {},
+    )
+    .expect("the stand-in spawns");
+    (process, events)
+}
+
+async fn output_ended(process: &micold_daemon::structured::StructuredSession) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !process.output_ended() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the output never ended"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn notes(events: &Mutex<Vec<StructuredEvent>>) -> usize {
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| **e == StructuredEvent::TurnEndedWithoutResult)
+        .count()
+}
+
+/// #2232 US1 scenario 1, FR-001: the CLI exits on its own while idle: one note, so the client
+/// ends its background runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_exit_the_daemon_did_not_ask_for_adds_a_note() {
+    let project = tempfile::tempdir().unwrap();
+    let (process, events) = collected_process(project.path(), "exit 0\n");
+    output_ended(&process).await;
+    assert_eq!(notes(&events), 1);
+}
+
+/// #2232 R1 (b): a stop the daemon asks for while idle adds no note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_requested_stop_while_idle_adds_no_note() {
+    let project = tempfile::tempdir().unwrap();
+    let (process, events) = collected_process(project.path(), "await-stdin\n");
+    process.teardown(Duration::from_secs(10));
+    output_ended(&process).await;
+    assert_eq!(notes(&events), 0);
 }

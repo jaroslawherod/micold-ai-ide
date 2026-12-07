@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/project-thread-sfgq18
+- **Worktree branch**: claude/project-thread-iif936
 - **Started**: 2026-12-07
-- **Phase**: design-pr
-- **Next step**: orchestrator opens design PR from /tmp/scratch/pr-title.txt and pr-body.md; then M1
+- **Phase**: M1 review
+- **Next step**: orchestrator dispatches Review B (prompt /tmp/scratch/review-m1-prompt.md) and opens the M1 PR from /tmp/scratch/pr-title.txt, pr-body.md
 
 ## Pull requests
 
@@ -23,7 +23,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | Background subagent ends exited/error | | pending |
+| M1 | T001–T011 | full | Background subagent ends exited/error | | implemented, gate green; review pending |
 | M2 | T012–T021 | full | Terminal opening input, phone pick, Settings drawer | | pending |
 | M3 | T022–T028 | full | Alt+N/xterm/RTL pins | | pending |
 | M4 | T029–T036 | full | Test debt, #2206 SC-002 steps | | pending |
@@ -52,7 +52,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-2026-12-07: design PR #2233 squash-merged (a601815), main merged back into claude/project-thread-sfgq18. Next: M1 (T001-T011) in a fresh thread via `/speckit-autopilot resume`. jaro approved on a card "merge each on green" for the design PR and every #2232 milestone and close PR. Cloud orchestration: autopilot-unit/autopilot-reviewer agents available; units return REVIEW-NEEDED with a prompt file in /tmp/scratch, orchestrator dispatches reviewer (Opus r1, Sonnet re-rounds) and continues with a fresh part; orchestrator opens PRs via `gh api` REST, merges via `ccr/ready_for_review` + PUT squash; check PR body starts with the attribution lines and title is `#2232: ...`.
+2026-12-07 M1 unit (claude/project-thread-iif936, base a601815 #2233): T001-T011 done and ticked; local gate (scripts/gate.sh) fmt+clippy green, nextest missing: cargo test core+daemon green except 5 env-only (root permission tests, no ssh-keygen); e2e/background-subagent.spec.ts red before the client fix (3/4; scenario 3 is a pin) and green after, on system Chrome (PW_CHROMIUM_CHANNEL=chrome; playwright CDN blocked). Code-review A and Review B not run in the unit (no Agent tool): REVIEW-NEEDED. Next: reviews, then PR.
 
 ## Open escalation
 

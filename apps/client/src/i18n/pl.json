@@ -226,6 +226,8 @@
   "agents.described": "{run}: {description}",
   "spawn.show": "Pokaż przebieg ({count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}})",
   "spawn.hide": "Ukryj przebieg",
+  "spawn.error": "{type}, błąd",
+  "spawn.exited": "{type}, przerwany: CLI zakończyło działanie",
   "attach.action": "Dołącz obrazy",
   "attach.remove": "Usuń {name}",
   "attach.notPicture": "Nie dołączono {name}: to nie jest obraz PNG, JPEG, GIF ani WebP.",
