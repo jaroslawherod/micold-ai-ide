@@ -8,7 +8,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: low
 - **Supervised**: no
 - **Issue**: #2232
-- **Worktree branch**: claude/project-thread-iif936
+- **Worktree branch**: claude/2232-m1-handover-1796650139
 - **Started**: 2026-12-07
 - **Phase**: M1 review
 - **Next step**: orchestrator dispatches Review B (prompt /tmp/scratch/review-m1-prompt.md) and opens the M1 PR from /tmp/scratch/pr-title.txt, pr-body.md
@@ -18,7 +18,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2233 | design (spec, plan, tasks) | merged 2026-12-07 | a601815 |
-| #2241 | M1 | open | |
+| #2241 | M1 | merged 2026-12-07 | f82e71f |
 
 ## Milestones
 
@@ -53,7 +53,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | M1-M4 | analyze | F3 (T014 pin allowed) | Plan R4 decision: if the 390 px e2e passes, FR-004 closes as a pin and is recorded; spec FR-009 covers fixes that exist |
 
-## Handover
+P26-12-07: M1 PR #2241 squash-merged (f82e71f) after Opus r1 + Sonnet r2 diff reviews and a diff-coverage fix (mock cases jest-tested). Next: M2 (T012-T021) in a fresh thread via `/speckit-autopilot resume` on this branch. Merge-on-green approval still stands.
 
 2026-12-07 M1 unit (claude/project-thread-iif936, base a601815 #2233): T001-T011 done and ticked; local gate (scripts/gate.sh) fmt+clippy green, nextest missing: cargo test core+daemon green except 5 env-only (root permission tests, no ssh-keygen); e2e/background-subagent.spec.ts red before the client fix (3/4; scenario 3 is a pin) and green after, on system Chrome (PW_CHROMIUM_CHANNEL=chrome; playwright CDN blocked). Code-review A and Review B not run in the unit (no Agent tool): REVIEW-NEEDED. Next: reviews, then PR.
 
