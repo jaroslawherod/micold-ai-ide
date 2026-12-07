@@ -670,6 +670,73 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
     assert!(state.sessions_for(project.path()).is_empty());
 }
 
+/// #2126 M8 (review A F4): a refused order applies none of its Jira settings: neither one for a
+/// path the daemon does not list nor one the order's own checks refuse leaves a Jira connection
+/// behind in the daemon's settings.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_work_order_applies_no_jira_settings() {
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice};
+    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+
+    let project = tempfile::tempdir().unwrap();
+    let unlisted = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    github_origin(project.path());
+    let state = state_with(project.path(), store.path(), vec![], &[]);
+    let mut client = connect(&state).await;
+    let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    entry.jira = Some(ProjectJira {
+        connection: Some(JiraLink {
+            site: "https://acme.atlassian.net".into(),
+            project_key: "APP".into(),
+            email: "dev@acme.test".into(),
+        }),
+        base_url: None,
+    });
+    let order = || {
+        build_work_order(
+            &entry,
+            &ProjectTokenChoice::None,
+            OrderRequest {
+                task_id: TaskId::generate(),
+                branch: "42-fix-login".into(),
+                mode: micold_core::worktree::CreateMode::NewBranch,
+                issue: None,
+                session: None,
+            },
+        )
+        .unwrap()
+        .order
+    };
+    let mut escaping = order();
+    escaping.dir_name = "../../escape".into();
+    for (req, path, order) in [(1, unlisted.path(), order()), (2, project.path(), escaping)] {
+        client
+            .send(Frame::Control(ClientMsg::WorkOrder {
+                req,
+                project: path.to_path_buf(),
+                order: Box::new(order),
+            }))
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                answer(&mut client, req).await,
+                DaemonMsg::OperationError { .. }
+            ),
+            "order {req} is refused"
+        );
+        assert_eq!(
+            state.jira_connection(path),
+            None,
+            "order {req} applied Jira"
+        );
+    }
+}
+
 /// #2126 M5b (drift-M5a.md, T042): an order for another project than the one at its path is
 /// refused `project_mismatch` and creates nothing: a token held for one project is never used in
 /// another's directory.

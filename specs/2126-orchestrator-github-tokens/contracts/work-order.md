@@ -29,8 +29,10 @@ All carry `SecretToken` where a value appears; formatting any message prints `<r
 `WorkOrder.jira: Option<ProjectJira>` (`{connection?: {site, project_key, email}, base_url?}`, never a
 token), set on every order kind from the registry once migration step 2 or an edit stored it. The
 daemon checks it by its own rules and makes it the project's Jira connection and base URL in its
-settings before the work (each part written only when it differs); settings it would refuse refuse
-the order. Absent (`serde(default)`, an older orchestrator or a project never set), the daemon keeps
+settings before the work (each part written only when it differs), once the order passed its own
+checks and only for a project it lists, so a refused order applies nothing (review A F4); settings it
+would refuse refuse the order. A clone order's settings are not applied (the project's next order
+applies them, review A F8). Absent (`serde(default)`, an older orchestrator or a project never set), the daemon keeps
 its own. The orchestrator's verdict carries `migration/2` beside `migration/1`; the daemon announces
 `migration/2`. Protocol 108 → 109.
 

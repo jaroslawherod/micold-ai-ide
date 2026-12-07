@@ -69,10 +69,13 @@ pub async fn accept(
         clone(state, id, req, order).await;
         return None;
     }
-    if let Err(message) = same_project(state, project, &order.project_identity).await {
-        refuse(state, id, req, message);
-        return None;
-    }
+    let listed = match same_project(state, project, &order.project_identity).await {
+        Ok(listed) => listed,
+        Err(message) => {
+            refuse(state, id, req, message);
+            return None;
+        }
+    };
     // The orchestrator refused a reserved name on save; the daemon refuses it again, so an older
     // or other orchestrator cannot start a session with one (#2175, FR-045).
     if let Some(refusal) = order
@@ -85,19 +88,6 @@ pub async fn accept(
     }
     // The project's author, for the sessions it starts with no order of their own (#2248).
     state.remember_project_identity(project, order.git_identity.as_ref());
-    // #2126 M8 (FR-023): the registry's Jira settings for the project, before the work; an order
-    // without them leaves the daemon's own.
-    if let Some(jira) = order.jira.clone() {
-        let (applying, path) = (Arc::clone(state), project.to_path_buf());
-        let applied =
-            tokio::task::spawn_blocking(move || applying.apply_project_jira(&path, &jira))
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
-        if let Err(message) = applied {
-            refuse(state, id, req, message);
-            return None;
-        }
-    }
     if order.kind == WorkOrderKind::Location {
         hold_location(state, id, req, project, &order).await;
         return None;
@@ -109,6 +99,12 @@ pub async fn accept(
             return None;
         }
     };
+    if listed {
+        if let Err(message) = apply_jira(state, project, &order).await {
+            refuse(state, id, req, message);
+            return None;
+        }
+    }
     // The create's git, and a session's after it, ask this task's socket (FR-011); a worktree order
     // holds the token for the create alone (FR-009). A project with no token holds none, so git
     // names the missing token instead of reaching for another. A worktree order with no token
@@ -166,26 +162,28 @@ async fn hold_location(
         Ok(dir) => dir,
         Err(message) => return refuse(state, id, req, message),
     };
-    match state.project_repo(project) {
-        None => {
-            return refuse(
-                state,
-                id,
-                req,
-                format!("work order refused: no project at {}", project.display()),
-            )
-        }
-        Some((_, false)) => return ack(state, id, req),
-        Some((_, true)) => {}
-    }
+    let Some((_, git)) = state.project_repo(project) else {
+        return refuse(
+            state,
+            id,
+            req,
+            format!("work order refused: no project at {}", project.display()),
+        );
+    };
     let cwd = location_cwd(project, dir);
-    if !cwd.is_dir() {
+    if git && !cwd.is_dir() {
         return refuse(
             state,
             id,
             req,
             format!("work order refused: no location {}", cwd.display()),
         );
+    }
+    if let Err(message) = apply_jira(state, project, order).await {
+        return refuse(state, id, req, message);
+    }
+    if !git {
+        return ack(state, id, req);
     }
     let held = {
         let (state, order) = (Arc::clone(state), order.clone());
@@ -235,14 +233,31 @@ pub fn location_cwd(project: &Path, dir: &str) -> std::path::PathBuf {
     location.cwd(project)
 }
 
+/// #2126 M8 (FR-023): the registry's Jira settings for the project, applied once the order passed
+/// its own checks and only for a project the daemon lists, so a refused order leaves none behind
+/// (review A F4); an order without them leaves the daemon's own.
+async fn apply_jira(
+    state: &Arc<DaemonState>,
+    project: &Path,
+    order: &WorkOrder,
+) -> Result<(), String> {
+    let Some(jira) = order.jira.clone() else {
+        return Ok(());
+    };
+    let (applying, path) = (Arc::clone(state), project.to_path_buf());
+    tokio::task::spawn_blocking(move || applying.apply_project_jira(&path, &jira))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
+}
+
 /// The order's project must be the one this daemon derives for `project` (FR-023): the token a
 /// task holds belongs to one project, so an order cannot point it at another's directory. A path
-/// the catalog does not list is left to the operation, which says so.
+/// the catalog does not list is left to the operation, which says so: `Ok(false)`.
 async fn same_project(
     state: &Arc<DaemonState>,
     project: &Path,
     identity: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let (listed, path) = (Arc::clone(state), project.to_path_buf());
     let derived = tokio::task::spawn_blocking(move || {
         listed
@@ -261,7 +276,7 @@ async fn same_project(
             project.display(),
             derived.as_str()
         )),
-        _ => Ok(()),
+        derived => Ok(derived.is_some()),
     }
 }
 
